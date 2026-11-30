@@ -33,11 +33,14 @@ jobs:
           VPS_HOST: ${{ secrets.VPS_HOST }}
           VPS_USER: ${{ secrets.VPS_USER }}
           VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_PASSWORD: ${{ secrets.VPS_PASSWORD }}
         run: |
           missing=""
           [ -z "$VPS_HOST" ] && missing="$missing VPS_HOST"
           [ -z "$VPS_USER" ] && missing="$missing VPS_USER"
-          [ -z "$VPS_SSH_KEY" ] && missing="$missing VPS_SSH_KEY"
+          if [ -z "$VPS_SSH_KEY" ] && [ -z "$VPS_PASSWORD" ]; then
+            missing="$missing VPS_SSH_KEY(or_VPS_PASSWORD)"
+          fi
 
           if [ -n "$missing" ]; then
             if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
@@ -126,7 +129,9 @@ jobs:
           VPS_USER: ${{ secrets.VPS_USER }}
           VPS_PORT: ${{ secrets.VPS_PORT }}
           VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_PASSWORD: ${{ secrets.VPS_PASSWORD }}
           VPS_SSH_KNOWN_HOSTS: ${{ secrets.VPS_SSH_KNOWN_HOSTS }}
+          VPS_ENV_FILE: ${{ secrets.VPS_ENV_FILE }}
           DEPLOY_PATH: ${{ vars.VPS_DEPLOY_PATH || secrets.VPS_DEPLOY_PATH }}
         run: |
           set -euo pipefail
@@ -136,8 +141,6 @@ jobs:
 
           mkdir -p "$HOME/.ssh"
           chmod 700 "$HOME/.ssh"
-          printf '%s\n' "$VPS_SSH_KEY" > "$HOME/.ssh/id_deploy"
-          chmod 600 "$HOME/.ssh/id_deploy"
 
           if [ -n "$VPS_SSH_KNOWN_HOSTS" ]; then
             printf '%s\n' "$VPS_SSH_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
@@ -149,36 +152,59 @@ jobs:
             STRICT_HOST_KEY="accept-new"
           fi
 
-          SSH_OPTS=(
-            -i "$HOME/.ssh/id_deploy"
-            -p "$VPS_PORT"
+          COMMON_OPTS=(
             -o "StrictHostKeyChecking=$STRICT_HOST_KEY"
             -o "UserKnownHostsFile=$HOME/.ssh/known_hosts"
-            -o "BatchMode=yes"
             -o "ConnectTimeout=15"
           )
 
-          SCP_OPTS=(
-            -i "$HOME/.ssh/id_deploy"
-            -P "$VPS_PORT"
-            -o "StrictHostKeyChecking=$STRICT_HOST_KEY"
-            -o "UserKnownHostsFile=$HOME/.ssh/known_hosts"
-            -o "BatchMode=yes"
-            -o "ConnectTimeout=15"
-          )
+          SSH_PREFIX=()
+          if [ -n "$VPS_SSH_KEY" ]; then
+            printf '%s\n' "$VPS_SSH_KEY" > "$HOME/.ssh/id_deploy"
+            chmod 600 "$HOME/.ssh/id_deploy"
+            AUTH_OPTS=(-i "$HOME/.ssh/id_deploy" -o "BatchMode=yes")
+          else
+            if ! command -v sshpass >/dev/null 2>&1; then
+              sudo apt-get update -qq
+              sudo apt-get install -y -qq sshpass
+            fi
+            export SSHPASS="$VPS_PASSWORD"
+            SSH_PREFIX=(sshpass -e)
+            AUTH_OPTS=(
+              -o "PubkeyAuthentication=no"
+              -o "PreferredAuthentications=password,keyboard-interactive"
+              -o "NumberOfPasswordPrompts=1"
+            )
+          fi
 
-          ssh "${SSH_OPTS[@]}" "$VPS_USER@$VPS_HOST" "mkdir -p -- $REMOTE_DEPLOY_PATH"
-          scp "${SCP_OPTS[@]}" /tmp/ctf-deploy.tar.gz "$VPS_USER@$VPS_HOST:$DEPLOY_PATH/deploy.tar.gz"
+          SSH_OPTS=("${COMMON_OPTS[@]}" "${AUTH_OPTS[@]}" -p "$VPS_PORT")
+          SCP_OPTS=("${COMMON_OPTS[@]}" "${AUTH_OPTS[@]}" -P "$VPS_PORT")
 
-          ssh "${SSH_OPTS[@]}" "$VPS_USER@$VPS_HOST" "bash -s -- $REMOTE_DEPLOY_PATH" << 'EOF'
+          "${SSH_PREFIX[@]}" ssh -T "${SSH_OPTS[@]}" "$VPS_USER@$VPS_HOST" "mkdir -p -- $REMOTE_DEPLOY_PATH"
+          "${SSH_PREFIX[@]}" scp "${SCP_OPTS[@]}" /tmp/ctf-deploy.tar.gz "$VPS_USER@$VPS_HOST:$DEPLOY_PATH/deploy.tar.gz"
+
+          if [ -n "$VPS_ENV_FILE" ]; then
+            umask 077
+            printf '%s\n' "$VPS_ENV_FILE" > /tmp/ctf-deploy.env
+            "${SSH_PREFIX[@]}" scp "${SCP_OPTS[@]}" /tmp/ctf-deploy.env "$VPS_USER@$VPS_HOST:$DEPLOY_PATH/.env.incoming"
+          fi
+
+          "${SSH_PREFIX[@]}" ssh -T "${SSH_OPTS[@]}" "$VPS_USER@$VPS_HOST" "bash -s -- $REMOTE_DEPLOY_PATH" << 'EOF'
           set -euo pipefail
           DEPLOY_PATH="$1"
           cd "$DEPLOY_PATH"
 
           if [ ! -f .env ]; then
-            echo "::error::$DEPLOY_PATH/.env not found on VPS. Create it with required variables (including JWT_SECRET) before deploying."
-            rm -f deploy.tar.gz
-            exit 1
+            if [ -f .env.incoming ]; then
+              mv .env.incoming .env
+              chmod 600 .env
+            else
+              echo "::error::$DEPLOY_PATH/.env not found on VPS. Create it on VPS or set the VPS_ENV_FILE GitHub Secret."
+              rm -f deploy.tar.gz .env.incoming
+              exit 1
+            fi
+          else
+            rm -f .env.incoming
           fi
 
           rm -rf backend/build/libs frontend/dist
@@ -206,4 +232,4 @@ jobs:
 
       - name: Clean up temporary SSH key and bundle
         if: always()
-        run: rm -rf "$HOME/.ssh/id_deploy" /tmp/ctf-deploy /tmp/ctf-deploy.tar.gz
+        run: rm -rf "$HOME/.ssh/id_deploy" /tmp/ctf-deploy /tmp/ctf-deploy.tar.gz /tmp/ctf-deploy.env
