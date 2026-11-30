@@ -8,6 +8,7 @@
 [![React](https://img.shields.io/badge/React-18-61DAFB?logo=react)](https://react.dev/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.x-blue?logo=typescript)](https://www.typescriptlang.org/)
 [![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker)](https://www.docker.com/)
+[![CI](https://github.com/ArcxExe/project-CTF/actions/workflows/ci.yml/badge.svg)](https://github.com/ArcxExe/project-CTF/actions/workflows/ci.yml)
 [![AI-Driven](https://img.shields.io/badge/Development-AI_Agent_Orchestrated-purple?logo=google-gemini)](https://deepmind.google/technologies/gemini/)
 
 ---

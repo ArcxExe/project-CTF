@@ -1,0 +1,209 @@
+name: CD
+
+on:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cd-production
+  cancel-in-progress: false
+
+jobs:
+  preflight:
+    name: Check deployment configuration
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success')
+    environment: production
+    outputs:
+      ready: ${{ steps.check.outputs.ready }}
+    steps:
+      - name: Verify required secrets
+        id: check
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+        run: |
+          missing=""
+          [ -z "$VPS_HOST" ] && missing="$missing VPS_HOST"
+          [ -z "$VPS_USER" ] && missing="$missing VPS_USER"
+          [ -z "$VPS_SSH_KEY" ] && missing="$missing VPS_SSH_KEY"
+
+          if [ -n "$missing" ]; then
+            if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+              echo "::error::Missing required GitHub Secrets:$missing"
+              exit 1
+            else
+              echo "::warning::Skipping automatic deploy because required secrets are not configured:$missing"
+              echo "ready=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
+
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+
+  deploy:
+    name: Build artifacts & deploy to VPS
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    needs: preflight
+    if: needs.preflight.outputs.ready == 'true'
+    environment: production
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Run backend tests (manual dispatch)
+        if: github.event_name == 'workflow_dispatch'
+        working-directory: backend
+        run: ./gradlew test --no-daemon
+
+      - name: Build backend bootJar
+        working-directory: backend
+        run: ./gradlew bootJar --no-daemon
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Build frontend static bundle
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+
+      - name: Package runtime deployment bundle
+        run: |
+          set -euo pipefail
+          rm -rf /tmp/ctf-deploy /tmp/ctf-deploy.tar.gz
+          mkdir -p /tmp/ctf-deploy/backend/build/libs /tmp/ctf-deploy/frontend
+
+          cp docker-compose.prod.yml /tmp/ctf-deploy/docker-compose.yml
+          cp backend/Dockerfile.runtime /tmp/ctf-deploy/backend/Dockerfile.runtime
+          cp backend/Dockerfile.runtime.dockerignore /tmp/ctf-deploy/backend/Dockerfile.runtime.dockerignore
+
+          mapfile -t jar_files < <(find backend/build/libs -maxdepth 1 -type f -name '*.jar' ! -name '*-plain.jar')
+          if [ "${#jar_files[@]}" -ne 1 ]; then
+            echo "::error::Expected exactly 1 bootJar in backend/build/libs, found ${#jar_files[@]}"
+            exit 1
+          fi
+          cp "${jar_files[0]}" /tmp/ctf-deploy/backend/build/libs/
+
+          cp frontend/Dockerfile.runtime /tmp/ctf-deploy/frontend/Dockerfile.runtime
+          cp frontend/Dockerfile.runtime.dockerignore /tmp/ctf-deploy/frontend/Dockerfile.runtime.dockerignore
+          cp frontend/nginx.conf /tmp/ctf-deploy/frontend/nginx.conf
+          cp -r frontend/dist /tmp/ctf-deploy/frontend/dist
+
+          tar -czf /tmp/ctf-deploy.tar.gz -C /tmp/ctf-deploy .
+
+      - name: Upload and deploy on VPS
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_PORT: ${{ secrets.VPS_PORT }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_SSH_KNOWN_HOSTS: ${{ secrets.VPS_SSH_KNOWN_HOSTS }}
+          DEPLOY_PATH: ${{ vars.VPS_DEPLOY_PATH || secrets.VPS_DEPLOY_PATH }}
+        run: |
+          set -euo pipefail
+          VPS_PORT="${VPS_PORT:-22}"
+          DEPLOY_PATH="${DEPLOY_PATH:-/opt/project-ctf}"
+          REMOTE_DEPLOY_PATH="$(printf '%q' "$DEPLOY_PATH")"
+
+          mkdir -p "$HOME/.ssh"
+          chmod 700 "$HOME/.ssh"
+          printf '%s\n' "$VPS_SSH_KEY" > "$HOME/.ssh/id_deploy"
+          chmod 600 "$HOME/.ssh/id_deploy"
+
+          if [ -n "$VPS_SSH_KNOWN_HOSTS" ]; then
+            printf '%s\n' "$VPS_SSH_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+            chmod 644 "$HOME/.ssh/known_hosts"
+            STRICT_HOST_KEY="yes"
+          else
+            ssh-keyscan -p "$VPS_PORT" "$VPS_HOST" > "$HOME/.ssh/known_hosts" 2>/dev/null || true
+            chmod 644 "$HOME/.ssh/known_hosts"
+            STRICT_HOST_KEY="accept-new"
+          fi
+
+          SSH_OPTS=(
+            -i "$HOME/.ssh/id_deploy"
+            -p "$VPS_PORT"
+            -o "StrictHostKeyChecking=$STRICT_HOST_KEY"
+            -o "UserKnownHostsFile=$HOME/.ssh/known_hosts"
+            -o "BatchMode=yes"
+            -o "ConnectTimeout=15"
+          )
+
+          SCP_OPTS=(
+            -i "$HOME/.ssh/id_deploy"
+            -P "$VPS_PORT"
+            -o "StrictHostKeyChecking=$STRICT_HOST_KEY"
+            -o "UserKnownHostsFile=$HOME/.ssh/known_hosts"
+            -o "BatchMode=yes"
+            -o "ConnectTimeout=15"
+          )
+
+          ssh "${SSH_OPTS[@]}" "$VPS_USER@$VPS_HOST" "mkdir -p -- $REMOTE_DEPLOY_PATH"
+          scp "${SCP_OPTS[@]}" /tmp/ctf-deploy.tar.gz "$VPS_USER@$VPS_HOST:$DEPLOY_PATH/deploy.tar.gz"
+
+          ssh "${SSH_OPTS[@]}" "$VPS_USER@$VPS_HOST" "bash -s -- $REMOTE_DEPLOY_PATH" << 'EOF'
+          set -euo pipefail
+          DEPLOY_PATH="$1"
+          cd "$DEPLOY_PATH"
+
+          if [ ! -f .env ]; then
+            echo "::error::$DEPLOY_PATH/.env not found on VPS. Create it with required variables (including JWT_SECRET) before deploying."
+            rm -f deploy.tar.gz
+            exit 1
+          fi
+
+          rm -rf backend/build/libs frontend/dist
+          tar -xzf deploy.tar.gz
+          rm -f deploy.tar.gz
+
+          docker compose up -d --build
+          docker image prune -f
+
+          echo "Waiting for application health check..."
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1/actuator/health >/dev/null 2>&1; then
+              echo "Health check passed!"
+              docker compose ps
+              exit 0
+            fi
+            sleep 2
+          done
+
+          echo "::error::Health check failed after 60s"
+          docker compose ps
+          docker compose logs --tail=50 backend
+          exit 1
+          EOF
+
+      - name: Clean up temporary SSH key and bundle
+        if: always()
+        run: rm -rf "$HOME/.ssh/id_deploy" /tmp/ctf-deploy /tmp/ctf-deploy.tar.gz
