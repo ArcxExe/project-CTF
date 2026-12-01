@@ -10,10 +10,13 @@ import java.util.stream.Collectors;
 
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import com.arcx.ctfplatform.academic.attendance.repository.StudentAttendanceRepository;
 import com.arcx.ctfplatform.academic.dto.ResetMode;
@@ -26,6 +29,7 @@ import com.arcx.ctfplatform.academic.repository.AcademicGroupRepository;
 import com.arcx.ctfplatform.academic.repository.StudentRepository;
 import com.arcx.ctfplatform.attempts.repository.AttemptRepository;
 import com.arcx.ctfplatform.audit.service.AuditService;
+import com.arcx.ctfplatform.common.storage.FileStorageService;
 import com.arcx.ctfplatform.leaderboard.service.LeaderboardService;
 import com.arcx.ctfplatform.tests.repository.QuizAttemptRepository;
 import com.arcx.ctfplatform.modifiers.repository.PromoCodeClaimRepository;
@@ -63,6 +67,9 @@ public class AcademicResetService {
     @PersistenceContext
     private EntityManager entityManager;
 
+    @Autowired(required = false)
+    private FileStorageService fileStorageService;
+
     public AcademicResetService(
             StudentRepository studentRepository,
             UserRepository userRepository,
@@ -98,6 +105,44 @@ public class AcademicResetService {
         this.entityManager = entityManager;
     }
 
+    private List<String> collectAttemptFiles(boolean platformWide, List<UUID> studentIds) {
+        if (fileStorageService == null) {
+            return List.of();
+        }
+        List<String> paths = new java.util.ArrayList<>();
+        if (platformWide) {
+            List<String> all = attemptRepository.findAllFilePaths();
+            if (all != null) {
+                paths.addAll(all);
+            }
+        } else {
+            for (List<UUID> batch : partition(studentIds, 500)) {
+                List<String> part = attemptRepository.findFilePathsByStudentIdIn(batch);
+                if (part != null) {
+                    paths.addAll(part);
+                }
+            }
+        }
+        return paths;
+    }
+
+    private void deleteFilesAfterCommit(List<String> paths) {
+        if (fileStorageService == null || paths.isEmpty()) {
+            return;
+        }
+        Runnable cleanup = () -> paths.forEach(fileStorageService::deleteQuietly);
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    cleanup.run();
+                }
+            });
+        } else {
+            cleanup.run();
+        }
+    }
+
     @Transactional
     public ResetResultDto resetSemester(ResetRequestDto request, User currentUser) {
         validateConfirmationPhrase(request.getConfirmationPhrase());
@@ -125,9 +170,10 @@ public class AcademicResetService {
             s.setKt2(0.0);
             s.setKt3(0.0);
             s.setKt4(0.0);
-            s.setTokenInfo(null);
             s.setExamScore(null);
         }
+
+        List<String> uploadedFiles = collectAttemptFiles(isPlatformWide, studentIds);
 
         if (isPlatformWide) {
             deletedAttempts = attemptRepository.deleteAllAttempts();
@@ -214,6 +260,8 @@ public class AcademicResetService {
         if (entityManager != null) {
             entityManager.flush();
         }
+
+        deleteFilesAfterCommit(uploadedFiles);
 
         // 3. Audit logging
         UUID adminId = null;

@@ -101,7 +101,8 @@ class AttendanceServiceTest {
         assertThat(second.pairNumber()).isNull();
         assertThat(second.lectures()).containsEntry(2, AttendanceStatus.EXCUSED);
         assertThat(second.excusedCount()).isEqualTo(1);
-        assertThat(second.attendancePercent()).isZero();
+        // Issue #64: only excused marks -> no penalty
+        assertThat(second.attendancePercent()).isEqualTo(100.0);
     }
 
     @Test
@@ -281,6 +282,23 @@ class AttendanceServiceTest {
 
         List<StudentAttendanceRowDto> sheet = attendanceService.getGroupAttendanceSheet(groupId);
         // 2 attended out of 3 conducted -> 66.7%
+        assertThat(sheet.get(0).attendancePercent()).isEqualTo(66.7);
+    }
+
+    @Test
+    @DisplayName("Issue #64: EXCUSED absences are excluded from the attendance denominator")
+    void testExcusedDoesNotLowerAttendancePercent() {
+        when(studentRepository.findByAcademicGroupId(groupId)).thenReturn(List.of(ivanov));
+        when(attendanceRepository.findByStudentIdIn(any())).thenReturn(List.of(
+                attendance(ivanov, SessionType.LECTURE, 1, AttendanceStatus.PRESENT),
+                attendance(ivanov, SessionType.LECTURE, 2, AttendanceStatus.PRESENT),
+                attendance(ivanov, SessionType.LECTURE, 3, AttendanceStatus.EXCUSED),
+                attendance(ivanov, SessionType.LECTURE, 4, AttendanceStatus.EXCUSED),
+                attendance(ivanov, SessionType.LECTURE, 5, AttendanceStatus.ABSENT)
+        ));
+
+        List<StudentAttendanceRowDto> sheet = attendanceService.getGroupAttendanceSheet(groupId);
+        // 2 attended / (2 attended + 1 absent) -> 66.7%, excused ignored
         assertThat(sheet.get(0).attendancePercent()).isEqualTo(66.7);
     }
 

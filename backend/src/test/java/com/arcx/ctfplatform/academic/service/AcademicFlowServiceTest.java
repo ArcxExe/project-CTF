@@ -74,4 +74,37 @@ class AcademicFlowServiceTest {
         assertThat(result.id()).isEqualTo(flowId);
         assertThat(result.name()).isEqualTo("Новый поток");
     }
+
+    @Test
+    @DisplayName("Issue #141: createFlow uses the provided academicYear")
+    void createFlowUsesProvidedAcademicYear() {
+        when(flowRepository.findByName("Поток Y")).thenReturn(Optional.empty());
+        when(flowRepository.findByNameIgnoreCase("Поток Y")).thenReturn(Optional.empty());
+        when(flowRepository.save(any(AcademicFlow.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        AcademicFlowResponseDTO result = flowService.createFlow(new AcademicFlowRequestDTO("Поток Y", "2030/2031"));
+        assertThat(result.academicYear()).isEqualTo("2030/2031");
+    }
+
+    @Test
+    @DisplayName("Issue #141: createFlow defaults academicYear to the current one")
+    void createFlowDefaultsToCurrentAcademicYear() {
+        when(flowRepository.findByName("Поток Z")).thenReturn(Optional.empty());
+        when(flowRepository.findByNameIgnoreCase("Поток Z")).thenReturn(Optional.empty());
+        when(flowRepository.save(any(AcademicFlow.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        AcademicFlowResponseDTO result = flowService.createFlow(new AcademicFlowRequestDTO("Поток Z"));
+        assertThat(result.academicYear())
+                .isEqualTo(com.arcx.ctfplatform.academic.util.AcademicYearUtil.current());
+    }
+
+    @Test
+    @DisplayName("Issue #141: createFlow rejects non-consecutive academic year")
+    void createFlowRejectsInvalidAcademicYear() {
+        when(flowRepository.findByName("Поток W")).thenReturn(Optional.empty());
+        when(flowRepository.findByNameIgnoreCase("Поток W")).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> flowService.createFlow(new AcademicFlowRequestDTO("Поток W", "2030/2035")))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
 }

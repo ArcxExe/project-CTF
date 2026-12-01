@@ -13,6 +13,7 @@ import com.arcx.ctfplatform.academic.entity.AcademicFlow;
 import com.arcx.ctfplatform.academic.repository.AcademicFlowRepository;
 import com.arcx.ctfplatform.academic.repository.AcademicGroupRepository;
 import com.arcx.ctfplatform.academic.repository.StudentRepository;
+import com.arcx.ctfplatform.academic.util.AcademicYearUtil;
 
 import lombok.RequiredArgsConstructor;
 
@@ -38,9 +39,15 @@ public class AcademicFlowService {
                 || flowRepository.findByNameIgnoreCase(trimmedName).isPresent()) {
             throw new IllegalArgumentException("Flow with this name already exists");
         }
+        String academicYear = request.academicYear() == null || request.academicYear().isBlank()
+                ? AcademicYearUtil.current()
+                : request.academicYear().trim();
+        if (!AcademicYearUtil.isValid(academicYear)) {
+            throw new IllegalArgumentException("academicYear must have format YYYY/YYYY with consecutive years");
+        }
         AcademicFlow flow = AcademicFlow.builder()
                 .name(trimmedName)
-                .academicYear("2025/2026")
+                .academicYear(academicYear)
                 .build();
         AcademicFlow saved = flowRepository.save(flow);
         return toResponseDTO(saved);

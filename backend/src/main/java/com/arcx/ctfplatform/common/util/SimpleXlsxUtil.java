@@ -455,10 +455,35 @@ public final class SimpleXlsxUtil {
 
     private static String escapeXml(String s) {
         if (s == null) return "";
-        return s.replace("&", "&amp;")
+        return stripInvalidXmlChars(s).replace("&", "&amp;")
                 .replace("<", "&lt;")
                 .replace(">", "&gt;")
                 .replace("\"", "&quot;")
                 .replace("'", "&apos;");
+    }
+
+    /**
+     * Removes code points not allowed by XML 1.0:
+     * #x9 | #xA | #xD | [#x20-#xD7FF] | [#xE000-#xFFFD] | [#x10000-#x10FFFF].
+     */
+    static String stripInvalidXmlChars(String s) {
+        StringBuilder out = null;
+        int len = s.length();
+        for (int i = 0; i < len; ) {
+            int cp = s.codePointAt(i);
+            int n = Character.charCount(cp);
+            boolean valid = cp == 0x9 || cp == 0xA || cp == 0xD
+                    || (cp >= 0x20 && cp <= 0xD7FF)
+                    || (cp >= 0xE000 && cp <= 0xFFFD)
+                    || (cp >= 0x10000 && cp <= 0x10FFFF);
+            if (valid) {
+                if (out != null) out.appendCodePoint(cp);
+            } else if (out == null) {
+                out = new StringBuilder(len);
+                out.append(s, 0, i);
+            }
+            i += n;
+        }
+        return out == null ? s : out.toString();
     }
 }

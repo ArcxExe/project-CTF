@@ -110,13 +110,13 @@ public interface StudentRepository extends JpaRepository<Student, UUID> {
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("UPDATE Student s SET s.kt1 = 0, s.kt2 = 0, s.kt3 = 0, s.kt4 = 0, " +
            "s.kt1ManualOverride = false, s.kt2ManualOverride = false, s.kt3ManualOverride = false, s.kt4ManualOverride = false, " +
-           "s.tokenInfo = null, s.examScore = null")
+           "s.examScore = null")
     int resetAllGradebookFields();
 
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("UPDATE Student s SET s.kt1 = 0, s.kt2 = 0, s.kt3 = 0, s.kt4 = 0, " +
            "s.kt1ManualOverride = false, s.kt2ManualOverride = false, s.kt3ManualOverride = false, s.kt4ManualOverride = false, " +
-           "s.tokenInfo = null, s.examScore = null WHERE s.id IN :studentIds")
+           "s.examScore = null WHERE s.id IN :studentIds")
     int resetGradebookFieldsByStudentIdIn(@Param("studentIds") java.util.Collection<UUID> studentIds);
 
     @Modifying(clearAutomatically = true, flushAutomatically = true)
