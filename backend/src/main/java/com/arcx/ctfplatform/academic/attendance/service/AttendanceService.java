@@ -356,9 +356,15 @@ public class AttendanceService {
                 .filter(status -> status == AttendanceStatus.ABSENT)
                 .count();
 
-        int conducted = lecturesPresent + practicesPresent + excused + absent;
+        // Excused absences (EXCUSED) do not penalise attendance: they are excluded from the denominator.
         int attended = lecturesPresent + practicesPresent;
-        double percent = conducted == 0 ? 0.0 : Math.round(attended * 1000.0 / conducted) / 10.0;
+        int effectiveConducted = attended + absent;
+        double percent;
+        if (effectiveConducted > 0) {
+            percent = Math.round(attended * 1000.0 / effectiveConducted) / 10.0;
+        } else {
+            percent = excused > 0 ? 100.0 : 0.0;
+        }
         String groupName = student.getAcademicGroup() != null ? student.getAcademicGroup().getName() : null;
 
         return new StudentAttendanceRowDto(

@@ -18,7 +18,6 @@ import java.nio.charset.CharacterCodingException;
 import java.nio.charset.Charset;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
-import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -466,9 +465,7 @@ public class StudentImportService {
     }
 
     private String currentAcademicYear() {
-        LocalDate today = LocalDate.now();
-        int startYear = today.getMonthValue() >= 9 ? today.getYear() : today.getYear() - 1;
-        return startYear + "/" + (startYear + 1);
+        return com.arcx.ctfplatform.academic.util.AcademicYearUtil.current();
     }
 
     private String generateStudentCode(String groupName, int rowNum, Set<String> usedCodesInBatch) {

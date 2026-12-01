@@ -57,4 +57,10 @@ public interface AttemptRepository extends JpaRepository<Attempt, UUID> {
     @org.springframework.data.jpa.repository.Modifying(clearAutomatically = true, flushAutomatically = true)
     @org.springframework.data.jpa.repository.Query("DELETE FROM Attempt a WHERE a.studentId IN :studentIds")
     int deleteByStudentIdIn(@org.springframework.data.repository.query.Param("studentIds") java.util.Collection<UUID> studentIds);
+
+    @org.springframework.data.jpa.repository.Query("SELECT a.filePath FROM Attempt a WHERE a.filePath IS NOT NULL")
+    java.util.List<String> findAllFilePaths();
+
+    @org.springframework.data.jpa.repository.Query("SELECT a.filePath FROM Attempt a WHERE a.filePath IS NOT NULL AND a.studentId IN :studentIds")
+    java.util.List<String> findFilePathsByStudentIdIn(@org.springframework.data.repository.query.Param("studentIds") java.util.Collection<UUID> studentIds);
 }

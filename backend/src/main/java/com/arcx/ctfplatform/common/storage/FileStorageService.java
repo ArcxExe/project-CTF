@@ -71,4 +71,16 @@ public class FileStorageService {
         }
         return resolved;
     }
+
+    /**
+     * Best-effort removal of a stored file; never throws.
+     */
+    public void deleteQuietly(String storedFileName) {
+        try {
+            Files.deleteIfExists(resolveFile(storedFileName));
+        } catch (Exception ex) {
+            org.slf4j.LoggerFactory.getLogger(FileStorageService.class)
+                    .warn("Could not delete stored file {}: {}", storedFileName, ex.getMessage());
+        }
+    }
 }
