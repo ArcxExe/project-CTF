@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { authTokenStorage, onUnauthorized } from "@/shared/api/client";
+import { authTokenStorage, clearQuizAnswerDrafts, onUnauthorized } from "@/shared/api/client";
 import { authApi, type RegisterPayload } from "@/shared/api/services/auth";
 import type { AuthPayload, User } from "@/shared/types/user";
 
@@ -44,6 +44,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
   logout: () => {
     authTokenStorage.clear();
+    clearQuizAnswerDrafts();
     set({ currentUser: null, isAuthenticated: false, isSessionHydrated: true });
   },
 
@@ -65,6 +66,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       set({ currentUser: user, isAuthenticated: true });
     } catch {
       authTokenStorage.clear();
+      clearQuizAnswerDrafts();
       set({ currentUser: null, isAuthenticated: false });
     } finally {
       set({ isLoading: false, isSessionHydrated: true });

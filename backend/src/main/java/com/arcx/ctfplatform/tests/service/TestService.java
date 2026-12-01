@@ -1,8 +1,12 @@
 package com.arcx.ctfplatform.tests.service;
 
+import java.time.Instant;
+import java.util.Collection;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 
 import org.springframework.beans.factory.annotation.Autowired;
@@ -12,28 +16,39 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.arcx.ctfplatform.academic.entity.Student;
+import com.arcx.ctfplatform.academic.entity.StudentStatus;
+import com.arcx.ctfplatform.academic.repository.StudentRepository;
 import com.arcx.ctfplatform.attempts.dto.ChallengeSubmitResponse;
+import com.arcx.ctfplatform.attempts.repository.AttemptRepository;
 import com.arcx.ctfplatform.attempts.service.AttemptService;
+import com.arcx.ctfplatform.audit.service.AuditService;
 import com.arcx.ctfplatform.challenges.dto.CtfTaskResponse;
 import com.arcx.ctfplatform.challenges.entity.CtfTask;
 import com.arcx.ctfplatform.challenges.repository.CtfTaskRepository;
 import com.arcx.ctfplatform.common.config.IMapping;
+import com.arcx.ctfplatform.competitions.entity.Competition;
+import com.arcx.ctfplatform.competitions.entity.CompetitionStatus;
+import com.arcx.ctfplatform.competitions.repository.CompetitionRepository;
+import com.arcx.ctfplatform.leaderboard.service.LeaderboardService;
 import com.arcx.ctfplatform.tests.dto.TestRequest;
 import com.arcx.ctfplatform.tests.dto.TestResponse;
+import com.arcx.ctfplatform.tests.entity.QuizAttempt;
+import com.arcx.ctfplatform.tests.entity.QuizAttemptStatus;
+import com.arcx.ctfplatform.tests.entity.QuizOption;
 import com.arcx.ctfplatform.tests.entity.QuizQuestion;
 import com.arcx.ctfplatform.tests.entity.Test;
 import com.arcx.ctfplatform.tests.entity.TestStatus;
 import com.arcx.ctfplatform.tests.entity.TestType;
+import com.arcx.ctfplatform.tests.repository.QuizAttemptRepository;
+import com.arcx.ctfplatform.tests.repository.QuizOptionRepository;
 import com.arcx.ctfplatform.tests.repository.QuizQuestionRepository;
 import com.arcx.ctfplatform.tests.repository.TestRepository;
 import com.arcx.ctfplatform.users.entity.Role;
 import com.arcx.ctfplatform.users.entity.User;
-import com.arcx.ctfplatform.leaderboard.service.LeaderboardService;
-
-import lombok.RequiredArgsConstructor;
+import com.arcx.ctfplatform.users.repository.UserRepository;
 
 @Service
-@RequiredArgsConstructor
 public class TestService {
 
     private final TestRepository testRepository;
@@ -43,20 +58,104 @@ public class TestService {
     private final IMapping<CtfTask, CtfTaskResponse> ctfTaskMapper;
     private final LeaderboardService leaderboardService;
 
-    @Autowired(required = false)
     private QuizQuestionRepository quizQuestionRepository;
+    private QuizOptionRepository quizOptionRepository;
+    private QuizAttemptRepository quizAttemptRepository;
+    private StudentRepository studentRepository;
+    private CompetitionRepository competitionRepository;
+    private AttemptRepository attemptRepository;
+    private AuditService auditService;
+    private UserRepository userRepository;
 
-    @Autowired(required = false)
-    private com.arcx.ctfplatform.competitions.repository.CompetitionRepository competitionRepository;
+    public TestService(
+            TestRepository testRepository,
+            CtfTaskRepository ctfTaskRepository,
+            AttemptService attemptService,
+            IMapping<Test, TestResponse> testMapper,
+            IMapping<CtfTask, CtfTaskResponse> ctfTaskMapper,
+            LeaderboardService leaderboardService
+    ) {
+        this(
+                testRepository,
+                ctfTaskRepository,
+                attemptService,
+                testMapper,
+                ctfTaskMapper,
+                leaderboardService,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null
+        );
+    }
+
+    @Autowired
+    public TestService(
+            TestRepository testRepository,
+            CtfTaskRepository ctfTaskRepository,
+            AttemptService attemptService,
+            IMapping<Test, TestResponse> testMapper,
+            IMapping<CtfTask, CtfTaskResponse> ctfTaskMapper,
+            LeaderboardService leaderboardService,
+            @Autowired(required = false) QuizQuestionRepository quizQuestionRepository,
+            @Autowired(required = false) QuizOptionRepository quizOptionRepository,
+            @Autowired(required = false) QuizAttemptRepository quizAttemptRepository,
+            @Autowired(required = false) StudentRepository studentRepository,
+            @Autowired(required = false) CompetitionRepository competitionRepository,
+            @Autowired(required = false) AttemptRepository attemptRepository,
+            @Autowired(required = false) AuditService auditService,
+            @Autowired(required = false) UserRepository userRepository
+    ) {
+        this.testRepository = testRepository;
+        this.ctfTaskRepository = ctfTaskRepository;
+        this.attemptService = attemptService;
+        this.testMapper = testMapper;
+        this.ctfTaskMapper = ctfTaskMapper;
+        this.leaderboardService = leaderboardService;
+        this.quizQuestionRepository = quizQuestionRepository;
+        this.quizOptionRepository = quizOptionRepository;
+        this.quizAttemptRepository = quizAttemptRepository;
+        this.studentRepository = studentRepository;
+        this.competitionRepository = competitionRepository;
+        this.attemptRepository = attemptRepository;
+        this.auditService = auditService;
+        this.userRepository = userRepository;
+    }
 
     public void setQuizQuestionRepository(QuizQuestionRepository quizQuestionRepository) {
         this.quizQuestionRepository = quizQuestionRepository;
     }
 
-    public void setCompetitionRepository(
-            com.arcx.ctfplatform.competitions.repository.CompetitionRepository competitionRepository
-    ) {
+    public void setQuizOptionRepository(QuizOptionRepository quizOptionRepository) {
+        this.quizOptionRepository = quizOptionRepository;
+    }
+
+    public void setQuizAttemptRepository(QuizAttemptRepository quizAttemptRepository) {
+        this.quizAttemptRepository = quizAttemptRepository;
+    }
+
+    public void setStudentRepository(StudentRepository studentRepository) {
+        this.studentRepository = studentRepository;
+    }
+
+    public void setCompetitionRepository(CompetitionRepository competitionRepository) {
         this.competitionRepository = competitionRepository;
+    }
+
+    public void setAttemptRepository(AttemptRepository attemptRepository) {
+        this.attemptRepository = attemptRepository;
+    }
+
+    public void setAuditService(AuditService auditService) {
+        this.auditService = auditService;
+    }
+
+    public void setUserRepository(UserRepository userRepository) {
+        this.userRepository = userRepository;
     }
 
     @Transactional(readOnly = true)
@@ -66,18 +165,7 @@ public class TestService {
 
     @Transactional(readOnly = true)
     public List<CtfTaskResponse> getChallengesForTest(UUID testId) {
-        Test test = testRepository.findById(testId)
-                .orElseThrow(() -> new IllegalArgumentException("Test not found"));
-        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        boolean studentRequest = auth != null && !isAdminOrInstructor(null);
-        if (studentRequest && test.getStatus() != TestStatus.PUBLISHED) {
-            throw new AccessDeniedException("Test is not published");
-        }
-        List<CtfTask> tasks = test.getTasks() != null ? test.getTasks() : List.of();
-        if (studentRequest) {
-            tasks = filterVisibleTasksForStudent(tasks);
-        }
-        return ctfTaskMapper.mappingList(tasks);
+        return getChallengesForTestForCaller(testId, null);
     }
 
     @Transactional(readOnly = true)
@@ -85,14 +173,16 @@ public class TestService {
         Test test = testRepository.findById(testId)
                 .orElseThrow(() -> new IllegalArgumentException("Test not found"));
         boolean staff = isAdminOrInstructor(user);
-        if (!staff && test.getStatus() != TestStatus.PUBLISHED) {
-            throw new AccessDeniedException("Test is not published");
+        if (!staff && (user != null || SecurityContextHolder.getContext().getAuthentication() != null)) {
+            if (test.getStatus() != TestStatus.PUBLISHED) {
+                throw new AccessDeniedException("Test is not published");
+            }
+            requireActiveStudentQuizAttemptForViewing(test, user);
+            List<CtfTask> visible = filterVisibleTasksForStudent(test.getTasks());
+            return enrichWithSolveStats(ctfTaskMapper.mappingList(visible), true);
         }
-        List<CtfTask> tasks = test.getTasks() != null ? test.getTasks() : List.of();
-        if (!staff) {
-            tasks = filterVisibleTasksForStudent(tasks);
-        }
-        return ctfTaskMapper.mappingList(tasks);
+        List<CtfTask> tasks = test.getTasks() != null ? List.copyOf(test.getTasks()) : List.of();
+        return enrichWithSolveStats(ctfTaskMapper.mappingList(tasks), false);
     }
 
     @Transactional
@@ -104,7 +194,8 @@ public class TestService {
             throw new IllegalStateException("Test is not published");
         }
 
-        CtfTask task = test.getTasks().stream()
+        Collection<CtfTask> testTasks = test.getTasks() != null ? test.getTasks() : List.of();
+        CtfTask task = testTasks.stream()
                 .filter(c -> c != null && challengeId.equals(c.getId()))
                 .findFirst()
                 .orElseThrow(() -> new IllegalArgumentException("Challenge not found in this test"));
@@ -112,17 +203,116 @@ public class TestService {
             throw new IllegalArgumentException("Task is not available");
         }
 
-        ChallengeSubmitResponse response = attemptService.submitFlag(user.getId(), challengeId, flag);
-        if (response.isCorrect()) {
-            leaderboardService.broadcastUpdate();
+        UUID userId = resolveUserId(user);
+        if (userId == null) {
+            throw new AccessDeniedException("Authentication is required");
         }
-        return response;
+        requireActiveStudentQuizAttemptForSubmission(test, userId);
+
+        return attemptService.submitFlag(userId, challengeId, flag);
     }
 
-    private List<CtfTask> filterVisibleTasksForStudent(List<CtfTask> tasks) {
+    private void requireActiveStudentQuizAttemptForViewing(Test test, User user) {
+        UUID userId = resolveUserId(user);
+        if (userId == null) {
+            throw new AccessDeniedException("Для просмотра практических заданий необходимо начать попытку прохождения теста");
+        }
+        if (studentRepository == null || quizAttemptRepository == null) {
+            throw new AccessDeniedException("Для просмотра практических заданий необходимо начать попытку прохождения теста");
+        }
+        Student student = studentRepository.findByUserId(userId)
+                .orElseThrow(() -> new AccessDeniedException("Профиль студента не найден"));
+        if (student.getStatus() != StudentStatus.ACTIVE && student.getStatus() != StudentStatus.OUT_OF_RATING) {
+            throw new AccessDeniedException("Просмотр практических заданий недоступен для текущего статуса учётной записи");
+        }
+
+        Instant now = Instant.now();
+        List<QuizAttempt> activeAttempts = quizAttemptRepository.findAllByQuizIdAndStudentId(test.getId(), student.getId())
+                .stream()
+                .filter(a -> a != null && a.getStatus() == QuizAttemptStatus.IN_PROGRESS)
+                .toList();
+        if (activeAttempts.isEmpty()) {
+            throw new AccessDeniedException("Для просмотра практических заданий необходимо начать попытку прохождения теста");
+        }
+        boolean hasNonExpired = activeAttempts.stream()
+                .anyMatch(a -> !QuizService.isAttemptExpired(test, a, now, 0L));
+        if (!hasNonExpired) {
+            throw new AccessDeniedException("Время на прохождение теста истекло");
+        }
+    }
+
+    private void requireActiveStudentQuizAttemptForSubmission(Test test, UUID userId) {
+        if (studentRepository == null || quizAttemptRepository == null) {
+            throw new IllegalStateException("No active attempt found for this quiz");
+        }
+        Student student = studentRepository.findByUserId(userId)
+                .orElseThrow(() -> new IllegalArgumentException("Student not found"));
+        if (student.getStatus() != StudentStatus.ACTIVE && student.getStatus() != StudentStatus.OUT_OF_RATING) {
+            throw new IllegalStateException("Student status does not allow submissions: " + student.getStatus());
+        }
+
+        Instant now = Instant.now();
+        List<QuizAttempt> activeAttempts = quizAttemptRepository.findAllByQuizIdAndStudentId(test.getId(), student.getId())
+                .stream()
+                .filter(a -> a != null && a.getStatus() == QuizAttemptStatus.IN_PROGRESS)
+                .toList();
+        if (activeAttempts.isEmpty()) {
+            throw new IllegalStateException("No active attempt found for this quiz");
+        }
+        boolean hasValidWithinGrace = activeAttempts.stream()
+                .anyMatch(a -> !QuizService.isAttemptExpired(test, a, now, QuizService.SUBMIT_GRACE_SECONDS));
+        if (!hasValidWithinGrace) {
+            throw new IllegalStateException("Quiz time limit exceeded");
+        }
+    }
+
+    private List<CtfTask> filterVisibleTasksForStudent(Collection<CtfTask> tasks) {
+        if (tasks == null || tasks.isEmpty()) {
+            return List.of();
+        }
         return tasks.stream()
                 .filter(t -> t != null && !"RESERVE".equalsIgnoreCase(t.getPool()))
                 .toList();
+    }
+
+    private List<CtfTaskResponse> enrichWithSolveStats(List<CtfTaskResponse> responses, boolean forStudent) {
+        if (responses == null || responses.isEmpty() || attemptRepository == null) {
+            return responses;
+        }
+        if (forStudent && isLeaderboardFrozen()) {
+            return responses.stream()
+                    .map(r -> r == null ? null : r.withSolveStats(0L))
+                    .toList();
+        }
+        List<UUID> taskIds = responses.stream()
+                .filter(Objects::nonNull)
+                .map(CtfTaskResponse::id)
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+        if (taskIds.isEmpty()) {
+            return responses;
+        }
+        Map<UUID, Long> solvedCounts = new HashMap<>();
+        List<Object[]> rows = attemptRepository.countCorrectAttemptsByTaskIdIn(taskIds);
+        if (rows != null) {
+            for (Object[] row : rows) {
+                if (row != null && row.length >= 2 && row[0] instanceof UUID tid && row[1] instanceof Number cnt) {
+                    solvedCounts.put(tid, cnt.longValue());
+                }
+            }
+        }
+        return responses.stream()
+                .map(r -> r == null || r.id() == null ? r : r.withSolveStats(solvedCounts.getOrDefault(r.id(), 0L)))
+                .toList();
+    }
+
+    private boolean isLeaderboardFrozen() {
+        if (competitionRepository == null) {
+            return false;
+        }
+        return competitionRepository.findAllByStatus(CompetitionStatus.ACTIVE).stream()
+                .anyMatch(Competition::isLeaderboardHidden);
     }
 
     @Transactional(readOnly = true)
@@ -144,16 +334,20 @@ public class TestService {
                 .description(request.description())
                 .status(request.status())
                 .timeLimitMinutes(request.timeLimitMinutes())
-                .passingScore(request.passingScore() != null ? request.passingScore() : 0)
-                .questionsCount(request.questionsCount() != null ? request.questionsCount() : 0)
+                .passingScore(request.passingScore() != null ? request.passingScore() : 50)
+                .questionsCount(0)
                 .competitionId(request.competitionId())
                 .type(type)
                 .ktNumber(type != null && type.isControlPoint() ? request.ktNumber() : null)
                 .build();
         Test saved = testRepository.save(test);
-        if (leaderboardService != null) {
-            leaderboardService.broadcastUpdate();
-        }
+        broadcastLeaderboard();
+        logStaffAudit(
+                "TEST_CREATE",
+                saved.getId() != null ? saved.getId().toString() : request.title().trim(),
+                null,
+                "status=" + saved.getStatus() + ", type=" + saved.getType() + ", ktNumber=" + saved.getKtNumber()
+        );
         return mapTest(saved);
     }
 
@@ -163,6 +357,13 @@ public class TestService {
         Test test = testRepository.findById(id)
                 .orElseThrow(() -> new IllegalArgumentException("Test not found"));
 
+        if (request.status() == TestStatus.PUBLISHED) {
+            validatePublishableQuestions(id);
+        }
+
+        String oldSummary = "status=" + test.getStatus() + ", type=" + test.getType()
+                + ", ktNumber=" + test.getKtNumber() + ", passingScore=" + test.getPassingScore();
+
         test.setTitle(request.title().trim());
         test.setDescription(request.description());
         test.setStatus(request.status());
@@ -170,8 +371,8 @@ public class TestService {
         if (request.passingScore() != null) {
             test.setPassingScore(request.passingScore());
         }
-        if (request.questionsCount() != null) {
-            test.setQuestionsCount(request.questionsCount());
+        if (quizQuestionRepository != null) {
+            test.setQuestionsCount(quizQuestionRepository.findAllByTestIdOrderByOrderingAsc(id).size());
         }
         test.setCompetitionId(request.competitionId());
         if (request.type() != null) {
@@ -186,10 +387,59 @@ public class TestService {
         }
 
         Test saved = testRepository.save(test);
-        if (leaderboardService != null) {
-            leaderboardService.broadcastUpdate();
-        }
+        broadcastLeaderboard();
+        logStaffAudit(
+                "TEST_UPDATE",
+                id.toString(),
+                oldSummary,
+                "status=" + saved.getStatus() + ", type=" + saved.getType()
+                        + ", ktNumber=" + saved.getKtNumber() + ", passingScore=" + saved.getPassingScore()
+        );
         return mapTest(saved);
+    }
+
+    private void validatePublishableQuestions(UUID testId) {
+        if (quizQuestionRepository == null || quizOptionRepository == null || testId == null) {
+            return;
+        }
+        List<QuizQuestion> questions = quizQuestionRepository.findAllByTestIdOrderByOrderingAsc(testId);
+        if (questions.isEmpty()) {
+            return;
+        }
+        List<UUID> qIds = questions.stream().map(QuizQuestion::getId).filter(Objects::nonNull).toList();
+        List<QuizOption> allOptions = qIds.isEmpty()
+                ? Collections.emptyList()
+                : quizOptionRepository.findAllByQuestionIdIn(qIds);
+
+        for (QuizQuestion q : questions) {
+            if (q.getPoints() == null || q.getPoints() <= 0) {
+                continue;
+            }
+            List<QuizOption> qOptions = allOptions.stream()
+                    .filter(o -> Objects.equals(o.getQuestionId(), q.getId()))
+                    .toList();
+            if ("SEQUENCE".equalsIgnoreCase(q.getType())) {
+                if (qOptions.size() < 2 || qOptions.stream().anyMatch(o -> o.getSequenceOrder() == null)) {
+                    throw new IllegalStateException(
+                            "Невозможно опубликовать тест: вопрос «" + q.getText() + "» (SEQUENCE) должен иметь минимум 2 варианта с заданным порядком"
+                    );
+                }
+            } else if ("RADIO".equalsIgnoreCase(q.getType())) {
+                long correctCount = qOptions.stream().filter(QuizOption::isCorrect).count();
+                if (correctCount != 1) {
+                    throw new IllegalStateException(
+                            "Невозможно опубликовать тест: вопрос «" + q.getText() + "» (RADIO) должен иметь ровно 1 правильный вариант ответа"
+                    );
+                }
+            } else {
+                boolean hasCorrect = qOptions.stream().anyMatch(QuizOption::isCorrect);
+                if (!hasCorrect) {
+                    throw new IllegalStateException(
+                            "Невозможно опубликовать тест: вопрос «" + q.getText() + "» не имеет правильного варианта ответа"
+                    );
+                }
+            }
+        }
     }
 
     private void validateTestRequest(TestRequest request) {
@@ -223,7 +473,13 @@ public class TestService {
         Map<UUID, Integer> counts = KtScoreCalculator.computeQuestionCounts(questions);
         Map<UUID, Integer> maxScores = KtScoreCalculator.computeQuestionMaxScores(questions);
         return tests.stream()
-                .map(t -> toTestResponse(t, counts.getOrDefault(t.getId(), 0), maxScores.getOrDefault(t.getId(), 0)))
+                .map(t -> {
+                    int fallbackCount = t.getQuestionsCount() != null ? t.getQuestionsCount() : 0;
+                    int resolvedCount = quizQuestionRepository != null
+                            ? counts.getOrDefault(t.getId(), 0)
+                            : fallbackCount;
+                    return toTestResponse(t, resolvedCount, maxScores.getOrDefault(t.getId(), 0));
+                })
                 .toList();
     }
 
@@ -231,14 +487,16 @@ public class TestService {
         if (test == null) {
             return null;
         }
-        List<QuizQuestion> questions = (quizQuestionRepository != null && test.getId() != null)
-                ? quizQuestionRepository.findAllByTestIdOrderByOrderingAsc(test.getId())
-                : Collections.emptyList();
-        int count = questions.size();
-        int maxScore = questions.stream()
-                .mapToInt(q -> q.getPoints() != null ? Math.max(0, q.getPoints()) : 0)
-                .sum();
-        return toTestResponse(test, count, maxScore);
+        if (quizQuestionRepository != null && test.getId() != null) {
+            List<QuizQuestion> questions = quizQuestionRepository.findAllByTestIdOrderByOrderingAsc(test.getId());
+            int count = questions.size();
+            int maxScore = questions.stream()
+                    .mapToInt(q -> q.getPoints() != null ? Math.max(0, q.getPoints()) : 0)
+                    .sum();
+            return toTestResponse(test, count, maxScore);
+        }
+        int fallbackCount = test.getQuestionsCount() != null ? test.getQuestionsCount() : 0;
+        return toTestResponse(test, fallbackCount, 0);
     }
 
     private TestResponse toTestResponse(Test from, int actualQuestionCount, int maxScore) {
@@ -279,6 +537,25 @@ public class TestService {
         });
     }
 
+    private UUID resolveUserId(User user) {
+        if (user != null && user.getId() != null) {
+            return user.getId();
+        }
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        if (auth != null) {
+            if (auth.getPrincipal() instanceof User u) {
+                return u.getId();
+            }
+            if (userRepository != null && auth.getName() != null) {
+                return userRepository.findByUsername(auth.getName())
+                        .or(() -> userRepository.findByEmail(auth.getName()))
+                        .map(User::getId)
+                        .orElse(null);
+            }
+        }
+        return null;
+    }
+
     private TestType determineTestType(TestType explicitType, String title) {
         if (explicitType != null) {
             return explicitType;
@@ -289,13 +566,41 @@ public class TestService {
         return TestType.LECTURE;
     }
 
-    @Transactional
-    public void deleteTest(UUID id) {
-        testRepository.deleteQuizAttemptsByTestId(id);
-        testRepository.deleteById(id);
+    private void broadcastLeaderboard() {
         if (leaderboardService != null) {
             leaderboardService.broadcastUpdate();
         }
+    }
+
+    private void logStaffAudit(String action, String targetId, String oldVal, String newVal) {
+        if (auditService == null) {
+            return;
+        }
+        UUID actorId = null;
+        String actorName = "STAFF";
+        String actorRole = "STAFF";
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        if (auth != null) {
+            if (auth.getPrincipal() instanceof User u) {
+                actorId = u.getId();
+                actorName = u.getUsername() != null ? u.getUsername() : u.getEmail();
+                actorRole = u.getRole() != null ? u.getRole().name() : "STAFF";
+            } else if (auth.getName() != null) {
+                actorName = auth.getName();
+            }
+        }
+        auditService.logEvent(actorId, actorName, actorRole, action, targetId, oldVal, newVal, null);
+    }
+
+    @Transactional
+    public void deleteTest(UUID id) {
+        Test existing = testRepository.findById(id)
+                .orElseThrow(() -> new IllegalArgumentException("Test not found"));
+        String oldSummary = "title=" + existing.getTitle() + ", status=" + existing.getStatus() + ", type=" + existing.getType();
+        testRepository.deleteQuizAttemptsByTestId(id);
+        testRepository.deleteById(id);
+        broadcastLeaderboard();
+        logStaffAudit("TEST_DELETE", id.toString(), oldSummary, "DELETED");
     }
 
     @Transactional
@@ -305,9 +610,10 @@ public class TestService {
         CtfTask task = ctfTaskRepository.findById(challengeId)
                 .orElseThrow(() -> new IllegalArgumentException("Task not found"));
 
-        if (!test.getTasks().contains(task)) {
-            test.getTasks().add(task);
+        if (test.getTasks().add(task)) {
             testRepository.save(test);
+            broadcastLeaderboard();
+            logStaffAudit("TEST_CHALLENGE_ADD", testId.toString(), null, "challengeId=" + challengeId);
         }
     }
 
@@ -318,7 +624,10 @@ public class TestService {
         CtfTask task = ctfTaskRepository.findById(challengeId)
                 .orElseThrow(() -> new IllegalArgumentException("Task not found"));
 
-        test.getTasks().remove(task);
-        testRepository.save(test);
+        if (test.getTasks().remove(task)) {
+            testRepository.save(test);
+            broadcastLeaderboard();
+            logStaffAudit("TEST_CHALLENGE_REMOVE", testId.toString(), "challengeId=" + challengeId, "REMOVED");
+        }
     }
 }

@@ -131,6 +131,22 @@ const toBackendPayload = (payload: ChallengePayload) => ({
   solutionInternal: payload.solutionInternal,
 });
 
+export const normalizeSubmitFlagResponse = (
+  raw: Record<string, unknown> | null | undefined,
+  fallbackChallengeId: string,
+): SubmitFlagResponse => {
+  const res = raw ?? {};
+  const correct = Boolean(res.correct ?? res.isCorrect);
+  const pointsAdded = Number(res.pointsAdded ?? 0);
+  return {
+    challengeId: String(res.challengeId ?? fallbackChallengeId),
+    correct,
+    isCorrect: correct,
+    message: String(res.message ?? ""),
+    pointsAdded: Number.isFinite(pointsAdded) ? pointsAdded : 0,
+  };
+};
+
 /**
  * Public Challenges API — GET endpoints available to all authenticated users.
  */
@@ -146,35 +162,21 @@ export const challengesApi = {
   },
 
   async submitFlag(id: string, flag: string): Promise<SubmitFlagResponse> {
-    const res = await apiRequest<any>(`/api/challenges/${id}/submit`, {
+    const res = await apiRequest<Record<string, unknown>>(`/api/challenges/${id}/submit`, {
       method: "POST",
       body: JSON.stringify({ flag }),
     });
-    const correct = Boolean(res.correct ?? res.isCorrect);
-    return {
-      challengeId: String(res.challengeId ?? id),
-      correct,
-      isCorrect: correct,
-      message: String(res.message ?? ""),
-      pointsAdded: Number(res.pointsAdded ?? 0),
-    };
+    return normalizeSubmitFlagResponse(res, id);
   },
 
   async submitFile(challengeId: string, file: File): Promise<SubmitFlagResponse> {
     const formData = new FormData();
     formData.append("file", file);
-    const res = await apiRequest<any>(`/api/challenges/${challengeId}/submit-file`, {
+    const res = await apiRequest<Record<string, unknown>>(`/api/challenges/${challengeId}/submit-file`, {
       method: "POST",
       body: formData,
     });
-    const correct = Boolean(res.correct ?? res.isCorrect);
-    return {
-      challengeId: String(res.challengeId ?? challengeId),
-      correct,
-      isCorrect: correct,
-      message: String(res.message ?? ""),
-      pointsAdded: Number(res.pointsAdded ?? 0),
-    };
+    return normalizeSubmitFlagResponse(res, challengeId);
   },
 };
 

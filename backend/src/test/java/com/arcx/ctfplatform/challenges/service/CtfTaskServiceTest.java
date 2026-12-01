@@ -1,21 +1,46 @@
 package com.arcx.ctfplatform.challenges.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.arcx.ctfplatform.academic.entity.Student;
+import com.arcx.ctfplatform.academic.entity.StudentStatus;
+import com.arcx.ctfplatform.academic.repository.StudentRepository;
 import com.arcx.ctfplatform.attempts.repository.AttemptRepository;
 import com.arcx.ctfplatform.challenges.dto.CtfTaskResponse;
 import com.arcx.ctfplatform.challenges.entity.CtfTask;
 import com.arcx.ctfplatform.challenges.repository.CtfTaskRepository;
+import com.arcx.ctfplatform.competitions.entity.Competition;
+import com.arcx.ctfplatform.competitions.entity.CompetitionStatus;
+import com.arcx.ctfplatform.competitions.repository.CompetitionRepository;
+import com.arcx.ctfplatform.tests.entity.QuizAttempt;
+import com.arcx.ctfplatform.tests.entity.QuizAttemptStatus;
+import com.arcx.ctfplatform.tests.entity.TestStatus;
+import com.arcx.ctfplatform.tests.repository.QuizAttemptRepository;
+import com.arcx.ctfplatform.tests.repository.TestRepository;
+import com.arcx.ctfplatform.users.entity.Role;
+import com.arcx.ctfplatform.users.entity.User;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
 
 @ExtendWith(MockitoExtension.class)
 class CtfTaskServiceTest {
@@ -24,13 +49,34 @@ class CtfTaskServiceTest {
     private CtfTaskRepository ctfTaskRepository;
     @Mock
     private AttemptRepository attemptRepository;
+    @Mock
+    private CompetitionRepository competitionRepository;
+    @Mock
+    private TestRepository testRepository;
+    @Mock
+    private StudentRepository studentRepository;
+    @Mock
+    private QuizAttemptRepository quizAttemptRepository;
 
     private CtfTaskService ctfTaskService;
 
     @BeforeEach
     void setUp() {
-        ctfTaskService = new CtfTaskService(ctfTaskRepository, new CtfTaskResponse.Mapper());
-        ctfTaskService.setAttemptRepository(attemptRepository);
+        ctfTaskService = new CtfTaskService(
+                ctfTaskRepository,
+                new CtfTaskResponse.Mapper(),
+                competitionRepository,
+                testRepository,
+                attemptRepository,
+                studentRepository,
+                quizAttemptRepository,
+                null
+        );
+    }
+
+    @AfterEach
+    void tearDown() {
+        SecurityContextHolder.clearContext();
     }
 
     @Test
@@ -78,5 +124,86 @@ class CtfTaskServiceTest {
         assertThat(responses.get(0).firstBloodTaken()).isTrue();
         assertThat(responses.get(1).solvedCount()).isZero();
         assertThat(responses.get(1).firstBloodTaken()).isFalse();
+    }
+
+    @Test
+    @DisplayName("Issue #45 & #78: PENDING/DISQUALIFIED students get no tasks; PUBLISHED test tasks require active QuizAttempt")
+    void studentVisibilityEnforcesStudentStatusAndActiveQuizAttempt() {
+        UUID userId = UUID.randomUUID();
+        UUID studentId = UUID.randomUUID();
+        UUID testId = UUID.randomUUID();
+        UUID testTaskId = UUID.randomUUID();
+
+        User studentUser = User.builder().id(userId).role(Role.STUDENT).build();
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken(studentUser, null, studentUser.getAuthorities())
+        );
+
+        CtfTask testTask = new CtfTask();
+        testTask.setId(testTaskId);
+        testTask.setTitle("Secret Timed KT Task");
+        testTask.setPool("MAIN");
+
+        com.arcx.ctfplatform.tests.entity.Test publishedTest = com.arcx.ctfplatform.tests.entity.Test.builder()
+                .id(testId)
+                .title("KT 1")
+                .status(TestStatus.PUBLISHED)
+                .timeLimitMinutes(30)
+                .tasks(Set.of(testTask))
+                .build();
+
+        // 1. PENDING_BINDING_VERIFICATION student cannot view any tasks (#78)
+        Student pendingStudent = Student.builder()
+                .id(studentId)
+                .userId(userId)
+                .status(StudentStatus.PENDING_BINDING_VERIFICATION)
+                .build();
+        when(studentRepository.findByUserId(userId)).thenReturn(Optional.of(pendingStudent));
+        when(ctfTaskRepository.findById(testTaskId)).thenReturn(Optional.of(testTask));
+
+        assertThat(ctfTaskService.getStudentVisibleTasks()).isEmpty();
+        verify(ctfTaskRepository, never()).findAll();
+        assertThatThrownBy(() -> ctfTaskService.getStudentVisibleTaskById(testTaskId))
+                .isInstanceOf(AccessDeniedException.class);
+
+        // 2. ACTIVE student BEFORE starting QuizAttempt cannot view timed test tasks (#45)
+        Student activeStudent = Student.builder()
+                .id(studentId)
+                .userId(userId)
+                .status(StudentStatus.ACTIVE)
+                .build();
+        when(studentRepository.findByUserId(userId)).thenReturn(Optional.of(activeStudent));
+        when(competitionRepository.findAllByStatus(CompetitionStatus.ACTIVE)).thenReturn(List.of());
+        when(competitionRepository.findAll()).thenReturn(List.of());
+        when(quizAttemptRepository.findAllByStudentId(studentId)).thenReturn(List.of());
+
+        assertThat(ctfTaskService.getStudentVisibleTasks()).isEmpty();
+
+        // 3. Once QuizAttempt is IN_PROGRESS and non-expired, task is fetched via findAllById; frozen leaderboard hides solvedCount (#45, #78)
+        QuizAttempt activeAttempt = QuizAttempt.builder()
+                .id(UUID.randomUUID())
+                .quizId(testId)
+                .studentId(studentId)
+                .startedAt(Instant.now().minus(5, ChronoUnit.MINUTES))
+                .status(QuizAttemptStatus.IN_PROGRESS)
+                .build();
+        Competition frozenComp = Competition.builder()
+                .id(UUID.randomUUID())
+                .title("Frozen")
+                .status(CompetitionStatus.ACTIVE)
+                .leaderboardHidden(true)
+                .tasks(new LinkedHashSet<>())
+                .build();
+
+        when(competitionRepository.findAllByStatus(CompetitionStatus.ACTIVE)).thenReturn(List.of(frozenComp));
+        when(quizAttemptRepository.findAllByStudentId(studentId)).thenReturn(List.of(activeAttempt));
+        when(testRepository.findAllByStatus(TestStatus.PUBLISHED)).thenReturn(List.of(publishedTest));
+        when(ctfTaskRepository.findAllById(any())).thenReturn(List.of(testTask));
+
+        List<CtfTaskResponse> visible = ctfTaskService.getStudentVisibleTasks();
+        assertThat(visible).hasSize(1);
+        assertThat(visible.get(0).id()).isEqualTo(testTaskId);
+        assertThat(visible.get(0).solvedCount()).isZero();
+        verify(ctfTaskRepository, never()).findAll();
     }
 }

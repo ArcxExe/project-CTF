@@ -209,7 +209,7 @@ class AttemptServiceTest {
                 .id(UUID.randomUUID())
                 .quizId(testId)
                 .studentId(studentId)
-                .startedAt(Instant.now().minus(5, ChronoUnit.MINUTES))
+                .startedAt(Instant.now().minus(30, ChronoUnit.MINUTES).minusSeconds(45))
                 .status(QuizAttemptStatus.IN_PROGRESS)
                 .build();
 
@@ -228,6 +228,9 @@ class AttemptServiceTest {
         ChallengeSubmitResponse response = attemptService.submitFlag(userId, taskId, "CTF{flag}");
 
         assertTrue(response.isCorrect());
+        assertEquals(taskId, response.challengeId());
+        assertEquals(100, response.pointsAdded());
+        assertTrue(response.message().contains("100"));
         verify(attemptRepository).save(any(Attempt.class));
     }
 

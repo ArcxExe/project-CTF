@@ -11,8 +11,29 @@ export function onUnauthorized(listener: UnauthorizedListener): () => void {
   };
 }
 
+export const QUIZ_DRAFT_STORAGE_PREFIX = "quiz_answers_";
+
+export function clearQuizAnswerDrafts(): void {
+  if (typeof window === "undefined") {
+    return;
+  }
+  try {
+    const keysToRemove: string[] = [];
+    for (let i = 0; i < localStorage.length; i += 1) {
+      const key = localStorage.key(i);
+      if (key && key.startsWith(QUIZ_DRAFT_STORAGE_PREFIX)) {
+        keysToRemove.push(key);
+      }
+    }
+    keysToRemove.forEach((key) => localStorage.removeItem(key));
+  } catch {
+    // Ignore storage access errors
+  }
+}
+
 function notifyUnauthorized(): void {
   authTokenStorage.clear();
+  clearQuizAnswerDrafts();
   unauthorizedListeners.forEach((listener) => {
     try {
       listener();
