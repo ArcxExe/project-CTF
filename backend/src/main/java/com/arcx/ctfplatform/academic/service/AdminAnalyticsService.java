@@ -62,8 +62,15 @@ public class AdminAnalyticsService {
     @Autowired(required = false)
     private QuizQuestionRepository quizQuestionRepository;
 
+    @Autowired(required = false)
+    private com.arcx.ctfplatform.students.service.lab.LabScoreService labScoreService;
+
     public void setQuizQuestionRepository(QuizQuestionRepository quizQuestionRepository) {
         this.quizQuestionRepository = quizQuestionRepository;
+    }
+
+    public void setLabScoreService(com.arcx.ctfplatform.students.service.lab.LabScoreService labScoreService) {
+        this.labScoreService = labScoreService;
     }
 
     @Autowired
@@ -292,14 +299,25 @@ public class AdminAnalyticsService {
         List<QuizQuestion> allQuestions = quizQuestionRepository != null
                 ? quizQuestionRepository.findAll()
                 : Collections.emptyList();
+        Map<UUID, AcademicGroup> groupMap = academicGroupRepository.findAll().stream()
+                .collect(Collectors.toMap(AcademicGroup::getId, g -> g, (a, b) -> a));
+
         Map<UUID, Integer> questionPointsByTestId = KtScoreCalculator.computeQuestionMaxScores(allQuestions);
-        KtScoreCalculator.KtMaxProfile ktMaxProfile = KtScoreCalculator.computeMaxProfile(
-                allStudents,
-                allTests,
-                allQuizAttempts,
-                questionPointsByTestId
-        );
-        double maxKtScore = ktMaxProfile.totalKtMax();
+        Map<Optional<UUID>, KtScoreCalculator.KtMaxProfile> ktMaxProfilesByFlow =
+                KtScoreCalculator.computeMaxProfilesByFlow(
+                        allStudents,
+                        groupMap,
+                        allTests,
+                        allQuizAttempts,
+                        questionPointsByTestId
+                );
+        KtScoreCalculator.KtMaxProfile defaultKtMaxProfile = ktMaxProfilesByFlow.get(Optional.empty());
+        KtScoreCalculator.KtMaxProfile summaryKtMaxProfile = flowId != null
+                ? ktMaxProfilesByFlow.getOrDefault(Optional.of(flowId), defaultKtMaxProfile)
+                : (groupId != null && groupMap.get(groupId) != null
+                        ? ktMaxProfilesByFlow.getOrDefault(Optional.ofNullable(groupMap.get(groupId).getStreamId()), defaultKtMaxProfile)
+                        : KtScoreCalculator.computeMaxProfile(students, allTests, allQuizAttempts, questionPointsByTestId));
+        double maxKtScore = summaryKtMaxProfile.totalKtMax();
         double maxTotalPoints = roundStatic(143.0 + maxKtScore);
         boolean hasRealKtData = !allQuizAttempts.isEmpty() || !allTests.isEmpty();
 
@@ -325,6 +343,7 @@ public class AdminAnalyticsService {
         double sumSScore = 0.0;
         double sumAttendance = 0.0;
         int activeCount = 0;
+        int enrolledCount = 0;
         int blockedCount = 0;
         int eligibleLabsCount = 0;
         int grade5 = 0;
@@ -336,9 +355,13 @@ public class AdminAnalyticsService {
                 .map(Student::getId)
                 .filter(java.util.Objects::nonNull)
                 .toList();
-        List<LabScore> batchLabScores = studentIds.isEmpty()
-                ? Collections.emptyList()
-                : labScoreRepository.findAllByStudentIdIn(studentIds);
+        Map<UUID, com.arcx.ctfplatform.students.service.lab.LabScoreService.StudentLabSummary> labSummaries =
+                (labScoreService != null && !studentIds.isEmpty())
+                        ? labScoreService.getLabSummariesForStudents(studentIds)
+                        : null;
+        List<LabScore> batchLabScores = (labSummaries == null && !studentIds.isEmpty())
+                ? labScoreRepository.findAllByStudentIdIn(studentIds)
+                : Collections.emptyList();
         Map<UUID, LabScore> labScoreByStudent = new HashMap<>();
         if (batchLabScores != null) {
             for (LabScore ls : batchLabScores) {
@@ -363,15 +386,30 @@ public class AdminAnalyticsService {
 
         for (Student s : students) {
             LeaderboardEntry entry = leadMap.get(s.getId());
-            boolean isDisqualified = s.getStatus() == StudentStatus.DISQUALIFIED;
+            StudentStatus status = s.getStatus() != null ? s.getStatus() : StudentStatus.ACTIVE;
+            boolean isDisqualified = status == StudentStatus.DISQUALIFIED;
+            boolean isActiveRated = status == StudentStatus.ACTIVE;
+            boolean isGradeCounted = isActiveRated || isDisqualified;
 
-            if (s.getStatus() == StudentStatus.ACTIVE) {
+            if (status != StudentStatus.OUT_OF_RATING) {
+                enrolledCount++;
+            }
+            if (isActiveRated) {
                 activeCount++;
-            } else if (s.getStatus() == StudentStatus.BLOCKED
-                    || s.getStatus() == StudentStatus.DISQUALIFIED
-                    || s.getStatus() == StudentStatus.OUT_OF_RATING) {
+            } else if (status == StudentStatus.BLOCKED || status == StudentStatus.DISQUALIFIED) {
                 blockedCount++;
             }
+
+            AcademicGroup sGroup = s.getGroupId() != null
+                    ? groupMap.getOrDefault(s.getGroupId(), s.getAcademicGroup())
+                    : s.getAcademicGroup();
+            UUID studentFlowId = sGroup != null ? sGroup.getStreamId() : null;
+            KtScoreCalculator.KtMaxProfile studentKtMaxProfile = ktMaxProfilesByFlow.getOrDefault(
+                    Optional.ofNullable(studentFlowId),
+                    summaryKtMaxProfile
+            );
+            double studentMaxKt = studentKtMaxProfile.totalKtMax();
+            double studentMaxTotalPoints = roundStatic(143.0 + studentMaxKt);
 
             double exactLabScore;
             int labScore;
@@ -404,36 +442,53 @@ public class AdminAnalyticsService {
                 recGrade = "2";
                 numericGrade = 2;
             } else {
-                Optional<LabScore> labScoreOpt = labScoreByStudent.containsKey(s.getId())
-                        ? Optional.of(labScoreByStudent.get(s.getId()))
-                        : (labScoreByStudent.isEmpty() ? labScoreRepository.findByStudentId(s.getId()) : Optional.empty());
-
                 List<StudentLab> sLabs = studentLabsByStudent.containsKey(s.getId())
                         ? studentLabsByStudent.get(s.getId())
                         : ((studentLabRepository != null && studentLabsByStudent.isEmpty())
                                 ? studentLabRepository.findAllByStudentId(s.getId())
                                 : Collections.emptyList());
+                acceptedLabsCount = sLabs != null
+                        ? (int) sLabs.stream().filter(StudentLab::isAccepted).count()
+                        : 0;
 
-                acceptedLabsCount = 0;
-                if (sLabs != null && !sLabs.isEmpty()) {
-                    double sum = roundStatic(Math.min(sLabs.stream().mapToDouble(StudentLab::getScore).sum(), 143.0));
-                    if (labScoreOpt.isPresent() && labScoreOpt.get().getScore() != (int) Math.round(sum)) {
-                        exactLabScore = roundStatic(Math.min(labScoreOpt.get().getScore(), 143.0));
-                    } else {
-                        exactLabScore = sum;
-                    }
-                    acceptedLabsCount = (int) sLabs.stream().filter(StudentLab::isAccepted).count();
-                } else if (labScoreOpt.isPresent()) {
-                    exactLabScore = labScoreOpt.get().getScore();
-                    acceptedLabsCount = (studentLabRepository == null && labScoreOpt.get().isEligible()) ? 8 : 0;
-                } else if (entry != null && entry.lPercent() > 0) {
-                    exactLabScore = roundStatic((entry.lPercent() / 100.0) * 143.0);
-                    acceptedLabsCount = (studentLabRepository == null && entry.isEligible()) ? 8 : 0;
+                com.arcx.ctfplatform.students.service.lab.LabScoreService.StudentLabSummary labSummary =
+                        labSummaries != null ? labSummaries.get(s.getId()) : null;
+
+                if (labSummary != null) {
+                    exactLabScore = roundStatic(Math.min(Math.max(0.0, labSummary.finalScore()), 143.0));
+                    labScore = (int) Math.round(exactLabScore);
+                    isEligible = entry != null ? entry.isEligible() : labSummary.isEligible();
                 } else {
-                    exactLabScore = 0.0;
+                    Optional<LabScore> labScoreOpt = labScoreByStudent.containsKey(s.getId())
+                            ? Optional.of(labScoreByStudent.get(s.getId()))
+                            : (labScoreByStudent.isEmpty() ? labScoreRepository.findByStudentId(s.getId()) : Optional.empty());
+
+                    if (sLabs != null && !sLabs.isEmpty()) {
+                        double sum = roundStatic(Math.min(sLabs.stream().mapToDouble(StudentLab::getScore).sum(), 143.0));
+                        if (labScoreOpt.isPresent()
+                                && (labScoreOpt.get().isManualScoreOverride()
+                                        || labScoreOpt.get().getScore() != (int) Math.round(sum))) {
+                            exactLabScore = roundStatic(Math.min(labScoreOpt.get().getScore(), 143.0));
+                        } else {
+                            exactLabScore = sum;
+                        }
+                    } else if (labScoreOpt.isPresent()) {
+                        exactLabScore = roundStatic(Math.min(labScoreOpt.get().getScore(), 143.0));
+                        if (studentLabRepository == null && labScoreOpt.get().isEligible()) {
+                            acceptedLabsCount = 8;
+                        }
+                    } else if (entry != null && entry.lPercent() > 0) {
+                        exactLabScore = roundStatic((entry.lPercent() / 100.0) * 143.0);
+                        if (studentLabRepository == null && entry.isEligible()) {
+                            acceptedLabsCount = 8;
+                        }
+                    } else {
+                        exactLabScore = 0.0;
+                    }
+                    labScore = (int) Math.round(exactLabScore);
+                    isEligible = entry != null && entry.isEligible();
                 }
 
-                labScore = labScoreOpt.map(LabScore::getScore).orElse((int) Math.round(exactLabScore));
                 ctfScore = entry != null ? entry.ctfScore() : 0;
 
                 lPercent = entry != null ? entry.lPercent() : roundStatic(Math.min((exactLabScore / 143.0) * 100.0, 100.0));
@@ -441,14 +496,14 @@ public class AdminAnalyticsService {
                         s,
                         quizzesByStudent.getOrDefault(s.getId(), Collections.emptyList()),
                         testMap,
-                        ktMaxProfile
+                        studentKtMaxProfile
                 );
                 if (ktResult.totalKt() > 0 || hasRealKtData) {
                     ktScore = ktResult.totalKt();
                     kPercent = entry != null && !hasRealKtData ? entry.kPercent() : ktResult.kPercent();
                 } else if (entry != null && entry.kPercent() > 0) {
                     kPercent = entry.kPercent();
-                    ktScore = roundStatic((kPercent / 100.0) * maxKtScore);
+                    ktScore = roundStatic((kPercent / 100.0) * studentMaxKt);
                 } else {
                     ktScore = 0.0;
                     kPercent = 0.0;
@@ -457,46 +512,48 @@ public class AdminAnalyticsService {
                 ctfCoeff = roundStatic(Math.min(ctfScore / 800.0, 1.0));
                 sCoeff = entry != null ? entry.sScore() : 0.0;
                 totalPoints = roundStatic(exactLabScore + ktScore);
-                isEligible = entry != null && entry.isEligible();
                 if (studentLabRepository == null && isEligible && acceptedLabsCount == 0) {
                     acceptedLabsCount = 8;
-                }
-                if (isEligible) {
-                    eligibleLabsCount++;
                 }
 
                 recGrade = entry != null && entry.recommendedGrade() != null
                         ? String.valueOf(entry.recommendedGrade())
                         : "Н/Д";
-                numericGrade = (entry != null && entry.isEligible() && entry.recommendedGrade() != null)
+                numericGrade = (isEligible && entry != null && entry.recommendedGrade() != null)
                         ? entry.recommendedGrade()
                         : 2;
             }
 
-            if (labScore > maxLab) maxLab = labScore;
-            if (ctfScore > maxCtf) maxCtf = ctfScore;
-            sumLab += exactLabScore;
-            sumCtf += ctfScore;
-
-            switch (numericGrade) {
-                case 5 -> grade5++;
-                case 4 -> grade4++;
-                case 3 -> grade3++;
-                default -> grade2++;
-            }
-
             double attPct = attendanceMap.getOrDefault(s.getId(), 0.0);
 
-            sumLPercent += lPercent;
-            sumKtScore += ktScore;
-            sumKPercent += kPercent;
-            sumCPercent += cPercent;
-            sumSScore += sCoeff;
-            sumAttendance += attPct;
+            if (isActiveRated) {
+                if (labScore > maxLab) maxLab = labScore;
+                if (ctfScore > maxCtf) maxCtf = ctfScore;
+                if (isEligible) {
+                    eligibleLabsCount++;
+                }
+                sumLab += exactLabScore;
+                sumCtf += ctfScore;
+                sumLPercent += lPercent;
+                sumKtScore += ktScore;
+                sumKPercent += kPercent;
+                sumCPercent += cPercent;
+                sumSScore += sCoeff;
+                sumAttendance += attPct;
+            }
+
+            if (isGradeCounted) {
+                switch (numericGrade) {
+                    case 5 -> grade5++;
+                    case 4 -> grade4++;
+                    case 3 -> grade3++;
+                    default -> grade2++;
+                }
+            }
 
             String groupName = entry != null && entry.groupName() != null
                     ? entry.groupName()
-                    : (s.getAcademicGroup() != null ? s.getAcademicGroup().getName() : "Без группы");
+                    : (sGroup != null ? sGroup.getName() : "Без группы");
 
             studentAnalyticsList.add(new StudentAnalytics(
                     s.getId(),
@@ -504,7 +561,7 @@ public class AdminAnalyticsService {
                     s.getFullName(),
                     s.getPairNumber(),
                     groupName,
-                    s.getStatus() != null ? s.getStatus().name() : "ACTIVE",
+                    status.name(),
                     labScore,
                     exactLabScore,
                     acceptedLabsCount,
@@ -525,15 +582,15 @@ public class AdminAnalyticsService {
                     recGrade,
                     numericGrade,
                     attPct,
-                    maxKtScore,
-                    maxTotalPoints
+                    studentMaxKt,
+                    studentMaxTotalPoints
             ));
         }
 
-        int n = students.size();
+        int n = activeCount;
         double avgLab = n == 0 ? 0.0 : roundStatic(sumLab / n);
         double avgCtf = n == 0 ? 0.0 : roundStatic(sumCtf / n);
-        double admissionPct = n == 0 ? 0.0 : roundStatic(((double) activeCount / n) * 100.0);
+        double admissionPct = enrolledCount == 0 ? 0.0 : roundStatic(((double) activeCount / enrolledCount) * 100.0);
         double avgLPercent = n == 0 ? 0.0 : roundStatic(sumLPercent / n);
         double avgKtScore = n == 0 ? 0.0 : roundStatic(sumKtScore / n);
         double avgKPercent = n == 0 ? 0.0 : roundStatic(sumKPercent / n);

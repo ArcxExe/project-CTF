@@ -245,4 +245,43 @@ class GradingServiceTest {
         assertThat(gradingService.calculateGrade(82.0, 80.0, 80.0, flowB)).isEqualTo(5);
         assertThat(gradingService.calculateGrade(82.0, 80.0, 80.0, (java.util.UUID) null)).isEqualTo(5);
     }
+
+    @Test
+    @DisplayName("Issue #51: Custom scale with gaps > 1.0 never falls back to default grade 5, and single [0..1 -> 2] is not multiplied by 100")
+    void testCustomScaleGapsAndPartialPercentageRule() {
+        java.util.UUID flowId = java.util.UUID.randomUUID();
+        var r3 = com.arcx.ctfplatform.academic.entity.GradingScale.builder()
+                .flowId(flowId)
+                .minCoefficient(java.math.BigDecimal.valueOf(55.0))
+                .maxCoefficient(java.math.BigDecimal.valueOf(69.0))
+                .grade(3)
+                .build();
+        var r4 = com.arcx.ctfplatform.academic.entity.GradingScale.builder()
+                .flowId(flowId)
+                .minCoefficient(java.math.BigDecimal.valueOf(70.0))
+                .maxCoefficient(java.math.BigDecimal.valueOf(87.0))
+                .grade(4)
+                .build();
+        var r5 = com.arcx.ctfplatform.academic.entity.GradingScale.builder()
+                .flowId(flowId)
+                .minCoefficient(java.math.BigDecimal.valueOf(90.0))
+                .maxCoefficient(java.math.BigDecimal.valueOf(100.0))
+                .grade(5)
+                .build();
+
+        org.mockito.Mockito.when(gradingScaleRepository.findAll())
+                .thenReturn(java.util.List.of(r3, r4, r5));
+
+        // 88.5 falls into gap (87..90) -> must get 4 (lower custom rule), NEVER default 5 (>= 85)!
+        assertThat(gradingService.calculateGrade(88.5, 80.0, 80.0, flowId)).isEqualTo(4);
+        assertThat(gradingService.calculateGrade(54.0, 80.0, 80.0, flowId)).isEqualTo(2);
+
+        // Single rule [0..1 -> 2] must NOT trigger fractional *100 heuristic for everyone
+        var singleLowRule = com.arcx.ctfplatform.academic.entity.GradingScale.builder()
+                .minCoefficient(java.math.BigDecimal.ZERO)
+                .maxCoefficient(java.math.BigDecimal.ONE)
+                .grade(2)
+                .build();
+        assertThat(gradingService.calculateGrade(0.5, 80.0, 80.0, null, java.util.List.of(singleLowRule))).isEqualTo(2);
+    }
 }

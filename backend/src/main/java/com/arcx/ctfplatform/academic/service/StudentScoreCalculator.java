@@ -17,11 +17,18 @@ import com.arcx.ctfplatform.tests.service.KtScoreCalculator;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
+import com.arcx.ctfplatform.challenges.entity.CtfTask;
 
 /**
  * Unified student scoring calculator shared across LeaderboardService, GradebookService,
@@ -33,7 +40,30 @@ public final class StudentScoreCalculator {
     public static final double MAX_LAB_SCORE = 143.0;
     public static final double MAX_CTF_SCORE = 800.0;
 
+    private static final Comparator<Competition> COMPETITION_PRIORITY = Comparator
+            .comparing(Competition::getStartDate, Comparator.nullsLast(Comparator.reverseOrder()))
+            .thenComparing(Competition::getCreatedAt, Comparator.nullsLast(Comparator.reverseOrder()))
+            .thenComparing(c -> c.getId() != null ? c.getId().toString() : "");
+
     private StudentScoreCalculator() {
+    }
+
+    public record CompetitionTaskScope(
+            Set<UUID> explicitActiveTaskIds,
+            Set<UUID> excludedTaskIds
+    ) {
+        public static final CompetitionTaskScope UNRESTRICTED =
+                new CompetitionTaskScope(Collections.emptySet(), Collections.emptySet());
+
+        public boolean isTaskIncluded(UUID taskId) {
+            if (taskId == null) {
+                return true;
+            }
+            if (!explicitActiveTaskIds.isEmpty()) {
+                return explicitActiveTaskIds.contains(taskId);
+            }
+            return !excludedTaskIds.contains(taskId);
+        }
     }
 
     public record CtfScoreResult(
@@ -67,19 +97,134 @@ public final class StudentScoreCalculator {
         }
         Instant refTime = now != null ? now : Instant.now();
         return competitions.stream()
+                .filter(Objects::nonNull)
                 .filter(c -> c.getStatus() == CompetitionStatus.ACTIVE)
-                .filter(c -> (c.getStartDate() == null || !refTime.isBefore(c.getStartDate()))
-                        && (c.getEndDate() == null || !refTime.isAfter(c.getEndDate())))
+                .filter(c -> isWithinTimeWindow(c, refTime))
+                .sorted(COMPETITION_PRIORITY)
                 .findFirst()
                 .or(() -> competitions.stream()
-                        .filter(c -> c.getStatus() == CompetitionStatus.ACTIVE)
-                        .findFirst())
-                .or(() -> competitions.stream()
+                        .filter(Objects::nonNull)
                         .filter(c -> c.getStatus() == null)
-                        .filter(c -> (c.getStartDate() == null || !refTime.isBefore(c.getStartDate()))
-                                && (c.getEndDate() == null || !refTime.isAfter(c.getEndDate())))
+                        .filter(c -> isWithinTimeWindow(c, refTime))
+                        .sorted(COMPETITION_PRIORITY)
                         .findFirst())
                 .orElse(null);
+    }
+
+    private static boolean isWithinTimeWindow(Competition c, Instant refTime) {
+        return (c.getStartDate() == null || !refTime.isBefore(c.getStartDate()))
+                && (c.getEndDate() == null || !refTime.isAfter(c.getEndDate()));
+    }
+
+    public static CompetitionTaskScope buildTaskScope(
+            Competition activeComp,
+            Collection<Competition> allCompetitions,
+            Collection<Test> allTests
+    ) {
+        Set<UUID> explicitActiveTaskIds = new HashSet<>();
+        Set<UUID> activeRatedTaskIds = new HashSet<>();
+        Set<UUID> nonActiveCompTaskIds = new HashSet<>();
+
+        if (activeComp != null) {
+            for (CtfTask task : safeCompetitionTasks(activeComp)) {
+                if (task != null && task.getId() != null && !"RESERVE".equalsIgnoreCase(task.getPool())) {
+                    explicitActiveTaskIds.add(task.getId());
+                    activeRatedTaskIds.add(task.getId());
+                }
+            }
+        }
+
+        if (allCompetitions != null) {
+            for (Competition comp : allCompetitions) {
+                if (comp == null) {
+                    continue;
+                }
+                boolean isSelectedActive = activeComp != null
+                        && (comp == activeComp
+                        || (activeComp.getId() != null && activeComp.getId().equals(comp.getId())));
+                if (isSelectedActive) {
+                    continue;
+                }
+                for (CtfTask task : safeCompetitionTasks(comp)) {
+                    if (task != null && task.getId() != null) {
+                        if (activeComp == null && comp.getStatus() == CompetitionStatus.ACTIVE
+                                && !"RESERVE".equalsIgnoreCase(task.getPool())) {
+                            activeRatedTaskIds.add(task.getId());
+                        } else {
+                            nonActiveCompTaskIds.add(task.getId());
+                        }
+                    }
+                }
+            }
+        }
+
+        Set<UUID> excludedTaskIds = new HashSet<>(nonActiveCompTaskIds);
+        excludedTaskIds.removeAll(activeRatedTaskIds);
+
+        if (allTests != null) {
+            for (Test test : allTests) {
+                if (test == null) {
+                    continue;
+                }
+                for (CtfTask task : safeTestTasks(test)) {
+                    if (task != null && task.getId() != null && !activeRatedTaskIds.contains(task.getId())) {
+                        excludedTaskIds.add(task.getId());
+                    }
+                }
+            }
+        }
+
+        return new CompetitionTaskScope(
+                Collections.unmodifiableSet(explicitActiveTaskIds),
+                Collections.unmodifiableSet(excludedTaskIds)
+        );
+    }
+
+    private static Collection<CtfTask> safeCompetitionTasks(Competition competition) {
+        try {
+            Set<CtfTask> tasks = competition.getTasks();
+            return tasks != null ? tasks : Collections.emptySet();
+        } catch (RuntimeException ignored) {
+            return Collections.emptySet();
+        }
+    }
+
+    private static Collection<CtfTask> safeTestTasks(Test test) {
+        try {
+            List<CtfTask> tasks = test.getTasks();
+            return tasks != null ? tasks : Collections.emptyList();
+        } catch (RuntimeException ignored) {
+            return Collections.emptyList();
+        }
+    }
+
+    public static List<Attempt> filterRelevantAttempts(
+            List<Attempt> attempts,
+            CompetitionTaskScope taskScope
+    ) {
+        if (attempts == null || attempts.isEmpty()) {
+            return Collections.emptyList();
+        }
+        CompetitionTaskScope scope = taskScope != null ? taskScope : CompetitionTaskScope.UNRESTRICTED;
+        return attempts.stream()
+                .filter(Objects::nonNull)
+                .filter(a -> scope.isTaskIncluded(a.getTaskId()))
+                .toList();
+    }
+
+    public static List<ScoreAdjustment> filterRelevantAdjustments(
+            List<ScoreAdjustment> adjustments,
+            Competition activeComp
+    ) {
+        if (adjustments == null || adjustments.isEmpty()) {
+            return Collections.emptyList();
+        }
+        UUID activeCompId = activeComp != null ? activeComp.getId() : null;
+        return adjustments.stream()
+                .filter(Objects::nonNull)
+                .filter(a -> a.getCompetitionId() == null
+                        || (activeCompId != null && activeCompId.equals(a.getCompetitionId())))
+                .toList();
     }
 
     public static CtfScoreResult calculateCtfScore(
@@ -91,27 +236,71 @@ public final class StudentScoreCalculator {
             List<PromoCodeClaim> claims,
             List<ScoreAdjustment> adjustments
     ) {
+        CompetitionTaskScope scope = buildTaskScope(
+                activeComp,
+                activeComp != null ? List.of(activeComp) : Collections.emptyList(),
+                testMap != null ? testMap.values() : Collections.emptyList()
+        );
+        return calculateCtfScore(student, attempts, quizzes, testMap, activeComp, scope, claims, adjustments);
+    }
+
+    public static CtfScoreResult calculateCtfScore(
+            Student student,
+            List<Attempt> attempts,
+            List<QuizAttempt> quizzes,
+            Map<UUID, Test> testMap,
+            Competition activeComp,
+            CompetitionTaskScope taskScope,
+            List<PromoCodeClaim> claims,
+            List<ScoreAdjustment> adjustments
+    ) {
         if (student != null && student.getStatus() == StudentStatus.DISQUALIFIED) {
             return CtfScoreResult.ZERO;
         }
 
-        List<Attempt> safeAttempts = attempts != null ? attempts : Collections.emptyList();
-        List<Attempt> correctAttempts = safeAttempts.stream().filter(Attempt::isCorrect).toList();
-        int rawCtfScore = correctAttempts.stream()
-                .mapToInt(a -> a.getScoreAwarded() == null ? 0 : a.getScoreAwarded())
-                .sum();
+        List<Attempt> scopedAttempts = filterRelevantAttempts(attempts, taskScope);
+        List<Attempt> correctAttempts = scopedAttempts.stream().filter(Attempt::isCorrect).toList();
+
+        int rawCtfScore = 0;
+        int solvedCount = 0;
+        Map<UUID, Integer> bestScoreByTaskId = new HashMap<>();
+        for (Attempt a : correctAttempts) {
+            int pts = a.getScoreAwarded() == null ? 0 : Math.max(0, a.getScoreAwarded());
+            if (a.getTaskId() == null) {
+                rawCtfScore += pts;
+                solvedCount++;
+            } else {
+                bestScoreByTaskId.merge(a.getTaskId(), pts, Math::max);
+            }
+        }
+        for (int pts : bestScoreByTaskId.values()) {
+            rawCtfScore += pts;
+        }
+        solvedCount += bestScoreByTaskId.size();
 
         if (activeComp != null && activeComp.isSumTestPoints() && quizzes != null) {
+            Map<UUID, Integer> bestQuizScoreById = new HashMap<>();
+            int nullIdQuizSum = 0;
             for (QuizAttempt qa : quizzes) {
                 if (qa != null && qa.getStatus() == QuizAttemptStatus.COMPLETED && qa.getScore() != null) {
                     Test t = testMap != null ? testMap.get(qa.getQuizId()) : null;
-                    boolean includeQuiz = (t == null)
-                            || (activeComp.getId() != null && activeComp.getId().equals(t.getCompetitionId()))
-                            || (t.getCompetitionId() == null && !t.isControlPoint());
+                    boolean includeQuiz = t != null
+                            && !t.isControlPoint()
+                            && ((activeComp.getId() != null && activeComp.getId().equals(t.getCompetitionId()))
+                                    || t.getCompetitionId() == null);
                     if (includeQuiz) {
-                        rawCtfScore += Math.max(0, (int) Math.round(qa.getScore()));
+                        int qPts = Math.max(0, (int) Math.round(qa.getScore()));
+                        if (qa.getQuizId() != null) {
+                            bestQuizScoreById.merge(qa.getQuizId(), qPts, Math::max);
+                        } else {
+                            nullIdQuizSum += qPts;
+                        }
                     }
                 }
+            }
+            rawCtfScore += nullIdQuizSum;
+            for (int qPts : bestQuizScoreById.values()) {
+                rawCtfScore += qPts;
             }
         }
 
@@ -140,9 +329,10 @@ public final class StudentScoreCalculator {
             ctfScore = 0;
         }
 
-        if (adjustments != null) {
-            ctfScore += adjustments.stream()
-                    .mapToInt(a -> a != null && a.getPoints() != null ? a.getPoints() : 0)
+        List<ScoreAdjustment> scopedAdjustments = filterRelevantAdjustments(adjustments, activeComp);
+        if (!scopedAdjustments.isEmpty()) {
+            ctfScore += scopedAdjustments.stream()
+                    .mapToInt(a -> a.getPoints() != null ? a.getPoints() : 0)
                     .sum();
             if (ctfScore < 0) {
                 ctfScore = 0;
@@ -151,7 +341,7 @@ public final class StudentScoreCalculator {
 
         double ctfCoeff = roundToTwoDecimals(Math.max(0.0, Math.min(ctfScore / MAX_CTF_SCORE, 1.0)));
         double cPercent = roundToTwoDecimals(Math.max(0.0, Math.min((ctfScore / MAX_CTF_SCORE) * 100.0, 100.0)));
-        return new CtfScoreResult(ctfScore, correctAttempts.size(), ctfCoeff, cPercent);
+        return new CtfScoreResult(ctfScore, solvedCount, ctfCoeff, cPercent);
     }
 
     public static StudentMetrics calculateMetrics(
@@ -163,6 +353,45 @@ public final class StudentScoreCalculator {
             Map<UUID, Test> testMap,
             KtScoreCalculator.KtMaxProfile ktMaxProfile,
             Competition activeComp,
+            List<PromoCodeClaim> claims,
+            List<ScoreAdjustment> adjustments,
+            UUID studentFlowId,
+            GradingService gradingService,
+            Optional<List<GradingScale>> preloadedScales
+    ) {
+        CompetitionTaskScope scope = buildTaskScope(
+                activeComp,
+                activeComp != null ? List.of(activeComp) : Collections.emptyList(),
+                testMap != null ? testMap.values() : Collections.emptyList()
+        );
+        return calculateMetrics(
+                student,
+                rawLabScore,
+                labEligible,
+                attempts,
+                quizzes,
+                testMap,
+                ktMaxProfile,
+                activeComp,
+                scope,
+                claims,
+                adjustments,
+                studentFlowId,
+                gradingService,
+                preloadedScales
+        );
+    }
+
+    public static StudentMetrics calculateMetrics(
+            Student student,
+            double rawLabScore,
+            boolean labEligible,
+            List<Attempt> attempts,
+            List<QuizAttempt> quizzes,
+            Map<UUID, Test> testMap,
+            KtScoreCalculator.KtMaxProfile ktMaxProfile,
+            Competition activeComp,
+            CompetitionTaskScope taskScope,
             List<PromoCodeClaim> claims,
             List<ScoreAdjustment> adjustments,
             UUID studentFlowId,
@@ -195,7 +424,7 @@ public final class StudentScoreCalculator {
         double totalPoints = roundToTwoDecimals(totalLab + ktResult.totalKt());
 
         CtfScoreResult ctfResult = calculateCtfScore(
-                student, attempts, quizzes, testMap, activeComp, claims, adjustments
+                student, attempts, quizzes, testMap, activeComp, taskScope, claims, adjustments
         );
 
         double sScore = roundToTwoDecimals(

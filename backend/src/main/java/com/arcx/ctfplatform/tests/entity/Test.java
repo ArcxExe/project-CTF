@@ -61,6 +61,11 @@ public class Test {
     @Column(name = "kt_number")
     private Integer ktNumber;
 
+    private static final java.util.regex.Pattern KT_NUMBER_PATTERN = java.util.regex.Pattern.compile(
+            "(?:кт|kt|контрольн(?:ая|ой)\\s*(?:точк[аиеу]|работ[аыеу])?)\\s*[№#\\-–—:]?\\s*([1-4])(?!\\d)",
+            java.util.regex.Pattern.CASE_INSENSITIVE | java.util.regex.Pattern.UNICODE_CASE
+    );
+
     public boolean isControlPoint() {
         if (type != null) {
             return type.isControlPoint();
@@ -73,10 +78,9 @@ public class Test {
             return ktNumber;
         }
         if (title != null && isControlPoint()) {
-            for (int i = 1; i <= 4; i++) {
-                if (title.contains(String.valueOf(i))) {
-                    return i;
-                }
+            java.util.regex.Matcher matcher = KT_NUMBER_PATTERN.matcher(title);
+            if (matcher.find()) {
+                return Integer.parseInt(matcher.group(1));
             }
         }
         return null;

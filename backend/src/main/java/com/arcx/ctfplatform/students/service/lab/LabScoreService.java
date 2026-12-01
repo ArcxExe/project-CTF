@@ -536,21 +536,18 @@ public class LabScoreService {
     public double calculateV1(UUID studentId, String scopeType, UUID scopeId) {
         Student student = studentRepository.findById(studentId)
                 .orElseThrow(() -> new IllegalArgumentException("Student not found"));
+        if (student.getStatus() == com.arcx.ctfplatform.academic.entity.StudentStatus.DISQUALIFIED) {
+            return 0.0;
+        }
 
         double exactScore = getFinalLabScore(student.getId());
         if (exactScore <= 0.0) {
             return 0.0;
         }
-        return roundToTwoDecimals(Math.min(Math.max(exactScore / 143.0, 0.0), 1.0));
-    }
-
-    private int getMMax(String scopeType, UUID scopeId) {
-        return switch (scopeType.toUpperCase()) {
-            case "GROUP" -> labScoreRepository.findMaxScoreByGroupId(scopeId).orElse(0);
-            case "FLOW" -> labScoreRepository.findMaxScoreByStreamId(scopeId).orElse(0);
-            case "GLOBAL" -> labScoreRepository.findMaxScoreGlobal().orElse(0);
-            default -> throw new IllegalArgumentException("Invalid scope type: " + scopeType);
-        };
+        return roundToTwoDecimals(Math.min(
+                Math.max(exactScore / com.arcx.ctfplatform.academic.service.StudentScoreCalculator.MAX_LAB_SCORE, 0.0),
+                1.0
+        ));
     }
 
     @Transactional(readOnly = true)

@@ -160,4 +160,82 @@ class AdminProgressServiceTest {
         assertThat(rDisq.totalScore()).isZero();
         assertThat(rDisq.solvedCount()).isZero();
     }
+
+    @Test
+    @DisplayName("Issues #49 & #57: excludes CONTROL_POINT quizzes, test-only tasks, completed-comp tasks/adjustments, and expired ACTIVE comps")
+    void testControlPointAndCrossCompetitionIsolation() {
+        java.time.Instant now = java.time.Instant.parse("2026-12-01T12:00:00Z");
+
+        Competition expiredActive = Competition.builder()
+                .id(UUID.randomUUID())
+                .status(CompetitionStatus.ACTIVE)
+                .endDate(java.time.Instant.parse("2026-11-01T00:00:00Z"))
+                .build();
+        assertThat(StudentScoreCalculator.selectActiveCompetition(List.of(expiredActive), now)).isNull();
+
+        UUID sId = UUID.randomUUID();
+        Student student = Student.builder().id(sId).status(StudentStatus.ACTIVE).build();
+
+        com.arcx.ctfplatform.challenges.entity.CtfTask activeTask = new com.arcx.ctfplatform.challenges.entity.CtfTask();
+        activeTask.setId(UUID.randomUUID());
+        activeTask.setPool("MAIN");
+
+        com.arcx.ctfplatform.challenges.entity.CtfTask oldCompTask = new com.arcx.ctfplatform.challenges.entity.CtfTask();
+        oldCompTask.setId(UUID.randomUUID());
+        oldCompTask.setPool("MAIN");
+
+        com.arcx.ctfplatform.challenges.entity.CtfTask testOnlyTask = new com.arcx.ctfplatform.challenges.entity.CtfTask();
+        testOnlyTask.setId(UUID.randomUUID());
+        testOnlyTask.setPool("MAIN");
+
+        UUID activeCompId = UUID.randomUUID();
+        Competition activeComp = Competition.builder()
+                .id(activeCompId)
+                .status(CompetitionStatus.ACTIVE)
+                .sumTestPoints(true)
+                .tasks(java.util.Set.of(activeTask))
+                .build();
+        Competition completedComp = Competition.builder()
+                .id(UUID.randomUUID())
+                .status(CompetitionStatus.COMPLETED)
+                .tasks(java.util.Set.of(oldCompTask))
+                .build();
+
+        UUID ktQuizId = UUID.randomUUID();
+        var ktTest = com.arcx.ctfplatform.tests.entity.Test.builder()
+                .id(ktQuizId)
+                .competitionId(activeCompId)
+                .type(TestType.CONTROL_POINT)
+                .status(TestStatus.PUBLISHED)
+                .tasks(List.of(testOnlyTask))
+                .build();
+
+        when(studentRepository.findAll()).thenReturn(List.of(student));
+        when(userRepository.findAll()).thenReturn(List.of());
+        when(academicGroupRepository.findAll()).thenReturn(List.of());
+        when(competitionRepository.findAll()).thenReturn(List.of(completedComp, activeComp));
+        when(testRepository.findAll()).thenReturn(List.of(ktTest));
+        when(attemptRepository.findAll()).thenReturn(List.of(
+                Attempt.builder().studentId(sId).taskId(activeTask.getId()).isCorrect(true).scoreAwarded(200).build(),
+                Attempt.builder().studentId(sId).taskId(oldCompTask.getId()).isCorrect(true).scoreAwarded(300).build(),
+                Attempt.builder().studentId(sId).taskId(testOnlyTask.getId()).isCorrect(true).scoreAwarded(150).build()
+        ));
+        when(quizAttemptRepository.findAll()).thenReturn(List.of(
+                QuizAttempt.builder().studentId(sId).quizId(ktQuizId).status(QuizAttemptStatus.COMPLETED).score(25.0).build()
+        ));
+        when(promoCodeClaimRepository.findAllWithPromoCode()).thenReturn(List.of());
+        when(scoreAdjustmentRepository.findAll()).thenReturn(List.of(
+                com.arcx.ctfplatform.modifiers.entity.ScoreAdjustment.builder()
+                        .studentId(sId).competitionId(completedComp.getId()).points(500).build(),
+                com.arcx.ctfplatform.modifiers.entity.ScoreAdjustment.builder()
+                        .studentId(sId).competitionId(activeCompId).points(50).build()
+        ));
+
+        List<AdminProgressResponse> result = adminProgressService.getAdminProgress();
+        assertThat(result).hasSize(1);
+        // Only activeTask (200) + activeComp adjustment (+50) = 250; KT quiz, oldCompTask, testOnlyTask, and oldComp adjustment excluded!
+        assertThat(result.get(0).totalScore()).isEqualTo(250);
+        assertThat(result.get(0).solvedCount()).isEqualTo(1);
+        assertThat(result.get(0).attemptsCount()).isEqualTo(1);
+    }
 }

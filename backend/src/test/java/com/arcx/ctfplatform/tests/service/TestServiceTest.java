@@ -119,4 +119,53 @@ class TestServiceTest {
         assertEquals("Task is not available", ex.getMessage());
         verify(attemptService, never()).submitFlag(any(), any(), any());
     }
+
+    @Test
+    @DisplayName("Issue #76: getEffectiveKtNumber parses anchored KT number and ignores unrelated digits; updateTest clears ktNumber")
+    void testEffectiveKtNumberRegexAndClearingInUpdate() {
+        var kt3Variant1 = com.arcx.ctfplatform.tests.entity.Test.builder()
+                .title("КТ-3 (вариант 1)").type(com.arcx.ctfplatform.tests.entity.TestType.CONTROL_POINT).build();
+        assertEquals(3, kt3Variant1.getEffectiveKtNumber());
+
+        var ktWithYear = com.arcx.ctfplatform.tests.entity.Test.builder()
+                .title("Контрольная точка по сетям (2026)").type(com.arcx.ctfplatform.tests.entity.TestType.CONTROL_POINT).build();
+        org.junit.jupiter.api.Assertions.assertNull(ktWithYear.getEffectiveKtNumber());
+
+        var ktWith100Pts = com.arcx.ctfplatform.tests.entity.Test.builder()
+                .title("Итоговая контрольная (100 баллов)").type(com.arcx.ctfplatform.tests.entity.TestType.CONTROL_POINT).build();
+        org.junit.jupiter.api.Assertions.assertNull(ktWith100Pts.getEffectiveKtNumber());
+
+        UUID testId = UUID.randomUUID();
+        var existing = com.arcx.ctfplatform.tests.entity.Test.builder()
+                .id(testId)
+                .title("КТ 2")
+                .status(TestStatus.DRAFT)
+                .type(com.arcx.ctfplatform.tests.entity.TestType.CONTROL_POINT)
+                .ktNumber(2)
+                .timeLimitMinutes(45)
+                .build();
+        when(testRepository.findById(testId)).thenReturn(Optional.of(existing));
+        when(testRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(testMapper.mapping(any())).thenAnswer(inv -> {
+            com.arcx.ctfplatform.tests.entity.Test t = inv.getArgument(0);
+            return new TestResponse(t.getId(), t.getTitle(), t.getDescription(), t.getStatus(),
+                    t.getTimeLimitMinutes(), t.getPassingScore(), 0, t.getCompetitionId(),
+                    null, null, t.getType(), t.getKtNumber(), 0);
+        });
+
+        com.arcx.ctfplatform.tests.dto.TestRequest clearSlotReq = new com.arcx.ctfplatform.tests.dto.TestRequest(
+                "КТ по криптографии",
+                null,
+                TestStatus.PUBLISHED,
+                45,
+                50,
+                0,
+                null,
+                com.arcx.ctfplatform.tests.entity.TestType.CONTROL_POINT,
+                null
+        );
+        TestResponse updated = testService.updateTest(testId, clearSlotReq);
+        org.junit.jupiter.api.Assertions.assertNull(updated.ktNumber());
+        org.junit.jupiter.api.Assertions.assertNull(existing.getKtNumber());
+    }
 }

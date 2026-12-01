@@ -32,12 +32,16 @@ public class MetricsController {
         List<LeaderboardService.LeaderboardEntry> leaderboard = leaderboardService.getLeaderboardSnapshot(null, null);
         List<Student> students = studentRepository.findAll();
         
-        Map<UUID, Student> studentMap = students.stream().collect(Collectors.toMap(Student::getId, s -> s));
+        Map<UUID, Student> studentMap = students.stream()
+                .collect(Collectors.toMap(Student::getId, s -> s, (a, b) -> a));
 
-        // Group by groupId (including free listeners where groupId is null using Optional)
         Map<java.util.Optional<UUID>, List<LeaderboardService.LeaderboardEntry>> byGroup = leaderboard.stream()
                 .filter(e -> studentMap.get(e.studentId()) != null)
-                .collect(Collectors.groupingBy(e -> java.util.Optional.ofNullable(studentMap.get(e.studentId()).getGroupId())));
+                .collect(Collectors.groupingBy(
+                        e -> java.util.Optional.ofNullable(studentMap.get(e.studentId()).getGroupId()),
+                        java.util.LinkedHashMap::new,
+                        Collectors.toList()
+                ));
 
         StringBuilder csv = new StringBuilder("\uFEFFStudent_ID,Username,FullName,Group_ID,Group_Name,CTF_Score,Max_Group_Score,V2_Metric,L_Percent,K_Percent,C_Percent,S_Score,Grade\n");
 
@@ -45,7 +49,15 @@ public class MetricsController {
             UUID groupId = entry.getKey().orElse(null);
             List<LeaderboardService.LeaderboardEntry> groupEntries = entry.getValue();
 
-            int maxScore = groupEntries.stream().mapToInt(LeaderboardService.LeaderboardEntry::ctfScore).max().orElse(0);
+            int maxScore = groupId == null ? 0 : groupEntries.stream()
+                    .filter(le -> {
+                        Student st = studentMap.get(le.studentId());
+                        return st != null && (st.getStatus() == null
+                                || st.getStatus() == com.arcx.ctfplatform.academic.entity.StudentStatus.ACTIVE);
+                    })
+                    .mapToInt(LeaderboardService.LeaderboardEntry::ctfScore)
+                    .max()
+                    .orElse(0);
 
             for (LeaderboardService.LeaderboardEntry le : groupEntries) {
                 Student st = studentMap.get(le.studentId());
@@ -53,7 +65,10 @@ public class MetricsController {
                 String fio = escapeCsv(st != null ? st.getFullName().replace(",", " ") : "");
                 String groupIdStr = groupId != null ? groupId.toString() : "NONE";
                 String groupName = escapeCsv(le.groupName() != null ? le.groupName().replace(",", " ") : "Free Listeners");
-                double v2 = maxScore == 0 ? 0.0 : (double) le.ctfScore() / maxScore;
+                double v2 = Math.max(0.0, Math.min(
+                        le.ctfScore() / com.arcx.ctfplatform.academic.service.StudentScoreCalculator.MAX_CTF_SCORE,
+                        1.0
+                ));
                 int numericGrade = (le.isEligible() && le.recommendedGrade() != null) ? le.recommendedGrade() : 2;
                 csv.append(String.format(Locale.ROOT, "%s,%s,%s,%s,%s,%d,%d,%.4f,%.2f,%.2f,%.2f,%.2f,%d\n",
                         le.studentId(), username, fio, groupIdStr, groupName, le.ctfScore(), maxScore, v2,

@@ -306,17 +306,38 @@ public class StudentImportService {
                     student.setTokenInfo(tokenVal);
                 }
 
+                if (colMap.examCol >= 0) {
+                    Double examVal = parseDoubleOrNull(getCell(row, colMap.examCol));
+                    if (examVal != null && !Double.isNaN(examVal) && !Double.isInfinite(examVal)) {
+                        int clampedExam = (int) Math.max(0L, Math.min(Math.round(examVal), 100L));
+                        student.setExamScore(clampedExam);
+                    }
+                }
+
                 for (Map.Entry<Integer, Integer> ktEntry : colMap.ktCols.entrySet()) {
                     int ktNum = ktEntry.getKey();
                     String rawKt = getCell(row, ktEntry.getValue());
                     Double val = parseDoubleOrNull(rawKt);
                     if (val != null) {
-                        double clamped = Math.max(0.0, val);
+                        double clamped = com.arcx.ctfplatform.tests.service.KtScoreCalculator.clampManualKt(val);
+                        boolean manualSet = clamped > 0.0;
                         switch (ktNum) {
-                            case 1 -> student.setKt1(clamped);
-                            case 2 -> student.setKt2(clamped);
-                            case 3 -> student.setKt3(clamped);
-                            case 4 -> student.setKt4(clamped);
+                            case 1 -> {
+                                student.setKt1(clamped);
+                                if (manualSet) student.setKt1ManualOverride(true);
+                            }
+                            case 2 -> {
+                                student.setKt2(clamped);
+                                if (manualSet) student.setKt2ManualOverride(true);
+                            }
+                            case 3 -> {
+                                student.setKt3(clamped);
+                                if (manualSet) student.setKt3ManualOverride(true);
+                            }
+                            case 4 -> {
+                                student.setKt4(clamped);
+                                if (manualSet) student.setKt4ManualOverride(true);
+                            }
                         }
                         ktImported++;
                     }
@@ -538,6 +559,10 @@ public class StudentImportService {
                 map.tokenCol = c;
                 continue;
             }
+            if (norm.equals("экзамен") || norm.equals("exam") || norm.equals("examscore") || norm.equals("exam_score")) {
+                map.examCol = c;
+                continue;
+            }
             Matcher labMatcher = LAB_HEADER_PATTERN.matcher(norm);
             if (labMatcher.matches()) {
                 int labNum = Integer.parseInt(labMatcher.group(1));
@@ -642,6 +667,7 @@ public class StudentImportService {
         int groupNameCol = -1;
         int flowNameCol = -1;
         int tokenCol = -1;
+        int examCol = -1;
         Map<Integer, Integer> labCols = new HashMap<>();
         Map<Integer, Integer> ktCols = new HashMap<>();
 

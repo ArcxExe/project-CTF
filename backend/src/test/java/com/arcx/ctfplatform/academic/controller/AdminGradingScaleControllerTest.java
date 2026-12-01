@@ -113,4 +113,43 @@ class AdminGradingScaleControllerTest {
         assertThat(ex.getMessage()).isEqualTo("Academic flow not found");
         verify(gradingScaleRepository, never()).save(any());
     }
+
+    @Test
+    @DisplayName("Issue #51: rejects overlapping intervals in same flow, checks existence on delete, and broadcasts SSE")
+    void testOverlapValidationDeleteCheckAndSseBroadcast() {
+        com.arcx.ctfplatform.leaderboard.service.LeaderboardService leaderboardService =
+                org.mockito.Mockito.mock(com.arcx.ctfplatform.leaderboard.service.LeaderboardService.class);
+        AdminGradingScaleController ctrlWithSse = new AdminGradingScaleController(
+                gradingScaleRepository, null, academicFlowRepository, leaderboardService
+        );
+
+        UUID existingId = UUID.randomUUID();
+        GradingScale existing = GradingScale.builder()
+                .id(existingId)
+                .flowId(null)
+                .minCoefficient(BigDecimal.valueOf(70))
+                .maxCoefficient(BigDecimal.valueOf(85))
+                .grade(4)
+                .build();
+        when(gradingScaleRepository.findAll()).thenReturn(java.util.List.of(existing));
+
+        // Overlapping [80..95] in global scope -> rejected
+        GradingScaleRequest overlapReq = new GradingScaleRequest(
+                BigDecimal.valueOf(80), BigDecimal.valueOf(95), 5, null, null, "5", null, null
+        );
+        assertThrows(IllegalArgumentException.class, () -> ctrlWithSse.create(overlapReq, null));
+
+        // Adjacent [85..100] in global scope -> allowed and broadcasts SSE
+        when(gradingScaleRepository.save(any(GradingScale.class))).thenAnswer(inv -> inv.getArgument(0));
+        GradingScaleRequest adjacentReq = new GradingScaleRequest(
+                BigDecimal.valueOf(85), BigDecimal.valueOf(100), 5, null, null, "5", null, null
+        );
+        ctrlWithSse.create(adjacentReq, null);
+        verify(leaderboardService).broadcastUpdate();
+
+        // Deleting missing ID throws IllegalArgumentException
+        UUID missingId = UUID.randomUUID();
+        when(gradingScaleRepository.findById(missingId)).thenReturn(java.util.Optional.empty());
+        assertThrows(IllegalArgumentException.class, () -> ctrlWithSse.delete(missingId, null));
+    }
 }

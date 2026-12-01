@@ -198,6 +198,18 @@ export const GradebookView = ({
       return;
     }
 
+    for (const ktNum of [1, 2, 3, 4] as const) {
+      const rawVal = d[`kt${ktNum}`].trim().replace(",", ".");
+      const parsedKt = rawVal === "" ? 0 : Number(rawVal);
+      if (!Number.isFinite(parsedKt) || parsedKt < 0 || parsedKt > 100) {
+        push({
+          title: `Балл за КТ ${ktNum} должен быть в диапазоне от 0 до 100`,
+          variant: "error",
+        });
+        return;
+      }
+    }
+
     const trimmedExam = d.examScore.trim();
     const clearExamScore = trimmedExam === "";
     let examScorePayload: number | null = null;
@@ -637,7 +649,7 @@ export const GradebookView = ({
                   >
                     Успеваемость
                   </th>
-                  <th style={cellStyle} title="Оценка или балл за добровольный экзамен (2–5 или 0–100)">
+                  <th style={cellStyle} title="Балл за добровольный экзамен (0–100)">
                     Экзамен
                   </th>
                   <th style={{ ...cellStyle, fontWeight: 700 }}>Оценка</th>
@@ -828,6 +840,7 @@ export const GradebookView = ({
                                   type="number"
                                   step="0.5"
                                   min={0}
+                                  max={100}
                                   style={compactInputStyle}
                                   value={draft[fieldKey]}
                                   onChange={(e) =>
@@ -1000,7 +1013,7 @@ export const GradebookView = ({
                   <td style={{ ...cellStyle, background: "rgba(16, 185, 129, 0.2)" }}>
                     100,00
                   </td>
-                  <td style={cellStyle}>5</td>
+                  <td style={cellStyle}>100</td>
                   <td style={cellStyle}>5</td>
                   {editable && <td style={cellStyle}></td>}
                 </tr>

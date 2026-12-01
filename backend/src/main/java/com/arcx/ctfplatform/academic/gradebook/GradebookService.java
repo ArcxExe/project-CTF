@@ -80,6 +80,7 @@ public class GradebookService {
             "CTF",
             "Токен",
             "Успеваемость",
+            "Экзамен",
             "Оценка"
     );
 
@@ -102,6 +103,9 @@ public class GradebookService {
     @Autowired(required = false)
     private CompetitionRepository competitionRepository;
 
+    @Autowired(required = false)
+    private com.arcx.ctfplatform.audit.service.AuditService auditService;
+
     public void setQuizQuestionRepository(QuizQuestionRepository quizQuestionRepository) {
         this.quizQuestionRepository = quizQuestionRepository;
     }
@@ -110,12 +114,16 @@ public class GradebookService {
         this.competitionRepository = competitionRepository;
     }
 
+    public void setAuditService(com.arcx.ctfplatform.audit.service.AuditService auditService) {
+        this.auditService = auditService;
+    }
+
     @Transactional(readOnly = true)
     public List<GradebookRowDto> getGradebook(UUID groupId, UUID flowId) {
         List<Student> allStudents = studentRepository.findAll();
         List<Student> students = allStudents;
         Map<UUID, AcademicGroup> groupMap = academicGroupRepository.findAll().stream()
-                .collect(Collectors.toMap(AcademicGroup::getId, g -> g));
+                .collect(Collectors.toMap(AcademicGroup::getId, g -> g, (a, b) -> a));
 
         if (groupId != null) {
             students = students.stream()
@@ -143,18 +151,28 @@ public class GradebookService {
                 .collect(Collectors.groupingBy(QuizAttempt::getStudentId));
         List<Test> allTests = testRepository.findAll();
         Map<UUID, Test> testMap = allTests.stream()
-                .collect(Collectors.toMap(Test::getId, t -> t));
+                .collect(Collectors.toMap(Test::getId, t -> t, (a, b) -> a));
         List<QuizQuestion> allQuestions = quizQuestionRepository != null
                 ? quizQuestionRepository.findAll()
                 : Collections.emptyList();
         Map<UUID, Integer> questionPointsByTestId = KtScoreCalculator.computeQuestionMaxScores(allQuestions);
-        KtScoreCalculator.KtMaxProfile ktMaxProfile = KtScoreCalculator.computeMaxProfile(
-                allStudents,
-                allTests,
-                allQuizAttempts,
-                questionPointsByTestId
-        );
-        Competition activeComp = resolveActiveCompetition();
+        Map<Optional<UUID>, KtScoreCalculator.KtMaxProfile> ktMaxProfilesByFlow =
+                KtScoreCalculator.computeMaxProfilesByFlow(
+                        allStudents,
+                        groupMap,
+                        allTests,
+                        allQuizAttempts,
+                        questionPointsByTestId
+                );
+        KtScoreCalculator.KtMaxProfile defaultKtMaxProfile = ktMaxProfilesByFlow.get(Optional.empty());
+
+        List<Competition> competitions = competitionRepository != null
+                ? competitionRepository.findAll()
+                : Collections.emptyList();
+        Competition activeComp = StudentScoreCalculator.selectActiveCompetition(competitions, Instant.now());
+        StudentScoreCalculator.CompetitionTaskScope taskScope =
+                StudentScoreCalculator.buildTaskScope(activeComp, competitions, allTests);
+
         Map<UUID, List<PromoCodeClaim>> claimsByStudent = promoCodeClaimRepository.findAllWithPromoCode().stream()
                 .filter(c -> c.getStudentId() != null)
                 .collect(Collectors.groupingBy(PromoCodeClaim::getStudentId));
@@ -186,6 +204,12 @@ public class GradebookService {
         List<GradebookRowDto> rows = new ArrayList<>(students.size());
         int rowIndex = 1;
         for (Student student : students) {
+            AcademicGroup sGroup = student.getGroupId() != null ? groupMap.get(student.getGroupId()) : null;
+            UUID sFlowId = sGroup != null ? sGroup.getStreamId() : null;
+            KtScoreCalculator.KtMaxProfile ktMaxProfile = ktMaxProfilesByFlow.getOrDefault(
+                    Optional.ofNullable(sFlowId),
+                    defaultKtMaxProfile
+            );
             rows.add(buildRowForStudent(
                     student,
                     rowIndex++,
@@ -195,6 +219,7 @@ public class GradebookService {
                     testMap,
                     ktMaxProfile,
                     activeComp,
+                    taskScope,
                     claimsByStudent.getOrDefault(student.getId(), Collections.emptyList()),
                     adjustmentsByStudent.getOrDefault(student.getId(), Collections.emptyList()),
                     labsByStudent.get(student.getId()),
@@ -224,21 +249,63 @@ public class GradebookService {
         Student student = studentRepository.findById(studentId)
                 .orElseThrow(() -> new IllegalArgumentException("Student not found: " + studentId));
 
+        validateKtInput(req.kt1());
+        validateKtInput(req.kt2());
+        validateKtInput(req.kt3());
+        validateKtInput(req.kt4());
+
+        String oldSnapshot = String.format(
+                Locale.US,
+                "pair=%s,kt=[%.2f,%.2f,%.2f,%.2f],exam=%s,token=%s",
+                student.getPairNumber(),
+                student.getKt1(),
+                student.getKt2(),
+                student.getKt3(),
+                student.getKt4(),
+                student.getExamScore(),
+                student.getTokenInfo()
+        );
+
         if (req.pairNumber() != null) {
             student.setPairNumber(req.pairNumber() > 0 ? req.pairNumber() : null);
         }
-        if (req.kt1() != null) {
-            student.setKt1(roundToTwoDecimals(Math.max(0.0, req.kt1())));
+
+        if (req.kt1() != null || req.kt2() != null || req.kt3() != null || req.kt4() != null) {
+            List<QuizAttempt> existingQuizzes = quizAttemptRepository.findAllByStudentId(studentId);
+            Map<UUID, Test> currentTestMap = loadCompleteTestMap(existingQuizzes);
+            KtScoreCalculator.StudentKtResult currentKt = KtScoreCalculator.computeStudentKt(
+                    student, existingQuizzes, currentTestMap, null
+            );
+            if (req.kt1() != null) {
+                double newKt1 = roundToTwoDecimals(req.kt1());
+                if (Math.abs(newKt1 - currentKt.kt1()) >= 0.005) {
+                    student.setKt1(newKt1);
+                    student.setKt1ManualOverride(true);
+                }
+            }
+            if (req.kt2() != null) {
+                double newKt2 = roundToTwoDecimals(req.kt2());
+                if (Math.abs(newKt2 - currentKt.kt2()) >= 0.005) {
+                    student.setKt2(newKt2);
+                    student.setKt2ManualOverride(true);
+                }
+            }
+            if (req.kt3() != null) {
+                double newKt3 = roundToTwoDecimals(req.kt3());
+                if (Math.abs(newKt3 - currentKt.kt3()) >= 0.005) {
+                    student.setKt3(newKt3);
+                    student.setKt3ManualOverride(true);
+                }
+            }
+            if (req.kt4() != null) {
+                double newKt4 = roundToTwoDecimals(req.kt4());
+                if (Math.abs(newKt4 - currentKt.kt4()) >= 0.005) {
+                    student.setKt4(newKt4);
+                    student.setKt4ManualOverride(true);
+                }
+            }
         }
-        if (req.kt2() != null) {
-            student.setKt2(roundToTwoDecimals(Math.max(0.0, req.kt2())));
-        }
-        if (req.kt3() != null) {
-            student.setKt3(roundToTwoDecimals(Math.max(0.0, req.kt3())));
-        }
-        if (req.kt4() != null) {
-            student.setKt4(roundToTwoDecimals(Math.max(0.0, req.kt4())));
-        }
+
         if (req.token() != null) {
             String trimmedToken = req.token().trim();
             if (trimmedToken.length() > MAX_TOKEN_LENGTH) {
@@ -262,6 +329,9 @@ public class GradebookService {
                 int labNum = entry.getKey();
                 if (labNum < 1 || labNum > 8 || entry.getValue() == null) {
                     continue;
+                }
+                if (Double.isNaN(entry.getValue()) || Double.isInfinite(entry.getValue())) {
+                    throw new IllegalArgumentException("Lab score must be a finite number");
                 }
                 LabScoreService.LabSpec spec = LabScoreService.getLabSpec(labNum);
                 double clampedScore = roundToTwoDecimals(Math.max(0.0, Math.min(entry.getValue(), spec.maxTotal())));
@@ -337,9 +407,69 @@ public class GradebookService {
             labScoreService.updateAggregatedLabScore(student);
         }
 
+        String newSnapshot = String.format(
+                Locale.US,
+                "pair=%s,kt=[%.2f,%.2f,%.2f,%.2f],exam=%s,token=%s,labsChanged=%s",
+                student.getPairNumber(),
+                student.getKt1(),
+                student.getKt2(),
+                student.getKt3(),
+                student.getKt4(),
+                student.getExamScore(),
+                student.getTokenInfo(),
+                labsChanged
+        );
+        logGradebookAudit("GRADEBOOK_UPDATE", "STUDENT:" + studentId, oldSnapshot, newSnapshot);
+
         leaderboardService.broadcastUpdate();
 
         return buildSingleStudentRow(student);
+    }
+
+    private void validateKtInput(Double value) {
+        if (value == null) {
+            return;
+        }
+        if (Double.isNaN(value) || Double.isInfinite(value)
+                || value < 0.0 || value > KtScoreCalculator.MAX_MANUAL_KT_SCORE) {
+            throw new IllegalArgumentException("KT score must be between 0 and 100");
+        }
+    }
+
+    private void logGradebookAudit(String action, String target, String oldVal, String newVal) {
+        if (auditService == null) {
+            return;
+        }
+        UUID actorId = null;
+        String username = "ADMIN";
+        String role = "ADMIN";
+        org.springframework.security.core.Authentication auth =
+                org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+        if (auth != null) {
+            if (auth.getPrincipal() instanceof User u) {
+                actorId = u.getId();
+                if (u.getUsername() != null && !u.getUsername().isBlank()) {
+                    username = u.getUsername();
+                } else if (u.getEmail() != null && !u.getEmail().isBlank()) {
+                    username = u.getEmail();
+                }
+                if (u.getRole() != null) {
+                    role = u.getRole().name();
+                }
+            } else if (auth.getName() != null && !auth.getName().isBlank()) {
+                username = auth.getName();
+                if (auth.getAuthorities() != null) {
+                    role = auth.getAuthorities().stream()
+                            .filter(Objects::nonNull)
+                            .map(org.springframework.security.core.GrantedAuthority::getAuthority)
+                            .filter(Objects::nonNull)
+                            .map(a -> a.startsWith("ROLE_") ? a.substring(5) : a)
+                            .findFirst()
+                            .orElse("ADMIN");
+                }
+            }
+        }
+        auditService.logEvent(actorId, username, role, action, target, oldVal, newVal, null);
     }
 
     @Transactional
@@ -364,6 +494,19 @@ public class GradebookService {
                 leaderboardService.broadcastUpdate();
             }
         }
+        logGradebookAudit(
+                "GRADEBOOK_LAB_DETAIL_UPDATE",
+                "STUDENT:" + req.studentId() + ":LAB:" + req.labNumber(),
+                null,
+                String.format(
+                        Locale.US,
+                        "raw=%.2f,def=%.2f,penalty=%.2f,acceptedOverride=%s",
+                        req.rawScore(),
+                        req.defenseScore(),
+                        penalty,
+                        req.acceptedOverride()
+                )
+        );
         return buildSingleStudentRow(student);
     }
 
@@ -375,7 +518,7 @@ public class GradebookService {
         sb.append(String.join(",", EXPORT_HEADERS.stream().map(this::escapeCsv).toList())).append("\n");
 
         for (GradebookRowDto r : rows) {
-            List<String> cols = new ArrayList<>(22);
+            List<String> cols = new ArrayList<>(23);
             cols.add(String.valueOf(r.rowNumber()));
             cols.add(r.pairNumber() != null ? String.valueOf(r.pairNumber()) : "");
             cols.add(escapeCsv(r.fullName()));
@@ -393,6 +536,7 @@ public class GradebookService {
             cols.add(formatDecimal(r.ctfCoeff()));
             cols.add(escapeCsv(r.token() != null ? r.token() : ""));
             cols.add(formatDecimal(r.sScore()));
+            cols.add(r.examScore() != null ? String.valueOf(r.examScore()) : "");
             cols.add(String.valueOf(r.grade()));
             sb.append(String.join(",", cols)).append("\n");
         }
@@ -427,6 +571,7 @@ public class GradebookService {
                 formatDecimal(1.0),
                 "",
                 "100.00",
+                "100",
                 "5"
         );
         sb.append(String.join(",", maxRow)).append("\n");
@@ -439,7 +584,7 @@ public class GradebookService {
         List<List<Object>> sheetRows = new ArrayList<>(rows.size() + 1);
 
         for (GradebookRowDto r : rows) {
-            List<Object> cols = new ArrayList<>(22);
+            List<Object> cols = new ArrayList<>(23);
             cols.add(r.rowNumber());
             cols.add(r.pairNumber() != null ? r.pairNumber() : "");
             cols.add(r.fullName());
@@ -457,6 +602,7 @@ public class GradebookService {
             cols.add(r.ctfCoeff());
             cols.add(r.token() != null ? r.token() : "");
             cols.add(r.sScore());
+            cols.add(r.examScore() != null ? r.examScore() : "");
             cols.add(r.grade());
             sheetRows.add(cols);
         }
@@ -468,7 +614,7 @@ public class GradebookService {
         double maxTotalKt = rows.isEmpty() ? 100.0 : rows.get(0).maxTotalKt();
         double maxTotalPoints = rows.isEmpty() ? 243.0 : rows.get(0).maxTotalPoints();
 
-        List<Object> maxRow = new ArrayList<>(22);
+        List<Object> maxRow = new ArrayList<>(23);
         maxRow.add("");
         maxRow.add("");
         maxRow.add("MAX");
@@ -490,35 +636,62 @@ public class GradebookService {
         maxRow.add(1.0);
         maxRow.add("");
         maxRow.add(100.0);
+        maxRow.add(100);
         maxRow.add(5);
         sheetRows.add(maxRow);
 
         return SimpleXlsxUtil.writeSheet("Рейтинг", EXPORT_HEADERS, sheetRows);
     }
 
-    private Competition resolveActiveCompetition() {
-        if (competitionRepository == null) {
-            return null;
+    private Map<UUID, Test> loadCompleteTestMap(List<QuizAttempt> studentQuizzes) {
+        Map<UUID, Test> testMap = new LinkedHashMap<>();
+        List<Test> allTests = testRepository.findAll();
+        if (allTests != null) {
+            for (Test t : allTests) {
+                if (t != null && t.getId() != null) {
+                    testMap.put(t.getId(), t);
+                }
+            }
         }
-        return StudentScoreCalculator.selectActiveCompetition(competitionRepository.findAll(), Instant.now());
+        if (studentQuizzes != null && !studentQuizzes.isEmpty()) {
+            Set<UUID> missingQuizIds = studentQuizzes.stream()
+                    .filter(Objects::nonNull)
+                    .map(QuizAttempt::getQuizId)
+                    .filter(id -> id != null && !testMap.containsKey(id))
+                    .collect(Collectors.toSet());
+            if (!missingQuizIds.isEmpty()) {
+                List<Test> fetched = testRepository.findAllById(missingQuizIds);
+                if (fetched != null) {
+                    for (Test t : fetched) {
+                        if (t != null && t.getId() != null) {
+                            testMap.putIfAbsent(t.getId(), t);
+                        }
+                    }
+                }
+            }
+        }
+        return testMap;
     }
 
     private GradebookRowDto buildSingleStudentRow(Student student) {
         Map<UUID, AcademicGroup> groupMap = new HashMap<>();
+        AcademicGroup studentGroup = student.getAcademicGroup();
         if (student.getGroupId() != null) {
-            academicGroupRepository.findById(student.getGroupId())
-                    .ifPresent(group -> groupMap.put(group.getId(), group));
+            Optional<AcademicGroup> groupOpt = academicGroupRepository.findById(student.getGroupId());
+            if (groupOpt.isPresent()) {
+                studentGroup = groupOpt.get();
+                groupMap.put(studentGroup.getId(), studentGroup);
+            } else if (studentGroup != null && studentGroup.getId() != null) {
+                groupMap.put(studentGroup.getId(), studentGroup);
+            }
         }
+        UUID studentFlowId = studentGroup != null ? studentGroup.getStreamId() : null;
+
         List<Attempt> attempts = attemptRepository.findAllByStudentId(student.getId());
         List<QuizAttempt> quizzes = quizAttemptRepository.findAllByStudentId(student.getId());
-        Set<UUID> quizIds = quizzes.stream()
-                .map(QuizAttempt::getQuizId)
-                .filter(Objects::nonNull)
-                .collect(Collectors.toSet());
-        Map<UUID, Test> testMap = quizIds.isEmpty()
-                ? Collections.emptyMap()
-                : testRepository.findAllById(quizIds).stream()
-                        .collect(Collectors.toMap(Test::getId, t -> t, (a, b) -> a));
+        Map<UUID, Test> testMap = loadCompleteTestMap(quizzes);
+        List<Test> allTests = new ArrayList<>(testMap.values());
+
         List<PromoCodeClaim> claims = promoCodeClaimRepository.findAllByStudentIdWithPromoCode(student.getId());
         List<ScoreAdjustment> adjustments = scoreAdjustmentRepository.findAllByStudentId(student.getId());
         List<StudentLab> studentLabs = studentLabRepository.findAllByStudentId(student.getId());
@@ -530,18 +703,67 @@ public class GradebookService {
         if (preloadedScales == null) {
             preloadedScales = Optional.empty();
         }
-        List<Test> ktTests = new ArrayList<>(testMap.values());
-        List<QuizQuestion> ktQuestions = (quizQuestionRepository != null && !quizIds.isEmpty())
-                ? quizQuestionRepository.findAllByTestIdIn(quizIds)
-                : Collections.emptyList();
+
+        List<UUID> ktTestIds = allTests.stream()
+                .filter(t -> t != null && t.getId() != null && t.isControlPoint())
+                .map(Test::getId)
+                .toList();
+        List<QuizQuestion> ktQuestions = Collections.emptyList();
+        if (quizQuestionRepository != null && !ktTestIds.isEmpty()) {
+            List<QuizQuestion> byIds = quizQuestionRepository.findAllByTestIdIn(ktTestIds);
+            if (byIds != null && !byIds.isEmpty()) {
+                ktQuestions = byIds;
+            } else {
+                List<QuizQuestion> fallbackAll = quizQuestionRepository.findAll();
+                if (fallbackAll != null) {
+                    ktQuestions = fallbackAll;
+                }
+            }
+        }
         Map<UUID, Integer> questionPointsByTestId = KtScoreCalculator.computeQuestionMaxScores(ktQuestions);
+
+        List<Student> peerStudents = new ArrayList<>();
+        if (studentFlowId != null) {
+            List<Student> flowPeers = studentRepository.findByAcademicFlowId(studentFlowId);
+            if (flowPeers != null) {
+                peerStudents.addAll(flowPeers);
+            }
+        } else if (student.getGroupId() != null) {
+            List<Student> groupPeers = studentRepository.findByAcademicGroupId(student.getGroupId());
+            if (groupPeers != null) {
+                peerStudents.addAll(groupPeers);
+            }
+        }
+        if (peerStudents.stream().noneMatch(s -> s != null && Objects.equals(s.getId(), student.getId()))) {
+            peerStudents.add(student);
+        }
+
+        List<QuizAttempt> ktAttempts = new ArrayList<>();
+        if (quizzes != null) {
+            ktAttempts.addAll(quizzes);
+        }
+        if (!ktTestIds.isEmpty()) {
+            List<QuizAttempt> allControlPointAttempts =
+                    quizAttemptRepository.findAllByTestType(com.arcx.ctfplatform.tests.entity.TestType.CONTROL_POINT);
+            if (allControlPointAttempts != null) {
+                ktAttempts.addAll(allControlPointAttempts);
+            }
+        }
+
         KtScoreCalculator.KtMaxProfile ktMaxProfile = KtScoreCalculator.computeMaxProfile(
-                List.of(student),
-                ktTests,
-                quizzes,
+                peerStudents,
+                allTests,
+                ktAttempts,
                 questionPointsByTestId
         );
-        Competition activeComp = resolveActiveCompetition();
+
+        List<Competition> competitions = competitionRepository != null
+                ? competitionRepository.findAll()
+                : Collections.emptyList();
+        Competition activeComp = StudentScoreCalculator.selectActiveCompetition(competitions, Instant.now());
+        StudentScoreCalculator.CompetitionTaskScope taskScope =
+                StudentScoreCalculator.buildTaskScope(activeComp, competitions, allTests);
+
         return buildRowForStudent(
                 student,
                 1,
@@ -551,6 +773,7 @@ public class GradebookService {
                 testMap,
                 ktMaxProfile,
                 activeComp,
+                taskScope,
                 claims,
                 adjustments,
                 studentLabs,
@@ -568,6 +791,7 @@ public class GradebookService {
             Map<UUID, Test> testMap,
             KtScoreCalculator.KtMaxProfile ktMaxProfile,
             Competition activeComp,
+            StudentScoreCalculator.CompetitionTaskScope taskScope,
             List<PromoCodeClaim> claims,
             List<ScoreAdjustment> adjustments,
             List<StudentLab> preloadedLabs,
@@ -635,6 +859,7 @@ public class GradebookService {
                 testMap,
                 ktMaxProfile,
                 activeComp,
+                taskScope,
                 claims,
                 adjustments,
                 studentFlowId,

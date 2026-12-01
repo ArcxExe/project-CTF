@@ -405,19 +405,22 @@ public class LeaderboardService {
         List<QuizQuestion> allQuestions = quizQuestionRepository != null
                 ? quizQuestionRepository.findAll()
                 : Collections.emptyList();
-        Map<UUID, Integer> questionPointsByTestId = KtScoreCalculator.computeQuestionMaxScores(allQuestions);
-        KtScoreCalculator.KtMaxProfile ktMaxProfile = KtScoreCalculator.computeMaxProfile(
-                allStudents,
-                allTests,
-                allQuizzes,
-                questionPointsByTestId
-        );
-
         List<AcademicGroup> allGroups = academicGroupRepository.findAll();
         Map<UUID, AcademicGroup> groupMap = allGroups.stream()
                 .collect(Collectors.toMap(AcademicGroup::getId, Function.identity(), (a, b) -> a));
         Map<UUID, String> groupIdToGroupName = allGroups.stream()
                 .collect(Collectors.toMap(AcademicGroup::getId, AcademicGroup::getName, (a, b) -> a));
+
+        Map<UUID, Integer> questionPointsByTestId = KtScoreCalculator.computeQuestionMaxScores(allQuestions);
+        Map<Optional<UUID>, KtScoreCalculator.KtMaxProfile> ktMaxProfilesByFlow =
+                KtScoreCalculator.computeMaxProfilesByFlow(
+                        allStudents,
+                        groupMap,
+                        allTests,
+                        allQuizzes,
+                        questionPointsByTestId
+                );
+        KtScoreCalculator.KtMaxProfile defaultKtMaxProfile = ktMaxProfilesByFlow.get(Optional.empty());
 
         List<User> allUsers = userRepository.findAll();
         Map<UUID, String> userIdToUsername = allUsers.stream()
@@ -430,6 +433,8 @@ public class LeaderboardService {
         List<Competition> competitions = competitionRepository.findAll();
         Instant now = Instant.now();
         Competition activeComp = StudentScoreCalculator.selectActiveCompetition(competitions, now);
+        StudentScoreCalculator.CompetitionTaskScope taskScope =
+                StudentScoreCalculator.buildTaskScope(activeComp, competitions, allTests);
         boolean leaderboardHiddenGlobally = activeComp != null && activeComp.isLeaderboardHidden();
 
         List<Attempt> allAttempts = attemptRepository.findAll();
@@ -475,6 +480,10 @@ public class LeaderboardService {
 
             AcademicGroup studentGroup = student.getGroupId() != null ? groupMap.get(student.getGroupId()) : null;
             UUID studentFlowId = studentGroup != null ? studentGroup.getStreamId() : null;
+            KtScoreCalculator.KtMaxProfile ktMaxProfile = ktMaxProfilesByFlow.getOrDefault(
+                    Optional.ofNullable(studentFlowId),
+                    defaultKtMaxProfile
+            );
             String groupName = student.getGroupId() != null
                     ? groupIdToGroupName.getOrDefault(student.getGroupId(), "Без группы")
                     : "Без группы";
@@ -482,7 +491,10 @@ public class LeaderboardService {
             boolean isDisqualified = student.getStatus() == StudentStatus.DISQUALIFIED;
             List<Attempt> studentAttempts = isDisqualified
                     ? Collections.emptyList()
-                    : attemptsByStudent.getOrDefault(student.getId(), Collections.emptyList());
+                    : StudentScoreCalculator.filterRelevantAttempts(
+                            attemptsByStudent.getOrDefault(student.getId(), Collections.emptyList()),
+                            taskScope
+                    );
             List<QuizAttempt> studentQuizzes = isDisqualified
                     ? Collections.emptyList()
                     : quizzesByStudent.getOrDefault(student.getId(), Collections.emptyList());
@@ -491,7 +503,10 @@ public class LeaderboardService {
                     : claimsByStudent.getOrDefault(student.getId(), Collections.emptyList());
             List<ScoreAdjustment> adjustments = isDisqualified
                     ? Collections.emptyList()
-                    : adjustmentsByStudent.getOrDefault(student.getId(), Collections.emptyList());
+                    : StudentScoreCalculator.filterRelevantAdjustments(
+                            adjustmentsByStudent.getOrDefault(student.getId(), Collections.emptyList()),
+                            activeComp
+                    );
 
             double bLab = 0.0;
             boolean labEligible = false;
@@ -534,6 +549,7 @@ public class LeaderboardService {
                     testMap,
                     ktMaxProfile,
                     activeComp,
+                    taskScope,
                     claims,
                     adjustments,
                     studentFlowId,

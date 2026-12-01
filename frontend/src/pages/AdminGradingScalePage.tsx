@@ -10,9 +10,11 @@ import { useToastStore } from "@/entities/notification/model/toastStore";
 import { gradingScalesApi, GradingScale, GradingScalePayload } from "@/shared/api/services/gradingScales";
 import { streamsApi } from "@/shared/api/services/streams";
 
+const GLOBAL_ONLY_FILTER = "__GLOBAL__";
+
 export const AdminGradingScalePage = () => {
   const { push } = useToastStore();
-  const [scales, setScales] = useState<GradingScale[]>([]);
+  const [allScales, setAllScales] = useState<GradingScale[]>([]);
   const [flows, setFlows] = useState<any[]>([]);
 
   const [selectedFlowId, setSelectedFlowId] = useState<string>("");
@@ -31,11 +33,8 @@ export const AdminGradingScalePage = () => {
 
   useEffect(() => {
     void loadFlows();
-  }, []);
-
-  useEffect(() => {
     void loadData();
-  }, [selectedFlowId]);
+  }, []);
 
   const loadFlows = async () => {
     try {
@@ -49,7 +48,7 @@ export const AdminGradingScalePage = () => {
   const loadData = async () => {
     setIsLoading(true);
     try {
-      const data = await gradingScalesApi.getAll(selectedFlowId || undefined);
+      const data = await gradingScalesApi.getAll();
       const normalized: GradingScale[] = data.map((s: any) => ({
         id: s.id,
         flowId: s.flowId ?? "",
@@ -57,7 +56,7 @@ export const AdminGradingScalePage = () => {
         maxScore: Number(s.maxScore ?? s.maxCoefficient ?? 0),
         gradeName: String(s.gradeName ?? (s.grade != null ? s.grade : s.description ?? "")),
       }));
-      setScales(normalized.sort((a, b) => a.minScore - b.minScore));
+      setAllScales(normalized.sort((a, b) => a.minScore - b.minScore));
     } catch (error) {
       push({ title: "Ошибка загрузки шкал оценок", variant: "error" });
     } finally {
@@ -82,14 +81,10 @@ export const AdminGradingScalePage = () => {
     }
 
     const targetFlowId = currentForm.flowId || "";
-    const overlap = scales.find((scale) => {
+    const overlap = allScales.find((scale) => {
       if (skipId && scale.id === skipId) return false;
       if ((scale.flowId || "") !== targetFlowId) return false;
-      return (
-        (currentForm.minScore >= scale.minScore && currentForm.minScore < scale.maxScore) ||
-        (currentForm.maxScore > scale.minScore && currentForm.maxScore <= scale.maxScore) ||
-        (currentForm.minScore <= scale.minScore && currentForm.maxScore >= scale.maxScore)
-      );
+      return currentForm.minScore < scale.maxScore && currentForm.maxScore > scale.minScore;
     });
 
     if (overlap) {
@@ -164,13 +159,21 @@ export const AdminGradingScalePage = () => {
 
   const openCreateModal = () => {
     setEditingId(null);
-    setForm({ flowId: selectedFlowId || "", minScore: 85, maxScore: 100, gradeName: "5" });
+    const defaultFlowId =
+      selectedFlowId && selectedFlowId !== GLOBAL_ONLY_FILTER ? selectedFlowId : "";
+    setForm({ flowId: defaultFlowId, minScore: 85, maxScore: 100, gradeName: "5" });
     setIsModalOpen(true);
   };
 
   if (isLoading) return <Loader label="Загружаем шкалы оценок..." />;
 
-  const tableRows = scales.map((scale) => ({
+  const visibleScales = allScales.filter((scale) => {
+    if (!selectedFlowId) return true;
+    if (selectedFlowId === GLOBAL_ONLY_FILTER) return !scale.flowId;
+    return scale.flowId === selectedFlowId;
+  });
+
+  const tableRows = visibleScales.map((scale) => ({
     ...scale,
     flowName: scale.flowId ? flows.find(f => f.id === scale.flowId)?.name || "Неизвестно" : "Глобальная",
   }));
@@ -222,7 +225,8 @@ export const AdminGradingScalePage = () => {
               onChange={(e) => setSelectedFlowId(e.target.value)}
               style={{ padding: '0.5rem', borderRadius: '4px', border: '1px solid #ccc' }}
             >
-              <option value="">Все шкалы (Глобальные)</option>
+              <option value="">Все шкалы</option>
+              <option value={GLOBAL_ONLY_FILTER}>Только глобальные шкалы</option>
               {flows.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}
             </select>
           </div>

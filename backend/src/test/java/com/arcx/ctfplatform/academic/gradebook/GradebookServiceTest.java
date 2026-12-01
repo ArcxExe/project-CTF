@@ -219,8 +219,9 @@ class GradebookServiceTest {
     }
 
     @Test
-    @DisplayName("Export CSV and XLSX include UTF-8 BOM, all 22 Рейтинг columns, and MAX footer row")
+    @DisplayName("Export CSV and XLSX include UTF-8 BOM, all 23 Рейтинг columns (with Экзамен), and MAX footer row")
     void testExportCsvAndXlsx() throws Exception {
+        student.setExamScore(86);
         when(studentRepository.findAll()).thenReturn(List.of(student));
         when(academicGroupRepository.findAll()).thenReturn(List.of(group));
         when(studentLabRepository.findAllByStudentIdIn(List.of(student.getId()))).thenReturn(List.of());
@@ -232,9 +233,10 @@ class GradebookServiceTest {
 
         byte[] csvBytes = gradebookService.exportCsv(groupId, null);
         String csv = new String(csvBytes, StandardCharsets.UTF_8);
-        assertThat(csv).startsWith("\uFEFF№ п/п,Пара,ФИО студента,ЛР 1,ЛР 2,ЛР 3,ЛР 4,ЛР 5,ЛР 6,ЛР 7,ЛР 8,Общее ЛР,КТ 1,КТ 2,КТ 3,КТ 4,Общее КТ,Итог баллов,CTF,Токен,Успеваемость,Оценка");
+        assertThat(csv).startsWith("\uFEFF№ п/п,Пара,ФИО студента,ЛР 1,ЛР 2,ЛР 3,ЛР 4,ЛР 5,ЛР 6,ЛР 7,ЛР 8,Общее ЛР,КТ 1,КТ 2,КТ 3,КТ 4,Общее КТ,Итог баллов,CTF,Токен,Успеваемость,Экзамен,Оценка");
         assertThat(csv).contains("Абитов Дамир Рамилевич");
-        assertThat(csv).contains(",,MAX,10.00,12.00,12.00,15.00,24.00,28.00,20.00,22.00,143.00,25,25,25,25,100.00,243.00,1.00,,100.00,5");
+        assertThat(csv).contains(",86,");
+        assertThat(csv).contains(",,MAX,10.00,12.00,12.00,15.00,24.00,28.00,20.00,22.00,143.00,25,25,25,25,100.00,243.00,1.00,,100.00,100,5");
 
         byte[] xlsxBytes = gradebookService.exportXlsx(groupId, null);
         assertThat(SimpleXlsxUtil.isXlsxFile("rating_gradebook.xlsx", xlsxBytes)).isTrue();
@@ -242,9 +244,11 @@ class GradebookServiceTest {
         assertThat(parsedSheet).hasSize(3); // Header + 1 student + MAX row
         assertThat(parsedSheet.get(0)).containsExactlyElementsOf(GradebookService.EXPORT_HEADERS);
         assertThat(parsedSheet.get(1).get(2)).isEqualTo("Абитов Дамир Рамилевич");
+        assertThat(parsedSheet.get(1).get(21)).isEqualTo("86");
         assertThat(parsedSheet.get(2).get(2)).isEqualTo("MAX");
         assertThat(parsedSheet.get(2).get(11)).isEqualTo("143.0");
         assertThat(parsedSheet.get(2).get(17)).isEqualTo("243.0");
+        assertThat(parsedSheet.get(2).get(21)).isEqualTo("100");
     }
 
     @Test
@@ -679,5 +683,113 @@ class GradebookServiceTest {
                 () -> gradebookService.updateStudentGradebook(student.getId(), req)
         );
         verify(studentRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("Issue #48 & #50: getMyGradebookRow computes full course KtMaxProfile and reserves unpublished KT slots")
+    void testGetMyGradebookRowUsesAllPublishedKtTestsAndReservesFutureSlots() {
+        gradebookService.setQuizQuestionRepository(quizQuestionRepository);
+
+        UUID userId = UUID.randomUUID();
+        Student s = Student.builder()
+                .id(UUID.randomUUID())
+                .userId(userId)
+                .lastName("Петров")
+                .firstName("Алексей")
+                .studentCode("STU-48")
+                .academicGroup(group)
+                .status(StudentStatus.ACTIVE)
+                .build();
+        com.arcx.ctfplatform.users.entity.User user = com.arcx.ctfplatform.users.entity.User.builder()
+                .id(userId)
+                .username("petrov")
+                .build();
+
+        UUID kt1Id = UUID.randomUUID();
+        UUID kt2Id = UUID.randomUUID();
+        var kt1 = com.arcx.ctfplatform.tests.entity.Test.builder()
+                .id(kt1Id).title("КТ 1").type(TestType.CONTROL_POINT).ktNumber(1).status(TestStatus.PUBLISHED).build();
+        var kt2 = com.arcx.ctfplatform.tests.entity.Test.builder()
+                .id(kt2Id).title("КТ 2").type(TestType.CONTROL_POINT).ktNumber(2).status(TestStatus.PUBLISHED).build();
+
+        List<QuizQuestion> questions = List.of(
+                QuizQuestion.builder().id(UUID.randomUUID()).testId(kt1Id).points(25).ordering(1).build(),
+                QuizQuestion.builder().id(UUID.randomUUID()).testId(kt2Id).points(25).ordering(1).build()
+        );
+        QuizAttempt qa1 = QuizAttempt.builder()
+                .studentId(s.getId()).quizId(kt1Id).status(QuizAttemptStatus.COMPLETED).score(25.0).build();
+
+        when(userRepository.findByUsername("petrov")).thenReturn(Optional.of(user));
+        when(studentRepository.findByUserId(userId)).thenReturn(Optional.of(s));
+        when(academicGroupRepository.findById(groupId)).thenReturn(Optional.of(group));
+        when(studentRepository.findByAcademicGroupId(groupId)).thenReturn(List.of(s));
+        when(attemptRepository.findAllByStudentId(s.getId())).thenReturn(List.of());
+        when(quizAttemptRepository.findAllByStudentId(s.getId())).thenReturn(List.of(qa1));
+        when(quizAttemptRepository.findAllByTestType(TestType.CONTROL_POINT)).thenReturn(List.of(qa1));
+        when(testRepository.findAll()).thenReturn(List.of(kt1, kt2));
+        when(quizQuestionRepository.findAllByTestIdIn(any())).thenReturn(questions);
+        when(promoCodeClaimRepository.findAllByStudentIdWithPromoCode(s.getId())).thenReturn(List.of());
+        when(scoreAdjustmentRepository.findAllByStudentId(s.getId())).thenReturn(List.of());
+        when(studentLabRepository.findAllByStudentId(s.getId())).thenReturn(List.of());
+
+        GradebookRowDto row = gradebookService.getMyGradebookRow("petrov").orElseThrow();
+        // KT1=25, KT2=25 published, KT3..4 unpublished reserve 25 each -> maxTotalKt = 100, K% = 25% (not 100%)
+        assertThat(row.maxTotalKt()).isEqualTo(100.0);
+        assertThat(row.totalKt()).isEqualTo(25.0);
+        assertThat(row.kPercent()).isEqualTo(25.0);
+    }
+
+    @Test
+    @DisplayName("Issue #50 & #110: Manual KT override can lower online quiz score, and KT > 100 is rejected")
+    void testManualKtOverrideCanLowerOnlineScoreAndRejectsAbove100() {
+        gradebookService.setQuizQuestionRepository(quizQuestionRepository);
+
+        Student s = Student.builder()
+                .id(UUID.randomUUID())
+                .lastName("Сидоров")
+                .firstName("Олег")
+                .studentCode("STU-50")
+                .academicGroup(group)
+                .status(StudentStatus.ACTIVE)
+                .build();
+
+        UUID kt1Id = UUID.randomUUID();
+        var kt1 = com.arcx.ctfplatform.tests.entity.Test.builder()
+                .id(kt1Id).title("КТ 1").type(TestType.CONTROL_POINT).ktNumber(1).status(TestStatus.PUBLISHED).build();
+        QuizQuestion q1 = QuizQuestion.builder().id(UUID.randomUUID()).testId(kt1Id).points(10).ordering(1).build();
+        QuizAttempt qa1 = QuizAttempt.builder()
+                .studentId(s.getId()).quizId(kt1Id).status(QuizAttemptStatus.COMPLETED).score(10.0).build();
+
+        when(studentRepository.findById(s.getId())).thenReturn(Optional.of(s));
+        when(academicGroupRepository.findById(groupId)).thenReturn(Optional.of(group));
+        when(studentRepository.findByAcademicGroupId(groupId)).thenReturn(List.of(s));
+        when(studentLabRepository.findAllByStudentId(s.getId())).thenReturn(List.of());
+        when(attemptRepository.findAllByStudentId(s.getId())).thenReturn(List.of());
+        when(quizAttemptRepository.findAllByStudentId(s.getId())).thenReturn(List.of(qa1));
+        when(quizAttemptRepository.findAllByTestType(TestType.CONTROL_POINT)).thenReturn(List.of(qa1));
+        when(testRepository.findAll()).thenReturn(List.of(kt1));
+        when(quizQuestionRepository.findAllByTestIdIn(any())).thenReturn(List.of(q1));
+        when(promoCodeClaimRepository.findAllByStudentIdWithPromoCode(s.getId())).thenReturn(List.of());
+        when(scoreAdjustmentRepository.findAllByStudentId(s.getId())).thenReturn(List.of());
+
+        // Lower kt1 from 10.0 to 5.0 via gradebook
+        GradebookUpdateRequest lowerReq = new GradebookUpdateRequest(
+                null, null, null, 5.0, 0.0, 0.0, 0.0, null, null
+        );
+        GradebookRowDto updated = gradebookService.updateStudentGradebook(s.getId(), lowerReq);
+        assertThat(s.isKt1ManualOverride()).isTrue();
+        assertThat(s.isKt2ManualOverride()).isFalse(); // unchanged 0.0 must NOT lock future online KT 2!
+        assertThat(updated.kt1()).isEqualTo(5.0);
+        // KT1=10 published + KT2..4 reserved (25 each) => maxTotalKt = 85.0
+        assertThat(updated.maxTotalKt()).isEqualTo(85.0);
+
+        // KT > 100 must throw IllegalArgumentException
+        GradebookUpdateRequest overflowReq = new GradebookUpdateRequest(
+                null, null, null, 150.0, null, null, null, null, null
+        );
+        org.junit.jupiter.api.Assertions.assertThrows(
+                IllegalArgumentException.class,
+                () -> gradebookService.updateStudentGradebook(s.getId(), overflowReq)
+        );
     }
 }

@@ -46,6 +46,19 @@ public class TestService {
     @Autowired(required = false)
     private QuizQuestionRepository quizQuestionRepository;
 
+    @Autowired(required = false)
+    private com.arcx.ctfplatform.competitions.repository.CompetitionRepository competitionRepository;
+
+    public void setQuizQuestionRepository(QuizQuestionRepository quizQuestionRepository) {
+        this.quizQuestionRepository = quizQuestionRepository;
+    }
+
+    public void setCompetitionRepository(
+            com.arcx.ctfplatform.competitions.repository.CompetitionRepository competitionRepository
+    ) {
+        this.competitionRepository = competitionRepository;
+    }
+
     @Transactional(readOnly = true)
     public List<TestResponse> getPublishedTests() {
         return mapTests(testRepository.findAllByStatus(TestStatus.PUBLISHED));
@@ -124,9 +137,10 @@ public class TestService {
 
     @Transactional
     public TestResponse createTest(TestRequest request) {
+        validateTestRequest(request);
         TestType type = determineTestType(request.type(), request.title());
         Test test = Test.builder()
-                .title(request.title())
+                .title(request.title().trim())
                 .description(request.description())
                 .status(request.status())
                 .timeLimitMinutes(request.timeLimitMinutes())
@@ -136,15 +150,20 @@ public class TestService {
                 .type(type)
                 .ktNumber(type != null && type.isControlPoint() ? request.ktNumber() : null)
                 .build();
-        return mapTest(testRepository.save(test));
+        Test saved = testRepository.save(test);
+        if (leaderboardService != null) {
+            leaderboardService.broadcastUpdate();
+        }
+        return mapTest(saved);
     }
 
     @Transactional
     public TestResponse updateTest(UUID id, TestRequest request) {
+        validateTestRequest(request);
         Test test = testRepository.findById(id)
                 .orElseThrow(() -> new IllegalArgumentException("Test not found"));
 
-        test.setTitle(request.title());
+        test.setTitle(request.title().trim());
         test.setDescription(request.description());
         test.setStatus(request.status());
         test.setTimeLimitMinutes(request.timeLimitMinutes());
@@ -161,14 +180,36 @@ public class TestService {
             test.setType(determineTestType(null, request.title() != null ? request.title() : test.getTitle()));
         }
         if (test.getType() != null && test.getType().isControlPoint()) {
-            if (request.ktNumber() != null) {
-                test.setKtNumber(request.ktNumber());
-            }
+            test.setKtNumber(request.ktNumber());
         } else {
             test.setKtNumber(null);
         }
 
-        return mapTest(testRepository.save(test));
+        Test saved = testRepository.save(test);
+        if (leaderboardService != null) {
+            leaderboardService.broadcastUpdate();
+        }
+        return mapTest(saved);
+    }
+
+    private void validateTestRequest(TestRequest request) {
+        if (request == null) {
+            throw new IllegalArgumentException("Request body is required");
+        }
+        if (request.title() == null || request.title().isBlank()) {
+            throw new IllegalArgumentException("Title is required");
+        }
+        if (request.title().trim().length() > 200) {
+            throw new IllegalArgumentException("Title must not exceed 200 characters");
+        }
+        if (request.ktNumber() != null && (request.ktNumber() < 1 || request.ktNumber() > 4)) {
+            throw new IllegalArgumentException("ktNumber must be between 1 and 4");
+        }
+        if (request.competitionId() != null
+                && competitionRepository != null
+                && !competitionRepository.existsById(request.competitionId())) {
+            throw new IllegalArgumentException("Competition not found");
+        }
     }
 
     private List<TestResponse> mapTests(List<Test> tests) {
@@ -252,6 +293,9 @@ public class TestService {
     public void deleteTest(UUID id) {
         testRepository.deleteQuizAttemptsByTestId(id);
         testRepository.deleteById(id);
+        if (leaderboardService != null) {
+            leaderboardService.broadcastUpdate();
+        }
     }
 
     @Transactional

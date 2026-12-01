@@ -49,8 +49,9 @@ public class GradingService {
     public Integer calculateGrade(double s, double l, double k, UUID flowId, List<GradingScale> preloadedScales) {
         List<GradingScale> applicable = resolveApplicableScales(flowId, preloadedScales);
         if (!applicable.isEmpty()) {
-            boolean isFractionalScale = applicable.stream()
-                    .allMatch(sc -> sc.getMaxCoefficient().doubleValue() <= 1.0
+            boolean isFractionalScale = applicable.size() >= 2
+                    && applicable.stream().anyMatch(sc -> sc.getGrade() != null && sc.getGrade() >= 4)
+                    && applicable.stream().allMatch(sc -> sc.getMaxCoefficient().doubleValue() <= 1.0
                             && sc.getMinCoefficient().doubleValue() >= 0.0);
             double factor = isFractionalScale ? 100.0 : 1.0;
 
@@ -78,21 +79,31 @@ public class GradingService {
                 }
 
                 if (matches) {
-                    int g = scale.getGrade();
-                    if (g == 5 && (l < 60.0 || k < 60.0)) {
-                        return 4;
-                    }
-                    return g;
+                    return applyHonorsThreshold(scale.getGrade(), l, k);
                 }
             }
 
-            double lowestMin = sortedAsc.get(0).getMinCoefficient().doubleValue() * factor;
-            if (s < lowestMin) {
-                return 2;
+            // Never fall back to normative default thresholds when custom scales are configured:
+            // if s falls in a gap between custom intervals (or above the highest max), assign the
+            // highest custom interval whose min <= s; if s < lowestMin, assign 2.
+            for (int i = n - 1; i >= 0; i--) {
+                GradingScale scale = sortedAsc.get(i);
+                double min = scale.getMinCoefficient().doubleValue() * factor;
+                if (s >= min) {
+                    return applyHonorsThreshold(scale.getGrade(), l, k);
+                }
             }
+            return 2;
         }
 
         return calculateDefaultGrade(s, l, k);
+    }
+
+    private int applyHonorsThreshold(int grade, double l, double k) {
+        if (grade == 5 && (l < 60.0 || k < 60.0)) {
+            return 4;
+        }
+        return grade;
     }
 
     public List<GradingScale> loadAllValidScales() {
