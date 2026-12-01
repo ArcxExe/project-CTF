@@ -356,7 +356,7 @@ export const ParticipantTestPage = () => {
                     <div className="entity-summary">
                       <span>{test.questionsCount} заданий</span>
                       <span>{test.timeLimitMinutes} мин</span>
-                      <span>проходной {test.passingScore}%</span>
+                      <span>проходной балл: {test.passingScore ?? 0}</span>
                     </div>
                   </div>
 
@@ -489,9 +489,13 @@ export const ParticipantTaskPage = () => {
     setIsSubmitting(true);
     try {
       const response = await challengesApi.submitFlag(task.id, flag);
-      const isCorrect = Boolean(response.correct ?? (response as any).isCorrect);
+      const isCorrect = Boolean(response.correct ?? response.isCorrect);
+      const toastTitle =
+        isCorrect && response.pointsAdded > 0 && !response.message.includes(String(response.pointsAdded))
+          ? `${response.message} (+${response.pointsAdded} баллов)`
+          : response.message || (isCorrect ? `Флаг принят! Начислено баллов: ${response.pointsAdded}` : "Неверный флаг");
       push({
-        title: response.pointsAdded ? `${response.message}: +${response.pointsAdded} pts` : response.message,
+        title: toastTitle,
         variant: isCorrect ? "success" : "error",
       });
       const attemptHistory = await attemptsApi.getHistory(task.id);

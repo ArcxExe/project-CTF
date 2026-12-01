@@ -1,5 +1,5 @@
 import { apiRequest } from "@/shared/api/client";
-import { toChallenge } from "@/shared/api/services/challenges";
+import { normalizeSubmitFlagResponse, toChallenge } from "@/shared/api/services/challenges";
 import type { BackendChallengeResponse, Challenge, SubmitFlagResponse } from "@/shared/api/services/challenges";
 
 export interface CtfTest {
@@ -46,6 +46,8 @@ export interface QuizAttempt {
   status: "IN_PROGRESS" | "COMPLETED";
   serverNow?: string | null;
   remainingSeconds?: number | null;
+  draftAnswers?: Record<string, string[]>;
+  autoClosedByTimeout?: boolean;
 }
 
 export function computeInitialRemainingMs(
@@ -128,12 +130,12 @@ const toBackendPayload = (payload: CtfTestPayload) => ({
   competitionId: payload.competitionId || undefined,
   title: payload.title,
   description: payload.description,
-  status: payload.status ? backendStatusMap[payload.status] : undefined,
+  status: backendStatusMap[payload.status ?? "draft"],
   type: payload.type ?? "LECTURE",
   ktNumber: payload.type === "CONTROL_POINT" ? (payload.ktNumber ?? null) : null,
   timeLimitMinutes: payload.timeLimitMinutes,
-  passingScore: payload.passingScore ?? 0,
-  questionsCount: payload.questionsCount ?? 0,
+  ...(payload.passingScore !== undefined ? { passingScore: payload.passingScore } : {}),
+  ...(payload.questionsCount !== undefined ? { questionsCount: payload.questionsCount } : {}),
 });
 
 export const testsApi = {
@@ -152,10 +154,11 @@ export const testsApi = {
   },
 
   async submitChallengeFlag(testId: string, challengeId: string, flag: string): Promise<SubmitFlagResponse> {
-    return apiRequest<SubmitFlagResponse>(`/api/tests/${testId}/challenges/${challengeId}/submit`, {
+    const res = await apiRequest<Record<string, unknown>>(`/api/tests/${testId}/challenges/${challengeId}/submit`, {
       method: "POST",
       body: JSON.stringify({ flag }),
     });
+    return normalizeSubmitFlagResponse(res, challengeId);
   },
 
   async getQuestions(testId: string): Promise<QuizQuestion[]> {
@@ -179,6 +182,18 @@ export const testsApi = {
   async startQuiz(testId: string): Promise<QuizAttempt> {
     return apiRequest<QuizAttempt>(`/api/quizzes/${testId}/start`, {
       method: "POST"
+    });
+  },
+
+  async saveDraft(quizId: string, answers: Record<string, string[]>): Promise<QuizAttempt> {
+    const payload = Object.entries(answers).map(([questionId, ans]) => ({
+      questionId,
+      answers: ans,
+    }));
+
+    return apiRequest<QuizAttempt>(`/api/quizzes/${quizId}/draft`, {
+      method: "PUT",
+      body: JSON.stringify(payload),
     });
   },
 

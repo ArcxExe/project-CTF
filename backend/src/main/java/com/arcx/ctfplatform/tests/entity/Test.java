@@ -1,8 +1,9 @@
 package com.arcx.ctfplatform.tests.entity;
 
 import java.time.Instant;
-import java.util.ArrayList;
-import java.util.List;
+import java.util.Collection;
+import java.util.LinkedHashSet;
+import java.util.Set;
 import java.util.UUID;
 
 import jakarta.persistence.Column;
@@ -111,7 +112,7 @@ public class Test {
         inverseJoinColumns = @JoinColumn(name = "task_id")
     )
     @Builder.Default
-    private List<CtfTask> tasks = new ArrayList<>();
+    private Set<CtfTask> tasks = new LinkedHashSet<>();
 
     @PrePersist
     protected void onCreate() {
@@ -125,5 +126,13 @@ public class Test {
     @PreUpdate
     protected void onUpdate() {
         this.updatedAt = Instant.now();
+    }
+
+    public static class TestBuilder {
+        public TestBuilder tasks(Collection<CtfTask> tasks) {
+            this.tasks$value = tasks != null ? new LinkedHashSet<>(tasks) : new LinkedHashSet<>();
+            this.tasks$set = true;
+            return this;
+        }
     }
 }

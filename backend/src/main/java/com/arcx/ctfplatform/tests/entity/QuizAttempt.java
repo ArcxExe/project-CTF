@@ -1,6 +1,9 @@
 package com.arcx.ctfplatform.tests.entity;
 
 import java.time.Instant;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import jakarta.persistence.Column;
@@ -12,12 +15,15 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import jakarta.persistence.Transient;
 import jakarta.persistence.UniqueConstraint;
+import jakarta.persistence.Version;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.EqualsAndHashCode;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 @Entity
 @Table(
@@ -38,6 +44,11 @@ public class QuizAttempt {
     @Id
     @GeneratedValue
     private UUID id;
+
+    @Version
+    @Column(name = "version", nullable = false)
+    @Builder.Default
+    private Long version = 0L;
 
     @Column(name = "quiz_id", nullable = false)
     private UUID quizId;
@@ -63,6 +74,15 @@ public class QuizAttempt {
     @Column(name = "status", nullable = false)
     @Builder.Default
     private QuizAttemptStatus status = QuizAttemptStatus.IN_PROGRESS;
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "draft_answers", columnDefinition = "jsonb")
+    @Builder.Default
+    private Map<String, List<String>> draftAnswers = new HashMap<>();
+
+    @Column(name = "auto_closed_by_timeout", nullable = false)
+    @Builder.Default
+    private boolean autoClosedByTimeout = false;
 
     @Transient
     private Instant serverNow;

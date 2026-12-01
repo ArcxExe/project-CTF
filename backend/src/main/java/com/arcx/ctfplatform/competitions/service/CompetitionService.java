@@ -1,8 +1,12 @@
 package com.arcx.ctfplatform.competitions.service;
 
+import java.time.Instant;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 
 import org.springframework.beans.factory.annotation.Autowired;
@@ -12,6 +16,8 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.arcx.ctfplatform.academic.entity.StudentStatus;
+import com.arcx.ctfplatform.academic.repository.StudentRepository;
 import com.arcx.ctfplatform.attempts.repository.AttemptRepository;
 import com.arcx.ctfplatform.challenges.dto.CtfTaskResponse;
 import com.arcx.ctfplatform.challenges.entity.CtfTask;
@@ -25,6 +31,7 @@ import com.arcx.ctfplatform.competitions.repository.CompetitionRepository;
 import com.arcx.ctfplatform.modifiers.repository.ScoreAdjustmentRepository;
 import com.arcx.ctfplatform.users.entity.Role;
 import com.arcx.ctfplatform.users.entity.User;
+import com.arcx.ctfplatform.users.repository.UserRepository;
 
 @Service
 public class CompetitionService {
@@ -34,11 +41,20 @@ public class CompetitionService {
     private final IMapping<Competition, CompetitionResponse> competitionMapper;
     private final ScoreAdjustmentRepository scoreAdjustmentRepository;
 
-    @Autowired(required = false)
     private AttemptRepository attemptRepository;
+    private StudentRepository studentRepository;
+    private UserRepository userRepository;
 
     public void setAttemptRepository(AttemptRepository attemptRepository) {
         this.attemptRepository = attemptRepository;
+    }
+
+    public void setStudentRepository(StudentRepository studentRepository) {
+        this.studentRepository = studentRepository;
+    }
+
+    public void setUserRepository(UserRepository userRepository) {
+        this.userRepository = userRepository;
     }
 
     public CompetitionService(
@@ -46,7 +62,16 @@ public class CompetitionService {
             CtfTaskRepository ctfTaskRepository,
             IMapping<Competition, CompetitionResponse> competitionMapper
     ) {
-        this(competitionRepository, ctfTaskRepository, competitionMapper, null);
+        this(competitionRepository, ctfTaskRepository, competitionMapper, null, null, null, null);
+    }
+
+    public CompetitionService(
+            CompetitionRepository competitionRepository,
+            CtfTaskRepository ctfTaskRepository,
+            IMapping<Competition, CompetitionResponse> competitionMapper,
+            ScoreAdjustmentRepository scoreAdjustmentRepository
+    ) {
+        this(competitionRepository, ctfTaskRepository, competitionMapper, scoreAdjustmentRepository, null, null, null);
     }
 
     @Autowired
@@ -54,18 +79,24 @@ public class CompetitionService {
             CompetitionRepository competitionRepository,
             CtfTaskRepository ctfTaskRepository,
             IMapping<Competition, CompetitionResponse> competitionMapper,
-            @Autowired(required = false) ScoreAdjustmentRepository scoreAdjustmentRepository
+            @Autowired(required = false) ScoreAdjustmentRepository scoreAdjustmentRepository,
+            @Autowired(required = false) AttemptRepository attemptRepository,
+            @Autowired(required = false) StudentRepository studentRepository,
+            @Autowired(required = false) UserRepository userRepository
     ) {
         this.competitionRepository = competitionRepository;
         this.ctfTaskRepository = ctfTaskRepository;
         this.competitionMapper = competitionMapper;
         this.scoreAdjustmentRepository = scoreAdjustmentRepository;
+        this.attemptRepository = attemptRepository;
+        this.studentRepository = studentRepository;
+        this.userRepository = userRepository;
     }
 
     @Transactional(readOnly = true)
     public List<CompetitionResponse> getCompetitionsForUser(User user) {
         if (isAdminOrInstructor(user)) {
-            return enrichCompetitionsWithSolveStats(competitionMapper.mappingList(competitionRepository.findAll()));
+            return enrichCompetitionsWithSolveStats(competitionMapper.mappingList(competitionRepository.findAll()), false);
         }
         List<Competition> comps = competitionRepository.findAllByStatus(CompetitionStatus.ACTIVE);
         if (comps.isEmpty()) {
@@ -77,15 +108,16 @@ public class CompetitionService {
                     .filter(c -> c.getStatus() != CompetitionStatus.DRAFT)
                     .toList();
         }
+        boolean allowTasks = canStudentViewTasks(user);
         List<CompetitionResponse> sanitized = competitionMapper.mappingList(comps).stream()
-                .map(this::sanitizeForStudent)
+                .map(resp -> sanitizeForStudent(resp, allowTasks))
                 .toList();
-        return enrichCompetitionsWithSolveStats(sanitized);
+        return enrichCompetitionsWithSolveStats(sanitized, true);
     }
 
     @Transactional(readOnly = true)
     public List<CompetitionResponse> getAllCompetitionsForAdmin() {
-        return enrichCompetitionsWithSolveStats(competitionMapper.mappingList(competitionRepository.findAll()));
+        return enrichCompetitionsWithSolveStats(competitionMapper.mappingList(competitionRepository.findAll()), false);
     }
 
     @Transactional(readOnly = true)
@@ -98,9 +130,10 @@ public class CompetitionService {
             if (competition.getStatus() == CompetitionStatus.DRAFT) {
                 throw new AccessDeniedException("Competition is not available");
             }
-            return enrichCompetitionWithSolveStats(sanitizeForStudent(mapped));
+            boolean allowTasks = canStudentViewTasks(null);
+            return enrichCompetitionWithSolveStats(sanitizeForStudent(mapped, allowTasks), true);
         }
-        return enrichCompetitionWithSolveStats(mapped);
+        return enrichCompetitionWithSolveStats(mapped, false);
     }
 
     @Transactional(readOnly = true)
@@ -112,40 +145,42 @@ public class CompetitionService {
             if (competition.getStatus() == CompetitionStatus.DRAFT) {
                 throw new AccessDeniedException("Competition is not available");
             }
-            return enrichCompetitionWithSolveStats(sanitizeForStudent(mapped));
+            boolean allowTasks = canStudentViewTasks(user);
+            return enrichCompetitionWithSolveStats(sanitizeForStudent(mapped, allowTasks), true);
         }
-        return enrichCompetitionWithSolveStats(mapped);
+        return enrichCompetitionWithSolveStats(mapped, false);
     }
 
-    private CompetitionResponse enrichCompetitionWithSolveStats(CompetitionResponse response) {
+    private CompetitionResponse enrichCompetitionWithSolveStats(CompetitionResponse response, boolean forStudent) {
         if (response == null) {
             return null;
         }
-        List<CompetitionResponse> enriched = enrichCompetitionsWithSolveStats(List.of(response));
+        List<CompetitionResponse> enriched = enrichCompetitionsWithSolveStats(List.of(response), forStudent);
         return enriched.isEmpty() ? response : enriched.get(0);
     }
 
-    private List<CompetitionResponse> enrichCompetitionsWithSolveStats(List<CompetitionResponse> responses) {
+    private List<CompetitionResponse> enrichCompetitionsWithSolveStats(List<CompetitionResponse> responses, boolean forStudent) {
         if (responses == null || responses.isEmpty() || attemptRepository == null) {
             return responses;
         }
         List<UUID> taskIds = responses.stream()
-                .filter(java.util.Objects::nonNull)
+                .filter(Objects::nonNull)
+                .filter(c -> !(forStudent && c.leaderboardHidden()))
                 .flatMap(c -> c.tasks() != null ? c.tasks().stream() : java.util.stream.Stream.empty())
-                .filter(java.util.Objects::nonNull)
+                .filter(Objects::nonNull)
                 .map(CtfTaskResponse::id)
-                .filter(java.util.Objects::nonNull)
+                .filter(Objects::nonNull)
                 .distinct()
                 .toList();
-        if (taskIds.isEmpty()) {
-            return responses;
-        }
-        java.util.Map<UUID, Long> solvedCounts = new java.util.HashMap<>();
-        List<Object[]> rows = attemptRepository.countCorrectAttemptsByTaskIdIn(taskIds);
-        if (rows != null) {
-            for (Object[] row : rows) {
-                if (row != null && row.length >= 2 && row[0] instanceof UUID tid && row[1] instanceof Number cnt) {
-                    solvedCounts.put(tid, cnt.longValue());
+
+        Map<UUID, Long> solvedCounts = new HashMap<>();
+        if (!taskIds.isEmpty()) {
+            List<Object[]> rows = attemptRepository.countCorrectAttemptsByTaskIdIn(taskIds);
+            if (rows != null) {
+                for (Object[] row : rows) {
+                    if (row != null && row.length >= 2 && row[0] instanceof UUID tid && row[1] instanceof Number cnt) {
+                        solvedCounts.put(tid, cnt.longValue());
+                    }
                 }
             }
         }
@@ -154,10 +189,11 @@ public class CompetitionService {
                     if (comp == null || comp.tasks() == null || comp.tasks().isEmpty()) {
                         return comp;
                     }
+                    boolean hideStats = forStudent && comp.leaderboardHidden();
                     List<CtfTaskResponse> enrichedTasks = comp.tasks().stream()
                             .map(t -> t == null || t.id() == null
                                     ? t
-                                    : t.withSolveStats(solvedCounts.getOrDefault(t.id(), 0L)))
+                                    : t.withSolveStats(hideStats ? 0L : solvedCounts.getOrDefault(t.id(), 0L)))
                             .toList();
                     return new CompetitionResponse(
                             comp.id(),
@@ -252,12 +288,47 @@ public class CompetitionService {
         });
     }
 
-    private CompetitionResponse sanitizeForStudent(CompetitionResponse resp) {
+    private boolean canStudentViewTasks(User user) {
+        if (studentRepository == null) {
+            return false;
+        }
+        UUID userId = resolveUserId(user);
+        if (userId == null) {
+            return false;
+        }
+        return studentRepository.findByUserId(userId)
+                .map(s -> s.getStatus() == StudentStatus.ACTIVE || s.getStatus() == StudentStatus.OUT_OF_RATING)
+                .orElse(false);
+    }
+
+    private UUID resolveUserId(User user) {
+        if (user != null && user.getId() != null) {
+            return user.getId();
+        }
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        if (auth != null) {
+            if (auth.getPrincipal() instanceof User u) {
+                return u.getId();
+            }
+            if (userRepository != null && auth.getName() != null) {
+                return userRepository.findByUsername(auth.getName())
+                        .or(() -> userRepository.findByEmail(auth.getName()))
+                        .map(User::getId)
+                        .orElse(null);
+            }
+        }
+        return null;
+    }
+
+    private CompetitionResponse sanitizeForStudent(CompetitionResponse resp, boolean allowTasks) {
         if (resp == null) {
             return null;
         }
-        boolean notStartedYet = resp.startDate() != null && java.time.Instant.now().isBefore(resp.startDate());
-        List<com.arcx.ctfplatform.challenges.dto.CtfTaskResponse> visibleTasks = (!notStartedYet && resp.tasks() != null)
+        Instant now = Instant.now();
+        boolean isActive = resp.status() == CompetitionStatus.ACTIVE;
+        boolean startsOk = resp.startDate() == null || !now.isBefore(resp.startDate());
+        boolean endsOk = resp.endDate() == null || !now.isAfter(resp.endDate());
+        List<CtfTaskResponse> visibleTasks = (allowTasks && isActive && startsOk && endsOk && resp.tasks() != null)
                 ? resp.tasks().stream()
                     .filter(t -> t != null && !"RESERVE".equalsIgnoreCase(t.pool()))
                     .toList()
@@ -277,7 +348,7 @@ public class CompetitionService {
         );
     }
 
-    private void validateDates(java.time.Instant startDate, java.time.Instant endDate) {
+    private void validateDates(Instant startDate, Instant endDate) {
         if (startDate != null && endDate != null && startDate.isAfter(endDate)) {
             throw new IllegalArgumentException("startDate cannot be after endDate");
         }

@@ -19,8 +19,8 @@ public interface TestRepository extends JpaRepository<Test, UUID> {
 
     List<Test> findAllByTypeAndStatus(com.arcx.ctfplatform.tests.entity.TestType type, TestStatus status);
 
-    @Modifying
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query(value = "DELETE FROM quiz_attempts WHERE quiz_id = :testId", nativeQuery = true)
-    void deleteQuizAttemptsByTestId(UUID testId);
+    void deleteQuizAttemptsByTestId(@org.springframework.data.repository.query.Param("testId") UUID testId);
 }
 

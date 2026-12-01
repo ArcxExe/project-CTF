@@ -1,7 +1,6 @@
 package com.arcx.ctfplatform.attempts.service;
 
 import java.time.Instant;
-import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.UUID;
 
@@ -25,6 +24,7 @@ import com.arcx.ctfplatform.tests.entity.Test;
 import com.arcx.ctfplatform.tests.entity.TestStatus;
 import com.arcx.ctfplatform.tests.repository.QuizAttemptRepository;
 import com.arcx.ctfplatform.tests.repository.TestRepository;
+import com.arcx.ctfplatform.tests.service.QuizService;
 import com.arcx.ctfplatform.users.entity.User;
 import com.arcx.ctfplatform.users.repository.UserRepository;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -151,8 +151,11 @@ public class AttemptService {
             }
         }
 
-        String message = isCorrect ? "Correct flag! You earned " + score + " points." : "Incorrect flag, try again.";
-        return new ChallengeSubmitResponse(isCorrect, message);
+        int awardedPoints = score != null ? score : 0;
+        String message = isCorrect
+                ? "Флаг принят! Начислено баллов: " + awardedPoints
+                : "Неверный флаг. Попробуйте ещё раз.";
+        return new ChallengeSubmitResponse(task.getId(), isCorrect, message, awardedPoints);
     }
 
     @Transactional
@@ -188,7 +191,7 @@ public class AttemptService {
 
         attemptRepository.save(attempt);
 
-        return new ChallengeSubmitResponse(true, "File submitted successfully for grading.");
+        return new ChallengeSubmitResponse(task.getId(), true, "Файл успешно отправлен на проверку преподавателю.", 0);
     }
 
     @Transactional
@@ -340,15 +343,7 @@ public class AttemptService {
     }
 
     private boolean isQuizAttemptExpired(Test test, QuizAttempt attempt, Instant now) {
-        if (attempt.getStartedAt() == null) {
-            return false;
-        }
-        Integer timeLimit = test.getTimeLimitMinutes();
-        if (timeLimit == null || timeLimit <= 0) {
-            return false;
-        }
-        Instant deadline = attempt.getStartedAt().plus(timeLimit, ChronoUnit.MINUTES).plusSeconds(30);
-        return now.isAfter(deadline);
+        return QuizService.isAttemptExpired(test, attempt, now, QuizService.SUBMIT_GRACE_SECONDS);
     }
 
     private void checkIfAlreadySolved(UUID taskId, UUID studentId) {
