@@ -707,10 +707,16 @@ class GradebookServiceTest {
 
         UUID kt1Id = UUID.randomUUID();
         UUID kt2Id = UUID.randomUUID();
+        UUID kt3Id = UUID.randomUUID();
+        UUID kt4Id = UUID.randomUUID();
         var kt1 = com.arcx.ctfplatform.tests.entity.Test.builder()
                 .id(kt1Id).title("КТ 1").type(TestType.CONTROL_POINT).ktNumber(1).status(TestStatus.PUBLISHED).build();
         var kt2 = com.arcx.ctfplatform.tests.entity.Test.builder()
                 .id(kt2Id).title("КТ 2").type(TestType.CONTROL_POINT).ktNumber(2).status(TestStatus.PUBLISHED).build();
+        var kt3Draft = com.arcx.ctfplatform.tests.entity.Test.builder()
+                .id(kt3Id).title("КТ 3").type(TestType.CONTROL_POINT).ktNumber(3).status(TestStatus.DRAFT).build();
+        var kt4Draft = com.arcx.ctfplatform.tests.entity.Test.builder()
+                .id(kt4Id).title("КТ 4").type(TestType.CONTROL_POINT).ktNumber(4).status(TestStatus.DRAFT).build();
 
         List<QuizQuestion> questions = List.of(
                 QuizQuestion.builder().id(UUID.randomUUID()).testId(kt1Id).points(25).ordering(1).build(),
@@ -726,14 +732,14 @@ class GradebookServiceTest {
         when(attemptRepository.findAllByStudentId(s.getId())).thenReturn(List.of());
         when(quizAttemptRepository.findAllByStudentId(s.getId())).thenReturn(List.of(qa1));
         when(quizAttemptRepository.findAllByTestType(TestType.CONTROL_POINT)).thenReturn(List.of(qa1));
-        when(testRepository.findAll()).thenReturn(List.of(kt1, kt2));
+        when(testRepository.findAll()).thenReturn(List.of(kt1, kt2, kt3Draft, kt4Draft));
         when(quizQuestionRepository.findAllByTestIdIn(any())).thenReturn(questions);
         when(promoCodeClaimRepository.findAllByStudentIdWithPromoCode(s.getId())).thenReturn(List.of());
         when(scoreAdjustmentRepository.findAllByStudentId(s.getId())).thenReturn(List.of());
         when(studentLabRepository.findAllByStudentId(s.getId())).thenReturn(List.of());
 
         GradebookRowDto row = gradebookService.getMyGradebookRow("petrov").orElseThrow();
-        // KT1=25, KT2=25 published, KT3..4 unpublished reserve 25 each -> maxTotalKt = 100, K% = 25% (not 100%)
+        // KT1=25, KT2=25 published, KT3..4 DRAFT reserve 25 each -> maxTotalKt = 100, K% = 25% (not 100%)
         assertThat(row.maxTotalKt()).isEqualTo(100.0);
         assertThat(row.totalKt()).isEqualTo(25.0);
         assertThat(row.kPercent()).isEqualTo(25.0);
@@ -756,6 +762,12 @@ class GradebookServiceTest {
         UUID kt1Id = UUID.randomUUID();
         var kt1 = com.arcx.ctfplatform.tests.entity.Test.builder()
                 .id(kt1Id).title("КТ 1").type(TestType.CONTROL_POINT).ktNumber(1).status(TestStatus.PUBLISHED).build();
+        var kt2Draft = com.arcx.ctfplatform.tests.entity.Test.builder()
+                .id(UUID.randomUUID()).title("КТ 2").type(TestType.CONTROL_POINT).ktNumber(2).status(TestStatus.DRAFT).build();
+        var kt3Draft = com.arcx.ctfplatform.tests.entity.Test.builder()
+                .id(UUID.randomUUID()).title("КТ 3").type(TestType.CONTROL_POINT).ktNumber(3).status(TestStatus.DRAFT).build();
+        var kt4Draft = com.arcx.ctfplatform.tests.entity.Test.builder()
+                .id(UUID.randomUUID()).title("КТ 4").type(TestType.CONTROL_POINT).ktNumber(4).status(TestStatus.DRAFT).build();
         QuizQuestion q1 = QuizQuestion.builder().id(UUID.randomUUID()).testId(kt1Id).points(10).ordering(1).build();
         QuizAttempt qa1 = QuizAttempt.builder()
                 .studentId(s.getId()).quizId(kt1Id).status(QuizAttemptStatus.COMPLETED).score(10.0).build();
@@ -767,7 +779,7 @@ class GradebookServiceTest {
         when(attemptRepository.findAllByStudentId(s.getId())).thenReturn(List.of());
         when(quizAttemptRepository.findAllByStudentId(s.getId())).thenReturn(List.of(qa1));
         when(quizAttemptRepository.findAllByTestType(TestType.CONTROL_POINT)).thenReturn(List.of(qa1));
-        when(testRepository.findAll()).thenReturn(List.of(kt1));
+        when(testRepository.findAll()).thenReturn(List.of(kt1, kt2Draft, kt3Draft, kt4Draft));
         when(quizQuestionRepository.findAllByTestIdIn(any())).thenReturn(List.of(q1));
         when(promoCodeClaimRepository.findAllByStudentIdWithPromoCode(s.getId())).thenReturn(List.of());
         when(scoreAdjustmentRepository.findAllByStudentId(s.getId())).thenReturn(List.of());
@@ -780,7 +792,7 @@ class GradebookServiceTest {
         assertThat(s.isKt1ManualOverride()).isTrue();
         assertThat(s.isKt2ManualOverride()).isFalse(); // unchanged 0.0 must NOT lock future online KT 2!
         assertThat(updated.kt1()).isEqualTo(5.0);
-        // KT1=10 published + KT2..4 reserved (25 each) => maxTotalKt = 85.0
+        // KT1=10 published + KT2..4 DRAFT reserved (25 each) => maxTotalKt = 85.0
         assertThat(updated.maxTotalKt()).isEqualTo(85.0);
 
         // KT > 100 must throw IllegalArgumentException

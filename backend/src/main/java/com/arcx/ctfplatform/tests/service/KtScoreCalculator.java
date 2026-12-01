@@ -144,8 +144,11 @@ public final class KtScoreCalculator {
             maxManual[3] = Math.max(maxManual[3], clampManualKt(s.getKt4()));
         }
 
-        List<Test> activeKtTests = safeTests.stream()
+        List<Test> allKtTests = safeTests.stream()
                 .filter(t -> t != null && t.isControlPoint())
+                .toList();
+
+        List<Test> activeKtTests = allKtTests.stream()
                 .filter(t -> t.getStatus() == TestStatus.PUBLISHED
                         || t.getStatus() == null
                         || testsWithCompletedAttempts.contains(t.getId()))
@@ -184,14 +187,15 @@ public final class KtScoreCalculator {
                     slotConfigured[i] = true;
                 }
             }
-            double allocatedSum = slotMax[0] + slotMax[1] + slotMax[2] + slotMax[3]
-                    + unslottedMax.values().stream().mapToDouble(Double::doubleValue).sum();
-            double remainingNormativeBudget = Math.max(0.0, DEFAULT_TOTAL_KT_MAX - allocatedSum);
-            for (int i = 0; i < 4 && remainingNormativeBudget > 0.0; i++) {
-                if (!slotConfigured[i] && slotMax[i] == 0.0) {
-                    double reserved = Math.min(DEFAULT_MANUAL_KT_MAX, remainingNormativeBudget);
-                    slotMax[i] = reserved;
-                    remainingNormativeBudget -= reserved;
+            for (Test t : allKtTests) {
+                if (t.getStatus() != TestStatus.DRAFT) {
+                    continue;
+                }
+                Integer ktNum = t.getEffectiveKtNumber();
+                if (ktNum != null && ktNum >= 1 && ktNum <= 4 && !slotConfigured[ktNum - 1]) {
+                    int draftQSum = qPoints.getOrDefault(t.getId(), 0);
+                    double plannedSlotMax = draftQSum > 0 ? (double) draftQSum : DEFAULT_MANUAL_KT_MAX;
+                    slotMax[ktNum - 1] = Math.max(slotMax[ktNum - 1], plannedSlotMax);
                 }
             }
         } else {
