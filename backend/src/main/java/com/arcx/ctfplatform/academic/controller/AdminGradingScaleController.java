@@ -31,27 +31,38 @@ public class AdminGradingScaleController {
     private final GradingScaleRepository gradingScaleRepository;
     private final AuditService auditService;
     private final AcademicFlowRepository academicFlowRepository;
+    private final com.arcx.ctfplatform.leaderboard.service.LeaderboardService leaderboardService;
 
     public AdminGradingScaleController(GradingScaleRepository gradingScaleRepository) {
-        this(gradingScaleRepository, null, null);
+        this(gradingScaleRepository, null, null, null);
     }
 
     public AdminGradingScaleController(
             GradingScaleRepository gradingScaleRepository,
             AuditService auditService
     ) {
-        this(gradingScaleRepository, auditService, null);
+        this(gradingScaleRepository, auditService, null, null);
+    }
+
+    public AdminGradingScaleController(
+            GradingScaleRepository gradingScaleRepository,
+            AuditService auditService,
+            AcademicFlowRepository academicFlowRepository
+    ) {
+        this(gradingScaleRepository, auditService, academicFlowRepository, null);
     }
 
     @Autowired
     public AdminGradingScaleController(
             GradingScaleRepository gradingScaleRepository,
             @Autowired(required = false) AuditService auditService,
-            @Autowired(required = false) AcademicFlowRepository academicFlowRepository
+            @Autowired(required = false) AcademicFlowRepository academicFlowRepository,
+            @Autowired(required = false) com.arcx.ctfplatform.leaderboard.service.LeaderboardService leaderboardService
     ) {
         this.gradingScaleRepository = gradingScaleRepository;
         this.auditService = auditService;
         this.academicFlowRepository = academicFlowRepository;
+        this.leaderboardService = leaderboardService;
     }
 
     @GetMapping
@@ -77,7 +88,7 @@ public class AdminGradingScaleController {
             @Valid @RequestBody GradingScaleRequest request,
             @AuthenticationPrincipal User user
     ) {
-        ValidatedScale validated = validateRequest(request);
+        ValidatedScale validated = validateRequest(request, null);
         GradingScale scale = GradingScale.builder()
                 .minCoefficient(validated.min())
                 .maxCoefficient(validated.max())
@@ -99,6 +110,9 @@ public class AdminGradingScaleController {
                     null
             );
         }
+        if (leaderboardService != null) {
+            leaderboardService.broadcastUpdate();
+        }
         return ResponseEntity.ok(mapToResponse(saved));
     }
 
@@ -111,7 +125,7 @@ public class AdminGradingScaleController {
     ) {
         GradingScale scale = gradingScaleRepository.findById(id)
                 .orElseThrow(() -> new IllegalArgumentException("Scale not found"));
-        ValidatedScale validated = validateRequest(request);
+        ValidatedScale validated = validateRequest(request, id);
 
         String oldVal = scale.getMinCoefficient() + ".." + scale.getMaxCoefficient() + " -> " + scale.getGrade();
 
@@ -135,6 +149,9 @@ public class AdminGradingScaleController {
                     null
             );
         }
+        if (leaderboardService != null) {
+            leaderboardService.broadcastUpdate();
+        }
         return ResponseEntity.ok(mapToResponse(saved));
     }
 
@@ -144,7 +161,10 @@ public class AdminGradingScaleController {
             @PathVariable UUID id,
             @AuthenticationPrincipal User user
     ) {
-        gradingScaleRepository.deleteById(id);
+        GradingScale existing = gradingScaleRepository.findById(id)
+                .orElseThrow(() -> new IllegalArgumentException("Scale not found"));
+        String oldVal = existing.getMinCoefficient() + ".." + existing.getMaxCoefficient() + " -> " + existing.getGrade();
+        gradingScaleRepository.delete(existing);
         if (auditService != null) {
             auditService.logEvent(
                     user != null ? user.getId() : null,
@@ -152,15 +172,18 @@ public class AdminGradingScaleController {
                     user != null && user.getRole() != null ? user.getRole().name() : "ADMIN",
                     "GRADING_SCALE_DELETE",
                     "GRADING_SCALE:" + id,
-                    null,
+                    oldVal,
                     "DELETED",
                     null
             );
         }
+        if (leaderboardService != null) {
+            leaderboardService.broadcastUpdate();
+        }
         return ResponseEntity.noContent().build();
     }
 
-    private ValidatedScale validateRequest(GradingScaleRequest request) {
+    private ValidatedScale validateRequest(GradingScaleRequest request, UUID excludeId) {
         if (request == null) {
             throw new IllegalArgumentException("Request body is required");
         }
@@ -175,8 +198,8 @@ public class AdminGradingScaleController {
                 || max.compareTo(MAX_ALLOWED_BOUND) > 0) {
             throw new IllegalArgumentException("Score range must be between 0 and 100");
         }
-        if (min.compareTo(max) > 0) {
-            throw new IllegalArgumentException("minCoefficient cannot be greater than maxCoefficient");
+        if (min.compareTo(max) >= 0) {
+            throw new IllegalArgumentException("minCoefficient must be strictly less than maxCoefficient");
         }
         Integer grade = request.effectiveGrade();
         String gradeName = request.effectiveGradeName();
@@ -193,6 +216,25 @@ public class AdminGradingScaleController {
         if (request.flowId() != null && academicFlowRepository != null
                 && !academicFlowRepository.existsById(request.flowId())) {
             throw new IllegalArgumentException("Academic flow not found");
+        }
+
+        List<GradingScale> existingScales = gradingScaleRepository.findAll();
+        if (existingScales != null) {
+            for (GradingScale existing : existingScales) {
+                if (existing == null || existing.getMinCoefficient() == null || existing.getMaxCoefficient() == null) {
+                    continue;
+                }
+                if (excludeId != null && excludeId.equals(existing.getId())) {
+                    continue;
+                }
+                if (!java.util.Objects.equals(request.flowId(), existing.getFlowId())) {
+                    continue;
+                }
+                if (min.compareTo(existing.getMaxCoefficient()) < 0
+                        && max.compareTo(existing.getMinCoefficient()) > 0) {
+                    throw new IllegalArgumentException("Scale range overlaps with an existing scale");
+                }
+            }
         }
         return new ValidatedScale(min, max, grade, gradeName, description);
     }

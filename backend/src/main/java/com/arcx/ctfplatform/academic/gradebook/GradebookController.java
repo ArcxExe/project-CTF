@@ -76,7 +76,7 @@ public class GradebookController {
     @PreAuthorize("hasAnyRole('ADMIN', 'INSTRUCTOR')")
     public ResponseEntity<GradebookRowDto> updateStudentGradebook(
             @PathVariable UUID studentId,
-            @RequestBody GradebookUpdateRequest request
+            @jakarta.validation.Valid @RequestBody GradebookUpdateRequest request
     ) {
         return ResponseEntity.ok(gradebookService.updateStudentGradebook(studentId, request));
     }
@@ -84,7 +84,7 @@ public class GradebookController {
     @PutMapping("/lab-detail")
     @PreAuthorize("hasAnyRole('ADMIN', 'INSTRUCTOR')")
     public ResponseEntity<GradebookRowDto> updateLabDetail(
-            @RequestBody LabDetailUpdateRequest request
+            @jakarta.validation.Valid @RequestBody LabDetailUpdateRequest request
     ) {
         return ResponseEntity.ok(gradebookService.updateLabDetail(request));
     }

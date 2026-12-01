@@ -8,20 +8,25 @@ import com.fasterxml.jackson.databind.JavaType;
 import com.fasterxml.jackson.databind.JsonDeserializer;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
+import jakarta.validation.constraints.DecimalMax;
+import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.Size;
 import java.io.IOException;
 import java.util.Map;
 
 @JsonDeserialize(using = GradebookUpdateRequest.Deserializer.class)
 public record GradebookUpdateRequest(
-        Integer pairNumber,
+        @Min(0) Integer pairNumber,
         Map<Integer, Double> labScores,
         Map<Integer, Boolean> labAccepted,
-        Double kt1,
-        Double kt2,
-        Double kt3,
-        Double kt4,
-        String token,
-        Integer examScore,
+        @DecimalMin("0.0") @DecimalMax("100.0") Double kt1,
+        @DecimalMin("0.0") @DecimalMax("100.0") Double kt2,
+        @DecimalMin("0.0") @DecimalMax("100.0") Double kt3,
+        @DecimalMin("0.0") @DecimalMax("100.0") Double kt4,
+        @Size(max = 64) String token,
+        @Min(0) @Max(100) Integer examScore,
         Boolean clearExamScore
 ) {
 

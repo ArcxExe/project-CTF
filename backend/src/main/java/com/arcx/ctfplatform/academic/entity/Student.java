@@ -87,6 +87,22 @@ public class Student {
     @Builder.Default
     private double kt4 = 0.0;
 
+    @Column(name = "kt1_manual_override", nullable = false)
+    @Builder.Default
+    private boolean kt1ManualOverride = false;
+
+    @Column(name = "kt2_manual_override", nullable = false)
+    @Builder.Default
+    private boolean kt2ManualOverride = false;
+
+    @Column(name = "kt3_manual_override", nullable = false)
+    @Builder.Default
+    private boolean kt3ManualOverride = false;
+
+    @Column(name = "kt4_manual_override", nullable = false)
+    @Builder.Default
+    private boolean kt4ManualOverride = false;
+
     @Column(name = "token_info", length = 64)
     private String tokenInfo;
 

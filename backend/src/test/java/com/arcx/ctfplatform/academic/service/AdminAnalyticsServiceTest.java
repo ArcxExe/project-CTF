@@ -311,4 +311,59 @@ class AdminAnalyticsServiceTest {
         assertThat(summary.metrics().blockedOrDisqualifiedCount()).isEqualTo(1);
         assertThat(summary.metrics().grade2Count()).isEqualTo(1);
     }
+
+    @Test
+    @DisplayName("Issue #62: respects manualScoreOverride (17 vs 17.4) and excludes OUT_OF_RATING/BLOCKED from averages & histogram")
+    void testManualScoreOverrideAndNonRatedFilteringInGroupAnalytics() {
+        com.arcx.ctfplatform.students.repository.lab.StudentLabRepository studentLabRepository =
+                mock(com.arcx.ctfplatform.students.repository.lab.StudentLabRepository.class);
+        com.arcx.ctfplatform.students.service.lab.LabScoreService labScoreService =
+                new com.arcx.ctfplatform.students.service.lab.LabScoreService(
+                        labScoreRepository,
+                        mock(com.arcx.ctfplatform.students.repository.lab.LabScoreHistoryRepository.class),
+                        studentLabRepository,
+                        studentRepository
+                );
+        adminAnalyticsService.setLabScoreService(labScoreService);
+
+        UUID activeId = UUID.randomUUID();
+        Student active = Student.builder()
+                .id(activeId).firstName("Иван").lastName("Рейтинговый").status(StudentStatus.ACTIVE).build();
+        UUID oorId = UUID.randomUUID();
+        Student outOfRating = Student.builder()
+                .id(oorId).firstName("Олег").lastName("Вольнослушатель").status(StudentStatus.OUT_OF_RATING).build();
+        UUID blockedId = UUID.randomUUID();
+        Student blocked = Student.builder()
+                .id(blockedId).firstName("Борис").lastName("Блок").status(StudentStatus.BLOCKED).build();
+
+        com.arcx.ctfplatform.students.entity.lab.StudentLab sl1 =
+                com.arcx.ctfplatform.students.entity.lab.StudentLab.builder()
+                        .student(active).labNumber(1).score(17.4).isAccepted(true).build();
+        com.arcx.ctfplatform.students.entity.lab.LabScore manualLs =
+                com.arcx.ctfplatform.students.entity.lab.LabScore.builder()
+                        .student(active).score(17).manualScoreOverride(true).isEligible(true).build();
+
+        when(studentRepository.findAll()).thenReturn(List.of(active, outOfRating, blocked));
+        when(studentLabRepository.findAllByStudentIdIn(any())).thenReturn(List.of(sl1));
+        when(labScoreRepository.findAllByStudentIdIn(any())).thenReturn(List.of(manualLs));
+        when(leaderboardService.getLeaderboardSnapshot("GLOBAL", null)).thenReturn(List.of(
+                new LeaderboardService.LeaderboardEntry(activeId, "ivan", "Гр-1", 400, 4, 11.89, 80.0, 50.0, 38.45, 4, true),
+                new LeaderboardService.LeaderboardEntry(oorId, "oleg", "Гр-1", 800, 8, 0.0, 0.0, 100.0, 25.0, null, false),
+                new LeaderboardService.LeaderboardEntry(blockedId, "boris", "Гр-1", 0, 0, 0.0, 0.0, 0.0, 0.0, null, false)
+        ));
+
+        AdminAnalyticsService.AnalyticsSummary summary = adminAnalyticsService.getGroupAnalytics(null, null);
+
+        AdminAnalyticsService.StudentAnalytics activeRow = summary.students().stream()
+                .filter(r -> r.id().equals(activeId)).findFirst().orElseThrow();
+        assertThat(activeRow.exactLabScore()).isEqualTo(17.0);
+
+        // Averages and histogram count only active rated student (not OUT_OF_RATING or BLOCKED)
+        assertThat(summary.metrics().avgLabScore()).isEqualTo(17.0);
+        assertThat(summary.metrics().avgCtfScore()).isEqualTo(400.0);
+        assertThat(summary.metrics().maxCtfScore()).isEqualTo(400);
+        assertThat(summary.metrics().blockedOrDisqualifiedCount()).isEqualTo(1); // only BLOCKED, not OUT_OF_RATING
+        assertThat(summary.metrics().grade4Count()).isEqualTo(1);
+        assertThat(summary.metrics().grade2Count()).isZero();
+    }
 }

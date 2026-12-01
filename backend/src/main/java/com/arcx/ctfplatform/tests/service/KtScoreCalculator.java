@@ -1,6 +1,8 @@
 package com.arcx.ctfplatform.tests.service;
 
+import com.arcx.ctfplatform.academic.entity.AcademicGroup;
 import com.arcx.ctfplatform.academic.entity.Student;
+import com.arcx.ctfplatform.academic.entity.StudentStatus;
 import com.arcx.ctfplatform.tests.entity.QuizAttempt;
 import com.arcx.ctfplatform.tests.entity.QuizAttemptStatus;
 import com.arcx.ctfplatform.tests.entity.QuizQuestion;
@@ -9,18 +11,22 @@ import com.arcx.ctfplatform.tests.entity.TestStatus;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
 public final class KtScoreCalculator {
 
-    private static final double DEFAULT_MANUAL_KT_MAX = 25.0;
+    public static final double DEFAULT_MANUAL_KT_MAX = 25.0;
+    public static final double DEFAULT_TOTAL_KT_MAX = 100.0;
+    public static final double MAX_MANUAL_KT_SCORE = 100.0;
 
     private KtScoreCalculator() {
     }
@@ -74,6 +80,38 @@ public final class KtScoreCalculator {
         return result;
     }
 
+    public static Map<Optional<UUID>, KtMaxProfile> computeMaxProfilesByFlow(
+            List<Student> students,
+            Map<UUID, AcademicGroup> groupMap,
+            List<Test> allTests,
+            List<QuizAttempt> allQuizAttempts,
+            Map<UUID, Integer> questionPointsByTestId
+    ) {
+        List<Student> safeStudents = students != null ? students : Collections.emptyList();
+        Map<UUID, AcademicGroup> safeGroups = groupMap != null ? groupMap : Collections.emptyMap();
+        Map<Optional<UUID>, List<Student>> byFlow = new HashMap<>();
+        for (Student s : safeStudents) {
+            if (s == null) {
+                continue;
+            }
+            AcademicGroup g = s.getGroupId() != null ? safeGroups.get(s.getGroupId()) : s.getAcademicGroup();
+            UUID flowId = g != null ? g.getStreamId() : null;
+            byFlow.computeIfAbsent(Optional.ofNullable(flowId), k -> new ArrayList<>()).add(s);
+        }
+        Map<Optional<UUID>, KtMaxProfile> profiles = new HashMap<>();
+        for (Map.Entry<Optional<UUID>, List<Student>> entry : byFlow.entrySet()) {
+            profiles.put(
+                    entry.getKey(),
+                    computeMaxProfile(entry.getValue(), allTests, allQuizAttempts, questionPointsByTestId)
+            );
+        }
+        profiles.computeIfAbsent(
+                Optional.empty(),
+                k -> computeMaxProfile(Collections.emptyList(), allTests, allQuizAttempts, questionPointsByTestId)
+        );
+        return profiles;
+    }
+
     public static KtMaxProfile computeMaxProfile(
             List<Student> students,
             List<Test> allTests,
@@ -90,24 +128,27 @@ public final class KtScoreCalculator {
         for (QuizAttempt qa : safeAttempts) {
             if (qa != null && qa.getStatus() == QuizAttemptStatus.COMPLETED && qa.getQuizId() != null) {
                 testsWithCompletedAttempts.add(qa.getQuizId());
-                double sc = qa.getScore() != null ? Math.max(0.0, qa.getScore()) : 0.0;
+                double sc = qa.getScore() != null ? clampNonNegative(qa.getScore()) : 0.0;
                 maxAttemptScoreByTest.merge(qa.getQuizId(), sc, Math::max);
             }
         }
 
         double[] maxManual = new double[4];
         for (Student s : safeStudents) {
-            if (s == null) {
+            if (s == null || !isRatedActiveStudent(s)) {
                 continue;
             }
-            maxManual[0] = Math.max(maxManual[0], Math.max(0.0, s.getKt1()));
-            maxManual[1] = Math.max(maxManual[1], Math.max(0.0, s.getKt2()));
-            maxManual[2] = Math.max(maxManual[2], Math.max(0.0, s.getKt3()));
-            maxManual[3] = Math.max(maxManual[3], Math.max(0.0, s.getKt4()));
+            maxManual[0] = Math.max(maxManual[0], clampManualKt(s.getKt1()));
+            maxManual[1] = Math.max(maxManual[1], clampManualKt(s.getKt2()));
+            maxManual[2] = Math.max(maxManual[2], clampManualKt(s.getKt3()));
+            maxManual[3] = Math.max(maxManual[3], clampManualKt(s.getKt4()));
         }
 
-        List<Test> activeKtTests = safeTests.stream()
+        List<Test> allKtTests = safeTests.stream()
                 .filter(t -> t != null && t.isControlPoint())
+                .toList();
+
+        List<Test> activeKtTests = allKtTests.stream()
                 .filter(t -> t.getStatus() == TestStatus.PUBLISHED
                         || t.getStatus() == null
                         || testsWithCompletedAttempts.contains(t.getId()))
@@ -117,24 +158,44 @@ public final class KtScoreCalculator {
                 .anyMatch(t -> qPoints.getOrDefault(t.getId(), 0) > 0);
 
         double[] slotMax = new double[4];
+        boolean[] slotConfigured = new boolean[4];
         Map<UUID, Double> unslottedMax = new HashMap<>();
 
         if (hasKtTestWithQuestions) {
             for (Test t : activeKtTests) {
                 int qSum = qPoints.getOrDefault(t.getId(), 0);
-                if (qSum <= 0) {
+                double maxAttempt = maxAttemptScoreByTest.getOrDefault(t.getId(), 0.0);
+                double testMax = Math.max((double) qSum, maxAttempt);
+                if (testMax <= 0.0) {
                     continue;
                 }
                 Integer ktNum = t.getEffectiveKtNumber();
                 if (ktNum != null && ktNum >= 1 && ktNum <= 4) {
-                    slotMax[ktNum - 1] = Math.max(slotMax[ktNum - 1], (double) qSum);
+                    slotMax[ktNum - 1] = Math.max(slotMax[ktNum - 1], testMax);
+                    slotConfigured[ktNum - 1] = true;
                 } else {
-                    unslottedMax.merge(t.getId(), (double) qSum, Math::max);
+                    unslottedMax.merge(t.getId(), testMax, Math::max);
                 }
             }
             for (int i = 0; i < 4; i++) {
-                if (slotMax[i] == 0.0 && maxManual[i] > 0.0) {
-                    slotMax[i] = Math.max(DEFAULT_MANUAL_KT_MAX, maxManual[i]);
+                if (maxManual[i] > 0.0) {
+                    if (slotMax[i] > 0.0) {
+                        slotMax[i] = Math.max(slotMax[i], maxManual[i]);
+                    } else {
+                        slotMax[i] = Math.max(DEFAULT_MANUAL_KT_MAX, maxManual[i]);
+                    }
+                    slotConfigured[i] = true;
+                }
+            }
+            for (Test t : allKtTests) {
+                if (t.getStatus() != TestStatus.DRAFT) {
+                    continue;
+                }
+                Integer ktNum = t.getEffectiveKtNumber();
+                if (ktNum != null && ktNum >= 1 && ktNum <= 4 && !slotConfigured[ktNum - 1]) {
+                    int draftQSum = qPoints.getOrDefault(t.getId(), 0);
+                    double plannedSlotMax = draftQSum > 0 ? (double) draftQSum : DEFAULT_MANUAL_KT_MAX;
+                    slotMax[ktNum - 1] = Math.max(slotMax[ktNum - 1], plannedSlotMax);
                 }
             }
         } else {
@@ -166,6 +227,30 @@ public final class KtScoreCalculator {
         );
     }
 
+    public static double[] computeOnlineSlotScores(
+            List<QuizAttempt> studentQuizzes,
+            Map<UUID, Test> testMap
+    ) {
+        double[] onlineSlots = new double[4];
+        if (studentQuizzes != null && testMap != null) {
+            for (QuizAttempt qa : studentQuizzes) {
+                if (qa != null && qa.getStatus() == QuizAttemptStatus.COMPLETED) {
+                    Test t = testMap.get(qa.getQuizId());
+                    if (t != null && t.isControlPoint()) {
+                        double qScore = qa.getScore() != null
+                                ? roundToTwoDecimals(clampNonNegative(qa.getScore()))
+                                : 0.0;
+                        Integer ktNum = t.getEffectiveKtNumber();
+                        if (ktNum != null && ktNum >= 1 && ktNum <= 4) {
+                            onlineSlots[ktNum - 1] = Math.max(onlineSlots[ktNum - 1], qScore);
+                        }
+                    }
+                }
+            }
+        }
+        return onlineSlots;
+    }
+
     public static StudentKtResult computeStudentKt(
             Student student,
             List<QuizAttempt> studentQuizzes,
@@ -173,10 +258,16 @@ public final class KtScoreCalculator {
             KtMaxProfile maxProfile
     ) {
         double[] slotKt = new double[] {
-                roundToTwoDecimals(Math.max(0.0, student.getKt1())),
-                roundToTwoDecimals(Math.max(0.0, student.getKt2())),
-                roundToTwoDecimals(Math.max(0.0, student.getKt3())),
-                roundToTwoDecimals(Math.max(0.0, student.getKt4()))
+                roundToTwoDecimals(clampManualKt(student.getKt1())),
+                roundToTwoDecimals(clampManualKt(student.getKt2())),
+                roundToTwoDecimals(clampManualKt(student.getKt3())),
+                roundToTwoDecimals(clampManualKt(student.getKt4()))
+        };
+        boolean[] manualOverrides = new boolean[] {
+                student.isKt1ManualOverride(),
+                student.isKt2ManualOverride(),
+                student.isKt3ManualOverride(),
+                student.isKt4ManualOverride()
         };
         Map<UUID, Double> unslottedKt = new HashMap<>();
 
@@ -186,11 +277,14 @@ public final class KtScoreCalculator {
                     Test t = testMap.get(qa.getQuizId());
                     if (t != null && t.isControlPoint()) {
                         double qScore = qa.getScore() != null
-                                ? roundToTwoDecimals(Math.max(0.0, qa.getScore()))
+                                ? roundToTwoDecimals(clampNonNegative(qa.getScore()))
                                 : 0.0;
                         Integer ktNum = t.getEffectiveKtNumber();
                         if (ktNum != null && ktNum >= 1 && ktNum <= 4) {
-                            slotKt[ktNum - 1] = Math.max(slotKt[ktNum - 1], qScore);
+                            int idx = ktNum - 1;
+                            if (!manualOverrides[idx]) {
+                                slotKt[idx] = Math.max(slotKt[idx], qScore);
+                            }
                         } else {
                             unslottedKt.merge(t.getId(), qScore, Math::max);
                         }
@@ -216,6 +310,25 @@ public final class KtScoreCalculator {
                 totalKt,
                 kPercent
         );
+    }
+
+    public static double clampManualKt(double value) {
+        if (Double.isNaN(value) || Double.isInfinite(value)) {
+            return 0.0;
+        }
+        return Math.max(0.0, Math.min(value, MAX_MANUAL_KT_SCORE));
+    }
+
+    private static double clampNonNegative(double value) {
+        if (Double.isNaN(value) || Double.isInfinite(value)) {
+            return 0.0;
+        }
+        return Math.max(0.0, value);
+    }
+
+    private static boolean isRatedActiveStudent(Student student) {
+        StudentStatus status = student.getStatus();
+        return status == null || status == StudentStatus.ACTIVE;
     }
 
     public static double roundToTwoDecimals(double value) {

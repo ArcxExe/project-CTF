@@ -16,15 +16,6 @@ public interface LabScoreRepository extends JpaRepository<LabScore, UUID> {
     Optional<LabScore> findByStudentId(UUID studentId);
     List<LabScore> findAllByStudentIdIn(java.util.Collection<UUID> studentIds);
 
-    @Query("SELECT MAX(ls.score) FROM LabScore ls JOIN ls.student s WHERE s.academicGroup.id = :groupId AND s.status = com.arcx.ctfplatform.academic.entity.StudentStatus.ACTIVE")
-    Optional<Integer> findMaxScoreByGroupId(@Param("groupId") UUID groupId);
-
-    @Query("SELECT MAX(ls.score) FROM LabScore ls JOIN ls.student s WHERE s.academicGroup.academicFlow.id = :streamId AND s.status = com.arcx.ctfplatform.academic.entity.StudentStatus.ACTIVE")
-    Optional<Integer> findMaxScoreByStreamId(@Param("streamId") UUID streamId);
-
-    @Query("SELECT MAX(ls.score) FROM LabScore ls JOIN ls.student s WHERE s.status = com.arcx.ctfplatform.academic.entity.StudentStatus.ACTIVE")
-    Optional<Integer> findMaxScoreGlobal();
-
     @org.springframework.data.jpa.repository.Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("DELETE FROM LabScore ls")
     int deleteAllScores();
