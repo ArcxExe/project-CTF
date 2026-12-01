@@ -1,1 +1,11 @@
 .idea/
+
+# Secrets, keys and DB dumps
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.sql
+!backend/src/main/resources/db/migration/*.sql
+uploads/

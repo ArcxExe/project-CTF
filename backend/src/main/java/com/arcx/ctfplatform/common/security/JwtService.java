@@ -6,6 +6,8 @@ import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.io.Decoders;
 import io.jsonwebtoken.security.Keys;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.env.Environment;
+import org.springframework.core.env.Profiles;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.stereotype.Service;
 
@@ -19,13 +21,20 @@ import java.util.function.Function;
 @Service
 public class JwtService {
 
+    static final String KNOWN_DEV_SECRET = "Y3RmLWRldi1zZWNyZXQta2V5LWNoYW5nZS1tZS1iZWZvcmUtcHJvZA==";
+
     private final String jwtSecret;
     private final long accessTokenTtl;
 
     public JwtService(
             @Value("${app.security.jwt.secret}") String jwtSecret,
-            @Value("${app.security.jwt.access-token-ttl}") long accessTokenTtl
+            @Value("${app.security.jwt.access-token-ttl}") long accessTokenTtl,
+            Environment environment
     ) {
+        if (KNOWN_DEV_SECRET.equals(jwtSecret) && environment.acceptsProfiles(Profiles.of("prod"))) {
+            throw new IllegalStateException(
+                    "JWT_SECRET equals the publicly known dev default; set a unique secret (openssl rand -base64 48) for the prod profile");
+        }
         this.jwtSecret = jwtSecret;
         this.accessTokenTtl = accessTokenTtl;
     }
