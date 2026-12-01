@@ -110,26 +110,28 @@ cp backend/build/libs/ctf-platform-backend-0.1.0-SNAPSHOT.jar /tmp/ctf-deploy/ba
 cp frontend/Dockerfile.runtime frontend/nginx.conf /tmp/ctf-deploy/frontend/
 cp -r frontend/dist /tmp/ctf-deploy/frontend/
 
-# Создаем базовый .env, если на сервере его еще нет (содержит обязательный JWT_SECRET)
-cat << 'EOF' > /tmp/ctf-deploy/.env.example
+# Создаем базовый .env, если на сервере его еще нет.
+# Секреты генерируются случайно; не используйте dev-значения из репозитория.
+cat > /tmp/ctf-deploy/.env.example << EOF
 SPRING_PROFILES_ACTIVE=prod
 DB_NAME=ctf_platform
 DB_USER=ctf_user
-DB_PASSWORD=ctf_password
-JWT_SECRET=Y3RmLWRldi1zZWNyZXQta2V5LWNoYW5nZS1tZS1iZWZvcmUtcHJvZA==
+DB_PASSWORD=$(openssl rand -hex 24)
+JWT_SECRET=$(openssl rand -base64 48 | tr -d '\n')
 JWT_ACCESS_TOKEN_TTL=3600000
 BACKEND_PORT=8080
 FRONTEND_PORT=3000
 EOF
+chmod 600 /tmp/ctf-deploy/.env.example
 
 # Архивация и отправка по SCP
 tar -czf /tmp/ctf-deploy.tar.gz -C /tmp/ctf-deploy .
-scp /tmp/ctf-deploy.tar.gz root@46.17.46.87:/opt/project-ctf/deploy.tar.gz
+scp /tmp/ctf-deploy.tar.gz root@<VPS_IP>:/opt/project-ctf/deploy.tar.gz
 ```
 
 ### Шаг 3. Распакуйте и перезапустите контейнеры на сервере
 ```bash
-ssh root@46.17.46.87 "cd /opt/project-ctf && tar -xzf deploy.tar.gz && rm -f deploy.tar.gz && [ ! -f .env ] && cp .env.example .env; docker compose up -d --build"
+ssh root@<VPS_IP> "cd /opt/project-ctf && tar -xzf deploy.tar.gz && rm -f deploy.tar.gz && [ ! -f .env ] && cp .env.example .env && chmod 600 .env; docker compose up -d --build"
 ```
 *(База данных PostgreSQL хранится в Docker-томе `postgres_data`, поэтому при обычном `docker compose up -d --build` все данные сохраняются, а новые миграции Flyway накатываются автоматически).*
 
@@ -137,7 +139,7 @@ ssh root@46.17.46.87 "cd /opt/project-ctf && tar -xzf deploy.tar.gz && rm -f dep
 
 ## 5. Полезные команды для управления на сервере
 
-Подключитесь к серверу (`ssh root@46.17.46.87`) и перейдите в папку `/opt/project-ctf`:
+Подключитесь к серверу (`ssh root@<VPS_IP>`) и перейдите в папку `/opt/project-ctf`:
 
 | Задача | Команда |
 | :--- | :--- |
@@ -182,5 +184,7 @@ ssh root@46.17.46.87 "cd /opt/project-ctf && tar -xzf deploy.tar.gz && rm -f dep
 | `VPS_SSH_KNOWN_HOSTS` | Secret | Нет | Вывод `ssh-keyscan -p <PORT> <HOST>` для строгой проверки ключа хоста (`StrictHostKeyChecking=yes`) |
 | `VPS_DEPLOY_PATH` | Variable / Secret | Нет | Путь к каталогу деплоя на VPS (по умолчанию `/opt/project-ctf`) |
 | `VPS_ENV_FILE` | Secret | Нет | Содержимое `.env` для автоматического создания на новом VPS, если файл еще отсутствует (существующий `.env` на сервере не перезаписывается) |
+
+> **Безопасность:** на серверах, инициализированных по старой инструкции, немедленно замените `JWT_SECRET` (`openssl rand -base64 48`) и `DB_PASSWORD` в `/opt/project-ctf/.env` (CD не перезаписывает существующий `.env`). Backend с профилем `prod` не стартует, если `JWT_SECRET` совпадает с публичным dev-значением.
 
 > **Важно:** перед первым автоматическим деплоем на VPS должен существовать файл `/opt/project-ctf/.env` с `JWT_SECRET` (либо задан секрет `VPS_ENV_FILE`). Пока не заданы `VPS_HOST`, `VPS_USER` и хотя бы один из `VPS_SSH_KEY` / `VPS_PASSWORD`, автоматический запуск CD после CI мягко пропускается с предупреждением и не ломает статус сборки.

@@ -146,7 +146,6 @@ public class AuthService {
         );
     }
 
-    @Transactional
     public AuthResponse login(LoginRequest request) {
         String login = normalizeCredential(request.login());
 

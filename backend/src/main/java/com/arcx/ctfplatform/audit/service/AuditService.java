@@ -24,13 +24,13 @@ public class AuditService {
 
     private final AuditLogRepository auditLogRepository;
 
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    @Transactional(propagation = Propagation.REQUIRED)
     public AuditLog logEvent(UUID userId, String username, String actionType,
                              String targetObject, String details, String ipAddress) {
         return logEvent(userId, username, null, actionType, targetObject, null, details, ipAddress);
     }
 
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    @Transactional(propagation = Propagation.REQUIRED)
     public AuditLog logEvent(UUID userId, String username, String role, String actionType,
                              String targetObject, String oldValue, String newValue, String ipAddress) {
         String normalizedActionType = (actionType == null || actionType.isBlank()) ? "UNKNOWN" : actionType;

@@ -34,8 +34,8 @@ class AuditServiceTest {
     }
 
     @Test
-    @DisplayName("Both logEvent overloads use Propagation.REQUIRES_NEW")
-    void logEventOverloadsUseRequiresNew() throws NoSuchMethodException {
+    @DisplayName("Both logEvent overloads use Propagation.REQUIRED")
+    void logEventOverloadsUseRequired() throws NoSuchMethodException {
         Method sixArg = AuditService.class.getMethod(
                 "logEvent", UUID.class, String.class, String.class, String.class, String.class, String.class);
         Method eightArg = AuditService.class.getMethod(
@@ -45,9 +45,9 @@ class AuditServiceTest {
         Transactional tx8 = eightArg.getAnnotation(Transactional.class);
 
         assertThat(tx6).isNotNull();
-        assertThat(tx6.propagation()).isEqualTo(Propagation.REQUIRES_NEW);
+        assertThat(tx6.propagation()).isEqualTo(Propagation.REQUIRED);
         assertThat(tx8).isNotNull();
-        assertThat(tx8.propagation()).isEqualTo(Propagation.REQUIRES_NEW);
+        assertThat(tx8.propagation()).isEqualTo(Propagation.REQUIRED);
     }
 
     @Test
