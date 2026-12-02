@@ -3,7 +3,7 @@ import type { FormEvent } from "react";
 import { Link, Navigate, useNavigate, useParams } from "react-router-dom";
 import { useToastStore } from "@/entities/notification/model/toastStore";
 import { useAuthStore } from "@/features/auth/model/authStore";
-import { apiRequest, authTokenStorage, buildSseUrl } from "@/shared/api/client";
+import { apiRequest, authTokenStorage, connectSseStream } from "@/shared/api/client";
 import { attemptsApi } from "@/shared/api/services/attempts";
 import type { AttemptHistoryEntry } from "@/shared/api/services/attempts";
 import { challengesApi } from "@/shared/api/services/challenges";
@@ -475,41 +475,52 @@ export const ParticipantTaskPage = () => {
       });
 
     // Listen for FIRST_BLOOD on lightweight events-only SSE channel
-    const eventSource = new EventSource(buildSseUrl("/api/leaderboard/events"));
-    eventSource.addEventListener("FIRST_BLOOD", (event) => {
-      if (cancelled) return;
-      try {
-        const data = JSON.parse((event as MessageEvent).data);
-        const latest = currentTaskRef.current;
-        const matchesCurrent = Boolean(latest && latest.title === data.challengeTitle);
-        push({
-          title: matchesCurrent
-            ? latest?.isFirstBloodOnly
-              ? `Участник ${data.username} получил First Blood по задаче «${data.challengeTitle}»! Задание «First Blood Only» закрыто для дальнейших решений.`
-              : `Участник ${data.username} получил First Blood по задаче «${data.challengeTitle}»! Вы всё ещё можете сдать решение.`
-            : `Участник ${data.username} получил First Blood по задаче «${data.challengeTitle}»!`,
-          variant: "info",
-        });
+    const closeSse = connectSseStream("/api/leaderboard/events", {
+      events: {
+        FIRST_BLOOD: (event) => {
+          if (cancelled) return;
+          try {
+            const data = JSON.parse(event.data);
+            const latest = currentTaskRef.current;
+            const matchesCurrent = Boolean(
+              latest &&
+                (data.challengeId
+                  ? latest.id === data.challengeId
+                  : latest.title === data.challengeTitle)
+            );
+            push({
+              title: matchesCurrent
+                ? latest?.isFirstBloodOnly
+                  ? `Участник ${data.username} получил First Blood по задаче «${data.challengeTitle}»! Задание «First Blood Only» закрыто для дальнейших решений.`
+                  : `Участник ${data.username} получил First Blood по задаче «${data.challengeTitle}»! Вы всё ещё можете сдать решение.`
+                : `Участник ${data.username} получил First Blood по задаче «${data.challengeTitle}»!`,
+              variant: "info",
+            });
 
-        if (matchesCurrent) {
-          setTask((current) =>
-            current && current.title === data.challengeTitle
-              ? {
-                  ...current,
-                  firstBloodTaken: true,
-                  solvedCount: Math.max(1, current.solvedCount ?? 0),
-                }
-              : current
-          );
-        }
-      } catch (err) {
-        console.error("Failed to parse FIRST_BLOOD event", err);
-      }
+            if (matchesCurrent) {
+              setTask((current) =>
+                current &&
+                (data.challengeId
+                  ? current.id === data.challengeId
+                  : current.title === data.challengeTitle)
+                  ? {
+                      ...current,
+                      firstBloodTaken: true,
+                      solvedCount: Math.max(1, current.solvedCount ?? 0),
+                    }
+                  : current
+              );
+            }
+          } catch (err) {
+            console.error("Failed to parse FIRST_BLOOD event", err);
+          }
+        },
+      },
     });
 
     return () => {
       cancelled = true;
-      eventSource.close();
+      closeSse();
     };
   }, [push, taskId]);
 
@@ -796,7 +807,6 @@ export const ParticipantRatingPage = () => {
     }
 
     setIsLoading(true);
-    const eventSource = new EventSource(buildSseUrl("/api/leaderboard/live"));
 
     const parseAndSetRows = (data: string) => {
       try {
@@ -824,33 +834,31 @@ export const ParticipantRatingPage = () => {
       }
     };
 
-    eventSource.addEventListener("INIT", (event) => {
-      parseAndSetRows((event as MessageEvent).data);
+    const closeSse = connectSseStream("/api/leaderboard/live", {
+      events: {
+        INIT: (event) => {
+          parseAndSetRows(event.data);
+        },
+        UPDATE: (event) => {
+          parseAndSetRows(event.data);
+        },
+      },
+      onFallback: () => {
+        void leaderboardApi
+          .getAll()
+          .then(setRows)
+          .catch((error: unknown) => {
+            push({
+              title: error instanceof Error ? error.message : "Не удалось загрузить рейтинг",
+              variant: "error",
+            });
+          })
+          .finally(() => setIsLoading(false));
+      },
     });
-
-    eventSource.addEventListener("UPDATE", (event) => {
-      parseAndSetRows((event as MessageEvent).data);
-    });
-
-    eventSource.onerror = (error) => {
-      console.error("Leaderboard SSE error", error);
-      eventSource.close();
-      
-      // Fallback to static fetch if SSE fails
-      void leaderboardApi
-        .getAll()
-        .then(setRows)
-        .catch((error: unknown) => {
-          push({
-            title: error instanceof Error ? error.message : "Не удалось загрузить рейтинг",
-            variant: "error",
-          });
-        })
-        .finally(() => setIsLoading(false));
-    };
 
     return () => {
-      eventSource.close();
+      closeSse();
     };
   }, [activeTab, competitionChecked, leaderboardHidden, push]);
 
@@ -905,38 +913,9 @@ export const ParticipantRatingPage = () => {
                 { key: "score", title: "Баллы CTF" },
                 { key: "solved", title: "Решено" },
                 {
-                  key: "lPercent",
-                  title: "Лаб (L, %)",
-                  render: (row: any) => `${(row.lPercent ?? row.v1 ?? 0).toFixed(2)}%`,
-                },
-                {
-                  key: "kPercent",
-                  title: "КТ (K, %)",
-                  render: (row: any) => `${(row.kPercent ?? 0).toFixed(2)}%`,
-                },
-                {
                   key: "cPercent",
                   title: "CTF (C, %)",
                   render: (row: any) => `${(row.cPercent ?? row.v2 ?? 0).toFixed(2)}%`,
-                },
-                {
-                  key: "sScore",
-                  title: "Итог (S, %)",
-                  render: (row: any) => `${(row.sScore ?? row.sCoefficient ?? 0).toFixed(2)}%`,
-                },
-                {
-                  key: "isEligible",
-                  title: "Допуск",
-                  render: (row: any) => (
-                    <span style={{ color: row.isEligible ? "var(--success)" : "var(--danger)", fontWeight: 500 }}>
-                      {row.isEligible ? "Да" : "Нет"}
-                    </span>
-                  ),
-                },
-                {
-                  key: "recommendedGrade",
-                  title: "Рекомендованная оценка",
-                  render: (row: any) => (row.recommendedGrade != null ? row.recommendedGrade : "—"),
                 },
               ]}
               rows={rows}

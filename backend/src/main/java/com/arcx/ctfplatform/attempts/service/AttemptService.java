@@ -144,10 +144,13 @@ public class AttemptService {
         if (isCorrect) {
             leaderboardService.broadcastUpdate();
             if (isFirstBlood && !shouldSuppressFirstBloodBroadcast(task, student.getId())) {
-                String username = userRepository.findById(student.getUserId())
-                    .map(User::getUsername)
-                    .orElse(student.getStudentCode() != null ? student.getStudentCode() : "Student");
-                leaderboardService.broadcastFirstBlood(username, task.getTitle());
+                String username = student.getUserId() != null
+                        ? userRepository.findById(student.getUserId())
+                                .map(User::getUsername)
+                                .filter(u -> u != null && !u.isBlank())
+                                .orElse("Student")
+                        : "Student";
+                leaderboardService.broadcastFirstBlood(task.getId(), username, task.getTitle());
             }
         }
 

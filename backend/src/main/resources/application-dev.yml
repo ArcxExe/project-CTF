@@ -1,4 +1,6 @@
 spring:
+  datasource:
+    password: ${DB_PASSWORD:ctf_password}
   jpa:
     show-sql: true
     properties:

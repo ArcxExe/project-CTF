@@ -245,7 +245,7 @@ class StudentImportServiceTest {
     }
 
     @Test
-    @DisplayName("Issue #29: Generated studentCode fits VARCHAR(50), lab acceptance matches GradebookService (4.0/10 rejected, 5.0/10 accepted), and Windows-1251 + multiline CSV works")
+    @DisplayName("Issue #29 & #60: Generated studentCode fits VARCHAR(50), summary lab acceptance uses 40% threshold (3.5/10 rejected, 4.5/10 and 5.0/10 accepted), and Windows-1251 + multiline CSV works")
     void testStudentCodeLengthLabAcceptanceAndWin1251MultilineCsv() {
         String longGroupName = "ГРУППА_ОЧЕНЬ_ДЛИННОЕ_НАЗВАНИЕ_ПЯТЬДЕСЯТ_СИМВОЛОВ_1";
         AcademicGroup longGroup = AcademicGroup.builder().id(groupId).name(longGroupName).build();
@@ -258,8 +258,9 @@ class StudentImportServiceTest {
         });
 
         String csv = "ФИО студента;ЛР 1;Токен\n"
-                + "\"Петров Пётр\nПетрович\";4.0;\"TOK-1\"\n"
-                + "Сидоров Сидор Сидорович;5.0;TOK-2\n";
+                + "\"Петров Пётр\nПетрович\";3.5;\"TOK-1\"\n"
+                + "Васильев Василий Васильевич;4.5;TOK-2\n"
+                + "Сидоров Сидор Сидорович;5.0;TOK-3\n";
         byte[] cp1251Bytes = csv.getBytes(java.nio.charset.Charset.forName("windows-1251"));
 
         StudentImportService.ImportResultDto result = importService.parseAndImportStudents(
@@ -269,16 +270,112 @@ class StudentImportServiceTest {
                 adminUser
         );
 
-        assertThat(result.importedCount()).isEqualTo(2);
+        assertThat(result.importedCount()).isEqualTo(3);
+        verify(studentRepository, times(1)).findByAcademicGroupId(groupId);
+
         ArgumentCaptor<Student> studentCaptor = ArgumentCaptor.forClass(Student.class);
-        verify(studentRepository, times(2)).save(studentCaptor.capture());
+        verify(studentRepository, times(3)).save(studentCaptor.capture());
         List<Student> saved = studentCaptor.getAllValues();
 
         assertThat(saved.get(0).getStudentCode().length()).isLessThanOrEqualTo(50);
         assertThat(saved.get(0).getFullName()).isEqualTo("Петров Пётр Петрович");
         assertThat(saved.get(1).getStudentCode().length()).isLessThanOrEqualTo(50);
+        assertThat(saved.get(2).getStudentCode().length()).isLessThanOrEqualTo(50);
 
-        verify(labScoreService).recordLab(saved.get(0).getId(), 1, 4.0, false);
-        verify(labScoreService).recordLab(saved.get(1).getId(), 1, 5.0, true);
+        verify(labScoreService).recordLab(saved.get(0).getId(), 1, 3.5, false);
+        verify(labScoreService).recordLab(saved.get(1).getId(), 1, 4.5, true);
+        verify(labScoreService).recordLab(saved.get(2).getId(), 1, 5.0, true);
+    }
+
+    @Test
+    @DisplayName("Issue #60: Rejects cross-group student transfer when studentCode already belongs to another group")
+    void testCrossGroupStudentCodeTransferRejected() {
+        UUID groupAId = UUID.randomUUID();
+        AcademicGroup groupA = AcademicGroup.builder().id(groupAId).name("БИСТ-22-1").build();
+        Student existingInGroupA = Student.builder()
+                .id(UUID.randomUUID())
+                .lastName("Иванов")
+                .firstName("Иван")
+                .studentCode("STU-GROUP-A")
+                .academicGroup(groupA)
+                .build();
+
+        UUID groupBId = UUID.randomUUID();
+        AcademicGroup groupB = AcademicGroup.builder().id(groupBId).name("БИСТ-22-2").build();
+
+        when(groupRepository.findById(groupBId)).thenReturn(Optional.of(groupB));
+        when(studentRepository.findByStudentCode("STU-GROUP-A")).thenReturn(Optional.of(existingInGroupA));
+
+        String csv = "ФИО студента;Шифр;ЛР 1\nПетров Пётр;STU-GROUP-A;8\n";
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> importService.parseAndImportStudents(
+                        new ByteArrayInputStream(csv.getBytes(StandardCharsets.UTF_8)),
+                        "groupB.csv",
+                        groupBId,
+                        adminUser
+                ))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("already belongs to another group");
+
+        assertThat(existingInGroupA.getAcademicGroup()).isEqualTo(groupA);
+        verify(studentRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("Issue #60: Detects semicolon delimiter even when line 0 is a comma-containing banner, and matches group case-insensitively")
+    void testBannerRowDelimiterAndCaseInsensitiveGroupLookup() {
+        AcademicFlow flow = AcademicFlow.builder().id(UUID.randomUUID()).name("Основной поток").build();
+        AcademicGroup existingGroup = AcademicGroup.builder().id(groupId).name("БИСТ-22-1").academicFlow(flow).build();
+
+        when(flowRepository.findByName("Основной поток")).thenReturn(Optional.of(flow));
+        when(groupRepository.findByName("бист-22-1")).thenReturn(Optional.empty());
+        when(groupRepository.findByNameIgnoreCase("бист-22-1")).thenReturn(Optional.of(existingGroup));
+        when(studentRepository.findByAcademicGroupId(groupId)).thenReturn(List.of());
+        when(studentRepository.save(any(Student.class))).thenAnswer(inv -> {
+            Student s = inv.getArgument(0);
+            if (s.getId() == null) s.setId(UUID.randomUUID());
+            return s;
+        });
+
+        String csv = "Ведомость успеваемости, осенний семестр 2026\n"
+                + "№ п/п;ФИО студента;Группа;ЛР 1\n"
+                + "1;Смирнов Алексей Игоревич;бист-22-1;4.5\n";
+
+        StudentImportService.ImportResultDto result = importService.parseAndImportStudents(
+                new ByteArrayInputStream(csv.getBytes(StandardCharsets.UTF_8)),
+                "banner.csv",
+                null,
+                adminUser
+        );
+
+        assertThat(result.importedCount()).isEqualTo(1);
+        verify(groupRepository, never()).save(any());
+        verify(labScoreService).recordLab(any(UUID.class), eq(1), eq(4.5), eq(true));
+    }
+
+    @Test
+    @DisplayName("Issue #60: Enforces DB column length limits on token, name, groupName, flowName")
+    void testFieldLengthValidation() {
+        when(groupRepository.findById(groupId)).thenReturn(Optional.of(targetGroup));
+
+        String longTokenCsv = "ФИО студента;Токен\nИванов Иван;" + "T".repeat(65) + "\n";
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> importService.parseAndImportStudents(
+                        new ByteArrayInputStream(longTokenCsv.getBytes(StandardCharsets.UTF_8)),
+                        "long_token.csv",
+                        groupId,
+                        adminUser
+                ))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("token");
+
+        String longNameCsv = "ФИО студента\n" + "А".repeat(101) + " Иван\n";
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> importService.parseAndImportStudents(
+                        new ByteArrayInputStream(longNameCsv.getBytes(StandardCharsets.UTF_8)),
+                        "long_name.csv",
+                        groupId,
+                        adminUser
+                ))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("lastName");
     }
 }

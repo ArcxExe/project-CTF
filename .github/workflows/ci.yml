@@ -86,7 +86,12 @@ jobs:
       - name: Validate docker-compose files
         run: |
           docker compose -f docker-compose.yml config --quiet
-          JWT_SECRET=Y2ktZHVtbXktc2VjcmV0LWtleS1hdC1sZWFzdC0zMi1ieXRlcw== docker compose -f docker-compose.prod.yml config --quiet
+          JWT_SECRET=Y2ktZHVtbXktc2VjcmV0LWtleS1hdC1sZWFzdC0zMi1ieXRlcw== DB_PASSWORD=ci-dummy-db-password docker compose -f backend/docker-compose.yml config --quiet
+          JWT_SECRET=Y2ktZHVtbXktc2VjcmV0LWtleS1hdC1sZWFzdC0zMi1ieXRlcw== DB_PASSWORD=ci-dummy-db-password docker compose -f docker-compose.prod.yml config --quiet
+          if JWT_SECRET=Y2ktZHVtbXktc2VjcmV0LWtleS1hdC1sZWFzdC0zMi1ieXRlcw== docker compose -f docker-compose.prod.yml config --quiet 2>/dev/null; then
+            echo "::error::docker-compose.prod.yml must fail when DB_PASSWORD is unset"
+            exit 1
+          fi
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3

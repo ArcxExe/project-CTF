@@ -313,6 +313,13 @@ public class LabScoreService {
         recordLab(studentId, labNumber, rawScore, spec.maxRawScore(), defenseScore, spec.maxDefenseScore(), penaltyCoefficient);
     }
 
+    public static boolean isSummaryScoreAccepted(double clampedScore, LabSpec spec) {
+        if (spec == null || spec.maxTotal() <= 0) {
+            return false;
+        }
+        return clampedScore + 1e-9 >= 0.40 * spec.maxTotal();
+    }
+
     @Transactional
     public void recordLab(UUID studentId, int labNumber, double score, boolean accepted) {
         LabSpec spec = getLabSpec(labNumber);
@@ -322,12 +329,23 @@ public class LabScoreService {
         StudentLab lab = studentLabRepository.findByStudentIdAndLabNumber(studentId, labNumber)
                 .orElseGet(() -> StudentLab.builder().student(student).labNumber(labNumber).build());
 
-        if (lab.getMaxRawScore() <= 0 && lab.getMaxDefenseScore() <= 0) {
-            lab.setMaxRawScore(spec.maxRawScore());
-            lab.setMaxDefenseScore(spec.maxDefenseScore());
-        }
-        double clampedScore = Math.max(0.0, Math.min(score, spec.maxTotal()));
-        lab.setScore(roundToTwoDecimals(clampedScore));
+        double maxRaw = lab.getMaxRawScore() > 0 ? lab.getMaxRawScore() : spec.maxRawScore();
+        double maxDef = lab.getMaxDefenseScore() > 0 ? lab.getMaxDefenseScore() : spec.maxDefenseScore();
+        lab.setMaxRawScore(maxRaw);
+        lab.setMaxDefenseScore(maxDef);
+
+        double maxTotal = maxRaw + maxDef;
+        double clampedScore = roundToTwoDecimals(Math.max(0.0, maxTotal > 0 ? Math.min(score, maxTotal) : score));
+        double ratio = maxTotal > 0 ? (clampedScore / maxTotal) : 0.0;
+        double recalculatedRaw = roundToTwoDecimals(maxRaw * ratio);
+        double recalculatedDefense = roundToTwoDecimals(
+                Math.min(maxDef, Math.max(0.0, clampedScore - recalculatedRaw))
+        );
+
+        lab.setRawScore(recalculatedRaw);
+        lab.setDefenseScore(recalculatedDefense);
+        lab.setPenaltyCoefficient(1.0);
+        lab.setScore(clampedScore);
         lab.setAccepted(accepted);
         studentLabRepository.save(lab);
         updateAggregatedLabScore(student);

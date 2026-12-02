@@ -27,6 +27,7 @@ import com.arcx.ctfplatform.tests.repository.TestRepository;
 import com.arcx.ctfplatform.tests.service.KtScoreCalculator;
 import com.arcx.ctfplatform.users.entity.Role;
 import com.arcx.ctfplatform.users.entity.User;
+import com.arcx.ctfplatform.users.entity.UserStatus;
 import com.arcx.ctfplatform.users.repository.UserRepository;
 import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
@@ -40,12 +41,14 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
-import java.io.IOException;
 import java.time.Instant;
 import java.util.*;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -54,6 +57,13 @@ import java.util.stream.Collectors;
 @Slf4j
 @Service
 public class LeaderboardService {
+
+    static final int MAX_SUBSCRIPTIONS_PER_USER = 3;
+    static final int MAX_SUBSCRIPTIONS_GLOBAL = 300;
+    static final long SSE_TIMEOUT_MS = 30 * 60 * 1000L;
+    static final long PROJECTION_CACHE_TTL_NANOS = 3_000_000_000L;
+    static final long SEND_TIMEOUT_MS = 5_000L;
+    static final long HEARTBEAT_INTERVAL_SECONDS = 25L;
 
     private final StudentRepository studentRepository;
     private final UserRepository userRepository;
@@ -80,27 +90,47 @@ public class LeaderboardService {
             SseEmitter emitter,
             String scopeType,
             UUID scopeId,
+            UUID userId,
             boolean isAdmin,
             UUID studentId,
             String username,
-            boolean eventsOnly
+            Instant tokenExpiresAt,
+            boolean eventsOnly,
+            AtomicBoolean sending
     ) {
     }
 
     private record ComputedRow(
             UUID studentId,
+            UUID userId,
             UUID groupId,
             UUID streamId,
             StudentStatus status,
             boolean individuallyHidden,
             String studentUsername,
-            LeaderboardEntry entry
+            LeaderboardEntry adminEntry,
+            LeaderboardEntry ownStudentEntry,
+            LeaderboardEntry publicMaskedEntry
     ) {
     }
 
     private record ProjectionContext(
             boolean leaderboardHiddenGlobally,
-            List<ComputedRow> rows
+            List<ComputedRow> rows,
+            Map<UUID, User> usersById,
+            Map<UUID, Student> studentsByUserId
+    ) {
+    }
+
+    private record CachedProjection(
+            ProjectionContext context,
+            long createdAtNanos
+    ) {
+    }
+
+    private record OutboundMessage(
+            Subscriber subscriber,
+            SseEmitter.SseEventBuilder event
     ) {
     }
 
@@ -110,12 +140,22 @@ public class LeaderboardService {
         thread.setDaemon(true);
         return thread;
     });
+    private final ExecutorService sseSendExecutor = Executors.newVirtualThreadPerTaskExecutor();
+    private final ScheduledExecutorService heartbeatScheduler = Executors.newSingleThreadScheduledExecutor(runnable -> {
+        Thread thread = new Thread(runnable, "leaderboard-sse-heartbeat");
+        thread.setDaemon(true);
+        return thread;
+    });
     private final AtomicBoolean broadcastRunning = new AtomicBoolean(false);
     private final AtomicBoolean broadcastPending = new AtomicBoolean(false);
+    private final Object projectionCacheLock = new Object();
+    private volatile CachedProjection cachedProjection;
 
     @PreDestroy
     public void shutdownSseExecutor() {
+        heartbeatScheduler.shutdownNow();
         sseExecutor.shutdownNow();
+        sseSendExecutor.shutdownNow();
     }
 
     public LeaderboardService(
@@ -178,6 +218,13 @@ public class LeaderboardService {
         this.competitionRepository = competitionRepository;
         this.academicGroupRepository = academicGroupRepository;
         this.transactionTemplate = transactionTemplate;
+
+        this.heartbeatScheduler.scheduleWithFixedDelay(
+                this::safeHeartbeatSubscribers,
+                HEARTBEAT_INTERVAL_SECONDS,
+                HEARTBEAT_INTERVAL_SECONDS,
+                TimeUnit.SECONDS
+        );
     }
 
     public record LeaderboardEntry(
@@ -196,49 +243,100 @@ public class LeaderboardService {
     }
 
     public SseEmitter subscribe(String scopeType, UUID scopeId) {
-        SseEmitter emitter = new SseEmitter(60 * 60 * 1000L); // 1 hour timeout
+        return subscribe(scopeType, scopeId, null);
+    }
+
+    public SseEmitter subscribe(String scopeType, UUID scopeId, Instant tokenExpiresAt) {
+        SseEmitter emitter = new SseEmitter(SSE_TIMEOUT_MS);
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
         boolean isAdmin = resolveIsAdmin(auth);
         String username = resolveUsername(auth);
+        UUID userId = resolveDirectUserId(auth);
         UUID studentId = runInTransaction(() -> resolveStudentId(auth, username));
+        if (userId == null && username != null && !username.isBlank()) {
+            userId = runInTransaction(() -> resolveCurrentUserId(auth));
+        }
 
-        Subscriber subscriber = new Subscriber(emitter, scopeType, scopeId, isAdmin, studentId, username, false);
-        subscribers.add(subscriber);
+        Subscriber subscriber = new Subscriber(
+                emitter,
+                scopeType,
+                scopeId,
+                userId,
+                isAdmin,
+                studentId,
+                username,
+                tokenExpiresAt,
+                false,
+                new AtomicBoolean(false)
+        );
+        registerSubscriber(subscriber);
 
-        emitter.onCompletion(() -> subscribers.remove(subscriber));
-        emitter.onTimeout(() -> subscribers.remove(subscriber));
-        emitter.onError((e) -> subscribers.remove(subscriber));
-
-        // Send initial state within transaction, then release DB connection before network send
         try {
-            List<LeaderboardEntry> initialSnapshot = runInTransaction(() ->
-                    getLeaderboardSnapshotForViewer(scopeType, scopeId, isAdmin, studentId, username));
-            emitter.send(SseEmitter.event().name("INIT").data(initialSnapshot));
-        } catch (IOException e) {
-            subscribers.remove(subscriber);
+            ProjectionContext context = getOrBuildProjectionContext();
+            List<LeaderboardEntry> initialSnapshot =
+                    projectForViewer(context, scopeType, scopeId, isAdmin, studentId, username);
+            if (!sendSingleSync(subscriber, SseEmitter.event().name("INIT").data(initialSnapshot))) {
+                evictSubscriber(subscriber);
+            }
+        } catch (Exception e) {
+            evictSubscriber(subscriber);
         }
 
         return emitter;
     }
 
     public SseEmitter subscribeEvents() {
-        SseEmitter emitter = new SseEmitter(60 * 60 * 1000L);
-        Subscriber subscriber = new Subscriber(emitter, null, null, false, null, null, true);
-        subscribers.add(subscriber);
+        return subscribeEvents(null);
+    }
 
-        emitter.onCompletion(() -> subscribers.remove(subscriber));
-        emitter.onTimeout(() -> subscribers.remove(subscriber));
-        emitter.onError((e) -> subscribers.remove(subscriber));
+    public SseEmitter subscribeEvents(Instant tokenExpiresAt) {
+        SseEmitter emitter = new SseEmitter(SSE_TIMEOUT_MS);
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        UUID userId = resolveDirectUserId(auth);
+        boolean isAdmin = resolveIsAdmin(auth);
+        String username = resolveUsername(auth);
+
+        Subscriber subscriber = new Subscriber(
+                emitter,
+                null,
+                null,
+                userId,
+                isAdmin,
+                null,
+                username,
+                tokenExpiresAt,
+                true,
+                new AtomicBoolean(false)
+        );
+        registerSubscriber(subscriber);
+
+        try {
+            if (!sendSingleSync(subscriber, SseEmitter.event().comment("connected"))) {
+                evictSubscriber(subscriber);
+            }
+        } catch (Exception e) {
+            evictSubscriber(subscriber);
+        }
 
         return emitter;
     }
 
+    int getActiveSubscriberCount() {
+        return subscribers.size();
+    }
+
+    public void invalidateProjectionCache() {
+        cachedProjection = null;
+    }
+
     public void broadcastUpdate() {
+        invalidateProjectionCache();
         if (TransactionSynchronizationManager.isActualTransactionActive()) {
             TransactionSynchronizationManager.registerSynchronization(
                 new TransactionSynchronization() {
                     @Override
                     public void afterCommit() {
+                        invalidateProjectionCache();
                         scheduleBroadcast();
                     }
                 }
@@ -249,7 +347,7 @@ public class LeaderboardService {
     }
 
     private void scheduleBroadcast() {
-        if (subscribers.stream().allMatch(Subscriber::eventsOnly)) {
+        if (subscribers.isEmpty()) {
             return;
         }
         broadcastPending.set(true);
@@ -272,6 +370,27 @@ public class LeaderboardService {
     }
 
     void executeBroadcastSync() {
+        if (subscribers.isEmpty()) {
+            return;
+        }
+
+        boolean anyLiveSubscriber = subscribers.stream().anyMatch(sub -> !sub.eventsOnly());
+        if (!anyLiveSubscriber) {
+            evictUnauthorizedSubscribersFromDb();
+            return;
+        }
+
+        ProjectionContext context = refreshProjectionCache();
+        Instant now = Instant.now();
+
+        List<Subscriber> revokedSubscribers = new ArrayList<>();
+        for (Subscriber sub : subscribers) {
+            if (!isSubscriberAuthorized(sub, context.usersById(), context.studentsByUserId(), now)) {
+                revokedSubscribers.add(sub);
+            }
+        }
+        evictSubscribers(revokedSubscribers);
+
         List<Subscriber> leaderboardSubscribers = subscribers.stream()
                 .filter(sub -> !sub.eventsOnly())
                 .toList();
@@ -279,65 +398,310 @@ public class LeaderboardService {
             return;
         }
 
-        ProjectionContext context = runInTransaction(this::buildProjectionContext);
-        Map<String, List<LeaderboardEntry>> sharedCache = new HashMap<>();
-        List<Subscriber> deadSubscribers = new ArrayList<>();
+        Map<String, List<LeaderboardEntry>> adminSharedCache = new HashMap<>();
+        List<OutboundMessage> messages = new ArrayList<>(leaderboardSubscribers.size());
 
         for (Subscriber sub : leaderboardSubscribers) {
-            try {
-                List<LeaderboardEntry> snapshot;
-                if (!context.leaderboardHiddenGlobally()) {
-                    String cacheKey = (sub.scopeType() == null ? "GLOBAL" : sub.scopeType().toUpperCase(Locale.ROOT))
-                            + "|" + (sub.scopeId() == null ? "ALL" : sub.scopeId())
-                            + "|" + sub.isAdmin();
-                    snapshot = sharedCache.computeIfAbsent(cacheKey, k -> projectForViewer(
-                            context,
-                            sub.scopeType(),
-                            sub.scopeId(),
-                            sub.isAdmin(),
-                            sub.studentId(),
-                            sub.username()
-                    ));
-                } else {
-                    snapshot = projectForViewer(
-                            context,
-                            sub.scopeType(),
-                            sub.scopeId(),
-                            sub.isAdmin(),
-                            sub.studentId(),
-                            sub.username()
-                    );
-                }
-                sub.emitter().send(SseEmitter.event().name("UPDATE").data(snapshot));
-            } catch (Exception e) {
-                deadSubscribers.add(sub);
+            List<LeaderboardEntry> snapshot;
+            if (sub.isAdmin() && !context.leaderboardHiddenGlobally()) {
+                String cacheKey = "ADMIN|"
+                        + (sub.scopeType() == null ? "GLOBAL" : sub.scopeType().toUpperCase(Locale.ROOT))
+                        + "|" + (sub.scopeId() == null ? "ALL" : sub.scopeId());
+                snapshot = adminSharedCache.computeIfAbsent(cacheKey, k -> projectForViewer(
+                        context,
+                        sub.scopeType(),
+                        sub.scopeId(),
+                        true,
+                        sub.studentId(),
+                        sub.username()
+                ));
+            } else {
+                snapshot = projectForViewer(
+                        context,
+                        sub.scopeType(),
+                        sub.scopeId(),
+                        sub.isAdmin(),
+                        sub.studentId(),
+                        sub.username()
+                );
             }
+            messages.add(new OutboundMessage(sub, SseEmitter.event().name("UPDATE").data(snapshot)));
         }
 
-        if (!deadSubscribers.isEmpty()) {
-            subscribers.removeAll(deadSubscribers);
-        }
+        dispatchEventsInParallel(messages);
     }
 
     public void broadcastFirstBlood(String username, String challengeTitle) {
+        broadcastFirstBlood(null, username, challengeTitle);
+    }
+
+    public void broadcastFirstBlood(UUID challengeId, String username, String challengeTitle) {
         if (subscribers.isEmpty()) {
             return;
         }
-        Map<String, String> data = Map.of("username", username, "challengeTitle", challengeTitle);
+        Map<String, String> data = new LinkedHashMap<>();
+        if (challengeId != null) {
+            data.put("challengeId", challengeId.toString());
+        }
+        data.put("username", username != null ? username : "Student");
+        data.put("challengeTitle", challengeTitle != null ? challengeTitle : "");
+        Map<String, String> payload = Collections.unmodifiableMap(data);
+
         List<Subscriber> snapshotSubscribers = List.copyOf(subscribers);
         sseExecutor.execute(() -> {
-            List<Subscriber> deadSubscribers = new ArrayList<>();
+            Instant now = Instant.now();
+            List<Subscriber> expired = new ArrayList<>();
+            List<OutboundMessage> messages = new ArrayList<>(snapshotSubscribers.size());
             for (Subscriber sub : snapshotSubscribers) {
-                try {
-                    sub.emitter().send(SseEmitter.event().name("FIRST_BLOOD").data(data));
-                } catch (Exception e) {
-                    deadSubscribers.add(sub);
+                if (sub.tokenExpiresAt() != null && !sub.tokenExpiresAt().isAfter(now)) {
+                    expired.add(sub);
+                } else {
+                    messages.add(new OutboundMessage(sub, SseEmitter.event().name("FIRST_BLOOD").data(payload)));
                 }
             }
-            if (!deadSubscribers.isEmpty()) {
-                subscribers.removeAll(deadSubscribers);
-            }
+            evictSubscribers(expired);
+            dispatchEventsInParallel(messages);
         });
+    }
+
+    private void safeHeartbeatSubscribers() {
+        try {
+            heartbeatSubscribers();
+        } catch (Exception e) {
+            log.debug("SSE heartbeat iteration failed", e);
+        }
+    }
+
+    void heartbeatSubscribers() {
+        if (subscribers.isEmpty()) {
+            return;
+        }
+        evictUnauthorizedSubscribersFromDb();
+        List<Subscriber> active = List.copyOf(subscribers);
+        if (active.isEmpty()) {
+            return;
+        }
+        List<OutboundMessage> pings = active.stream()
+                .map(sub -> new OutboundMessage(sub, SseEmitter.event().comment("ping")))
+                .toList();
+        dispatchEventsInParallel(pings);
+    }
+
+    private void evictUnauthorizedSubscribersFromDb() {
+        Instant now = Instant.now();
+        Set<UUID> userIds = subscribers.stream()
+                .map(Subscriber::userId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+
+        Map<UUID, User> usersById = Collections.emptyMap();
+        Map<UUID, Student> studentsByUserId = Collections.emptyMap();
+
+        if (!userIds.isEmpty()) {
+            record AuthSnapshot(Map<UUID, User> users, Map<UUID, Student> students) {
+            }
+            AuthSnapshot snapshot = runInTransaction(() -> {
+                List<User> loadedUsers = userRepository.findAllById(userIds);
+                Map<UUID, User> uMap = loadedUsers == null
+                        ? Collections.emptyMap()
+                        : loadedUsers.stream().collect(Collectors.toMap(User::getId, Function.identity(), (a, b) -> a));
+                List<Student> loadedStudents = studentRepository.findAllByUserIdIn(userIds);
+                Map<UUID, Student> sMap = loadedStudents == null
+                        ? Collections.emptyMap()
+                        : loadedStudents.stream()
+                                .filter(s -> s.getUserId() != null)
+                                .collect(Collectors.toMap(Student::getUserId, Function.identity(), (a, b) -> a));
+                return new AuthSnapshot(uMap, sMap);
+            });
+            if (snapshot != null) {
+                usersById = snapshot.users();
+                studentsByUserId = snapshot.students();
+            }
+        }
+
+        List<Subscriber> revoked = new ArrayList<>();
+        for (Subscriber sub : subscribers) {
+            if (!isSubscriberAuthorized(sub, usersById, studentsByUserId, now)) {
+                revoked.add(sub);
+            }
+        }
+        evictSubscribers(revoked);
+    }
+
+    private boolean isSubscriberAuthorized(
+            Subscriber sub,
+            Map<UUID, User> usersById,
+            Map<UUID, Student> studentsByUserId,
+            Instant now
+    ) {
+        if (sub.tokenExpiresAt() != null && !sub.tokenExpiresAt().isAfter(now)) {
+            return false;
+        }
+        if (sub.userId() == null) {
+            return true;
+        }
+        User user = usersById.get(sub.userId());
+        if (user == null
+                || user.getStatus() == UserStatus.BLOCKED
+                || !user.isEnabled()
+                || !user.isAccountNonLocked()) {
+            return false;
+        }
+        boolean currentIsAdmin = user.getRole() == Role.ADMIN || user.getRole() == Role.INSTRUCTOR;
+        if (currentIsAdmin != sub.isAdmin()) {
+            return false;
+        }
+        if (user.getRole() == Role.STUDENT) {
+            Student linkedStudent = studentsByUserId.get(sub.userId());
+            if (linkedStudent != null && linkedStudent.getStatus() == StudentStatus.BLOCKED) {
+                return false;
+            }
+            if (!sub.eventsOnly()) {
+                UUID currentStudentId = linkedStudent != null ? linkedStudent.getId() : null;
+                if (!Objects.equals(currentStudentId, sub.studentId())) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    private void registerSubscriber(Subscriber subscriber) {
+        SseEmitter emitter = subscriber.emitter();
+        emitter.onCompletion(() -> subscribers.remove(subscriber));
+        emitter.onTimeout(() -> evictSubscriber(subscriber));
+        emitter.onError(e -> evictSubscriber(subscriber));
+
+        if (subscriber.userId() != null || (subscriber.username() != null && !subscriber.username().isBlank())) {
+            List<Subscriber> sameUserSubs = subscribers.stream()
+                    .filter(existing -> isSameSubscriberIdentity(existing, subscriber))
+                    .toList();
+            if (sameUserSubs.size() >= MAX_SUBSCRIPTIONS_PER_USER) {
+                int toEvict = sameUserSubs.size() - MAX_SUBSCRIPTIONS_PER_USER + 1;
+                evictSubscribers(sameUserSubs.subList(0, toEvict));
+            }
+        }
+
+        while (subscribers.size() >= MAX_SUBSCRIPTIONS_GLOBAL && !subscribers.isEmpty()) {
+            evictSubscriber(subscribers.get(0));
+        }
+
+        subscribers.add(subscriber);
+    }
+
+    private static boolean isSameSubscriberIdentity(Subscriber a, Subscriber b) {
+        if (a.userId() != null && b.userId() != null) {
+            return a.userId().equals(b.userId());
+        }
+        if (a.userId() == null && b.userId() == null
+                && a.username() != null && b.username() != null) {
+            return a.username().equalsIgnoreCase(b.username());
+        }
+        return false;
+    }
+
+    private void evictSubscribers(List<Subscriber> toEvict) {
+        if (toEvict == null || toEvict.isEmpty()) {
+            return;
+        }
+        subscribers.removeAll(toEvict);
+        for (Subscriber sub : toEvict) {
+            completeQuietly(sub.emitter());
+        }
+    }
+
+    private void evictSubscriber(Subscriber sub) {
+        if (sub == null) {
+            return;
+        }
+        subscribers.remove(sub);
+        completeQuietly(sub.emitter());
+    }
+
+    private static void completeQuietly(SseEmitter emitter) {
+        try {
+            emitter.complete();
+        } catch (Exception ignored) {
+        }
+    }
+
+    private boolean sendSingleSync(Subscriber sub, SseEmitter.SseEventBuilder event) {
+        if (!sub.sending().compareAndSet(false, true)) {
+            return false;
+        }
+        try {
+            sub.emitter().send(event);
+            return true;
+        } catch (Exception e) {
+            return false;
+        } finally {
+            sub.sending().set(false);
+        }
+    }
+
+    private void dispatchEventsInParallel(List<OutboundMessage> messages) {
+        if (messages == null || messages.isEmpty()) {
+            return;
+        }
+        List<Subscriber> deadSubscribers = Collections.synchronizedList(new ArrayList<>());
+        List<CompletableFuture<Void>> futures = new ArrayList<>(messages.size());
+
+        for (OutboundMessage msg : messages) {
+            Subscriber sub = msg.subscriber();
+            if (!sub.sending().compareAndSet(false, true)) {
+                deadSubscribers.add(sub);
+                continue;
+            }
+            CompletableFuture<Void> future = CompletableFuture
+                    .runAsync(() -> {
+                        try {
+                            sub.emitter().send(msg.event());
+                        } catch (Exception e) {
+                            deadSubscribers.add(sub);
+                        } finally {
+                            sub.sending().set(false);
+                        }
+                    }, sseSendExecutor)
+                    .orTimeout(SEND_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+                    .exceptionally(ex -> {
+                        deadSubscribers.add(sub);
+                        return null;
+                    });
+            futures.add(future);
+        }
+
+        if (!futures.isEmpty()) {
+            CompletableFuture.allOf(futures.toArray(CompletableFuture[]::new)).join();
+        }
+        if (!deadSubscribers.isEmpty()) {
+            evictSubscribers(deadSubscribers);
+        }
+    }
+
+    private ProjectionContext getOrBuildProjectionContext() {
+        CachedProjection existing = cachedProjection;
+        long nowNanos = System.nanoTime();
+        if (existing != null && (nowNanos - existing.createdAtNanos()) < PROJECTION_CACHE_TTL_NANOS) {
+            return existing.context();
+        }
+        synchronized (projectionCacheLock) {
+            existing = cachedProjection;
+            nowNanos = System.nanoTime();
+            if (existing != null && (nowNanos - existing.createdAtNanos()) < PROJECTION_CACHE_TTL_NANOS) {
+                return existing.context();
+            }
+            ProjectionContext built = runInTransaction(this::buildProjectionContext);
+            cachedProjection = new CachedProjection(built, System.nanoTime());
+            return built;
+        }
+    }
+
+    private ProjectionContext refreshProjectionCache() {
+        synchronized (projectionCacheLock) {
+            ProjectionContext built = runInTransaction(this::buildProjectionContext);
+            cachedProjection = new CachedProjection(built, System.nanoTime());
+            return built;
+        }
     }
 
     @Transactional(readOnly = true)
@@ -346,18 +710,8 @@ public class LeaderboardService {
         boolean isAdmin = resolveIsAdmin(auth);
         String currentUsername = resolveUsername(auth);
         UUID currentStudentId = resolveStudentId(auth, currentUsername);
-        return getLeaderboardSnapshotForViewer(scopeType, scopeId, isAdmin, currentStudentId, currentUsername);
-    }
-
-    private List<LeaderboardEntry> getLeaderboardSnapshotForViewer(
-            String scopeType,
-            UUID scopeId,
-            boolean isAdmin,
-            UUID viewerStudentId,
-            String viewerUsername
-    ) {
-        ProjectionContext context = buildProjectionContext();
-        return projectForViewer(context, scopeType, scopeId, isAdmin, viewerStudentId, viewerUsername);
+        ProjectionContext context = getOrBuildProjectionContext();
+        return projectForViewer(context, scopeType, scopeId, isAdmin, currentStudentId, currentUsername);
     }
 
     private List<LeaderboardEntry> projectForViewer(
@@ -379,19 +733,34 @@ public class LeaderboardService {
             if (filterFlow && !scopeId.equals(row.streamId())) {
                 continue;
             }
-            if (row.status() == StudentStatus.OUT_OF_RATING && !isAdmin) {
-                continue;
+            if (!isAdmin) {
+                if (row.status() == StudentStatus.OUT_OF_RATING
+                        || row.status() == StudentStatus.BLOCKED
+                        || row.status() == StudentStatus.PENDING_BINDING_VERIFICATION) {
+                    continue;
+                }
+                if (row.userId() == null) {
+                    continue;
+                }
+                if (row.individuallyHidden()) {
+                    continue;
+                }
             }
-            if (row.individuallyHidden() && !isAdmin) {
-                continue;
-            }
+
             boolean isCurrentUser = (viewerStudentId != null && viewerStudentId.equals(row.studentId()))
                     || (row.studentUsername() != null && viewerUsername != null
                     && row.studentUsername().equalsIgnoreCase(viewerUsername));
             if (context.leaderboardHiddenGlobally() && !isAdmin && !isCurrentUser) {
                 continue;
             }
-            result.add(row.entry());
+
+            if (isAdmin) {
+                result.add(row.adminEntry());
+            } else if (isCurrentUser) {
+                result.add(row.ownStudentEntry());
+            } else {
+                result.add(row.publicMaskedEntry());
+            }
         }
         return result;
     }
@@ -423,12 +792,19 @@ public class LeaderboardService {
         KtScoreCalculator.KtMaxProfile defaultKtMaxProfile = ktMaxProfilesByFlow.get(Optional.empty());
 
         List<User> allUsers = userRepository.findAll();
+        Map<UUID, User> usersById = allUsers.stream()
+                .filter(u -> u.getId() != null)
+                .collect(Collectors.toMap(User::getId, Function.identity(), (a, b) -> a));
         Map<UUID, String> userIdToUsername = allUsers.stream()
+                .filter(u -> u.getId() != null)
                 .collect(Collectors.toMap(
                         User::getId,
-                        u -> u.getUsername() != null ? u.getUsername() : u.getEmail(),
+                        u -> (u.getUsername() != null && !u.getUsername().isBlank()) ? u.getUsername() : u.getEmail(),
                         (a, b) -> a
                 ));
+        Map<UUID, Student> studentsByUserId = allStudents.stream()
+                .filter(s -> s.getUserId() != null)
+                .collect(Collectors.toMap(Student::getUserId, Function.identity(), (a, b) -> a));
 
         List<Competition> competitions = competitionRepository.findAll();
         Instant now = Instant.now();
@@ -476,7 +852,8 @@ public class LeaderboardService {
                     && activeComp.getHiddenStudentIds().contains(student.getId());
 
             String studentUsername = student.getUserId() != null ? userIdToUsername.get(student.getUserId()) : null;
-            String displayName = resolveStudentDisplayName(student, studentUsername);
+            String adminDisplayName = resolveAdminDisplayName(student, studentUsername);
+            String publicDisplayName = resolvePublicDisplayName(studentUsername);
 
             AcademicGroup studentGroup = student.getGroupId() != null ? groupMap.get(student.getGroupId()) : null;
             UUID studentFlowId = studentGroup != null ? studentGroup.getStreamId() : null;
@@ -557,38 +934,71 @@ public class LeaderboardService {
                     preloadedScales
             );
 
+            LeaderboardEntry adminEntry = new LeaderboardEntry(
+                    student.getId(),
+                    adminDisplayName,
+                    groupName,
+                    metrics.ctfScore(),
+                    metrics.solvedCount(),
+                    metrics.lPercent(),
+                    metrics.ktResult().kPercent(),
+                    metrics.cPercent(),
+                    metrics.sScore(),
+                    metrics.recommendedGrade(),
+                    metrics.isEligible()
+            );
+
+            LeaderboardEntry ownStudentEntry = new LeaderboardEntry(
+                    student.getId(),
+                    publicDisplayName,
+                    groupName,
+                    metrics.ctfScore(),
+                    metrics.solvedCount(),
+                    metrics.lPercent(),
+                    metrics.ktResult().kPercent(),
+                    metrics.cPercent(),
+                    metrics.sScore(),
+                    metrics.recommendedGrade(),
+                    metrics.isEligible()
+            );
+
+            LeaderboardEntry publicMaskedEntry = new LeaderboardEntry(
+                    null,
+                    publicDisplayName,
+                    groupName,
+                    metrics.ctfScore(),
+                    metrics.solvedCount(),
+                    0.0,
+                    0.0,
+                    metrics.cPercent(),
+                    0.0,
+                    null,
+                    false
+            );
+
             computedRows.add(new ComputedRow(
                     student.getId(),
+                    student.getUserId(),
                     student.getGroupId(),
                     studentFlowId,
                     student.getStatus(),
                     isIndividuallyHidden,
                     studentUsername,
-                    new LeaderboardEntry(
-                            student.getId(),
-                            displayName,
-                            groupName,
-                            metrics.ctfScore(),
-                            metrics.solvedCount(),
-                            metrics.lPercent(),
-                            metrics.ktResult().kPercent(),
-                            metrics.cPercent(),
-                            metrics.sScore(),
-                            metrics.recommendedGrade(),
-                            metrics.isEligible()
-                    )
+                    adminEntry,
+                    ownStudentEntry,
+                    publicMaskedEntry
             ));
         }
 
         computedRows.sort((r1, r2) -> {
-            LeaderboardEntry e1 = r1.entry();
-            LeaderboardEntry e2 = r2.entry();
+            LeaderboardEntry e1 = r1.adminEntry();
+            LeaderboardEntry e2 = r2.adminEntry();
             int scoreCompare = Integer.compare(e2.ctfScore(), e1.ctfScore());
             if (scoreCompare != 0) {
                 return scoreCompare;
             }
-            Instant t1 = studentLastTxTime.get(e1.studentId());
-            Instant t2 = studentLastTxTime.get(e2.studentId());
+            Instant t1 = studentLastTxTime.get(r1.studentId());
+            Instant t2 = studentLastTxTime.get(r2.studentId());
             if (t1 != null && t2 != null) {
                 int timeCompare = t1.compareTo(t2);
                 if (timeCompare != 0) {
@@ -600,8 +1010,8 @@ public class LeaderboardService {
                 return 1;
             }
 
-            long w1 = studentWrongAttempts.getOrDefault(e1.studentId(), 0L);
-            long w2 = studentWrongAttempts.getOrDefault(e2.studentId(), 0L);
+            long w1 = studentWrongAttempts.getOrDefault(r1.studentId(), 0L);
+            long w2 = studentWrongAttempts.getOrDefault(r2.studentId(), 0L);
             int wrongCompare = Long.compare(w1, w2);
             if (wrongCompare != 0) {
                 return wrongCompare;
@@ -610,10 +1020,13 @@ public class LeaderboardService {
             return e1.username().compareToIgnoreCase(e2.username());
         });
 
-        return new ProjectionContext(leaderboardHiddenGlobally, computedRows);
+        return new ProjectionContext(leaderboardHiddenGlobally, computedRows, usersById, studentsByUserId);
     }
 
-    private String resolveStudentDisplayName(Student student, String username) {
+    /**
+     * Never exposes {@code studentCode} (secret registration identifier) in any leaderboard entry (#53).
+     */
+    private String resolveAdminDisplayName(Student student, String username) {
         if (username != null && !username.isBlank()) {
             return username;
         }
@@ -623,13 +1036,36 @@ public class LeaderboardService {
                 && !"Student New".equals(fullName)) {
             return fullName;
         }
-        if (student.getStudentCode() != null && !student.getStudentCode().isBlank()) {
-            return student.getStudentCode();
+        return "Непривязанный студент";
+    }
+
+    private String resolvePublicDisplayName(String username) {
+        if (username != null && !username.isBlank()) {
+            return username;
         }
-        if (fullName != null && !fullName.isBlank()) {
-            return fullName;
+        return "Участник";
+    }
+
+    public UUID resolveCurrentUserId(Authentication auth) {
+        UUID direct = resolveDirectUserId(auth);
+        if (direct != null) {
+            return direct;
         }
-        return "Unknown";
+        String username = resolveUsername(auth);
+        if (username != null && !username.isBlank()) {
+            return userRepository.findByUsername(username)
+                    .or(() -> userRepository.findByEmail(username))
+                    .map(User::getId)
+                    .orElse(null);
+        }
+        return null;
+    }
+
+    private UUID resolveDirectUserId(Authentication auth) {
+        if (auth != null && auth.getPrincipal() instanceof User u) {
+            return u.getId();
+        }
+        return null;
     }
 
     private boolean resolveIsAdmin(Authentication auth) {

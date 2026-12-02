@@ -21,6 +21,7 @@ public class AuditService {
     private static final int MAX_ACTION_TYPE_LENGTH = 50;
     private static final int MAX_TARGET_OBJECT_LENGTH = 100;
     private static final int MAX_IP_ADDRESS_LENGTH = 45;
+    static final int MAX_TEXT_VALUE_LENGTH = 2_000;
 
     private final AuditLogRepository auditLogRepository;
 
@@ -41,8 +42,8 @@ public class AuditService {
                 .role(truncate(role, MAX_ROLE_LENGTH))
                 .actionType(truncate(normalizedActionType, MAX_ACTION_TYPE_LENGTH))
                 .targetObject(truncate(targetObject, MAX_TARGET_OBJECT_LENGTH))
-                .oldValue(oldValue)
-                .newValue(newValue)
+                .oldValue(truncate(oldValue, MAX_TEXT_VALUE_LENGTH))
+                .newValue(truncate(newValue, MAX_TEXT_VALUE_LENGTH))
                 .ipAddress(truncate(ipAddress, MAX_IP_ADDRESS_LENGTH))
                 .build();
         return auditLogRepository.save(entry);

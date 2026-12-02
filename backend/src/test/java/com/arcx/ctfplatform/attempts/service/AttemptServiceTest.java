@@ -232,6 +232,7 @@ class AttemptServiceTest {
         assertEquals(100, response.pointsAdded());
         assertTrue(response.message().contains("100"));
         verify(attemptRepository).save(any(Attempt.class));
+        verify(leaderboardService).broadcastFirstBlood(eq(taskId), eq("Student"), eq("Test Task"));
     }
 
     private Student activeStudent() {

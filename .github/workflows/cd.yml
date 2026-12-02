@@ -119,6 +119,7 @@ jobs:
           cp frontend/Dockerfile.runtime /tmp/ctf-deploy/frontend/Dockerfile.runtime
           cp frontend/Dockerfile.runtime.dockerignore /tmp/ctf-deploy/frontend/Dockerfile.runtime.dockerignore
           cp frontend/nginx.conf /tmp/ctf-deploy/frontend/nginx.conf
+          cp frontend/40-enable-tls.sh /tmp/ctf-deploy/frontend/40-enable-tls.sh
           cp -r frontend/dist /tmp/ctf-deploy/frontend/dist
 
           tar -czf /tmp/ctf-deploy.tar.gz -C /tmp/ctf-deploy .
@@ -207,16 +208,20 @@ jobs:
             rm -f .env.incoming
           fi
 
+          mkdir -p certs
           rm -rf backend/build/libs frontend/dist
           tar -xzf deploy.tar.gz
+          chmod +x frontend/40-enable-tls.sh
           rm -f deploy.tar.gz
 
           docker compose up -d --build
           docker image prune -f
 
-          echo "Waiting for application health check..."
+          BACKEND_HEALTH_PORT="$(grep -E '^BACKEND_PORT=' .env 2>/dev/null | tail -n 1 | cut -d= -f2- | tr -d "\"'[:space:]" || true)"
+          BACKEND_HEALTH_PORT="${BACKEND_HEALTH_PORT:-8080}"
+          echo "Waiting for application health check on 127.0.0.1:${BACKEND_HEALTH_PORT}..."
           for i in $(seq 1 30); do
-            if curl -fsS http://127.0.0.1/actuator/health >/dev/null 2>&1; then
+            if curl -fsS "http://127.0.0.1:${BACKEND_HEALTH_PORT}/actuator/health" >/dev/null 2>&1; then
               echo "Health check passed!"
               docker compose ps
               exit 0

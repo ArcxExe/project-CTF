@@ -6,9 +6,9 @@ services:
     environment:
       POSTGRES_DB: ${DB_NAME:-ctf_platform}
       POSTGRES_USER: ${DB_USER:-ctf_user}
-      POSTGRES_PASSWORD: ${DB_PASSWORD:-ctf_password}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD must be set}
     ports:
-      - "${DB_PORT:-5432}:5432"
+      - "127.0.0.1:${DB_PORT:-5432}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -31,17 +31,17 @@ services:
       SERVER_PORT: ${SERVER_PORT:-8080}
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${DB_NAME:-ctf_platform}
       SPRING_DATASOURCE_USERNAME: ${DB_USER:-ctf_user}
-      SPRING_DATASOURCE_PASSWORD: ${DB_PASSWORD:-ctf_password}
+      SPRING_DATASOURCE_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD must be set}
       DB_HOST: postgres
       DB_PORT: 5432
       DB_NAME: ${DB_NAME:-ctf_platform}
       DB_USER: ${DB_USER:-ctf_user}
-      DB_PASSWORD: ${DB_PASSWORD:-ctf_password}
-      JWT_SECRET: ${JWT_SECRET}
+      DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD must be set}
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set}
       JWT_ACCESS_TOKEN_TTL: ${JWT_ACCESS_TOKEN_TTL:-3600000}
       MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: ${MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE:-health,info}
     ports:
-      - "${SERVER_PORT:-8080}:8080"
+      - "127.0.0.1:${SERVER_PORT:-8080}:8080"
 
 volumes:
   postgres_data:

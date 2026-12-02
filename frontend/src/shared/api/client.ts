@@ -98,13 +98,128 @@ export function buildSseUrl(path: string, params?: Record<string, string | undef
     }
   }
 
-  const token = authTokenStorage.get();
-  if (token) {
-    searchParams.set("token", token);
-  }
-
   const qs = searchParams.toString();
   return qs ? `${urlPath}?${qs}` : urlPath;
+}
+
+export interface SseStreamOptions {
+  params?: Record<string, string | undefined>;
+  events?: Record<string, (event: MessageEvent) => void>;
+  onFallback?: () => void;
+}
+
+interface SseTicketResponse {
+  ticket: string;
+  expiresInSeconds?: number;
+}
+
+export function connectSseStream(path: string, options: SseStreamOptions = {}): () => void {
+  let disposed = false;
+  let currentEventSource: EventSource | null = null;
+  let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  let retryAttempt = 0;
+  let fallbackTriggered = false;
+
+  const triggerFallbackOnce = () => {
+    if (!fallbackTriggered && !disposed) {
+      fallbackTriggered = true;
+      options.onFallback?.();
+    }
+  };
+
+  const scheduleReconnect = () => {
+    if (disposed || reconnectTimer !== null) {
+      return;
+    }
+    const delayMs = Math.min(30_000, 2_000 * Math.pow(2, retryAttempt));
+    retryAttempt += 1;
+    reconnectTimer = setTimeout(() => {
+      reconnectTimer = null;
+      void openStream();
+    }, delayMs);
+  };
+
+  const openStream = async () => {
+    if (disposed) {
+      return;
+    }
+    if (!authTokenStorage.get()) {
+      notifyUnauthorized();
+      return;
+    }
+
+    let ticket: string;
+    try {
+      const response = await apiRequest<SseTicketResponse>("/api/leaderboard/sse-ticket", {
+        method: "POST",
+      });
+      ticket = response.ticket;
+    } catch (err) {
+      if (disposed) {
+        return;
+      }
+      if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+        // apiRequest already invoked notifyUnauthorized() on 401; never retry in an infinite loop
+        return;
+      }
+      triggerFallbackOnce();
+      scheduleReconnect();
+      return;
+    }
+
+    if (disposed || !ticket) {
+      return;
+    }
+
+    const sseUrl = buildSseUrl(path, {
+      ...options.params,
+      ticket,
+    });
+    const es = new EventSource(sseUrl);
+    currentEventSource = es;
+
+    es.onopen = () => {
+      retryAttempt = 0;
+    };
+
+    if (options.events) {
+      for (const [eventName, handler] of Object.entries(options.events)) {
+        es.addEventListener(eventName, (rawEvent) => {
+          if (disposed) {
+            return;
+          }
+          retryAttempt = 0;
+          handler(rawEvent as MessageEvent);
+        });
+      }
+    }
+
+    es.onerror = () => {
+      es.close();
+      if (currentEventSource === es) {
+        currentEventSource = null;
+      }
+      if (disposed) {
+        return;
+      }
+      triggerFallbackOnce();
+      scheduleReconnect();
+    };
+  };
+
+  void openStream();
+
+  return () => {
+    disposed = true;
+    if (reconnectTimer !== null) {
+      clearTimeout(reconnectTimer);
+      reconnectTimer = null;
+    }
+    if (currentEventSource) {
+      currentEventSource.close();
+      currentEventSource = null;
+    }
+  };
 }
 
 const FIELD_LABELS: Record<string, string> = {

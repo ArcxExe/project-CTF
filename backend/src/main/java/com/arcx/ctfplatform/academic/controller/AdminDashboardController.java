@@ -16,12 +16,14 @@ import com.arcx.ctfplatform.tests.entity.Test;
 import com.arcx.ctfplatform.tests.entity.TestStatus;
 import com.arcx.ctfplatform.tests.repository.TestRepository;
 import com.arcx.ctfplatform.users.repository.UserRepository;
-import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.transaction.annotation.Transactional;
@@ -96,11 +98,12 @@ public class AdminDashboardController {
                 .filter(p -> p.getUsedCount() < p.getMaxUses())
                 .count();
         long totalUsersCount = userRepository.count();
-        List<AuditLogDto> recentAuditLogs = auditLogRepository.findAll().stream()
-                .sorted(Comparator.comparing(AuditLog::getTimestamp, Comparator.nullsLast(Comparator.reverseOrder())))
-                .limit(10)
-                .map(AuditLogDto::from)
-                .toList();
+        Page<AuditLog> recentPage = auditLogRepository.findAll(
+                PageRequest.of(0, 10, Sort.by(Sort.Direction.DESC, "timestamp"))
+        );
+        List<AuditLogDto> recentAuditLogs = recentPage != null
+                ? recentPage.map(AuditLogDto::from).getContent()
+                : List.of();
 
         return ResponseEntity.ok(new DashboardResponse(
                 registeredStudents,

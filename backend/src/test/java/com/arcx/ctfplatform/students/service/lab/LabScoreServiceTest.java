@@ -392,4 +392,27 @@ class LabScoreServiceTest {
                 isNull()
         );
     }
+
+    @Test
+    @DisplayName("Issue #60: recordLab(studentId, labNumber, score, accepted) populates proportional rawScore and defenseScore")
+    void recordSummaryLabPopulatesProportionalBreakdownAndAccepts45Percent() {
+        when(studentRepository.findById(studentId)).thenReturn(Optional.of(student));
+        when(studentLabRepository.findByStudentIdAndLabNumber(studentId, 1)).thenReturn(Optional.empty());
+
+        LabScoreService.LabSpec spec1 = LabScoreService.getLabSpec(1); // maxRaw = 8.0, maxDef = 2.0, maxTotal = 10.0
+        assertThat(LabScoreService.isSummaryScoreAccepted(3.5, spec1)).isFalse();
+        assertThat(LabScoreService.isSummaryScoreAccepted(4.0, spec1)).isTrue();
+        assertThat(LabScoreService.isSummaryScoreAccepted(4.5, spec1)).isTrue();
+
+        labScoreService.recordLab(studentId, 1, 4.5, true);
+
+        verify(studentLabRepository).save(argThat(lab ->
+                lab.isAccepted()
+                        && Math.abs(lab.getScore() - 4.50) < 0.001
+                        && Math.abs(lab.getRawScore() - 3.60) < 0.001
+                        && Math.abs(lab.getDefenseScore() - 0.90) < 0.001
+                        && Math.abs(lab.getMaxRawScore() - 8.0) < 0.001
+                        && Math.abs(lab.getMaxDefenseScore() - 2.0) < 0.001
+        ));
+    }
 }

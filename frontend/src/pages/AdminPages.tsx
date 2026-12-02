@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { useToastStore } from "@/entities/notification/model/toastStore";
-import { buildSseUrl } from "@/shared/api/client";
+import { connectSseStream } from "@/shared/api/client";
 import { adminChallengesApi } from "@/shared/api/services/challenges";
 import type { Challenge, TaskImportResultDto } from "@/shared/api/services/challenges";
 import { adminCompetitionsApi } from "@/shared/api/services/competitions";
@@ -2284,7 +2284,7 @@ export const AdminRatingPage = () => {
   const [students, setStudents] = useState<Student[]>([]);
   const [competitions, setCompetitions] = useState<Competition[]>([]);
   const [adjustments, setAdjustments] = useState<ScoreAdjustmentResponse[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const [isLoading, setIsLoading] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [isModalOpen, setIsModalOpen] = useState(false);
   
@@ -2329,9 +2329,14 @@ export const AdminRatingPage = () => {
   useEffect(() => {
     void loadData();
     void loadAdjustments();
+  }, []);
 
-    setIsLoading(true);
-    const eventSource = new EventSource(buildSseUrl("/api/leaderboard/live"));
+  useEffect(() => {
+    if (activeTab !== "ctf") {
+      return;
+    }
+
+    setIsLoading((prev) => prev || rows.length === 0);
 
     const parseAndSetRows = (data: string) => {
       try {
@@ -2359,35 +2364,33 @@ export const AdminRatingPage = () => {
       }
     };
 
-    eventSource.addEventListener("INIT", (event) => {
-      parseAndSetRows((event as MessageEvent).data);
+    const closeSse = connectSseStream("/api/leaderboard/live", {
+      events: {
+        INIT: (event) => {
+          parseAndSetRows(event.data);
+        },
+        UPDATE: (event) => {
+          parseAndSetRows(event.data);
+        },
+      },
+      onFallback: () => {
+        void leaderboardApi
+          .getAll()
+          .then(setRows)
+          .catch((error: unknown) => {
+            push({
+              title: error instanceof Error ? error.message : "Не удалось загрузить рейтинг",
+              variant: "error",
+            });
+          })
+          .finally(() => setIsLoading(false));
+      },
     });
-
-    eventSource.addEventListener("UPDATE", (event) => {
-      parseAndSetRows((event as MessageEvent).data);
-    });
-
-    eventSource.onerror = (error) => {
-      console.error("Leaderboard SSE error", error);
-      eventSource.close();
-
-      // Fallback to static fetch if SSE fails
-      void leaderboardApi
-        .getAll()
-        .then(setRows)
-        .catch((error: unknown) => {
-          push({
-            title: error instanceof Error ? error.message : "Не удалось загрузить рейтинг",
-            variant: "error",
-          });
-        })
-        .finally(() => setIsLoading(false));
-    };
 
     return () => {
-      eventSource.close();
+      closeSse();
     };
-  }, [push]);
+  }, [activeTab, push]);
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();

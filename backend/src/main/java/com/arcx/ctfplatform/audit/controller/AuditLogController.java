@@ -1,14 +1,18 @@
 package com.arcx.ctfplatform.audit.controller;
 
 import java.time.Instant;
-import java.util.Comparator;
-import java.util.List;
 import java.util.UUID;
 
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.arcx.ctfplatform.audit.entity.AuditLog;
@@ -20,6 +24,9 @@ import lombok.RequiredArgsConstructor;
 @RequestMapping("/api/audit-logs")
 @RequiredArgsConstructor
 public class AuditLogController {
+
+    public static final int DEFAULT_PAGE_SIZE = 100;
+    public static final int MAX_PAGE_SIZE = 200;
 
     private final AuditLogRepository auditLogRepository;
 
@@ -79,11 +86,19 @@ public class AuditLogController {
 
     @GetMapping
     @PreAuthorize("hasAnyRole('ADMIN', 'INSTRUCTOR')")
-    public ResponseEntity<List<AuditLogDto>> getAll() {
-        List<AuditLogDto> items = auditLogRepository.findAll().stream()
-                .sorted(Comparator.comparing(AuditLog::getTimestamp, Comparator.nullsLast(Comparator.reverseOrder())))
-                .map(AuditLogDto::from)
-                .toList();
-        return ResponseEntity.ok(items);
+    @Transactional(readOnly = true)
+    public ResponseEntity<Page<AuditLogDto>> getAll(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "100") int size
+    ) {
+        int safePage = Math.max(0, page);
+        int safeSize = Math.max(1, Math.min(size, MAX_PAGE_SIZE));
+        Pageable pageable = PageRequest.of(
+                safePage,
+                safeSize,
+                Sort.by(Sort.Direction.DESC, "timestamp")
+        );
+        Page<AuditLogDto> result = auditLogRepository.findAll(pageable).map(AuditLogDto::from);
+        return ResponseEntity.ok(result);
     }
 }
