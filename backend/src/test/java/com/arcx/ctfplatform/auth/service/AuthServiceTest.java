@@ -1,12 +1,17 @@
 package com.arcx.ctfplatform.auth.service;
 
 import com.arcx.ctfplatform.academic.entity.Student;
+import com.arcx.ctfplatform.academic.entity.StudentBindingRequest;
+import com.arcx.ctfplatform.academic.entity.StudentBindingRequestStatus;
 import com.arcx.ctfplatform.academic.entity.StudentStatus;
+import com.arcx.ctfplatform.academic.repository.StudentBindingRequestRepository;
 import com.arcx.ctfplatform.academic.repository.StudentRepository;
+import com.arcx.ctfplatform.audit.service.AuditService;
 import com.arcx.ctfplatform.auth.dto.AuthResponse;
 import com.arcx.ctfplatform.auth.dto.LoginRequest;
 import com.arcx.ctfplatform.auth.dto.RegisterRequest;
 import com.arcx.ctfplatform.common.security.JwtService;
+import com.arcx.ctfplatform.users.dto.ChangePasswordRequest;
 import com.arcx.ctfplatform.users.entity.Role;
 import com.arcx.ctfplatform.users.entity.User;
 import com.arcx.ctfplatform.users.entity.UserStatus;
@@ -18,6 +23,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.util.List;
@@ -27,7 +33,10 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -42,6 +51,9 @@ class AuthServiceTest {
     private StudentRepository studentRepository;
 
     @Mock
+    private StudentBindingRequestRepository bindingRequestRepository;
+
+    @Mock
     private PasswordEncoder passwordEncoder;
 
     @Mock
@@ -51,7 +63,15 @@ class AuthServiceTest {
 
     @BeforeEach
     void setUp() {
-        authService = new AuthService(userRepository, studentRepository, passwordEncoder, jwtService);
+        authService = new AuthService(
+                userRepository,
+                studentRepository,
+                passwordEncoder,
+                jwtService,
+                null,
+                false,
+                bindingRequestRepository
+        );
     }
 
     @Test
@@ -92,18 +112,52 @@ class AuthServiceTest {
     }
 
     @Test
-    void loginShouldRejectDeletedDemoStudentByDefault() {
-        LoginRequest request = new LoginRequest("student@ctf.local", "password");
+    void loginShouldRejectDeletedDemoStudentByDefaultAndRunDummyHashWithoutLeakingLoginToAudit() {
+        AuditService auditService = mock(AuditService.class);
+        AuthService auditedAuthService = new AuthService(
+                userRepository, studentRepository, passwordEncoder, jwtService, auditService, false, bindingRequestRepository
+        );
+        LoginRequest request = new LoginRequest("MyMistypedSecretPassword!", "password");
 
-        when(userRepository.findByEmail("student@ctf.local")).thenReturn(Optional.empty());
-        when(userRepository.findByUsername("student@ctf.local")).thenReturn(Optional.empty());
+        when(userRepository.findByEmail("mymistypedsecretpassword!")).thenReturn(Optional.empty());
+        when(userRepository.findByUsername("mymistypedsecretpassword!")).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> authService.login(request))
-                .isInstanceOf(org.springframework.security.authentication.BadCredentialsException.class)
+        assertThatThrownBy(() -> auditedAuthService.login(request))
+                .isInstanceOf(BadCredentialsException.class)
                 .hasMessage("Invalid credentials");
 
+        verify(passwordEncoder).matches(eq("password"), anyString());
         verify(userRepository, never()).save(any(User.class));
         verify(studentRepository, never()).save(any(Student.class));
+
+        ArgumentCaptor<String> actorUsernameCaptor = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<String> targetCaptor = ArgumentCaptor.forClass(String.class);
+        verify(auditService).logEvent(
+                eq(null),
+                actorUsernameCaptor.capture(),
+                eq("ANONYMOUS"),
+                eq("LOGIN_FAILED"),
+                targetCaptor.capture(),
+                eq(null),
+                eq("User not found"),
+                eq(null)
+        );
+        assertThat(actorUsernameCaptor.getValue()).isEqualTo("ANONYMOUS");
+        assertThat(targetCaptor.getValue()).startsWith("LOGIN_HASH:");
+        assertThat(targetCaptor.getValue()).doesNotContain("mymistypedsecretpassword");
+    }
+
+    @Test
+    void loginShouldRejectOverlongPasswordBeforeBcrypt() {
+        String longPassword = "a".repeat(73);
+        LoginRequest request = new LoginRequest("student1@test.local", longPassword);
+
+        assertThatThrownBy(() -> authService.login(request))
+                .isInstanceOf(BadCredentialsException.class)
+                .hasMessage("Invalid credentials");
+
+        verify(userRepository, never()).findByEmail(anyString());
+        verify(passwordEncoder, never()).matches(anyString(), anyString());
     }
 
     @Test
@@ -134,7 +188,7 @@ class AuthServiceTest {
     @Test
     void loginShouldRestoreDemoStudentUserAndProfileOnlyWhenExplicitlyEnabled() {
         AuthService devAuthService = new AuthService(
-                userRepository, studentRepository, passwordEncoder, jwtService, null, true
+                userRepository, studentRepository, passwordEncoder, jwtService, null, true, bindingRequestRepository
         );
         UUID restoredUserId = UUID.fromString("00000000-0000-0000-0000-000000000002");
         LoginRequest request = new LoginRequest("student@ctf.local", "password");
@@ -171,7 +225,7 @@ class AuthServiceTest {
     @Test
     void loginShouldRestoreDemoStudentProfileWhenUserExistsWithoutStudentRecordAndDemoEnabled() {
         AuthService devAuthService = new AuthService(
-                userRepository, studentRepository, passwordEncoder, jwtService, null, true
+                userRepository, studentRepository, passwordEncoder, jwtService, null, true, bindingRequestRepository
         );
         UUID demoUserId = UUID.fromString("00000000-0000-0000-0000-000000000002");
         User demoUser = User.builder()
@@ -203,12 +257,13 @@ class AuthServiceTest {
     }
 
     @Test
-    void registerShouldTrimAndMatchStudentCodeIgnoreCase() {
+    void registerShouldCreateIsolatedBindingRequestWithoutMutatingStudent() {
         UUID newUserId = UUID.randomUUID();
+        UUID studentId = UUID.randomUUID();
         Student student = Student.builder()
-                .id(UUID.randomUUID())
+                .id(studentId)
                 .studentCode("STU-0099")
-                .status(StudentStatus.ACTIVE)
+                .status(StudentStatus.OUT_OF_RATING)
                 .build();
         RegisterRequest request = new RegisterRequest("newstudent@ctf.local", "password123", "  stu-0099  ", "newstudent");
 
@@ -216,28 +271,37 @@ class AuthServiceTest {
         when(userRepository.existsByUsername("newstudent")).thenReturn(false);
         when(studentRepository.findByStudentCode("stu-0099")).thenReturn(Optional.empty());
         when(studentRepository.findByStudentCodeIgnoreCase("stu-0099")).thenReturn(Optional.of(student));
+        when(studentRepository.findByIdWithLock(studentId)).thenReturn(Optional.of(student));
         when(passwordEncoder.encode("password123")).thenReturn("encoded-pw");
         when(userRepository.save(any(User.class))).thenAnswer(inv -> {
             User u = inv.getArgument(0);
             u.setId(newUserId);
             return u;
         });
-        when(studentRepository.save(any(Student.class))).thenAnswer(inv -> inv.getArgument(0));
         when(jwtService.generateAccessToken(any(User.class))).thenReturn("reg-token");
         when(jwtService.getAccessTokenTtl()).thenReturn(3_600_000L);
 
         AuthResponse response = authService.register(request);
 
         assertThat(response.accessToken()).isEqualTo("reg-token");
-        assertThat(student.getUserId()).isEqualTo(newUserId);
-        assertThat(student.getStatus()).isEqualTo(StudentStatus.PENDING_BINDING_VERIFICATION);
+        // Student record must stay unlinked and keep OUT_OF_RATING until instructor approval (#52)
+        assertThat(student.getUserId()).isNull();
+        assertThat(student.getStatus()).isEqualTo(StudentStatus.OUT_OF_RATING);
+        verify(studentRepository, never()).save(any(Student.class));
+
+        ArgumentCaptor<StudentBindingRequest> reqCaptor = ArgumentCaptor.forClass(StudentBindingRequest.class);
+        verify(bindingRequestRepository).save(reqCaptor.capture());
+        assertThat(reqCaptor.getValue().getStudentId()).isEqualTo(studentId);
+        assertThat(reqCaptor.getValue().getUserId()).isEqualTo(newUserId);
+        assertThat(reqCaptor.getValue().getStatus()).isEqualTo(StudentBindingRequestStatus.PENDING);
     }
 
     @Test
     void registerShouldResolveUniqueUnlinkedTokenInfo() {
         UUID newUserId = UUID.randomUUID();
+        UUID studentId = UUID.randomUUID();
         Student student = Student.builder()
-                .id(UUID.randomUUID())
+                .id(studentId)
                 .studentCode("BIST-1-A1B2")
                 .tokenInfo("TOKEN-XYZ")
                 .status(StudentStatus.ACTIVE)
@@ -249,26 +313,75 @@ class AuthServiceTest {
         when(studentRepository.findByStudentCode("token-xyz")).thenReturn(Optional.empty());
         when(studentRepository.findByStudentCodeIgnoreCase("token-xyz")).thenReturn(Optional.empty());
         when(studentRepository.findUnlinkedByTokenInfoIgnoreCase("token-xyz")).thenReturn(List.of(student));
+        when(studentRepository.findByIdWithLock(studentId)).thenReturn(Optional.of(student));
         when(passwordEncoder.encode("password123")).thenReturn("encoded-pw");
         when(userRepository.save(any(User.class))).thenAnswer(inv -> {
             User u = inv.getArgument(0);
             u.setId(newUserId);
             return u;
         });
-        when(studentRepository.save(any(Student.class))).thenAnswer(inv -> inv.getArgument(0));
         when(jwtService.generateAccessToken(any(User.class))).thenReturn("token-reg");
         when(jwtService.getAccessTokenTtl()).thenReturn(3_600_000L);
 
         AuthResponse response = authService.register(request);
 
         assertThat(response.accessToken()).isEqualTo("token-reg");
-        assertThat(student.getUserId()).isEqualTo(newUserId);
+        verify(bindingRequestRepository).save(any(StudentBindingRequest.class));
     }
 
     @Test
-    void registerShouldRejectBlockedStudent() {
+    void registerShouldRejectUsernameContainingAtSignToPreventEmailNamespaceCollision() {
+        RegisterRequest request = new RegisterRequest(
+                "attacker@ctf.local",
+                "password123",
+                "STU-0001",
+                "victim@ctf.local"
+        );
+
+        when(userRepository.existsByEmail("attacker@ctf.local")).thenReturn(false);
+
+        assertThatThrownBy(() -> authService.register(request))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Username may only contain letters, digits, '.', '_' or '-' (3-50 chars)");
+
+        verify(userRepository, never()).save(any(User.class));
+    }
+
+    @Test
+    void registerShouldRejectConcurrentlyClaimedStudentAfterPessimisticLockWithoutSavingOrphanUser() {
+        UUID studentId = UUID.randomUUID();
+        Student staleUnlockedSnapshot = Student.builder()
+                .id(studentId)
+                .studentCode("STU-RACE")
+                .status(StudentStatus.ACTIVE)
+                .userId(null)
+                .build();
+        Student lockedFreshRow = Student.builder()
+                .id(studentId)
+                .studentCode("STU-RACE")
+                .status(StudentStatus.ACTIVE)
+                .userId(UUID.randomUUID())
+                .build();
+        RegisterRequest request = new RegisterRequest("race@ctf.local", "password123", "STU-RACE", "raceuser");
+
+        when(userRepository.existsByEmail("race@ctf.local")).thenReturn(false);
+        when(userRepository.existsByUsername("raceuser")).thenReturn(false);
+        when(studentRepository.findByStudentCode("STU-RACE")).thenReturn(Optional.of(staleUnlockedSnapshot));
+        when(studentRepository.findByIdWithLock(studentId)).thenReturn(Optional.of(lockedFreshRow));
+
+        assertThatThrownBy(() -> authService.register(request))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage(AuthService.INVALID_REGISTRATION_CODE_MESSAGE);
+
+        verify(userRepository, never()).save(any(User.class));
+        verify(bindingRequestRepository, never()).save(any());
+    }
+
+    @Test
+    void registerShouldRejectBlockedOrDisqualifiedStudentWithUnifiedMessage() {
+        UUID blockedId = UUID.randomUUID();
         Student blockedStudent = Student.builder()
-                .id(UUID.randomUUID())
+                .id(blockedId)
                 .studentCode("STU-BLOCKED")
                 .status(StudentStatus.BLOCKED)
                 .build();
@@ -277,17 +390,34 @@ class AuthServiceTest {
         when(userRepository.existsByEmail("blocked@ctf.local")).thenReturn(false);
         when(userRepository.existsByUsername("blocked")).thenReturn(false);
         when(studentRepository.findByStudentCode("STU-BLOCKED")).thenReturn(Optional.of(blockedStudent));
+        when(studentRepository.findByIdWithLock(blockedId)).thenReturn(Optional.of(blockedStudent));
 
         assertThatThrownBy(() -> authService.register(request))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessage("Student account is blocked");
+                .hasMessage(AuthService.INVALID_REGISTRATION_CODE_MESSAGE);
+
+        UUID disqualifiedId = UUID.randomUUID();
+        Student disqualifiedStudent = Student.builder()
+                .id(disqualifiedId)
+                .studentCode("STU-DISQ")
+                .status(StudentStatus.DISQUALIFIED)
+                .build();
+        RegisterRequest disqRequest = new RegisterRequest("disq@ctf.local", "password123", "STU-DISQ", "disquser");
+        when(userRepository.existsByEmail("disq@ctf.local")).thenReturn(false);
+        when(userRepository.existsByUsername("disquser")).thenReturn(false);
+        when(studentRepository.findByStudentCode("STU-DISQ")).thenReturn(Optional.of(disqualifiedStudent));
+        when(studentRepository.findByIdWithLock(disqualifiedId)).thenReturn(Optional.of(disqualifiedStudent));
+
+        assertThatThrownBy(() -> authService.register(disqRequest))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage(AuthService.INVALID_REGISTRATION_CODE_MESSAGE);
 
         verify(userRepository, never()).save(any(User.class));
         verify(studentRepository, never()).save(any(Student.class));
     }
 
     @Test
-    void registerShouldRejectAmbiguousDuplicateTokenInfo() {
+    void registerShouldRejectAmbiguousDuplicateTokenInfoWithUnifiedMessage() {
         Student s1 = Student.builder().id(UUID.randomUUID()).studentCode("STU-1").tokenInfo("SHARED-TOK").status(StudentStatus.ACTIVE).build();
         Student s2 = Student.builder().id(UUID.randomUUID()).studentCode("STU-2").tokenInfo("SHARED-TOK").status(StudentStatus.ACTIVE).build();
         RegisterRequest request = new RegisterRequest("dup@ctf.local", "password123", "shared-tok", "dupuser");
@@ -300,7 +430,39 @@ class AuthServiceTest {
 
         assertThatThrownBy(() -> authService.register(request))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessage("Ambiguous registration token");
+                .hasMessage(AuthService.INVALID_REGISTRATION_CODE_MESSAGE);
+    }
+
+    @Test
+    void changePasswordAndAdminResetPasswordShouldValidateAndPersistEncodedHash() {
+        User user = activeUser();
+        when(userRepository.findById(user.getId())).thenReturn(Optional.of(user));
+        when(passwordEncoder.matches("oldPass123", "encoded-password")).thenReturn(true);
+        when(passwordEncoder.matches("newSecurePass123", "encoded-password")).thenReturn(false);
+        when(passwordEncoder.encode("newSecurePass123")).thenReturn("new-encoded-hash");
+
+        authService.changePassword(user, new ChangePasswordRequest("oldPass123", "newSecurePass123"));
+
+        assertThat(user.getPasswordHash()).isEqualTo("new-encoded-hash");
+        verify(userRepository).save(user);
+
+        UUID lockedAdminId = UUID.randomUUID();
+        User lockedAdmin = User.builder()
+                .id(lockedAdminId)
+                .email("admin@ctf.local")
+                .username("admin")
+                .passwordHash("locked-hash")
+                .role(Role.ADMIN)
+                .status(UserStatus.BLOCKED)
+                .build();
+        when(userRepository.findById(lockedAdminId)).thenReturn(Optional.of(lockedAdmin));
+        when(passwordEncoder.encode("rotatedAdminPass99")).thenReturn("rotated-admin-hash");
+
+        authService.adminResetPassword(lockedAdminId, "rotatedAdminPass99", user);
+
+        assertThat(lockedAdmin.getPasswordHash()).isEqualTo("rotated-admin-hash");
+        assertThat(lockedAdmin.getStatus()).isEqualTo(UserStatus.ACTIVE);
+        verify(userRepository).save(lockedAdmin);
     }
 
     private User activeUser() {

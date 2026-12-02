@@ -68,8 +68,8 @@ export const ParticipantProfilePage = () => {
     void Promise.all([
       attemptsApi.getHistory().catch(() => [] as AttemptHistoryEntry[]),
       leaderboardApi.getAll().catch(() => [] as LeaderboardRow[]),
-      gradebookApi.getMyGradebookRow(),
-      attendanceApi.getMyAttendance(),
+      gradebookApi.getMyGradebookRow().catch(() => null),
+      attendanceApi.getMyAttendance().catch(() => null),
     ])
       .then(([hist, lb, gb, att]) => {
         setHistory(hist);
@@ -116,7 +116,12 @@ export const ParticipantProfilePage = () => {
   const grade =
     myGradebook?.grade ??
     (isEligible && myLbEntry?.recommendedGrade ? myLbEntry.recommendedGrade : 2);
-  const rawStatus = (myGradebook?.status ?? "").toLowerCase();
+  const rawStatus = (
+    myGradebook?.status ??
+    (currentUser?.status === "pending_verification"
+      ? "pending_binding_verification"
+      : currentUser?.status ?? "")
+  ).toLowerCase();
   const statusMeta = STUDENT_STATUS_META[rawStatus] ?? {
     label: myGradebook?.status ? myGradebook.status : "—",
     color: "inherit",

@@ -42,12 +42,13 @@ public class AcademicGroupService {
 
     @Transactional
     public AcademicGroupResponseDTO createGroup(AcademicGroupRequestDTO request) {
-        if (repository.existsByName(request.name())) {
+        String trimmedName = normalizeGroupName(request != null ? request.name() : null);
+        if (repository.existsByName(trimmedName) || repository.existsByNameIgnoreCase(trimmedName)) {
             throw new IllegalArgumentException("Группа с таким названием уже существует");
         }
 
         AcademicGroup entity = new AcademicGroup();
-        entity.setName(request.name());
+        entity.setName(trimmedName);
         entity.setAcademicFlow(resolveAcademicFlow(request.streamId()));
         if (request.maxLabs() != null) {
             entity.setMaxLabs(request.maxLabs());
@@ -63,12 +64,13 @@ public class AcademicGroupService {
         AcademicGroup academicGroup = repository.findById(id)
                 .orElseThrow(() -> new IllegalArgumentException("Группа не найдена"));
 
-        if (!academicGroup.getName().equals(request.name())) {
-            if (repository.existsByName(request.name())) {
+        String trimmedName = normalizeGroupName(request != null ? request.name() : null);
+        if (academicGroup.getName() == null || !academicGroup.getName().equalsIgnoreCase(trimmedName)) {
+            if (repository.existsByName(trimmedName) || repository.existsByNameIgnoreCase(trimmedName)) {
                 throw new IllegalArgumentException("Группа с таким названием уже существует");
             }
-            academicGroup.setName(request.name());
         }
+        academicGroup.setName(trimmedName);
 
         academicGroup.setAcademicFlow(resolveAcademicFlow(request.streamId()));
         if (request.maxLabs() != null) {
@@ -78,6 +80,13 @@ public class AcademicGroupService {
 
         return acMappingDTO.mapping(academicGroup);
 
+    }
+
+    private String normalizeGroupName(String rawName) {
+        if (rawName == null || rawName.isBlank()) {
+            throw new IllegalArgumentException("Название группы не может быть пустым");
+        }
+        return rawName.trim();
     }
 
     private AcademicFlow resolveAcademicFlow(UUID streamId) {

@@ -2,10 +2,15 @@ package com.arcx.ctfplatform.academic.service;
 
 import com.arcx.ctfplatform.academic.dto.StudentResponse;
 import com.arcx.ctfplatform.academic.entity.Student;
+import com.arcx.ctfplatform.academic.entity.StudentBindingRequest;
+import com.arcx.ctfplatform.academic.entity.StudentBindingRequestStatus;
 import com.arcx.ctfplatform.academic.entity.StudentStatus;
 import com.arcx.ctfplatform.academic.repository.AcademicGroupRepository;
+import com.arcx.ctfplatform.academic.repository.StudentBindingRequestRepository;
 import com.arcx.ctfplatform.academic.repository.StudentRepository;
+import com.arcx.ctfplatform.audit.service.AuditService;
 import com.arcx.ctfplatform.common.config.IMapping;
+import com.arcx.ctfplatform.leaderboard.service.LeaderboardService;
 import com.arcx.ctfplatform.users.entity.Role;
 import com.arcx.ctfplatform.users.entity.User;
 import com.arcx.ctfplatform.users.entity.UserStatus;
@@ -17,11 +22,13 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
@@ -55,8 +62,16 @@ class StudentServiceTest {
         UUID studentId = UUID.randomUUID();
         UUID userId = UUID.randomUUID();
         Student student = Student.builder().id(studentId).userId(userId).build();
+        User regularStudentUser = User.builder()
+                .id(userId)
+                .username("student")
+                .email("student@ctf.local")
+                .role(Role.STUDENT)
+                .status(UserStatus.ACTIVE)
+                .build();
 
         when(studentRepository.findById(studentId)).thenReturn(Optional.of(student));
+        when(userRepository.findById(userId)).thenReturn(Optional.of(regularStudentUser));
 
         studentService.deleteStudent(studentId);
 
@@ -68,16 +83,15 @@ class StudentServiceTest {
         verify(studentRepository).deleteScoreAdjustmentsByStudentId(studentId);
         verify(studentRepository).deleteHiddenStudentsByStudentIdIn(java.util.List.of(studentId));
         verify(studentRepository).delete(student);
+        // Issue #66: non-demo UUID user named "student" is deleted when demoAccountsEnabled=false
         verify(userRepository).deleteById(userId);
     }
 
     @Test
     @DisplayName("Issue #34: deleteStudent writes audit log and broadcasts leaderboard update")
     void testDeleteStudentAuditsAndBroadcasts() {
-        com.arcx.ctfplatform.audit.service.AuditService auditService =
-                mock(com.arcx.ctfplatform.audit.service.AuditService.class);
-        com.arcx.ctfplatform.leaderboard.service.LeaderboardService leaderboardService =
-                mock(com.arcx.ctfplatform.leaderboard.service.LeaderboardService.class);
+        AuditService auditService = mock(AuditService.class);
+        LeaderboardService leaderboardService = mock(LeaderboardService.class);
 
         StudentService fullService = new StudentService(
                 studentRepository,
@@ -145,8 +159,21 @@ class StudentServiceTest {
     }
 
     @Test
-    @DisplayName("updateStatus synchronizes linked STUDENT UserStatus when blocking and unblocking")
-    void testUpdateStatusSyncsLinkedUserStatus() {
+    @DisplayName("updateStatus synchronizes linked STUDENT UserStatus and forbids manual PENDING_BINDING_VERIFICATION (#66)")
+    void testUpdateStatusSyncsLinkedUserStatusAndBlocksManualPendingStatus() {
+        LeaderboardService leaderboardService = mock(LeaderboardService.class);
+        AuditService auditService = mock(AuditService.class);
+        StudentService fullService = new StudentService(
+                studentRepository,
+                groupRepository,
+                userRepository,
+                studentMapper,
+                null,
+                null,
+                auditService,
+                leaderboardService
+        );
+
         UUID studentId = UUID.randomUUID();
         UUID userId = UUID.randomUUID();
         Student student = Student.builder()
@@ -162,26 +189,147 @@ class StudentServiceTest {
                 .role(Role.STUDENT)
                 .status(UserStatus.ACTIVE)
                 .build();
+        User admin = User.builder()
+                .id(UUID.randomUUID())
+                .username("admin1")
+                .role(Role.ADMIN)
+                .build();
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> fullService.updateStatus(studentId, StudentStatus.PENDING_BINDING_VERIFICATION, admin)
+        );
 
         when(studentRepository.findById(studentId)).thenReturn(Optional.of(student));
         when(studentRepository.save(any(Student.class))).thenAnswer(inv -> inv.getArgument(0));
         when(userRepository.findById(userId)).thenReturn(Optional.of(linkedUser));
 
-        studentService.updateStatus(studentId, StudentStatus.BLOCKED, null);
+        fullService.updateStatus(studentId, StudentStatus.BLOCKED, admin);
 
         assertEquals(StudentStatus.BLOCKED, student.getStatus());
         assertEquals(UserStatus.BLOCKED, linkedUser.getStatus());
         verify(userRepository).save(linkedUser);
 
-        studentService.updateStatus(studentId, StudentStatus.ACTIVE, null);
+        fullService.updateStatus(studentId, StudentStatus.ACTIVE, admin);
 
         assertEquals(StudentStatus.ACTIVE, student.getStatus());
         assertEquals(UserStatus.ACTIVE, linkedUser.getStatus());
         verify(userRepository, times(2)).save(linkedUser);
+        verify(leaderboardService, times(2)).broadcastUpdate();
     }
 
     @Test
-    @DisplayName("rejectBinding deletes regular STUDENT user")
+    @DisplayName("Issue #52: approveBinding and rejectBinding on StudentBindingRequest preserve student status and clean up competing requests")
+    void testBindingRequestApproveAndRejectPreserveStudentStatus() {
+        StudentBindingRequestRepository bindingRepo = mock(StudentBindingRequestRepository.class);
+        LeaderboardService leaderboardService = mock(LeaderboardService.class);
+        StudentService service = new StudentService(
+                studentRepository,
+                groupRepository,
+                userRepository,
+                studentMapper,
+                null,
+                null,
+                null,
+                leaderboardService,
+                bindingRepo,
+                false
+        );
+
+        UUID studentId = UUID.randomUUID();
+        UUID ownerUserId = UUID.randomUUID();
+        UUID trollUserId = UUID.randomUUID();
+        UUID ownerReqId = UUID.randomUUID();
+        UUID trollReqId = UUID.randomUUID();
+
+        Student outOfRatingStudent = Student.builder()
+                .id(studentId)
+                .studentCode("STU-OOR")
+                .status(StudentStatus.OUT_OF_RATING)
+                .build();
+        User ownerUser = User.builder()
+                .id(ownerUserId)
+                .username("real_owner")
+                .email("owner@ctf.local")
+                .role(Role.STUDENT)
+                .status(UserStatus.ACTIVE)
+                .build();
+        User trollUser = User.builder()
+                .id(trollUserId)
+                .username("troll_user")
+                .email("troll@ctf.local")
+                .role(Role.STUDENT)
+                .status(UserStatus.ACTIVE)
+                .build();
+
+        StudentBindingRequest ownerReq = StudentBindingRequest.builder()
+                .id(ownerReqId)
+                .studentId(studentId)
+                .userId(ownerUserId)
+                .status(StudentBindingRequestStatus.PENDING)
+                .build();
+        StudentBindingRequest trollReq = StudentBindingRequest.builder()
+                .id(trollReqId)
+                .studentId(studentId)
+                .userId(trollUserId)
+                .status(StudentBindingRequestStatus.PENDING)
+                .build();
+
+        when(bindingRepo.findById(ownerReqId)).thenReturn(Optional.of(ownerReq));
+        when(studentRepository.findByIdWithLock(studentId)).thenReturn(Optional.of(outOfRatingStudent));
+        when(userRepository.findById(ownerUserId)).thenReturn(Optional.of(ownerUser));
+        when(bindingRepo.findAllByStudentIdAndStatus(studentId, StudentBindingRequestStatus.PENDING))
+                .thenReturn(List.of(ownerReq, trollReq));
+        when(studentRepository.findByUserId(trollUserId)).thenReturn(Optional.empty());
+        when(userRepository.findById(trollUserId)).thenReturn(Optional.of(trollUser));
+
+        service.approveBinding(ownerReqId, null);
+
+        assertEquals(ownerUserId, outOfRatingStudent.getUserId());
+        assertEquals(StudentStatus.OUT_OF_RATING, outOfRatingStudent.getStatus());
+        verify(bindingRepo).delete(ownerReq);
+        verify(bindingRepo).delete(trollReq);
+        verify(userRepository).deleteById(trollUserId);
+        verify(leaderboardService).broadcastUpdate();
+
+        // Rejecting a request for a DISQUALIFIED student leaves DISQUALIFIED untouched
+        UUID disqStudentId = UUID.randomUUID();
+        UUID disqApplicantId = UUID.randomUUID();
+        UUID disqReqId = UUID.randomUUID();
+        Student disqStudent = Student.builder()
+                .id(disqStudentId)
+                .studentCode("STU-DISQ")
+                .status(StudentStatus.DISQUALIFIED)
+                .build();
+        User disqApplicant = User.builder()
+                .id(disqApplicantId)
+                .username("applicant2")
+                .email("app2@ctf.local")
+                .role(Role.STUDENT)
+                .status(UserStatus.ACTIVE)
+                .build();
+        StudentBindingRequest disqReq = StudentBindingRequest.builder()
+                .id(disqReqId)
+                .studentId(disqStudentId)
+                .userId(disqApplicantId)
+                .status(StudentBindingRequestStatus.PENDING)
+                .build();
+
+        when(bindingRepo.findById(disqReqId)).thenReturn(Optional.of(disqReq));
+        when(studentRepository.findById(disqStudentId)).thenReturn(Optional.of(disqStudent));
+        when(studentRepository.findByUserId(disqApplicantId)).thenReturn(Optional.empty());
+        when(userRepository.findById(disqApplicantId)).thenReturn(Optional.of(disqApplicant));
+
+        service.rejectBinding(disqReqId, null);
+
+        assertEquals(StudentStatus.DISQUALIFIED, disqStudent.getStatus());
+        assertNull(disqStudent.getUserId());
+        verify(bindingRepo).delete(disqReq);
+        verify(userRepository).deleteById(disqApplicantId);
+    }
+
+    @Test
+    @DisplayName("rejectBinding deletes regular STUDENT user in legacy fallback")
     void testRejectBindingDeletesStudentUser() {
         UUID studentId = UUID.randomUUID();
         UUID userId = UUID.randomUUID();
@@ -264,7 +412,7 @@ class StudentServiceTest {
 
         com.arcx.ctfplatform.academic.dto.StudentCreateRequest createReq =
                 new com.arcx.ctfplatform.academic.dto.StudentCreateRequest("Иван", "Иванов", null, " stu-01 ", null, null);
-        org.junit.jupiter.api.Assertions.assertThrows(
+        assertThrows(
                 IllegalArgumentException.class,
                 () -> studentService.createStudent(createReq, null)
         );
@@ -275,7 +423,7 @@ class StudentServiceTest {
         when(studentRepository.findById(otherId)).thenReturn(Optional.of(other));
         com.arcx.ctfplatform.academic.dto.StudentUpdateRequest updateReq =
                 new com.arcx.ctfplatform.academic.dto.StudentUpdateRequest("Петр", "Петров", null, "stu-01", null, null);
-        org.junit.jupiter.api.Assertions.assertThrows(
+        assertThrows(
                 IllegalArgumentException.class,
                 () -> studentService.updateStudent(otherId, updateReq, null)
         );

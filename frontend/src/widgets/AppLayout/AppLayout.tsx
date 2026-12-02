@@ -1,7 +1,12 @@
+import { useState, type FormEvent } from "react";
 import { NavLink, Outlet } from "react-router-dom";
+import { useToastStore } from "@/entities/notification/model/toastStore";
 import { ThemeToggle } from "@/features/theme/ui/ThemeToggle";
 import { useAuthStore } from "@/features/auth/model/authStore";
+import { authApi } from "@/shared/api/services/auth";
 import { Button } from "@/shared/ui/Button/Button";
+import { Input } from "@/shared/ui/Input/Input";
+import { Modal } from "@/shared/ui/Modal/Modal";
 import "./AppLayout.css";
 
 interface LayoutLink {
@@ -44,6 +49,49 @@ interface RoleLayoutProps {
 
 const RoleLayout = ({ links, navTitle, roleLabel }: RoleLayoutProps) => {
   const { currentUser, logout } = useAuthStore();
+  const { push } = useToastStore();
+  const [isPasswordModalOpen, setIsPasswordModalOpen] = useState(false);
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [isChangingPassword, setIsChangingPassword] = useState(false);
+
+  const resetPasswordForm = () => {
+    setCurrentPassword("");
+    setNewPassword("");
+    setConfirmPassword("");
+  };
+
+  const handleClosePasswordModal = () => {
+    setIsPasswordModalOpen(false);
+    resetPasswordForm();
+  };
+
+  const handlePasswordSubmit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (newPassword.length < 8 || newPassword.length > 72) {
+      push({ title: "Новый пароль должен быть длиной от 8 до 72 символов", variant: "error" });
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      push({ title: "Новый пароль и подтверждение не совпадают", variant: "error" });
+      return;
+    }
+
+    setIsChangingPassword(true);
+    try {
+      await authApi.changePassword({ currentPassword, newPassword });
+      push({ title: "Пароль успешно изменён", variant: "success" });
+      handleClosePasswordModal();
+    } catch (error) {
+      push({
+        title: error instanceof Error ? error.message : "Не удалось изменить пароль",
+        variant: "error",
+      });
+    } finally {
+      setIsChangingPassword(false);
+    }
+  };
 
   return (
     <div className="app-shell">
@@ -76,6 +124,11 @@ const RoleLayout = ({ links, navTitle, roleLabel }: RoleLayoutProps) => {
 
           <div className="app-topbar__actions">
             <ThemeToggle />
+            {currentUser && (
+              <Button variant="secondary" onClick={() => setIsPasswordModalOpen(true)}>
+                Сменить пароль
+              </Button>
+            )}
             <Button variant="secondary" onClick={logout}>
               Выйти
             </Button>
@@ -86,6 +139,51 @@ const RoleLayout = ({ links, navTitle, roleLabel }: RoleLayoutProps) => {
           <Outlet />
         </main>
       </div>
+
+      <Modal
+        open={isPasswordModalOpen}
+        title="Смена пароля"
+        onClose={handleClosePasswordModal}
+      >
+        <form className="page-stack" onSubmit={handlePasswordSubmit}>
+          <Input
+            label="Текущий пароль"
+            type="password"
+            maxLength={72}
+            value={currentPassword}
+            onChange={(event) => setCurrentPassword(event.target.value)}
+            required
+          />
+          <Input
+            label="Новый пароль"
+            type="password"
+            placeholder="От 8 до 72 символов"
+            maxLength={72}
+            value={newPassword}
+            onChange={(event) => setNewPassword(event.target.value)}
+            required
+          />
+          <Input
+            label="Подтвердите новый пароль"
+            type="password"
+            maxLength={72}
+            value={confirmPassword}
+            onChange={(event) => setConfirmPassword(event.target.value)}
+            required
+          />
+          <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.75rem" }}>
+            <Button type="button" variant="secondary" onClick={handleClosePasswordModal}>
+              Отмена
+            </Button>
+            <Button
+              type="submit"
+              disabled={isChangingPassword || !currentPassword || !newPassword || !confirmPassword}
+            >
+              {isChangingPassword ? "Сохраняем..." : "Сохранить пароль"}
+            </Button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 };

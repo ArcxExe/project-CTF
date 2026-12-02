@@ -235,12 +235,16 @@ public class GradebookService {
         if (usernameOrEmail == null || usernameOrEmail.isBlank()) {
             return Optional.empty();
         }
-        Optional<User> userOpt = userRepository.findByUsername(usernameOrEmail)
-                .or(() -> userRepository.findByEmail(usernameOrEmail));
+        String normalized = usernameOrEmail.trim();
+        Optional<User> userOpt = normalized.contains("@")
+                ? userRepository.findByEmail(normalized).or(() -> userRepository.findByUsername(normalized))
+                : userRepository.findByUsername(normalized).or(() -> userRepository.findByEmail(normalized));
         if (userOpt.isEmpty()) {
             return Optional.empty();
         }
-        Optional<Student> studentOpt = studentRepository.findByUserId(userOpt.get().getId());
+        Optional<Student> studentOpt = studentRepository.findByUserId(userOpt.get().getId())
+                .filter(s -> s.getStatus() != StudentStatus.PENDING_BINDING_VERIFICATION
+                        && s.getStatus() != StudentStatus.BLOCKED);
         return studentOpt.map(this::buildSingleStudentRow);
     }
 

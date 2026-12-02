@@ -16,14 +16,17 @@ import java.time.Instant;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
 import java.util.function.Function;
 
 @Service
 public class JwtService {
 
     static final String KNOWN_DEV_SECRET = "Y3RmLWRldi1zZWNyZXQta2V5LWNoYW5nZS1tZS1iZWZvcmUtcHJvZA==";
+    private static final int MIN_SECRET_KEY_BYTES = 32;
 
-    private final String jwtSecret;
+    private final SecretKey signingKey;
     private final long accessTokenTtl;
 
     public JwtService(
@@ -31,33 +34,111 @@ public class JwtService {
             @Value("${app.security.jwt.access-token-ttl}") long accessTokenTtl,
             Environment environment
     ) {
-        if (KNOWN_DEV_SECRET.equals(jwtSecret) && environment.acceptsProfiles(Profiles.of("prod"))) {
+        if (jwtSecret == null || jwtSecret.isBlank()) {
+            throw new IllegalStateException("JWT_SECRET must not be blank");
+        }
+        String trimmedSecret = jwtSecret.trim();
+        if (KNOWN_DEV_SECRET.equals(trimmedSecret) && environment != null && environment.acceptsProfiles(Profiles.of("prod"))) {
             throw new IllegalStateException(
                     "JWT_SECRET equals the publicly known dev default; set a unique secret (openssl rand -base64 48) for the prod profile");
         }
-        this.jwtSecret = jwtSecret;
+        final byte[] keyBytes;
+        try {
+            keyBytes = Decoders.BASE64.decode(trimmedSecret);
+        } catch (RuntimeException ex) {
+            throw new IllegalStateException(
+                    "JWT_SECRET must be valid standard Base64 encoding at least 32 bytes (256 bits)", ex);
+        }
+        if (keyBytes.length < MIN_SECRET_KEY_BYTES) {
+            throw new IllegalStateException(
+                    "JWT_SECRET decoded key length is " + keyBytes.length + " bytes; at least "
+                            + MIN_SECRET_KEY_BYTES + " bytes (256 bits) are required for HMAC-SHA256");
+        }
+        this.signingKey = Keys.hmacShaKeyFor(keyBytes);
         this.accessTokenTtl = accessTokenTtl;
     }
 
     public String generateAccessToken(User user) {
         Map<String, Object> claims = new HashMap<>();
-        claims.put("role", user.getRole().name());
-        return generateToken(claims, user.getUsername(), accessTokenTtl);
+        if (user.getRole() != null) {
+            claims.put("role", user.getRole().name());
+        }
+        if (user.getId() != null) {
+            claims.put("uid", user.getId().toString());
+        }
+        if (user.getUsername() != null) {
+            claims.put("username", user.getUsername());
+        }
+        String subject = user.getId() != null ? user.getId().toString() : user.getUsername();
+        return generateToken(claims, subject, accessTokenTtl);
+    }
+
+    public Optional<UUID> extractUserId(String token) {
+        Claims claims = extractAllClaims(token);
+        Object uidClaim = claims.get("uid");
+        if (uidClaim instanceof String uidStr && !uidStr.isBlank()) {
+            UUID parsed = tryParseUuid(uidStr);
+            if (parsed != null) {
+                return Optional.of(parsed);
+            }
+        }
+        String subject = claims.getSubject();
+        return Optional.ofNullable(tryParseUuid(subject));
     }
 
     public String extractUsername(String token) {
-        return extractClaim(token, Claims::getSubject);
+        Claims claims = extractAllClaims(token);
+        Object usernameClaim = claims.get("username");
+        if (usernameClaim instanceof String username && !username.isBlank()) {
+            return username;
+        }
+        return claims.getSubject();
     }
 
     public boolean isTokenValid(String token, UserDetails userDetails) {
-        String username = extractUsername(token);
-        return username != null
-                && username.equalsIgnoreCase(userDetails.getUsername())
-                && !isTokenExpired(token);
+        Claims claims = extractAllClaims(token);
+        Date expiration = claims.getExpiration();
+        if (expiration == null || expiration.before(new Date())) {
+            return false;
+        }
+        if (userDetails instanceof User user && user.getId() != null) {
+            UUID tokenUserId = null;
+            Object uidClaim = claims.get("uid");
+            if (uidClaim instanceof String uidStr) {
+                tokenUserId = tryParseUuid(uidStr);
+            }
+            if (tokenUserId == null) {
+                tokenUserId = tryParseUuid(claims.getSubject());
+            }
+            if (tokenUserId != null) {
+                return user.getId().equals(tokenUserId);
+            }
+        }
+        String username = extractUsernameFromClaims(claims);
+        return username != null && username.equalsIgnoreCase(userDetails.getUsername());
     }
 
     public long getAccessTokenTtl() {
         return accessTokenTtl;
+    }
+
+    private String extractUsernameFromClaims(Claims claims) {
+        Object usernameClaim = claims.get("username");
+        if (usernameClaim instanceof String u && !u.isBlank()) {
+            return u;
+        }
+        return claims.getSubject();
+    }
+
+    private static UUID tryParseUuid(String raw) {
+        if (raw == null || raw.length() != 36) {
+            return null;
+        }
+        try {
+            return UUID.fromString(raw);
+        } catch (IllegalArgumentException ex) {
+            return null;
+        }
     }
 
     private String generateToken(Map<String, Object> extraClaims, String subject, long ttlMillis) {
@@ -67,30 +148,20 @@ public class JwtService {
                 .subject(subject)
                 .issuedAt(Date.from(now))
                 .expiration(Date.from(now.plusMillis(ttlMillis)))
-                .signWith(getSigningKey())
+                .signWith(signingKey)
                 .compact();
     }
 
-    private boolean isTokenExpired(String token) {
-        Date expiration = extractClaim(token, Claims::getExpiration);
-        return expiration.before(new Date());
-    }
-
-    private <T> T extractClaim(String token, Function<Claims, T> resolver) {
+    public <T> T extractClaim(String token, Function<Claims, T> resolver) {
         Claims claims = extractAllClaims(token);
         return resolver.apply(claims);
     }
 
     private Claims extractAllClaims(String token) {
         return Jwts.parser()
-                .verifyWith(getSigningKey())
+                .verifyWith(signingKey)
                 .build()
                 .parseSignedClaims(token)
                 .getPayload();
-    }
-
-    private SecretKey getSigningKey() {
-        byte[] keyBytes = Decoders.BASE64.decode(jwtSecret);
-        return Keys.hmacShaKeyFor(keyBytes);
     }
 }

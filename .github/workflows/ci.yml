@@ -86,7 +86,7 @@ jobs:
       - name: Validate docker-compose files
         run: |
           docker compose -f docker-compose.yml config --quiet
-          JWT_SECRET=ci-dummy-secret docker compose -f docker-compose.prod.yml config --quiet
+          JWT_SECRET=Y2ktZHVtbXktc2VjcmV0LWtleS1hdC1sZWFzdC0zMi1ieXRlcw== docker compose -f docker-compose.prod.yml config --quiet
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3

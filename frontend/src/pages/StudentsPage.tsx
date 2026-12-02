@@ -1,9 +1,11 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { authApi } from "@/shared/api/services/auth";
 import { studentsApi } from "@/shared/api/services/students";
 import { groupsApi } from "@/shared/api/services/groups";
 import { streamsApi } from "@/shared/api/services/streams";
 import type { Group, Student, Stream } from "@/shared/types/education";
 import { useToastStore } from "@/entities/notification/model/toastStore";
+import { useAuthStore } from "@/features/auth/model/authStore";
 import { Badge } from "@/shared/ui/Badge/Badge";
 import { Button } from "@/shared/ui/Button/Button";
 import { Card } from "@/shared/ui/Card/Card";
@@ -15,13 +17,28 @@ import { PageHeader } from "@/shared/ui/PageHeader/PageHeader";
 import { AcademicResetModal } from "@/features/academic/ui/AcademicResetModal";
 import "./pages.css";
 
+const PAGE_SIZE = 50;
+
+const formatCodeOrToken = (student: Pick<Student, "studentCode" | "tokenInfo">): string => {
+  const code = student.studentCode?.trim();
+  const token = student.tokenInfo?.trim();
+  if (code && token && code.toLowerCase() !== token.toLowerCase()) {
+    return `${code} / ${token}`;
+  }
+  return code || token || "—";
+};
+
 export const StudentsPage = () => {
+  const { currentUser } = useAuthStore();
+  const isStrictAdmin = currentUser?.backendRole === "ADMIN";
+
   const [students, setStudents] = useState<Student[]>([]);
   const [pendingStudents, setPendingStudents] = useState<Student[]>([]);
   const [allGroups, setAllGroups] = useState<Group[]>([]);
   const [allStreams, setAllStreams] = useState<Stream[]>([]);
   const [search, setSearch] = useState("");
   const [groupFilter, setGroupFilter] = useState("");
+  const [currentPage, setCurrentPage] = useState(1);
   const [isLoading, setIsLoading] = useState(true);
   const [isResetModalOpen, setIsResetModalOpen] = useState(false);
 
@@ -50,6 +67,11 @@ export const StudentsPage = () => {
   const [importFile, setImportFile] = useState<File | null>(null);
   const [isImporting, setIsImporting] = useState(false);
 
+  // Admin Reset Password Modal State
+  const [resetTargetStudent, setResetTargetStudent] = useState<Student | null>(null);
+  const [resetNewPassword, setResetNewPassword] = useState("");
+  const [isResettingPassword, setIsResettingPassword] = useState(false);
+
   const { push } = useToastStore();
 
   const loadData = () => {
@@ -59,44 +81,54 @@ export const StudentsPage = () => {
       groupsApi.getAll().catch(() => [] as Group[]),
       streamsApi.getAll().catch(() => [] as Stream[]),
     ])
-    .then(([allStudents, pending, fetchedGroups, fetchedStreams]) => {
-      setStudents(allStudents);
-      setPendingStudents(pending);
-      setAllGroups(fetchedGroups);
-      setAllStreams(fetchedStreams);
-    })
-    .catch((error: unknown) => {
-      push({
-        title: error instanceof Error ? error.message : "Не удалось загрузить списки студентов",
-        variant: "error",
+      .then(([allStudents, pending, fetchedGroups, fetchedStreams]) => {
+        setStudents(allStudents);
+        setPendingStudents(pending);
+        setAllGroups(fetchedGroups);
+        setAllStreams(fetchedStreams);
+      })
+      .catch((error: unknown) => {
+        push({
+          title: error instanceof Error ? error.message : "Не удалось загрузить списки студентов",
+          variant: "error",
+        });
+      })
+      .finally(() => {
+        setIsLoading(false);
       });
-    })
-    .finally(() => {
-      setIsLoading(false);
-    });
   };
 
   useEffect(() => {
     loadData();
   }, [push]);
 
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [search, groupFilter]);
+
   const handleUpdateStatus = async (id: string, status: string) => {
     try {
       await studentsApi.updateStatus(id, status);
       push({ title: "Статус обновлен", variant: "success" });
       loadData();
-    } catch (e) {
-      push({ title: "Ошибка обновления статуса", variant: "error" });
+    } catch (e: unknown) {
+      push({
+        title: e instanceof Error ? e.message : "Ошибка обновления статуса",
+        variant: "error",
+      });
     }
   };
 
   const handleApprove = async (id: string) => {
     try {
       await studentsApi.approveStudent(id);
-      push({ title: "Студент подтвержден", variant: "success" });
+      push({ title: "Привязка учётной записи подтверждена", variant: "success" });
       loadData();
-    } catch (e) {
-      push({ title: "Ошибка", variant: "error" });
+    } catch (e: unknown) {
+      push({
+        title: e instanceof Error ? e.message : "Не удалось подтвердить привязку",
+        variant: "error",
+      });
     }
   };
 
@@ -143,7 +175,10 @@ export const StudentsPage = () => {
       setPairNumber("");
       loadData();
     } catch (e: unknown) {
-      push({ title: "Ошибка при создании студента", variant: "error" });
+      push({
+        title: e instanceof Error ? e.message : "Ошибка при создании студента",
+        variant: "error",
+      });
     }
   };
 
@@ -195,10 +230,41 @@ export const StudentsPage = () => {
   const handleReject = async (id: string) => {
     try {
       await studentsApi.rejectStudent(id);
-      push({ title: "Студент отклонен", variant: "success" });
+      push({ title: "Заявка на привязку отклонена", variant: "success" });
       loadData();
-    } catch (e) {
-      push({ title: "Ошибка", variant: "error" });
+    } catch (e: unknown) {
+      push({
+        title: e instanceof Error ? e.message : "Не удалось отклонить заявку",
+        variant: "error",
+      });
+    }
+  };
+
+  const handleAdminPasswordReset = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!resetTargetStudent?.userId) {
+      return;
+    }
+    if (resetNewPassword.length < 8 || resetNewPassword.length > 72) {
+      push({ title: "Пароль должен быть длиной от 8 до 72 символов", variant: "error" });
+      return;
+    }
+    setIsResettingPassword(true);
+    try {
+      await authApi.adminResetPassword(resetTargetStudent.userId, resetNewPassword);
+      push({
+        title: `Пароль для ${resetTargetStudent.nickname || resetTargetStudent.fullName} обновлён`,
+        variant: "success",
+      });
+      setResetTargetStudent(null);
+      setResetNewPassword("");
+    } catch (e: unknown) {
+      push({
+        title: e instanceof Error ? e.message : "Не удалось сбросить пароль",
+        variant: "error",
+      });
+    } finally {
+      setIsResettingPassword(false);
     }
   };
 
@@ -246,20 +312,35 @@ export const StudentsPage = () => {
     return result;
   }, [allGroups, allStreams]);
 
-  const groups = useMemo(() => Array.from(new Set(students.map(s => s.group))), [students]);
+  const groups = useMemo(() => Array.from(new Set(students.map((s) => s.group))), [students]);
 
   const filteredStudents = useMemo(
     () =>
       students.filter((student) => {
-        const matchesSearch = [student.fullName, student.group, student.stream, student.nickname, student.studentCode]
+        const matchesSearch = [
+          student.fullName,
+          student.group,
+          student.stream,
+          student.nickname,
+          student.studentCode,
+          student.tokenInfo,
+        ]
+          .filter(Boolean)
           .join(" ")
           .toLowerCase()
           .includes(search.toLowerCase());
         const matchesGroup = groupFilter ? student.group === groupFilter : true;
         return matchesSearch && matchesGroup;
       }),
-    [search, groupFilter, students],
+    [search, groupFilter, students]
   );
+
+  const totalPages = Math.max(1, Math.ceil(filteredStudents.length / PAGE_SIZE));
+  const safePage = Math.min(currentPage, totalPages);
+  const paginatedStudents = useMemo(() => {
+    const start = (safePage - 1) * PAGE_SIZE;
+    return filteredStudents.slice(start, start + PAGE_SIZE);
+  }, [filteredStudents, safePage]);
 
   if (isLoading) {
     return <Loader label="Загружаем списки..." />;
@@ -276,9 +357,7 @@ export const StudentsPage = () => {
             <Button onClick={() => setIsImportModalOpen(true)} variant="secondary">
               Импорт (.xlsx / .csv)
             </Button>
-            <Button onClick={() => setIsCreateModalOpen(true)}>
-              Добавить студента
-            </Button>
+            <Button onClick={() => setIsCreateModalOpen(true)}>Добавить студента</Button>
             <Button variant="danger" onClick={() => setIsResetModalOpen(true)}>
               Очистить данные курса
             </Button>
@@ -357,21 +436,9 @@ export const StudentsPage = () => {
         onClose={() => setIsCreateModalOpen(false)}
       >
         <div className="page-stack">
-          <Input
-            label="Имя"
-            value={firstName}
-            onChange={(e) => setFirstName(e.target.value)}
-          />
-          <Input
-            label="Фамилия"
-            value={lastName}
-            onChange={(e) => setLastName(e.target.value)}
-          />
-          <Input
-            label="Отчество"
-            value={middleName}
-            onChange={(e) => setMiddleName(e.target.value)}
-          />
+          <Input label="Имя" value={firstName} onChange={(e) => setFirstName(e.target.value)} />
+          <Input label="Фамилия" value={lastName} onChange={(e) => setLastName(e.target.value)} />
+          <Input label="Отчество" value={middleName} onChange={(e) => setMiddleName(e.target.value)} />
           <Input
             label="Код студента (ИСУ и т.п.)"
             value={studentCode}
@@ -387,14 +454,8 @@ export const StudentsPage = () => {
           />
           <label className="ui-field">
             <span className="ui-field__label">Академическая группа</span>
-            <select
-              className="ui-input"
-              value={groupId}
-              onChange={(e) => setGroupId(e.target.value)}
-            >
-              <option value="">
-                Выберите группу
-              </option>
+            <select className="ui-input" value={groupId} onChange={(e) => setGroupId(e.target.value)}>
+              <option value="">Выберите группу</option>
               {groupedGroups.map((grouping) => (
                 <optgroup key={grouping.streamId || "no-stream"} label={grouping.streamName}>
                   {grouping.groups.map((group) => (
@@ -410,10 +471,7 @@ export const StudentsPage = () => {
             <Button variant="secondary" onClick={() => setIsCreateModalOpen(false)}>
               Отмена
             </Button>
-            <Button
-              onClick={handleCreateStudent}
-              disabled={!firstName || !lastName || !studentCode}
-            >
+            <Button onClick={handleCreateStudent} disabled={!firstName || !lastName || !studentCode}>
               Создать
             </Button>
           </div>
@@ -461,9 +519,7 @@ export const StudentsPage = () => {
               value={editGroupId}
               onChange={(e) => setEditGroupId(e.target.value)}
             >
-              <option value="">
-                Без группы (Вольнослушатель)
-              </option>
+              <option value="">Без группы (Вольнослушатель)</option>
               {groupedGroups.map((grouping) => (
                 <optgroup key={grouping.streamId || "no-stream"} label={grouping.streamName}>
                   {grouping.groups.map((group) => (
@@ -489,25 +545,73 @@ export const StudentsPage = () => {
         </div>
       </Modal>
 
+      <Modal
+        open={Boolean(resetTargetStudent)}
+        title={`Сброс пароля: ${resetTargetStudent?.nickname || resetTargetStudent?.fullName || ""}`}
+        onClose={() => {
+          setResetTargetStudent(null);
+          setResetNewPassword("");
+        }}
+      >
+        <form className="page-stack" onSubmit={handleAdminPasswordReset}>
+          <p className="muted" style={{ margin: 0, fontSize: "0.88rem" }}>
+            Установите новый временный пароль для привязанной учётной записи{" "}
+            <strong>{resetTargetStudent?.email || resetTargetStudent?.nickname}</strong>.
+          </p>
+          <Input
+            label="Новый пароль"
+            type="password"
+            placeholder="От 8 до 72 символов"
+            maxLength={72}
+            value={resetNewPassword}
+            onChange={(e) => setResetNewPassword(e.target.value)}
+            required
+          />
+          <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.75rem" }}>
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => {
+                setResetTargetStudent(null);
+                setResetNewPassword("");
+              }}
+            >
+              Отмена
+            </Button>
+            <Button type="submit" disabled={isResettingPassword || resetNewPassword.length < 8}>
+              {isResettingPassword ? "Сбрасываем..." : "Установить пароль"}
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
       {pendingStudents.length > 0 && (
         <Card>
           <div className="page-stack">
-            <h3>Ожидающие подтверждения</h3>
+            <h3>Ожидающие подтверждения ({pendingStudents.length})</h3>
             <DataTable
               columns={[
                 { key: "fullName", title: "ФИО" },
-                { key: "studentCode", title: "Код / Токен", render: (s) => s.studentCode || "—" },
+                {
+                  key: "studentCode",
+                  title: "Код / Токен",
+                  render: (s) => formatCodeOrToken(s),
+                },
                 { key: "nickname", title: "Ник" },
                 { key: "email", title: "Email" },
                 { key: "group", title: "Группа" },
-                { key: "actions", title: "Действия", render: (s) => {
-                  return (
-                    <div style={{display: "flex", gap: "0.5rem"}}>
+                {
+                  key: "actions",
+                  title: "Действия",
+                  render: (s) => (
+                    <div style={{ display: "flex", gap: "0.5rem" }}>
                       <Button onClick={() => handleApprove(s.id)}>Подтвердить</Button>
-                      <Button variant="danger" onClick={() => handleReject(s.id)}>Отклонить</Button>
+                      <Button variant="danger" onClick={() => handleReject(s.id)}>
+                        Отклонить
+                      </Button>
                     </div>
-                  );
-                } }
+                  ),
+                },
               ]}
               rows={pendingStudents}
             />
@@ -516,21 +620,29 @@ export const StudentsPage = () => {
       )}
 
       <Card>
-        <div className="admin-toolbar" style={{display: "flex", gap: "1rem"}}>
-          <div style={{flex: 1}}>
+        <div className="admin-toolbar" style={{ display: "flex", gap: "1rem" }}>
+          <div style={{ flex: 1 }}>
             <Input
               label="Поиск"
-              placeholder="ФИО, код, группа, поток, ник"
+              placeholder="ФИО, код, токен, группа, поток, ник"
               value={search}
               onChange={(event) => setSearch(event.target.value)}
             />
           </div>
-          <div style={{width: "200px"}}>
+          <div style={{ width: "200px" }}>
             <label className="ui-field">
               <span className="ui-field__label">Группа</span>
-              <select className="ui-input" value={groupFilter} onChange={e => setGroupFilter(e.target.value)}>
+              <select
+                className="ui-input"
+                value={groupFilter}
+                onChange={(e) => setGroupFilter(e.target.value)}
+              >
                 <option value="">Все группы</option>
-                {groups.map(g => <option key={g} value={g}>{g}</option>)}
+                {groups.map((g) => (
+                  <option key={g} value={g}>
+                    {g}
+                  </option>
+                ))}
               </select>
             </label>
           </div>
@@ -540,18 +652,27 @@ export const StudentsPage = () => {
       <DataTable
         columns={[
           { key: "fullName", title: "ФИО" },
-          { key: "studentCode", title: "Код / Токен", render: (student) => student.studentCode || "—" },
+          {
+            key: "studentCode",
+            title: "Код / Токен",
+            render: (student) => formatCodeOrToken(student),
+          },
           { key: "pairNumber", title: "Пара", render: (student) => student.pairNumber ?? "—" },
-          { key: "nickname", title: "Ник" },
+          { key: "nickname", title: "Ник", render: (student) => student.nickname || "—" },
           { key: "group", title: "Группа" },
           { key: "stream", title: "Поток" },
           {
             key: "status",
             title: "Статус",
             render: (student) => {
-              const tone = student.status === "active" ? "success" : student.status === "blocked" || student.status === "disqualified" ? "danger" : "info";
+              const tone =
+                student.status === "active"
+                  ? "success"
+                  : student.status === "blocked" || student.status === "disqualified"
+                  ? "danger"
+                  : "info";
               return (
-                <div style={{display: "flex", alignItems: "center", gap: "0.5rem"}}>
+                <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
                   <Badge tone={tone}>{student.status}</Badge>
                   <select
                     className="ui-input"
@@ -560,32 +681,85 @@ export const StudentsPage = () => {
                     onChange={(e) => handleUpdateStatus(student.id, e.target.value)}
                   >
                     <option value="active">Активен</option>
-                    <option value="pending_binding_verification">Ожидает подтверждения</option>
+                    {student.status === "pending_binding_verification" && (
+                      <option value="pending_binding_verification" disabled>
+                        Ожидает подтверждения
+                      </option>
+                    )}
                     <option value="blocked">Заблокирован</option>
                     <option value="out_of_rating">Вне рейтинга</option>
                     <option value="disqualified">Дисквалифицирован</option>
                   </select>
                 </div>
               );
-            }
+            },
           },
           {
             key: "actions",
             title: "Действия",
             render: (student) => (
-              <div style={{ display: "flex", gap: "0.5rem" }}>
+              <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
                 <Button variant="secondary" onClick={() => handleEditClick(student)}>
                   Редактировать
                 </Button>
+                {isStrictAdmin && student.userId && (
+                  <Button
+                    variant="secondary"
+                    onClick={() => {
+                      setResetTargetStudent(student);
+                      setResetNewPassword("");
+                    }}
+                  >
+                    Сбросить пароль
+                  </Button>
+                )}
                 <Button variant="danger" onClick={() => handleDeleteStudent(student.id)}>
                   Удалить
                 </Button>
               </div>
-            )
+            ),
           },
         ]}
-        rows={filteredStudents}
+        rows={paginatedStudents}
       />
+
+      {filteredStudents.length > PAGE_SIZE && (
+        <Card>
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              flexWrap: "wrap",
+              gap: "0.75rem",
+            }}
+          >
+            <span className="muted">
+              Показаны {(safePage - 1) * PAGE_SIZE + 1}–
+              {Math.min(safePage * PAGE_SIZE, filteredStudents.length)} из {filteredStudents.length}
+            </span>
+            <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+              <Button
+                variant="secondary"
+                disabled={safePage <= 1}
+                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+              >
+                Назад
+              </Button>
+              <span className="muted">
+                Страница {safePage} из {totalPages}
+              </span>
+              <Button
+                variant="secondary"
+                disabled={safePage >= totalPages}
+                onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+              >
+                Вперёд
+              </Button>
+            </div>
+          </div>
+        </Card>
+      )}
 
       <AcademicResetModal
         open={isResetModalOpen}
