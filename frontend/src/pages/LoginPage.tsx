@@ -1,19 +1,33 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, Navigate } from "react-router-dom";
 import { useAuthStore } from "@/features/auth/model/authStore";
 import { useToastStore } from "@/entities/notification/model/toastStore";
+import { authTokenStorage } from "@/shared/api/client";
 import { Button } from "@/shared/ui/Button/Button";
 import { Card } from "@/shared/ui/Card/Card";
 import { Input } from "@/shared/ui/Input/Input";
+import { Loader } from "@/shared/ui/Loader/Loader";
 import "./pages.css";
 
 export const LoginPage = () => {
-  const { currentUser, login, isLoading } = useAuthStore();
+  const { currentUser, isAuthenticated, login, isLoading, isSessionHydrated, restoreSession } =
+    useAuthStore();
   const { push } = useToastStore();
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
+  const hasStoredToken = Boolean(authTokenStorage.get());
 
-  if (currentUser) {
+  useEffect(() => {
+    if (!isSessionHydrated && hasStoredToken) {
+      void restoreSession();
+    }
+  }, [hasStoredToken, isSessionHydrated, restoreSession]);
+
+  if (!isSessionHydrated && hasStoredToken) {
+    return <Loader label="Проверяем сессию..." />;
+  }
+
+  if (currentUser && isAuthenticated) {
     const target = currentUser.role === "admin" ? "/admin/dashboard" : "/participant/profile";
     return <Navigate to={target} replace />;
   }
@@ -48,12 +62,14 @@ export const LoginPage = () => {
               label="Email или имя пользователя"
               placeholder="name@example.com или username"
               type="text"
+              maxLength={150}
               value={identifier}
               onChange={(event) => setIdentifier(event.target.value)}
             />
             <Input
               label="Пароль"
               type="password"
+              maxLength={72}
               value={password}
               onChange={(event) => setPassword(event.target.value)}
             />

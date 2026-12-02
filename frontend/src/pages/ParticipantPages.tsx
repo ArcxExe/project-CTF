@@ -3,7 +3,7 @@ import type { FormEvent } from "react";
 import { Link, Navigate, useNavigate, useParams } from "react-router-dom";
 import { useToastStore } from "@/entities/notification/model/toastStore";
 import { useAuthStore } from "@/features/auth/model/authStore";
-import { apiRequest, buildSseUrl } from "@/shared/api/client";
+import { apiRequest, authTokenStorage, buildSseUrl } from "@/shared/api/client";
 import { attemptsApi } from "@/shared/api/services/attempts";
 import type { AttemptHistoryEntry } from "@/shared/api/services/attempts";
 import { challengesApi } from "@/shared/api/services/challenges";
@@ -42,15 +42,29 @@ const PARTICIPANT_STUDENT_STATUS_LABELS: Record<string, string> = {
 const formatParticipantStatus = (status?: string) =>
   (status ? PARTICIPANT_STUDENT_STATUS_LABELS[status.toLowerCase()] : undefined) || status || "—";
 
+const USERNAME_CLIENT_PATTERN = /^[a-zA-Z0-9_.-]{3,50}$/;
+
 export const RegisterPage = () => {
   const { push } = useToastStore();
-  const { currentUser, register, isLoading } = useAuthStore();
+  const { currentUser, isAuthenticated, register, isLoading, isSessionHydrated, restoreSession } =
+    useAuthStore();
   const [username, setUsername] = useState("");
   const [email, setEmail] = useState("");
   const [studentCode, setStudentCode] = useState("");
   const [password, setPassword] = useState("");
+  const hasStoredToken = Boolean(authTokenStorage.get());
 
-  if (currentUser) {
+  useEffect(() => {
+    if (!isSessionHydrated && hasStoredToken) {
+      void restoreSession();
+    }
+  }, [hasStoredToken, isSessionHydrated, restoreSession]);
+
+  if (!isSessionHydrated && hasStoredToken) {
+    return <Loader label="Проверяем сессию..." />;
+  }
+
+  if (currentUser && isAuthenticated) {
     const target = currentUser.role === "admin" ? "/admin/dashboard" : "/participant/profile";
     return <Navigate to={target} replace />;
   }
@@ -58,30 +72,34 @@ export const RegisterPage = () => {
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
 
-    if (password.length < 8) {
+    const trimmedUsername = username.trim();
+    if (trimmedUsername && !USERNAME_CLIENT_PATTERN.test(trimmedUsername)) {
       push({
-        title: "Пароль должен содержать минимум 8 символов",
+        title:
+          "Имя пользователя должно содержать от 3 до 50 символов: латинские буквы, цифры, '.', '_', '-' (без символа @)",
+        variant: "error",
+      });
+      return;
+    }
+
+    if (password.length < 8 || password.length > 72) {
+      push({
+        title: "Длина пароля должна быть от 8 до 72 символов",
         variant: "error",
       });
       return;
     }
 
     try {
-      await (
-        register as (payload: {
-          username?: string;
-          email: string;
-          password: string;
-          studentCode: string;
-        }) => Promise<void>
-      )({
-        username: username.trim() || undefined,
+      await register({
+        username: trimmedUsername || undefined,
         email: email.trim(),
         password,
         studentCode: studentCode.trim(),
       });
       push({
-        title: "Регистрация выполнена. Привязка учётной записи ожидает подтверждения преподавателем — статус доступен в профиле.",
+        title:
+          "Регистрация выполнена. Привязка учётной записи ожидает подтверждения преподавателем — статус доступен в профиле.",
         variant: "info",
       });
     } catch (error) {
@@ -107,16 +125,32 @@ export const RegisterPage = () => {
           <form className="page-stack" onSubmit={handleSubmit}>
             <Input
               label="Имя пользователя (логин)"
+              placeholder="ivanov_21 (латиница, цифры, ., _, -)"
+              maxLength={50}
               value={username}
               onChange={(event) => setUsername(event.target.value)}
               required
             />
-            <Input label="Email" type="email" value={email} onChange={(event) => setEmail(event.target.value)} required />
-            <Input label="Шифр / токен студента" value={studentCode} onChange={(event) => setStudentCode(event.target.value)} required />
+            <Input
+              label="Email"
+              type="email"
+              maxLength={150}
+              value={email}
+              onChange={(event) => setEmail(event.target.value)}
+              required
+            />
+            <Input
+              label="Шифр / токен студента"
+              maxLength={64}
+              value={studentCode}
+              onChange={(event) => setStudentCode(event.target.value)}
+              required
+            />
             <Input
               label="Пароль"
               type="password"
-              placeholder="Минимум 8 символов"
+              placeholder="От 8 до 72 символов"
+              maxLength={72}
               value={password}
               onChange={(event) => setPassword(event.target.value)}
               required
@@ -356,7 +390,7 @@ export const ParticipantTestPage = () => {
                     <div className="entity-summary">
                       <span>{test.questionsCount} заданий</span>
                       <span>{test.timeLimitMinutes} мин</span>
-                      <span>проходной {test.passingScore}%</span>
+                      <span>проходной балл: {test.passingScore ?? 0}</span>
                     </div>
                   </div>
 
@@ -489,9 +523,13 @@ export const ParticipantTaskPage = () => {
     setIsSubmitting(true);
     try {
       const response = await challengesApi.submitFlag(task.id, flag);
-      const isCorrect = Boolean(response.correct ?? (response as any).isCorrect);
+      const isCorrect = Boolean(response.correct ?? response.isCorrect);
+      const toastTitle =
+        isCorrect && response.pointsAdded > 0 && !response.message.includes(String(response.pointsAdded))
+          ? `${response.message} (+${response.pointsAdded} баллов)`
+          : response.message || (isCorrect ? `Флаг принят! Начислено баллов: ${response.pointsAdded}` : "Неверный флаг");
       push({
-        title: response.pointsAdded ? `${response.message}: +${response.pointsAdded} pts` : response.message,
+        title: toastTitle,
         variant: isCorrect ? "success" : "error",
       });
       const attemptHistory = await attemptsApi.getHistory(task.id);

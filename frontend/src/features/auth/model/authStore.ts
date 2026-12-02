@@ -1,7 +1,6 @@
 import { create } from "zustand";
-import { authTokenStorage, onUnauthorized } from "@/shared/api/client";
+import { ApiError, authTokenStorage, clearQuizAnswerDrafts, onUnauthorized } from "@/shared/api/client";
 import { authApi, type RegisterPayload } from "@/shared/api/services/auth";
-import { clearQuizDrafts } from "@/shared/lib/quizDrafts";
 import type { AuthPayload, User } from "@/shared/types/user";
 
 interface AuthState {
@@ -9,10 +8,11 @@ interface AuthState {
   isAuthenticated: boolean;
   isLoading: boolean;
   isSessionHydrated: boolean;
+  sessionRestoreError: string | null;
   login: (payload: AuthPayload) => Promise<void>;
   register: (payload: RegisterPayload) => Promise<void>;
   logout: () => void;
-  restoreSession: () => Promise<void>;
+  restoreSession: (force?: boolean) => Promise<void>;
 }
 
 export const useAuthStore = create<AuthState>((set, get) => ({
@@ -20,12 +20,19 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   isAuthenticated: false,
   isLoading: false,
   isSessionHydrated: false,
+  sessionRestoreError: null,
 
   login: async (payload) => {
-    set({ isLoading: true });
+    set({ isLoading: true, sessionRestoreError: null });
     try {
       const session = await authApi.login(payload);
-      set({ currentUser: session.user, isAuthenticated: true, isLoading: false, isSessionHydrated: true });
+      set({
+        currentUser: session.user,
+        isAuthenticated: true,
+        isLoading: false,
+        isSessionHydrated: true,
+        sessionRestoreError: null,
+      });
     } catch (error) {
       set({ isLoading: false });
       throw error;
@@ -33,10 +40,16 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   register: async (payload) => {
-    set({ isLoading: true });
+    set({ isLoading: true, sessionRestoreError: null });
     try {
       const session = await authApi.register(payload);
-      set({ currentUser: session.user, isAuthenticated: true, isLoading: false, isSessionHydrated: true });
+      set({
+        currentUser: session.user,
+        isAuthenticated: true,
+        isLoading: false,
+        isSessionHydrated: true,
+        sessionRestoreError: null,
+      });
     } catch (error) {
       set({ isLoading: false });
       throw error;
@@ -45,29 +58,46 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
   logout: () => {
     authTokenStorage.clear();
-    clearQuizDrafts();
-    set({ currentUser: null, isAuthenticated: false, isSessionHydrated: true });
+    clearQuizAnswerDrafts();
+    set({
+      currentUser: null,
+      isAuthenticated: false,
+      isSessionHydrated: true,
+      sessionRestoreError: null,
+    });
   },
 
-  restoreSession: async () => {
+  restoreSession: async (force = false) => {
     const { isSessionHydrated, isLoading } = get();
-    if (isSessionHydrated || isLoading) {
+    if (isLoading || (isSessionHydrated && !force)) {
       return;
     }
 
-    set({ isLoading: true });
+    set({ isLoading: true, sessionRestoreError: null });
 
     try {
       if (!authTokenStorage.get()) {
-        set({ currentUser: null, isAuthenticated: false });
+        set({ currentUser: null, isAuthenticated: false, sessionRestoreError: null });
         return;
       }
 
       const user = await authApi.getCurrentUser();
-      set({ currentUser: user, isAuthenticated: true });
-    } catch {
-      authTokenStorage.clear();
-      set({ currentUser: null, isAuthenticated: false });
+      set({ currentUser: user, isAuthenticated: true, sessionRestoreError: null });
+    } catch (error) {
+      if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
+        authTokenStorage.clear();
+        clearQuizAnswerDrafts();
+        set({ currentUser: null, isAuthenticated: false, sessionRestoreError: null });
+      } else {
+        set({
+          currentUser: null,
+          isAuthenticated: false,
+          sessionRestoreError:
+            error instanceof Error
+              ? error.message
+              : "Сервер временно недоступен. Проверьте подключение и повторите попытку.",
+        });
+      }
     } finally {
       set({ isLoading: false, isSessionHydrated: true });
     }
@@ -75,11 +105,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 }));
 
 onUnauthorized(() => {
-  useAuthStore.setState({ currentUser: null, isAuthenticated: false, isSessionHydrated: true });
-});
-
-if (typeof window !== "undefined") {
-  window.addEventListener("auth:unauthorized", () => {
-    useAuthStore.setState({ currentUser: null, isAuthenticated: false, isSessionHydrated: true });
+  useAuthStore.setState({
+    currentUser: null,
+    isAuthenticated: false,
+    isSessionHydrated: true,
+    sessionRestoreError: null,
   });
-}
+});

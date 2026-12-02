@@ -77,7 +77,10 @@ public class AttendanceService {
         if (userId == null) {
             return java.util.Optional.empty();
         }
-        return studentRepository.findByUserId(userId).map(this::buildStudentRow);
+        return studentRepository.findByUserId(userId)
+                .filter(s -> s.getStatus() != com.arcx.ctfplatform.academic.entity.StudentStatus.PENDING_BINDING_VERIFICATION
+                        && s.getStatus() != com.arcx.ctfplatform.academic.entity.StudentStatus.BLOCKED)
+                .map(this::buildStudentRow);
     }
 
     @Transactional(readOnly = true)

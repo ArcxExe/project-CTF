@@ -28,13 +28,13 @@ export interface Student {
   nickname: string;
   email: string;
   studentCode?: string;
+  tokenInfo?: string | null;
   groupId?: Identifier;
   group: string;
   streamId?: Identifier;
   stream: string;
   /** Student number in the pair (subgroup), null when the student works individually. */
   pairNumber?: number | null;
-  laboratoryScore: number;
   status: "active" | "blocked" | "out_of_rating" | "disqualified" | "pending_binding_verification";
   createdBy?: string;
   createdAt?: ISODateTime;

@@ -2,13 +2,16 @@ package com.arcx.ctfplatform.challenges.service;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.access.AccessDeniedException;
@@ -17,6 +20,9 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.arcx.ctfplatform.academic.entity.Student;
+import com.arcx.ctfplatform.academic.entity.StudentStatus;
+import com.arcx.ctfplatform.academic.repository.StudentRepository;
 import com.arcx.ctfplatform.attempts.repository.AttemptRepository;
 import com.arcx.ctfplatform.challenges.dto.CtfTaskRequest;
 import com.arcx.ctfplatform.challenges.dto.CtfTaskResponse;
@@ -27,11 +33,16 @@ import com.arcx.ctfplatform.common.config.IMapping;
 import com.arcx.ctfplatform.competitions.entity.Competition;
 import com.arcx.ctfplatform.competitions.entity.CompetitionStatus;
 import com.arcx.ctfplatform.competitions.repository.CompetitionRepository;
+import com.arcx.ctfplatform.tests.entity.QuizAttempt;
+import com.arcx.ctfplatform.tests.entity.QuizAttemptStatus;
 import com.arcx.ctfplatform.tests.entity.Test;
 import com.arcx.ctfplatform.tests.entity.TestStatus;
+import com.arcx.ctfplatform.tests.repository.QuizAttemptRepository;
 import com.arcx.ctfplatform.tests.repository.TestRepository;
+import com.arcx.ctfplatform.tests.service.QuizService;
 import com.arcx.ctfplatform.users.entity.Role;
 import com.arcx.ctfplatform.users.entity.User;
+import com.arcx.ctfplatform.users.repository.UserRepository;
 
 @Service
 public class CtfTaskService {
@@ -41,18 +52,41 @@ public class CtfTaskService {
     private final CompetitionRepository competitionRepository;
     private final TestRepository testRepository;
 
-    @Autowired(required = false)
     private AttemptRepository attemptRepository;
+    private StudentRepository studentRepository;
+    private QuizAttemptRepository quizAttemptRepository;
+    private UserRepository userRepository;
 
     public void setAttemptRepository(AttemptRepository attemptRepository) {
         this.attemptRepository = attemptRepository;
+    }
+
+    public void setStudentRepository(StudentRepository studentRepository) {
+        this.studentRepository = studentRepository;
+    }
+
+    public void setQuizAttemptRepository(QuizAttemptRepository quizAttemptRepository) {
+        this.quizAttemptRepository = quizAttemptRepository;
+    }
+
+    public void setUserRepository(UserRepository userRepository) {
+        this.userRepository = userRepository;
     }
 
     public CtfTaskService(
             CtfTaskRepository ctfTaskRepository,
             IMapping<CtfTask, CtfTaskResponse> ctfTaskMapper
     ) {
-        this(ctfTaskRepository, ctfTaskMapper, null, null);
+        this(ctfTaskRepository, ctfTaskMapper, null, null, null, null, null, null);
+    }
+
+    public CtfTaskService(
+            CtfTaskRepository ctfTaskRepository,
+            IMapping<CtfTask, CtfTaskResponse> ctfTaskMapper,
+            CompetitionRepository competitionRepository,
+            TestRepository testRepository
+    ) {
+        this(ctfTaskRepository, ctfTaskMapper, competitionRepository, testRepository, null, null, null, null);
     }
 
     @Autowired
@@ -60,41 +94,50 @@ public class CtfTaskService {
             CtfTaskRepository ctfTaskRepository,
             IMapping<CtfTask, CtfTaskResponse> ctfTaskMapper,
             @Autowired(required = false) CompetitionRepository competitionRepository,
-            @Autowired(required = false) TestRepository testRepository
+            @Autowired(required = false) TestRepository testRepository,
+            @Autowired(required = false) AttemptRepository attemptRepository,
+            @Autowired(required = false) StudentRepository studentRepository,
+            @Autowired(required = false) QuizAttemptRepository quizAttemptRepository,
+            @Autowired(required = false) UserRepository userRepository
     ) {
         this.ctfTaskRepository = ctfTaskRepository;
         this.ctfTaskMapper = ctfTaskMapper;
         this.competitionRepository = competitionRepository;
         this.testRepository = testRepository;
+        this.attemptRepository = attemptRepository;
+        this.studentRepository = studentRepository;
+        this.quizAttemptRepository = quizAttemptRepository;
+        this.userRepository = userRepository;
     }
 
     @Transactional(readOnly = true)
     public List<CtfTaskResponse> getAllTasks() {
-        List<CtfTask> all = ctfTaskRepository.findAll();
         if (shouldFilterForStudent()) {
-            Set<UUID> allowedIds = getStudentAccessibleTaskIds();
-            all = all.stream().filter(t -> allowedIds.contains(t.getId())).toList();
+            return getStudentVisibleTasks();
         }
-        return enrichWithSolveStats(ctfTaskMapper.mappingList(all));
+        List<CtfTask> all = ctfTaskRepository.findAll();
+        return enrichWithSolveStats(ctfTaskMapper.mappingList(all), false);
     }
 
     @Transactional(readOnly = true)
     public List<CtfTaskResponse> getStudentVisibleTasks() {
         Set<UUID> allowedIds = getStudentAccessibleTaskIds();
-        List<CtfTask> visible = ctfTaskRepository.findAll().stream()
-                .filter(t -> allowedIds.contains(t.getId()))
-                .toList();
-        return enrichWithSolveStats(ctfTaskMapper.mappingList(visible));
+        if (allowedIds.isEmpty()) {
+            return Collections.emptyList();
+        }
+        List<CtfTask> visible = ctfTaskRepository.findAllById(allowedIds);
+        return enrichWithSolveStats(ctfTaskMapper.mappingList(visible), true);
     }
 
     @Transactional(readOnly = true)
     public CtfTaskResponse getTaskById(UUID id) {
         CtfTask task = ctfTaskRepository.findById(id)
                 .orElseThrow(() -> new IllegalArgumentException("Task not found"));
-        if (shouldFilterForStudent() && !getStudentAccessibleTaskIds().contains(task.getId())) {
+        boolean forStudent = shouldFilterForStudent();
+        if (forStudent && !getStudentAccessibleTaskIds().contains(task.getId())) {
             throw new AccessDeniedException("Task is not available");
         }
-        return enrichWithSolveStats(ctfTaskMapper.mapping(task));
+        return enrichWithSolveStats(ctfTaskMapper.mapping(task), forStudent);
     }
 
     @Transactional(readOnly = true)
@@ -104,24 +147,32 @@ public class CtfTaskService {
         if (!getStudentAccessibleTaskIds().contains(task.getId())) {
             throw new AccessDeniedException("Task is not available");
         }
-        return enrichWithSolveStats(ctfTaskMapper.mapping(task));
+        return enrichWithSolveStats(ctfTaskMapper.mapping(task), true);
     }
 
-    private CtfTaskResponse enrichWithSolveStats(CtfTaskResponse response) {
+    private CtfTaskResponse enrichWithSolveStats(CtfTaskResponse response, boolean forStudent) {
         if (response == null || response.id() == null || attemptRepository == null) {
             return response;
+        }
+        if (forStudent && isLeaderboardFrozen()) {
+            return response.withSolveStats(0L);
         }
         long solvedCount = attemptRepository.countByTaskIdAndIsCorrect(response.id(), true);
         return response.withSolveStats(solvedCount);
     }
 
-    private List<CtfTaskResponse> enrichWithSolveStats(List<CtfTaskResponse> responses) {
+    private List<CtfTaskResponse> enrichWithSolveStats(List<CtfTaskResponse> responses, boolean forStudent) {
         if (responses == null || responses.isEmpty() || attemptRepository == null) {
             return responses;
         }
+        if (forStudent && isLeaderboardFrozen()) {
+            return responses.stream()
+                    .map(r -> r == null ? null : r.withSolveStats(0L))
+                    .toList();
+        }
         List<UUID> taskIds = responses.stream()
                 .map(CtfTaskResponse::id)
-                .filter(java.util.Objects::nonNull)
+                .filter(Objects::nonNull)
                 .distinct()
                 .toList();
         if (taskIds.isEmpty()) {
@@ -139,6 +190,14 @@ public class CtfTaskService {
         return responses.stream()
                 .map(r -> r == null || r.id() == null ? r : r.withSolveStats(solvedCounts.getOrDefault(r.id(), 0L)))
                 .toList();
+    }
+
+    private boolean isLeaderboardFrozen() {
+        if (competitionRepository == null) {
+            return false;
+        }
+        return competitionRepository.findAllByStatus(CompetitionStatus.ACTIVE).stream()
+                .anyMatch(Competition::isLeaderboardHidden);
     }
 
     @Transactional
@@ -273,7 +332,42 @@ public class CtfTaskService {
         return !isStaff;
     }
 
+    private Student resolveCurrentEligibleStudent() {
+        if (studentRepository == null) {
+            return null;
+        }
+        UUID userId = resolveCurrentUserId();
+        if (userId == null) {
+            return null;
+        }
+        return studentRepository.findByUserId(userId)
+                .filter(s -> s.getStatus() == StudentStatus.ACTIVE || s.getStatus() == StudentStatus.OUT_OF_RATING)
+                .orElse(null);
+    }
+
+    private UUID resolveCurrentUserId() {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        if (auth == null) {
+            return null;
+        }
+        if (auth.getPrincipal() instanceof User u) {
+            return u.getId();
+        }
+        if (userRepository != null && auth.getName() != null) {
+            return userRepository.findByUsername(auth.getName())
+                    .or(() -> userRepository.findByEmail(auth.getName()))
+                    .map(User::getId)
+                    .orElse(null);
+        }
+        return null;
+    }
+
     private Set<UUID> getStudentAccessibleTaskIds() {
+        Student student = resolveCurrentEligibleStudent();
+        if (student == null) {
+            return Collections.emptySet();
+        }
+
         Set<UUID> allowed = new HashSet<>();
         Instant now = Instant.now();
         if (competitionRepository != null) {
@@ -295,20 +389,37 @@ public class CtfTaskService {
                 }
             }
         }
-        if (testRepository != null) {
-            List<Test> publishedTests = testRepository.findAllByStatus(TestStatus.PUBLISHED);
-            if (publishedTests.isEmpty()) {
-                publishedTests = testRepository.findAll().stream()
-                        .filter(t -> t.getStatus() == TestStatus.PUBLISHED)
-                        .toList();
-            }
-            for (Test test : publishedTests) {
-                if (test.getTasks() != null) {
-                    test.getTasks().forEach(t -> {
-                        if (t != null && t.getId() != null && !"RESERVE".equalsIgnoreCase(t.getPool())) {
-                            allowed.add(t.getId());
-                        }
-                    });
+        if (testRepository != null && quizAttemptRepository != null) {
+            List<QuizAttempt> activeStudentAttempts = quizAttemptRepository.findAllByStudentId(student.getId()).stream()
+                    .filter(a -> a != null && a.getStatus() == QuizAttemptStatus.IN_PROGRESS && a.getQuizId() != null)
+                    .toList();
+            if (!activeStudentAttempts.isEmpty()) {
+                Map<UUID, List<QuizAttempt>> attemptsByQuizId = activeStudentAttempts.stream()
+                        .collect(Collectors.groupingBy(QuizAttempt::getQuizId));
+
+                List<Test> publishedTests = testRepository.findAllByStatus(TestStatus.PUBLISHED);
+                if (publishedTests.isEmpty()) {
+                    publishedTests = testRepository.findAll().stream()
+                            .filter(t -> t.getStatus() == TestStatus.PUBLISHED)
+                            .toList();
+                }
+                for (Test test : publishedTests) {
+                    if (test.getId() == null || test.getTasks() == null || test.getTasks().isEmpty()) {
+                        continue;
+                    }
+                    List<QuizAttempt> attemptsForTest = attemptsByQuizId.get(test.getId());
+                    if (attemptsForTest == null || attemptsForTest.isEmpty()) {
+                        continue;
+                    }
+                    boolean hasActiveNonExpired = attemptsForTest.stream()
+                            .anyMatch(a -> !QuizService.isAttemptExpired(test, a, now, 0L));
+                    if (hasActiveNonExpired) {
+                        test.getTasks().forEach(t -> {
+                            if (t != null && t.getId() != null && !"RESERVE".equalsIgnoreCase(t.getPool())) {
+                                allowed.add(t.getId());
+                            }
+                        });
+                    }
                 }
             }
         }

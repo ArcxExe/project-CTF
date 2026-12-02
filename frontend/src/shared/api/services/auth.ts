@@ -1,6 +1,6 @@
-import { apiRequest, authTokenStorage } from "@/shared/api/client";
+import { ApiError, apiRequest, authTokenStorage } from "@/shared/api/client";
 import type { Role } from "@/shared/types/common";
-import type { AuthPayload, User } from "@/shared/types/user";
+import type { AuthPayload, BackendRole, User, UserStatus } from "@/shared/types/user";
 
 /** Matches backend AuthResponse record (auth/dto/AuthResponse.java) */
 interface BackendAuthResponse {
@@ -10,16 +10,16 @@ interface BackendAuthResponse {
   userId: string;
   email: string;
   username?: string;
-  role: "ADMIN" | "INSTRUCTOR" | "STUDENT" | "USER";
+  role: BackendRole;
 }
 
-/** Matches expected /api/users/me response (not yet implemented on backend) */
+/** Matches /api/users/me response (users/dto/UserResponse.java) */
 interface BackendUserResponse {
   id: string;
   email: string;
   username: string;
   fullName?: string;
-  role: "ADMIN" | "INSTRUCTOR" | "STUDENT" | "USER";
+  role: BackendRole;
   status: "ACTIVE" | "BLOCKED" | "PENDING_VERIFICATION";
 }
 
@@ -33,19 +33,24 @@ export interface RegisterPayload extends AuthPayload {
   username?: string;
 }
 
+export interface ChangePasswordPayload {
+  currentPassword: string;
+  newPassword: string;
+}
+
 /**
  * Backend roles → frontend roles mapping.
  * ADMIN and INSTRUCTOR both map to "admin" (full access).
  * STUDENT and USER both map to "participant" (limited access).
  */
-const roleMap: Record<BackendAuthResponse["role"], Role> = {
+const roleMap: Record<BackendRole, Role> = {
   ADMIN: "admin",
   INSTRUCTOR: "admin",
   STUDENT: "participant",
   USER: "participant",
 };
 
-const statusMap: Record<BackendUserResponse["status"], User["status"]> = {
+const statusMap: Record<BackendUserResponse["status"], UserStatus> = {
   ACTIVE: "active",
   BLOCKED: "blocked",
   PENDING_VERIFICATION: "pending_verification",
@@ -57,18 +62,23 @@ const toUser = (response: BackendUserResponse): User => ({
   username: response.username,
   email: response.email,
   role: roleMap[response.role],
+  backendRole: response.role,
   isBlocked: response.status === "BLOCKED",
   status: statusMap[response.status],
 });
 
-const toUserFromAuth = (response: BackendAuthResponse): User => ({
+const toUserFromAuth = (
+  response: BackendAuthResponse,
+  fallbackStatus: UserStatus = "active"
+): User => ({
   id: response.userId,
   fullName: response.username ?? response.email,
   username: response.username,
   email: response.email,
   role: roleMap[response.role],
+  backendRole: response.role,
   isBlocked: false,
-  status: "active",
+  status: fallbackStatus,
 });
 
 export const authApi = {
@@ -81,6 +91,10 @@ export const authApi = {
       }),
     });
 
+    if (!auth.accessToken) {
+      throw new Error("Сервер не вернул токен авторизации");
+    }
+
     authTokenStorage.set(auth.accessToken);
 
     try {
@@ -88,10 +102,17 @@ export const authApi = {
         token: auth.accessToken,
         user: await this.getCurrentUser(),
       };
-    } catch {
+    } catch (error) {
+      if (
+        !authTokenStorage.get() ||
+        (error instanceof ApiError && (error.status === 401 || error.status === 403))
+      ) {
+        authTokenStorage.clear();
+        throw error;
+      }
       return {
         token: auth.accessToken,
-        user: toUserFromAuth(auth),
+        user: toUserFromAuth(auth, "active"),
       };
     }
   },
@@ -107,6 +128,10 @@ export const authApi = {
       }),
     });
 
+    if (!auth.accessToken) {
+      throw new Error("Сервер не вернул токен авторизации");
+    }
+
     authTokenStorage.set(auth.accessToken);
 
     try {
@@ -114,10 +139,17 @@ export const authApi = {
         token: auth.accessToken,
         user: await this.getCurrentUser(),
       };
-    } catch {
+    } catch (error) {
+      if (
+        !authTokenStorage.get() ||
+        (error instanceof ApiError && (error.status === 401 || error.status === 403))
+      ) {
+        authTokenStorage.clear();
+        throw error;
+      }
       return {
         token: auth.accessToken,
-        user: toUserFromAuth(auth),
+        user: toUserFromAuth(auth, "pending_verification"),
       };
     }
   },
@@ -125,5 +157,22 @@ export const authApi = {
   async getCurrentUser(): Promise<User> {
     const response = await apiRequest<BackendUserResponse>("/api/users/me");
     return toUser(response);
+  },
+
+  async changePassword(payload: ChangePasswordPayload): Promise<void> {
+    await apiRequest<{ message: string }>("/api/users/me/password", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async adminResetPassword(userId: string, newPassword: string): Promise<void> {
+    await apiRequest<{ message: string }>(
+      `/api/admin/users/${encodeURIComponent(userId)}/reset-password`,
+      {
+        method: "POST",
+        body: JSON.stringify({ newPassword }),
+      }
+    );
   },
 };

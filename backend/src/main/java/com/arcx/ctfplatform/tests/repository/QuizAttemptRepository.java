@@ -2,12 +2,18 @@ package com.arcx.ctfplatform.tests.repository;
 
 import com.arcx.ctfplatform.tests.entity.QuizAttempt;
 import com.arcx.ctfplatform.tests.entity.QuizAttemptStatus;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.List;
 
 public interface QuizAttemptRepository extends JpaRepository<QuizAttempt, UUID> {
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @org.springframework.data.jpa.repository.Query("SELECT qa FROM QuizAttempt qa WHERE qa.id = :id")
+    Optional<QuizAttempt> findByIdWithLock(@org.springframework.data.repository.query.Param("id") UUID id);
+
     Optional<QuizAttempt> findByQuizIdAndStudentIdAndStatus(UUID quizId, UUID studentId, QuizAttemptStatus status);
     List<QuizAttempt> findAllByQuizIdAndStudentId(UUID quizId, UUID studentId);
     List<QuizAttempt> findAllByStudentId(UUID studentId);

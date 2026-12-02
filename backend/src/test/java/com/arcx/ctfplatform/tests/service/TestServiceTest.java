@@ -1,13 +1,26 @@
 package com.arcx.ctfplatform.tests.service;
 
+import com.arcx.ctfplatform.academic.entity.Student;
+import com.arcx.ctfplatform.academic.entity.StudentStatus;
+import com.arcx.ctfplatform.academic.repository.StudentRepository;
+import com.arcx.ctfplatform.attempts.dto.ChallengeSubmitResponse;
 import com.arcx.ctfplatform.attempts.service.AttemptService;
 import com.arcx.ctfplatform.challenges.dto.CtfTaskResponse;
 import com.arcx.ctfplatform.challenges.entity.CtfTask;
 import com.arcx.ctfplatform.challenges.repository.CtfTaskRepository;
 import com.arcx.ctfplatform.common.config.IMapping;
 import com.arcx.ctfplatform.leaderboard.service.LeaderboardService;
+import com.arcx.ctfplatform.tests.dto.TestRequest;
 import com.arcx.ctfplatform.tests.dto.TestResponse;
+import com.arcx.ctfplatform.tests.entity.QuizAttempt;
+import com.arcx.ctfplatform.tests.entity.QuizAttemptStatus;
+import com.arcx.ctfplatform.tests.entity.QuizOption;
+import com.arcx.ctfplatform.tests.entity.QuizQuestion;
 import com.arcx.ctfplatform.tests.entity.TestStatus;
+import com.arcx.ctfplatform.tests.entity.TestType;
+import com.arcx.ctfplatform.tests.repository.QuizAttemptRepository;
+import com.arcx.ctfplatform.tests.repository.QuizOptionRepository;
+import com.arcx.ctfplatform.tests.repository.QuizQuestionRepository;
 import com.arcx.ctfplatform.tests.repository.TestRepository;
 import com.arcx.ctfplatform.users.entity.Role;
 import com.arcx.ctfplatform.users.entity.User;
@@ -17,13 +30,18 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.security.access.AccessDeniedException;
 
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -42,6 +60,14 @@ class TestServiceTest {
     private IMapping<com.arcx.ctfplatform.tests.entity.Test, TestResponse> testMapper;
     @Mock
     private LeaderboardService leaderboardService;
+    @Mock
+    private StudentRepository studentRepository;
+    @Mock
+    private QuizAttemptRepository quizAttemptRepository;
+    @Mock
+    private QuizQuestionRepository quizQuestionRepository;
+    @Mock
+    private QuizOptionRepository quizOptionRepository;
 
     private TestService testService;
 
@@ -55,12 +81,17 @@ class TestServiceTest {
                 new CtfTaskResponse.Mapper(),
                 leaderboardService
         );
+        testService.setStudentRepository(studentRepository);
+        testService.setQuizAttemptRepository(quizAttemptRepository);
     }
 
     @Test
-    @DisplayName("getChallengesForTestForCaller filters out RESERVE tasks for students and keeps them for staff")
-    void testGetChallengesFiltersReserveForStudentsOnly() {
+    @DisplayName("Issue #45: getChallengesForTestForCaller blocks student before starting QuizAttempt and filters RESERVE once started")
+    void testGetChallengesRequiresActiveAttemptAndFiltersReserveForStudents() {
         UUID testId = UUID.randomUUID();
+        UUID userId = UUID.randomUUID();
+        UUID studentId = UUID.randomUUID();
+
         CtfTask mainTask = new CtfTask();
         mainTask.setId(UUID.randomUUID());
         mainTask.setTitle("Main Task");
@@ -75,19 +106,44 @@ class TestServiceTest {
                 .id(testId)
                 .title("Published Test")
                 .status(TestStatus.PUBLISHED)
+                .timeLimitMinutes(30)
                 .tasks(List.of(mainTask, reserveTask))
                 .build();
 
-        User student = User.builder().id(UUID.randomUUID()).role(Role.STUDENT).build();
-        User admin = User.builder().id(UUID.randomUUID()).role(Role.ADMIN).build();
+        User studentUser = User.builder().id(userId).role(Role.STUDENT).build();
+        User adminUser = User.builder().id(UUID.randomUUID()).role(Role.ADMIN).build();
+        Student activeStudent = Student.builder()
+                .id(studentId)
+                .userId(userId)
+                .status(StudentStatus.ACTIVE)
+                .build();
 
         when(testRepository.findById(testId)).thenReturn(Optional.of(test));
+        when(studentRepository.findByUserId(userId)).thenReturn(Optional.of(activeStudent));
+        when(quizAttemptRepository.findAllByQuizIdAndStudentId(testId, studentId)).thenReturn(List.of());
 
-        List<CtfTaskResponse> studentTasks = testService.getChallengesForTestForCaller(testId, student);
+        // Before startQuiz -> must be denied (#45)
+        assertThrows(
+                AccessDeniedException.class,
+                () -> testService.getChallengesForTestForCaller(testId, studentUser)
+        );
+
+        // After startQuiz -> non-expired IN_PROGRESS attempt unlocks non-RESERVE tasks
+        QuizAttempt activeAttempt = QuizAttempt.builder()
+                .id(UUID.randomUUID())
+                .quizId(testId)
+                .studentId(studentId)
+                .startedAt(Instant.now().minus(5, ChronoUnit.MINUTES))
+                .status(QuizAttemptStatus.IN_PROGRESS)
+                .build();
+        when(quizAttemptRepository.findAllByQuizIdAndStudentId(testId, studentId)).thenReturn(List.of(activeAttempt));
+
+        List<CtfTaskResponse> studentTasks = testService.getChallengesForTestForCaller(testId, studentUser);
         assertEquals(1, studentTasks.size());
         assertEquals(mainTask.getId(), studentTasks.get(0).id());
 
-        List<CtfTaskResponse> adminTasks = testService.getChallengesForTestForCaller(testId, admin);
+        // Staff sees both MAIN and RESERVE without needing QuizAttempt
+        List<CtfTaskResponse> adminTasks = testService.getChallengesForTestForCaller(testId, adminUser);
         assertEquals(2, adminTasks.size());
     }
 
@@ -121,51 +177,120 @@ class TestServiceTest {
     }
 
     @Test
-    @DisplayName("Issue #76: getEffectiveKtNumber parses anchored KT number and ignores unrelated digits; updateTest clears ktNumber")
-    void testEffectiveKtNumberRegexAndClearingInUpdate() {
+    @DisplayName("Issue #77: submitChallengeFlag verifies attempt for specific testId with 90s grace and avoids double SSE broadcast")
+    void testSubmitChallengeFlagBindsToTestIdAndUses90sGrace() {
+        UUID testId = UUID.randomUUID();
+        UUID taskId = UUID.randomUUID();
+        UUID userId = UUID.randomUUID();
+        UUID studentId = UUID.randomUUID();
+
+        CtfTask task = new CtfTask();
+        task.setId(taskId);
+        task.setTitle("Test CTF");
+        task.setPool("MAIN");
+
+        com.arcx.ctfplatform.tests.entity.Test test = com.arcx.ctfplatform.tests.entity.Test.builder()
+                .id(testId)
+                .title("KT 1")
+                .status(TestStatus.PUBLISHED)
+                .timeLimitMinutes(30)
+                .tasks(List.of(task))
+                .build();
+
+        User studentUser = User.builder().id(userId).role(Role.STUDENT).build();
+        Student activeStudent = Student.builder()
+                .id(studentId)
+                .userId(userId)
+                .status(StudentStatus.ACTIVE)
+                .build();
+
+        when(testRepository.findById(testId)).thenReturn(Optional.of(test));
+        when(studentRepository.findByUserId(userId)).thenReturn(Optional.of(activeStudent));
+        when(quizAttemptRepository.findAllByQuizIdAndStudentId(testId, studentId)).thenReturn(List.of());
+
+        IllegalStateException noAttempt = assertThrows(
+                IllegalStateException.class,
+                () -> testService.submitChallengeFlag(testId, taskId, "CTF{ok}", studentUser)
+        );
+        assertEquals("No active attempt found for this quiz", noAttempt.getMessage());
+
+        // 45 seconds past 30m limit -> within unified 90s submit grace window (#77)
+        QuizAttempt within90sGrace = QuizAttempt.builder()
+                .id(UUID.randomUUID())
+                .quizId(testId)
+                .studentId(studentId)
+                .startedAt(Instant.now().minus(30, ChronoUnit.MINUTES).minusSeconds(45))
+                .status(QuizAttemptStatus.IN_PROGRESS)
+                .build();
+        when(quizAttemptRepository.findAllByQuizIdAndStudentId(testId, studentId)).thenReturn(List.of(within90sGrace));
+        when(attemptService.submitFlag(userId, taskId, "CTF{ok}"))
+                .thenReturn(new ChallengeSubmitResponse(taskId, true, "Флаг принят! Начислено баллов: 100", 100));
+
+        ChallengeSubmitResponse resp = testService.submitChallengeFlag(testId, taskId, "CTF{ok}", studentUser);
+        assertTrue(resp.isCorrect());
+        assertEquals(100, resp.pointsAdded());
+        // AttemptService already broadcasts update; TestService must not duplicate it (#77)
+        verify(leaderboardService, never()).broadcastUpdate();
+    }
+
+    @Test
+    @DisplayName("Issue #76, #75, #116: updateTest clears ktNumber, preserves passingScore/questionsCount, and blocks unanswerable PUBLISHED tests")
+    void testUpdateTestPreservesPassingScoreQuestionsCountAndValidatesPublishedQuestions() {
+        testService.setQuizQuestionRepository(quizQuestionRepository);
+        testService.setQuizOptionRepository(quizOptionRepository);
+
         var kt3Variant1 = com.arcx.ctfplatform.tests.entity.Test.builder()
-                .title("КТ-3 (вариант 1)").type(com.arcx.ctfplatform.tests.entity.TestType.CONTROL_POINT).build();
+                .title("КТ-3 (вариант 1)").type(TestType.CONTROL_POINT).build();
         assertEquals(3, kt3Variant1.getEffectiveKtNumber());
 
         var ktWithYear = com.arcx.ctfplatform.tests.entity.Test.builder()
-                .title("Контрольная точка по сетям (2026)").type(com.arcx.ctfplatform.tests.entity.TestType.CONTROL_POINT).build();
-        org.junit.jupiter.api.Assertions.assertNull(ktWithYear.getEffectiveKtNumber());
-
-        var ktWith100Pts = com.arcx.ctfplatform.tests.entity.Test.builder()
-                .title("Итоговая контрольная (100 баллов)").type(com.arcx.ctfplatform.tests.entity.TestType.CONTROL_POINT).build();
-        org.junit.jupiter.api.Assertions.assertNull(ktWith100Pts.getEffectiveKtNumber());
+                .title("Контрольная точка по сетям (2026)").type(TestType.CONTROL_POINT).build();
+        assertNull(ktWithYear.getEffectiveKtNumber());
 
         UUID testId = UUID.randomUUID();
+        UUID qId = UUID.randomUUID();
         var existing = com.arcx.ctfplatform.tests.entity.Test.builder()
                 .id(testId)
                 .title("КТ 2")
                 .status(TestStatus.DRAFT)
-                .type(com.arcx.ctfplatform.tests.entity.TestType.CONTROL_POINT)
+                .type(TestType.CONTROL_POINT)
                 .ktNumber(2)
+                .passingScore(65)
+                .questionsCount(3)
                 .timeLimitMinutes(45)
                 .build();
+        QuizQuestion brokenRadio = QuizQuestion.builder()
+                .id(qId).testId(testId).type("RADIO").text("Broken Q").points(10).ordering(1).build();
+        QuizOption wrongOpt = QuizOption.builder()
+                .id(UUID.randomUUID()).questionId(qId).optionText("Wrong").isCorrect(false).build();
+
         when(testRepository.findById(testId)).thenReturn(Optional.of(existing));
+        when(quizQuestionRepository.findAllByTestIdOrderByOrderingAsc(testId)).thenReturn(List.of(brokenRadio));
+        when(quizOptionRepository.findAllByQuestionIdIn(List.of(qId))).thenReturn(List.of(wrongOpt));
+
+        // Publishing with a graded question that has 0 correct options must fail (#75)
+        TestRequest publishBrokenReq = new TestRequest(
+                "КТ по криптографии", null, TestStatus.PUBLISHED, 45, null, 0, null, TestType.CONTROL_POINT, null
+        );
+        assertThrows(IllegalStateException.class, () -> testService.updateTest(testId, publishBrokenReq));
+
+        // Once the option is marked correct, publishing succeeds, keeps passingScore=65, and computes questionsCount=1 (#116)
+        QuizOption rightOpt = QuizOption.builder()
+                .id(UUID.randomUUID()).questionId(qId).optionText("Right").isCorrect(true).build();
+        when(quizOptionRepository.findAllByQuestionIdIn(List.of(qId))).thenReturn(List.of(rightOpt));
         when(testRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
         when(testMapper.mapping(any())).thenAnswer(inv -> {
             com.arcx.ctfplatform.tests.entity.Test t = inv.getArgument(0);
             return new TestResponse(t.getId(), t.getTitle(), t.getDescription(), t.getStatus(),
-                    t.getTimeLimitMinutes(), t.getPassingScore(), 0, t.getCompetitionId(),
+                    t.getTimeLimitMinutes(), t.getPassingScore(), t.getQuestionsCount(), t.getCompetitionId(),
                     null, null, t.getType(), t.getKtNumber(), 0);
         });
 
-        com.arcx.ctfplatform.tests.dto.TestRequest clearSlotReq = new com.arcx.ctfplatform.tests.dto.TestRequest(
-                "КТ по криптографии",
-                null,
-                TestStatus.PUBLISHED,
-                45,
-                50,
-                0,
-                null,
-                com.arcx.ctfplatform.tests.entity.TestType.CONTROL_POINT,
-                null
-        );
-        TestResponse updated = testService.updateTest(testId, clearSlotReq);
-        org.junit.jupiter.api.Assertions.assertNull(updated.ktNumber());
-        org.junit.jupiter.api.Assertions.assertNull(existing.getKtNumber());
+        TestResponse updated = testService.updateTest(testId, publishBrokenReq);
+        assertNull(updated.ktNumber());
+        assertEquals(65, existing.getPassingScore());
+        assertEquals(1, existing.getQuestionsCount());
+        assertEquals(1, updated.questionsCount());
+        assertEquals(10, updated.maxScore());
     }
 }

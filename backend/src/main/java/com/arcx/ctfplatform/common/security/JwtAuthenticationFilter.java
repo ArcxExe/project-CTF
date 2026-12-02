@@ -10,11 +10,14 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.core.userdetails.UserDetails;
+import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.web.authentication.WebAuthenticationDetailsSource;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
+import java.util.Optional;
+import java.util.UUID;
 
 @Component
 @RequiredArgsConstructor
@@ -46,11 +49,20 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         }
 
         try {
-            String username = jwtService.extractUsername(jwtToken);
-            if (username != null && SecurityContextHolder.getContext().getAuthentication() == null) {
-                UserDetails userDetails = userDetailsService.loadUserByUsername(username);
+            if (SecurityContextHolder.getContext().getAuthentication() == null) {
+                Optional<UUID> userIdOpt = jwtService.extractUserId(jwtToken);
+                UserDetails userDetails = null;
+                if (userIdOpt.isPresent()) {
+                    userDetails = userDetailsService.loadUserById(userIdOpt.get());
+                } else {
+                    String username = jwtService.extractUsername(jwtToken);
+                    if (username != null) {
+                        userDetails = userDetailsService.loadUserByUsername(username);
+                    }
+                }
 
-                if (jwtService.isTokenValid(jwtToken, userDetails)
+                if (userDetails != null
+                        && jwtService.isTokenValid(jwtToken, userDetails)
                         && userDetails.isEnabled()
                         && userDetails.isAccountNonLocked()) {
                     UsernamePasswordAuthenticationToken authenticationToken =
@@ -65,7 +77,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                     SecurityContextHolder.clearContext();
                 }
             }
-        } catch (JwtException | IllegalArgumentException | org.springframework.security.core.userdetails.UsernameNotFoundException ignored) {
+        } catch (JwtException | IllegalArgumentException | UsernameNotFoundException ignored) {
             SecurityContextHolder.clearContext();
         }
 

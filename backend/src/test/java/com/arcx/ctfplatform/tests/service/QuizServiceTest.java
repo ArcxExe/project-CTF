@@ -269,8 +269,7 @@ class QuizServiceTest {
                 .build();
 
         when(attemptRepository.findAllByStatus(QuizAttemptStatus.IN_PROGRESS)).thenReturn(List.of(attempt1, attempt2));
-        when(testRepository.findById(untimedNullId)).thenReturn(Optional.of(untimedNull));
-        when(testRepository.findById(untimedZeroId)).thenReturn(Optional.of(untimedZero));
+        when(testRepository.findAllById(any())).thenReturn(List.of(untimedNull, untimedZero));
 
         quizService.autoSubmitExpired();
 
@@ -699,5 +698,208 @@ class QuizServiceTest {
         quizService.deleteQuestion(q1Id);
         assertThat(publishedTest.getQuestionsCount()).isEqualTo(0);
         verify(questionRepository).deleteById(q1Id);
+    }
+
+    @org.junit.jupiter.api.Test
+    @DisplayName("Issue #72: autoSubmitExpired skips attempt already completed concurrently and grades saved draftAnswers")
+    void autoSubmitExpiredSkipsConcurrentlyCompletedAndGradesDraft() {
+        com.arcx.ctfplatform.leaderboard.service.LeaderboardService lb =
+                org.mockito.Mockito.mock(com.arcx.ctfplatform.leaderboard.service.LeaderboardService.class);
+        QuizService serviceWithLb = new QuizService(
+                attemptRepository, questionRepository, optionRepository, testRepository, studentRepository, lb, null, null
+        );
+
+        UUID qId = UUID.randomUUID();
+        UUID optId = UUID.randomUUID();
+        QuizQuestion question = QuizQuestion.builder()
+                .id(qId).testId(quizId).type("RADIO").text("Q1").points(15).ordering(1).build();
+        QuizOption correctOpt = QuizOption.builder()
+                .id(optId).questionId(qId).optionText("Yes").isCorrect(true).sequenceOrder(1).build();
+
+        UUID completedAttemptId = UUID.randomUUID();
+        QuizAttempt staleSnapshot = QuizAttempt.builder()
+                .id(completedAttemptId)
+                .quizId(quizId)
+                .studentId(studentId)
+                .startedAt(Instant.now().minus(40, ChronoUnit.MINUTES))
+                .status(QuizAttemptStatus.IN_PROGRESS)
+                .score(0)
+                .build();
+        QuizAttempt committedByStudent = QuizAttempt.builder()
+                .id(completedAttemptId)
+                .quizId(quizId)
+                .studentId(studentId)
+                .startedAt(Instant.now().minus(40, ChronoUnit.MINUTES))
+                .completedAt(Instant.now().minus(10, ChronoUnit.MINUTES))
+                .status(QuizAttemptStatus.COMPLETED)
+                .score(25)
+                .build();
+
+        UUID draftAttemptId = UUID.randomUUID();
+        QuizAttempt expiredWithDraft = QuizAttempt.builder()
+                .id(draftAttemptId)
+                .quizId(quizId)
+                .studentId(studentId)
+                .startedAt(Instant.now().minus(40, ChronoUnit.MINUTES))
+                .status(QuizAttemptStatus.IN_PROGRESS)
+                .draftAnswers(Map.of(qId.toString(), List.of(optId.toString())))
+                .score(0)
+                .build();
+
+        when(attemptRepository.findAllByStatus(QuizAttemptStatus.IN_PROGRESS))
+                .thenReturn(List.of(staleSnapshot, expiredWithDraft));
+        when(testRepository.findAllById(any())).thenReturn(List.of(publishedTest));
+        when(studentRepository.findAllById(any())).thenReturn(List.of(student));
+        when(attemptRepository.findByIdWithLock(completedAttemptId)).thenReturn(Optional.of(committedByStudent));
+        when(attemptRepository.findByIdWithLock(draftAttemptId)).thenReturn(Optional.of(expiredWithDraft));
+        when(questionRepository.findAllByTestIdOrderByOrderingAsc(quizId)).thenReturn(List.of(question));
+        when(optionRepository.findAllByQuestionIdIn(List.of(qId))).thenReturn(List.of(correctOpt));
+        when(attemptRepository.save(expiredWithDraft)).thenReturn(expiredWithDraft);
+
+        serviceWithLb.autoSubmitExpired();
+
+        assertThat(committedByStudent.getScore()).isEqualTo(25.0);
+        verify(attemptRepository, never()).save(committedByStudent);
+        assertThat(expiredWithDraft.getStatus()).isEqualTo(QuizAttemptStatus.COMPLETED);
+        assertThat(expiredWithDraft.getScore()).isEqualTo(15.0);
+        assertThat(expiredWithDraft.isAutoClosedByTimeout()).isTrue();
+        verify(lb, org.mockito.Mockito.times(1)).broadcastUpdate();
+    }
+
+    @org.junit.jupiter.api.Test
+    @DisplayName("Issue #73: getQuestionsForCaller and submitAnswers enforce active timer, student status, and PUBLISHED test")
+    void enforceTimerStudentStatusAndPublishedStatusOnQuestionsAndSubmit() {
+        QuizAttempt expiredAttempt = QuizAttempt.builder()
+                .id(UUID.randomUUID())
+                .quizId(quizId)
+                .studentId(studentId)
+                .startedAt(Instant.now().minus(31, ChronoUnit.MINUTES))
+                .status(QuizAttemptStatus.IN_PROGRESS)
+                .build();
+
+        when(testRepository.findById(quizId)).thenReturn(Optional.of(publishedTest));
+        when(studentRepository.findByUserId(userId)).thenReturn(Optional.of(student));
+        when(attemptRepository.findAllByQuizIdAndStudentId(quizId, studentId)).thenReturn(List.of(expiredAttempt));
+
+        assertThatThrownBy(() -> quizService.getQuestionsForCaller(quizId, studentUser))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("Время на прохождение теста истекло");
+
+        student.setStatus(StudentStatus.DISQUALIFIED);
+        when(studentRepository.findByUserIdWithLock(userId)).thenReturn(Optional.of(student));
+
+        assertThatThrownBy(() -> quizService.submitAnswers(quizId, userId, List.of()))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("заблокирована или дисквалифицирована");
+
+        student.setStatus(StudentStatus.ACTIVE);
+        publishedTest.setStatus(TestStatus.DRAFT);
+        QuizAttempt activeAttempt = QuizAttempt.builder()
+                .id(UUID.randomUUID())
+                .quizId(quizId)
+                .studentId(studentId)
+                .startedAt(Instant.now().minus(5, ChronoUnit.MINUTES))
+                .status(QuizAttemptStatus.IN_PROGRESS)
+                .build();
+        when(attemptRepository.findByIdWithLock(activeAttempt.getId())).thenReturn(Optional.of(activeAttempt));
+        when(attemptRepository.findAllByQuizIdAndStudentId(quizId, studentId)).thenReturn(List.of(activeAttempt));
+
+        assertThatThrownBy(() -> quizService.submitAnswers(quizId, userId, List.of()))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("Тест ещё не опубликован");
+    }
+
+    @org.junit.jupiter.api.Test
+    @DisplayName("Issue #74: SEQUENCE ties sort deterministically by UUID, sequenceOrder is required, and RADIO rejects multiple selections")
+    void sequenceTieBreakingRequiredOrderAndRadioLimit() {
+        UUID seqQId = UUID.randomUUID();
+        UUID radioQId = UUID.randomUUID();
+        QuizQuestion seqQ = QuizQuestion.builder()
+                .id(seqQId).testId(quizId).type("SEQUENCE").text("Seq").points(10).ordering(1).build();
+        QuizQuestion radioQ = QuizQuestion.builder()
+                .id(radioQId).testId(quizId).type("RADIO").text("Radio").points(5).ordering(2).build();
+
+        when(questionRepository.findById(seqQId)).thenReturn(Optional.of(seqQ));
+        assertThatThrownBy(() -> quizService.addOption(seqQId, new QuizOptionRequest("Step", false, false, null)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("sequenceOrder");
+
+        UUID lowId = UUID.fromString("00000000-0000-0000-0000-000000000001");
+        UUID highId = UUID.fromString("00000000-0000-0000-0000-000000000002");
+        QuizOption optHigh = QuizOption.builder().id(highId).questionId(seqQId).optionText("Second").sequenceOrder(1).build();
+        QuizOption optLow = QuizOption.builder().id(lowId).questionId(seqQId).optionText("First").sequenceOrder(1).build();
+
+        QuizOption r1 = QuizOption.builder().id(UUID.randomUUID()).questionId(radioQId).optionText("R1").isCorrect(true).sequenceOrder(2).build();
+        QuizOption r2 = QuizOption.builder().id(UUID.randomUUID()).questionId(radioQId).optionText("R2").isCorrect(false).sequenceOrder(1).build();
+
+        QuizAttempt attempt = QuizAttempt.builder()
+                .id(UUID.randomUUID())
+                .quizId(quizId)
+                .studentId(studentId)
+                .startedAt(Instant.now().minus(2, ChronoUnit.MINUTES))
+                .status(QuizAttemptStatus.IN_PROGRESS)
+                .build();
+
+        when(studentRepository.findByUserIdWithLock(userId)).thenReturn(Optional.of(student));
+        when(attemptRepository.findAllByQuizIdAndStudentId(quizId, studentId)).thenReturn(List.of(attempt));
+        when(attemptRepository.findByIdWithLock(attempt.getId())).thenReturn(Optional.of(attempt));
+        when(testRepository.findById(quizId)).thenReturn(Optional.of(publishedTest));
+        when(questionRepository.findAllByTestIdOrderByOrderingAsc(quizId)).thenReturn(List.of(seqQ, radioQ));
+        // Deliberately return in reverse heap order (optHigh before optLow, r1 before r2)
+        when(optionRepository.findAllByQuestionIdIn(List.of(seqQId, radioQId)))
+                .thenReturn(List.of(optHigh, optLow, r1, r2));
+
+        assertThatThrownBy(() -> quizService.submitAnswers(
+                quizId,
+                userId,
+                List.of(new QuestionAnswerDTO(radioQId, List.of(r1.getId().toString(), r2.getId().toString())))
+        )).isInstanceOf(IllegalArgumentException.class);
+
+        when(attemptRepository.save(any(QuizAttempt.class))).thenAnswer(inv -> inv.getArgument(0));
+        QuizAttempt graded = quizService.submitAnswers(
+                quizId,
+                userId,
+                List.of(
+                        new QuestionAnswerDTO(seqQId, List.of(" " + lowId.toString().toUpperCase() + " ", highId.toString())),
+                        new QuestionAnswerDTO(radioQId, List.of(" " + r1.getId().toString().toUpperCase() + " "))
+                )
+        );
+        assertThat(graded.getScore()).isEqualTo(15.0);
+    }
+
+    @org.junit.jupiter.api.Test
+    @DisplayName("Issue #75: forbid moving options/questions across parents, block deleting sole correct option of PUBLISHED test, and reject missing testId")
+    void forbidCrossParentMoveAndProtectPublishedCorrectOption() {
+        UUID q1Id = UUID.randomUUID();
+        UUID q2Id = UUID.randomUUID();
+        UUID optId = UUID.randomUUID();
+        QuizQuestion q1 = QuizQuestion.builder()
+                .id(q1Id).testId(quizId).type("RADIO").text("Q1").points(10).ordering(1).build();
+        QuizOption soleCorrect = QuizOption.builder()
+                .id(optId).questionId(q1Id).optionText("Only right").isCorrect(true).sequenceOrder(1).build();
+
+        when(optionRepository.findById(optId)).thenReturn(Optional.of(soleCorrect));
+        assertThatThrownBy(() -> quizService.updateOption(optId, new QuizOptionUpdateRequest(null, null, null, null, q2Id)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("Перенос варианта ответа");
+
+        when(questionRepository.findById(q1Id)).thenReturn(Optional.of(q1));
+        assertThatThrownBy(() -> quizService.updateQuestion(
+                q1Id,
+                new com.arcx.ctfplatform.tests.dto.QuizQuestionUpdateRequest(null, null, null, null, UUID.randomUUID())
+        )).isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("Перенос вопроса");
+
+        when(testRepository.findById(quizId)).thenReturn(Optional.of(publishedTest));
+        when(optionRepository.findAllByQuestionIdIn(List.of(q1Id))).thenReturn(List.of(soleCorrect));
+        assertThatThrownBy(() -> quizService.deleteOption(optId))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("единственный верный вариант");
+
+        UUID missingTestId = UUID.randomUUID();
+        when(testRepository.findById(missingTestId)).thenReturn(Optional.empty());
+        assertThatThrownBy(() -> quizService.getQuestionsWithOptions(missingTestId))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Тест не найден");
     }
 }

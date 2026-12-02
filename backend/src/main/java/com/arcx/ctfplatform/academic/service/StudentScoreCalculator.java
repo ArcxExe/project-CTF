@@ -191,7 +191,7 @@ public final class StudentScoreCalculator {
 
     private static Collection<CtfTask> safeTestTasks(Test test) {
         try {
-            List<CtfTask> tasks = test.getTasks();
+            Collection<CtfTask> tasks = test.getTasks();
             return tasks != null ? tasks : Collections.emptyList();
         } catch (RuntimeException ignored) {
             return Collections.emptyList();

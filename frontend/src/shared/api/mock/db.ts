@@ -29,7 +29,6 @@ export const mockStudents: Student[] = [
     email: "student@ctf.local",
     group: "ИВТ-21",
     stream: "Поток A",
-    laboratoryScore: 82,
     status: "active",
   },
   {
@@ -39,7 +38,6 @@ export const mockStudents: Student[] = [
     email: "maria@ctf.local",
     group: "ИВТ-21",
     stream: "Поток A",
-    laboratoryScore: 91,
     status: "active",
   },
   {
@@ -49,7 +47,6 @@ export const mockStudents: Student[] = [
     email: "alex@ctf.local",
     group: "ИБ-22",
     stream: "Поток B",
-    laboratoryScore: 76,
     status: "out_of_rating",
   },
 ];
