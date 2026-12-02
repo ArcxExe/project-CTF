@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { useToastStore } from "@/entities/notification/model/toastStore";
@@ -95,6 +95,9 @@ const AdminTasksManagerPage = () => {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingTask, setEditingTask] = useState<Challenge | null>(null);
   const [previousFlag, setPreviousFlag] = useState<string>("");
+  const [isLoadingSecrets, setIsLoadingSecrets] = useState(false);
+  // Monotonic id of the latest getFlag() request; stale responses are ignored (issue #128).
+  const secretsRequestRef = useRef(0);
   const [form, setForm] = useState(emptyTaskForm);
 
   // Bulk Import Modal state
@@ -231,8 +234,12 @@ const AdminTasksManagerPage = () => {
     setPreviousFlag("");
     setIsModalOpen(true);
 
+    const requestId = ++secretsRequestRef.current;
+    setIsLoadingSecrets(true);
+
     try {
       const response = await adminChallengesApi.getFlag(task.id);
+      if (requestId !== secretsRequestRef.current) return;
       setPreviousFlag(response.flag);
       setForm((current) => ({
         ...current,
@@ -240,7 +247,16 @@ const AdminTasksManagerPage = () => {
         solutionInternal: response.solutionInternal ?? "",
       }));
     } catch (err) {
+      if (requestId !== secretsRequestRef.current) return;
       console.error("Failed to load task flag", err);
+      push({
+        title: err instanceof Error ? err.message : "Не удалось загрузить флаг задания",
+        variant: "error",
+      });
+    } finally {
+      if (requestId === secretsRequestRef.current) {
+        setIsLoadingSecrets(false);
+      }
     }
   };
 
@@ -355,7 +371,10 @@ const AdminTasksManagerPage = () => {
             </Button>
             <Button
               onClick={() => {
+                secretsRequestRef.current += 1;
+                setIsLoadingSecrets(false);
                 setEditingTask(null);
+                setPreviousFlag("");
                 setForm(emptyTaskForm);
                 setIsModalOpen(true);
               }}
@@ -605,6 +624,8 @@ const AdminTasksManagerPage = () => {
         open={isModalOpen}
         title={editingTask ? "Редактировать задание" : "Новое задание"}
         onClose={() => {
+          secretsRequestRef.current += 1;
+          setIsLoadingSecrets(false);
           setIsModalOpen(false);
           setEditingTask(null);
           setPreviousFlag("");
@@ -717,6 +738,7 @@ const AdminTasksManagerPage = () => {
             placeholder={editingTask ? "Введите флаг повторно для сохранения изменений" : "CTF{example}"}
             value={form.flag}
             onChange={(event) => setForm((current) => ({ ...current, flag: event.target.value }))}
+            disabled={isLoadingSecrets}
             required
           />
           {form.flag.trim().length > 0 &&
@@ -738,11 +760,12 @@ const AdminTasksManagerPage = () => {
               rows={2}
               value={form.solutionInternal}
               onChange={(event) => setForm((current) => ({ ...current, solutionInternal: event.target.value }))}
+              disabled={isLoadingSecrets}
             />
           </label>
 
-          <Button type="submit" disabled={isSaving}>
-            {isSaving ? "Сохраняем..." : editingTask ? "Сохранить" : "Создать"}
+          <Button type="submit" disabled={isSaving || isLoadingSecrets}>
+            {isSaving ? "Сохраняем..." : isLoadingSecrets ? "Загружаем флаг..." : editingTask ? "Сохранить" : "Создать"}
           </Button>
         </form>
       </Modal>
@@ -774,6 +797,7 @@ const AdminTestsManagerPage = () => {
     points: "10",
   });
   const [editingQuestionId, setEditingQuestionId] = useState<string | null>(null);
+  const [editingOptionId, setEditingOptionId] = useState<string | null>(null);
 
   const [optionForm, setOptionForm] = useState({
     text: "",
@@ -788,6 +812,7 @@ const AdminTestsManagerPage = () => {
     type: "LECTURE" as "LECTURE" | "CONTROL_POINT",
     ktNumber: "",
     timeLimitMinutes: "30",
+    passingScore: "50",
     competitionId: "",
   });
 
@@ -831,6 +856,7 @@ const AdminTestsManagerPage = () => {
       type: "LECTURE",
       ktNumber: "",
       timeLimitMinutes: "30",
+      passingScore: "50",
       competitionId: "",
     });
     setIsModalOpen(true);
@@ -845,6 +871,7 @@ const AdminTestsManagerPage = () => {
       type: test.type || "LECTURE",
       ktNumber: test.ktNumber != null ? String(test.ktNumber) : "",
       timeLimitMinutes: String(test.timeLimitMinutes),
+      passingScore: String(test.passingScore ?? 0),
       competitionId: test.competitionId || "",
     });
     setIsModalOpen(true);
@@ -879,6 +906,7 @@ const AdminTestsManagerPage = () => {
         type: test.type,
         ktNumber: test.ktNumber,
         timeLimitMinutes: test.timeLimitMinutes,
+        passingScore: test.passingScore,
         competitionId: test.competitionId || undefined,
       });
       setTests((current) => current.map((t) => (t.id === test.id ? updated : t)));
@@ -902,6 +930,7 @@ const AdminTestsManagerPage = () => {
       type: form.type,
       ktNumber: form.ktNumber ? Number(form.ktNumber) : null,
       timeLimitMinutes: Number(form.timeLimitMinutes),
+      passingScore: form.passingScore.trim() !== "" ? Number(form.passingScore) : undefined,
       competitionId: form.competitionId || undefined,
     };
 
@@ -923,6 +952,7 @@ const AdminTestsManagerPage = () => {
         type: "LECTURE",
         ktNumber: "",
         timeLimitMinutes: "30",
+        passingScore: "50",
         competitionId: "",
       });
       setIsModalOpen(false);
@@ -938,7 +968,20 @@ const AdminTestsManagerPage = () => {
   };
 
   // Quiz Question Constructor handlers
+  const resetConstructorForms = (nextSequenceOrder = 1) => {
+    setEditingQuestionId(null);
+    setEditingOptionId(null);
+    setQuestionForm({ text: "", type: "RADIO", points: "10" });
+    setOptionForm({ text: "", isCorrect: false, sequenceOrder: String(nextSequenceOrder) });
+  };
+
+  const handleSelectQuestion = (q: QuizQuestion) => {
+    resetConstructorForms(q.options.length + 1);
+    setSelectedQuestionId(q.id);
+  };
+
   const handleOpenQuestionsConstructor = (test: CtfTest) => {
+    resetConstructorForms();
     setConstructorTest(test);
     setQuestions([]);
     setSelectedQuestionId(null);
@@ -950,6 +993,7 @@ const AdminTestsManagerPage = () => {
         setQuestions(data);
         if (data.length > 0) {
           setSelectedQuestionId(data[0].id);
+          setOptionForm((current) => ({ ...current, sequenceOrder: String(data[0].options.length + 1) }));
         }
       })
       .catch((error: unknown) => {
@@ -1045,6 +1089,9 @@ const AdminTestsManagerPage = () => {
       if (selectedQuestionId === id) {
         setSelectedQuestionId(null);
       }
+      if (editingQuestionId === id) {
+        resetConstructorForms();
+      }
       push({ title: "Вопрос удален", variant: "success" });
     } catch (error) {
       push({
@@ -1060,6 +1107,36 @@ const AdminTestsManagerPage = () => {
     setIsSaving(true);
 
     try {
+      if (editingOptionId) {
+        const updated = await adminTestsApi.updateOption(editingOptionId, {
+          text: optionForm.text,
+          isCorrect: optionForm.isCorrect,
+          sequenceOrder: optionForm.sequenceOrder ? Number(optionForm.sequenceOrder) : undefined,
+        });
+        const targetQuestion = questions.find((q) => q.id === selectedQuestionId);
+        setQuestions((current) => current.map((q) => {
+          if (q.id !== selectedQuestionId) return q;
+          return {
+            ...q,
+            options: q.options.map((o) => {
+              if (o.id === editingOptionId) {
+                return { ...o, ...updated };
+              }
+              return q.type === "RADIO" && updated.isCorrect ? { ...o, isCorrect: false } : o;
+            }),
+          };
+        }));
+        setEditingOptionId(null);
+        setOptionForm({
+          text: "",
+          isCorrect: false,
+          sequenceOrder: String((targetQuestion?.options.length ?? 0) + 1),
+        });
+        push({ title: "Вариант ответа обновлен", variant: "success" });
+        return;
+      }
+
+      const createdOptionsCount = questions.find((q) => q.id === selectedQuestionId)?.options.length ?? 0;
       const created = await adminTestsApi.addOption(selectedQuestionId, {
         optionText: optionForm.text,
         isCorrect: optionForm.isCorrect,
@@ -1077,7 +1154,7 @@ const AdminTestsManagerPage = () => {
       setOptionForm({
         text: "",
         isCorrect: false,
-        sequenceOrder: "1",
+        sequenceOrder: String(createdOptionsCount + 2),
       });
       push({ title: "Вариант ответа добавлен", variant: "success" });
     } catch (error) {
@@ -1088,6 +1165,21 @@ const AdminTestsManagerPage = () => {
     } finally {
       setIsSaving(false);
     }
+  };
+
+  const handleStartEditOption = (o: QuizOption) => {
+    setEditingOptionId(o.id);
+    setOptionForm({
+      text: o.text,
+      isCorrect: o.isCorrect,
+      sequenceOrder: String(o.sequenceOrder ?? 1),
+    });
+  };
+
+  const handleCancelEditOption = () => {
+    const count = questions.find((q) => q.id === selectedQuestionId)?.options.length ?? 0;
+    setEditingOptionId(null);
+    setOptionForm({ text: "", isCorrect: false, sequenceOrder: String(count + 1) });
   };
 
   const handleDeleteOption = async (optionId: string) => {
@@ -1102,6 +1194,10 @@ const AdminTestsManagerPage = () => {
         }
         return q;
       }));
+      if (editingOptionId === optionId) {
+        setEditingOptionId(null);
+        setOptionForm({ text: "", isCorrect: false, sequenceOrder: "1" });
+      }
       push({ title: "Вариант ответа удален", variant: "success" });
     } catch (error) {
       push({
@@ -1245,6 +1341,7 @@ const AdminTestsManagerPage = () => {
                   setForm((current) => ({
                     ...current,
                     type: event.target.value as "LECTURE" | "CONTROL_POINT",
+                    ktNumber: event.target.value === "LECTURE" ? "" : current.ktNumber,
                   }))
                 }
               >
@@ -1301,6 +1398,13 @@ const AdminTestsManagerPage = () => {
               onChange={(event) => setForm((current) => ({ ...current, timeLimitMinutes: event.target.value }))}
               required
             />
+            <Input
+              label="Проходной балл"
+              type="number"
+              min={0}
+              value={form.passingScore}
+              onChange={(event) => setForm((current) => ({ ...current, passingScore: event.target.value }))}
+            />
             <label className="ui-field">
               <span className="ui-field__label">Статус</span>
               <select
@@ -1328,6 +1432,8 @@ const AdminTestsManagerPage = () => {
         open={isConstructorOpen}
         title={`Конструктор вопросов: ${constructorTest?.title || ""}`}
         onClose={() => {
+          resetConstructorForms();
+          setSelectedQuestionId(null);
           setIsConstructorOpen(false);
           setConstructorTest(null);
           setQuestions([]);
@@ -1350,7 +1456,7 @@ const AdminTestsManagerPage = () => {
                   {questions.map((q) => (
                     <div
                       key={q.id}
-                      onClick={() => setSelectedQuestionId(q.id)}
+                      onClick={() => handleSelectQuestion(q)}
                       style={{
                         padding: "0.75rem",
                         borderRadius: "var(--radius)",
@@ -1519,6 +1625,14 @@ const AdminTestsManagerPage = () => {
                       <button
                         type="button"
                         style={{ background: "none", border: "none", cursor: "pointer", fontSize: "0.95rem" }}
+                        onClick={() => handleStartEditOption(o)}
+                        title="Редактировать вариант ответа"
+                      >
+                        ✏️
+                      </button>
+                      <button
+                        type="button"
+                        style={{ background: "none", border: "none", cursor: "pointer", fontSize: "0.95rem" }}
                         onClick={() => void handleDeleteOption(o.id)}
                         title="Удалить вариант ответа"
                       >
@@ -1533,7 +1647,7 @@ const AdminTestsManagerPage = () => {
 
                 {/* Add Option Form */}
                 <form onSubmit={handleAddOption} style={{ borderTop: "1px dashed var(--border)", paddingTop: "1rem", flexShrink: 0 }}>
-                  <h5>Добавить вариант ответа</h5>
+                  <h5>{editingOptionId ? "Редактировать вариант ответа" : "Добавить вариант ответа"}</h5>
                   <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem", marginTop: "0.5rem" }}>
                     <label className="ui-field">
                       <span className="ui-field__label" style={{ fontSize: "0.8rem" }}>Текст варианта</span>
@@ -1568,9 +1682,16 @@ const AdminTestsManagerPage = () => {
                           <span style={{ fontSize: "0.85rem" }}>Правильный ответ</span>
                         </label>
                       )}
-                      <Button type="submit" disabled={isSaving}>
-                        {isSaving ? "Добавление..." : "Добавить"}
-                      </Button>
+                      <div style={{ display: "flex", gap: "0.5rem" }}>
+                        <Button type="submit" disabled={isSaving}>
+                          {isSaving ? "Сохранение..." : editingOptionId ? "Сохранить" : "Добавить"}
+                        </Button>
+                        {editingOptionId && (
+                          <Button type="button" variant="secondary" onClick={handleCancelEditOption}>
+                            Отмена
+                          </Button>
+                        )}
+                      </div>
                     </div>
                   </div>
                 </form>

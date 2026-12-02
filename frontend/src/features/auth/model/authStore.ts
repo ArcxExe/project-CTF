@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { authTokenStorage, onUnauthorized } from "@/shared/api/client";
 import { authApi, type RegisterPayload } from "@/shared/api/services/auth";
+import { clearQuizDrafts } from "@/shared/lib/quizDrafts";
 import type { AuthPayload, User } from "@/shared/types/user";
 
 interface AuthState {
@@ -44,6 +45,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
   logout: () => {
     authTokenStorage.clear();
+    clearQuizDrafts();
     set({ currentUser: null, isAuthenticated: false, isSessionHydrated: true });
   },
 

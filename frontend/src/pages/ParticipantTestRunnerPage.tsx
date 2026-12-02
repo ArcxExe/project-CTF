@@ -1,6 +1,8 @@
 import { useEffect, useState, useCallback, useRef } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { useToastStore } from "@/entities/notification/model/toastStore";
+import { useAuthStore } from "@/features/auth/model/authStore";
+import { quizDraftKey } from "@/shared/lib/quizDrafts";
 import { testsApi, computeInitialRemainingMs } from "@/shared/api/services/tests";
 import type { QuizQuestion, QuizAttempt, CtfTest } from "@/shared/api/services/tests";
 import { Button } from "@/shared/ui/Button/Button";
@@ -19,6 +21,7 @@ export const ParticipantTestRunnerPage = () => {
   const { testId } = useParams();
   const navigate = useNavigate();
   const { push } = useToastStore();
+  const currentUserId = useAuthStore((state) => state.currentUser?.id ?? null);
 
   const [test, setTest] = useState<CtfTest | null>(null);
   const [attempt, setAttempt] = useState<QuizAttempt | null>(null);
@@ -87,7 +90,9 @@ export const ParticipantTestRunnerPage = () => {
         // Hydrate saved answers from localStorage BEFORE activating attempt/timer/persistence effects
         let hydratedAnswers: Record<string, string[]> = {};
         const hydratedInputs: Record<string, string> = {};
-        const savedAnswers = localStorage.getItem(`quiz_answers_${testId}`);
+        const savedAnswers = currentUserId
+          ? localStorage.getItem(quizDraftKey(currentUserId, newAttempt.id))
+          : null;
         if (savedAnswers) {
           try {
             const parsed = JSON.parse(savedAnswers) as Record<string, string[]>;
@@ -148,7 +153,7 @@ export const ParticipantTestRunnerPage = () => {
     return () => {
       cancelled = true;
     };
-  }, [testId, push]);
+  }, [testId, push, currentUserId]);
 
   const handleSubmit = useCallback(async (isAuto = false, overrideAnswers?: Record<string, string[]>) => {
     const currentAttempt = attemptRef.current;
@@ -160,7 +165,9 @@ export const ParticipantTestRunnerPage = () => {
       const payloadAnswers = overrideAnswers ?? answersRef.current;
       const result = await testsApi.submitAnswers(testId, payloadAnswers);
       setAttempt(result);
-      localStorage.removeItem(`quiz_answers_${testId}`);
+      if (currentUserId) {
+        localStorage.removeItem(quizDraftKey(currentUserId, currentAttempt.id));
+      }
       push({
         title: `Ответы ${isAuto ? 'автоматически отправлены' : 'сохранены'}!`,
         variant: "success",
@@ -174,7 +181,7 @@ export const ParticipantTestRunnerPage = () => {
       isSubmittingRef.current = false;
       setIsSubmitting(false);
     }
-  }, [testId, push]);
+  }, [testId, push, currentUserId]);
 
   const handleAutoSubmitRef = useRef<() => Promise<void>>(async () => {});
   handleAutoSubmitRef.current = async () => {
@@ -219,10 +226,10 @@ export const ParticipantTestRunnerPage = () => {
 
   // Save answers to local storage only after hydration completes
   useEffect(() => {
-    if (isHydratedRef.current && attempt && attempt.status === "IN_PROGRESS" && testId) {
-      localStorage.setItem(`quiz_answers_${testId}`, JSON.stringify(answers));
+    if (isHydratedRef.current && attempt && attempt.status === "IN_PROGRESS" && testId && currentUserId) {
+      localStorage.setItem(quizDraftKey(currentUserId, attempt.id), JSON.stringify(answers));
     }
-  }, [answers, attempt, testId]);
+  }, [answers, attempt, testId, currentUserId]);
 
   const handleAnswerChange = (questionId: string, value: string, type: "RADIO" | "CHECKBOX" | "SEQUENCE") => {
     setAnswers(prev => {

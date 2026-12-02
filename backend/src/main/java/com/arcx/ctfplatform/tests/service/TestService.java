@@ -170,9 +170,7 @@ public class TestService {
         if (request.passingScore() != null) {
             test.setPassingScore(request.passingScore());
         }
-        if (request.questionsCount() != null) {
-            test.setQuestionsCount(request.questionsCount());
-        }
+        // questionsCount is derived from the actual quiz_questions rows (see mapTest); never trust the client value.
         test.setCompetitionId(request.competitionId());
         if (request.type() != null) {
             test.setType(request.type());

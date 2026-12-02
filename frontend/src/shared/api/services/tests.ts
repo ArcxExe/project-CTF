@@ -128,12 +128,13 @@ const toBackendPayload = (payload: CtfTestPayload) => ({
   competitionId: payload.competitionId || undefined,
   title: payload.title,
   description: payload.description,
-  status: payload.status ? backendStatusMap[payload.status] : undefined,
+  status: backendStatusMap[payload.status ?? "draft"],
   type: payload.type ?? "LECTURE",
   ktNumber: payload.type === "CONTROL_POINT" ? (payload.ktNumber ?? null) : null,
   timeLimitMinutes: payload.timeLimitMinutes,
-  passingScore: payload.passingScore ?? 0,
-  questionsCount: payload.questionsCount ?? 0,
+  // Undefined values are omitted from JSON so the backend keeps the stored passingScore (issue #116).
+  // questionsCount is derived on the backend from the actual questions and is never sent.
+  passingScore: payload.passingScore,
 });
 
 export const testsApi = {

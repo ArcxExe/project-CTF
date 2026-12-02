@@ -14,13 +14,19 @@ interface ToastState {
   remove: (id: string) => void;
 }
 
+// crypto.randomUUID() exists only in secure contexts (HTTPS/localhost); production may run over plain HTTP.
+const createToastId = (): string =>
+  typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+    ? crypto.randomUUID()
+    : `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+
 export const useToastStore = create<ToastState>((set) => ({
   items: [],
   push: (toast) =>
     set((state) => ({
       items: [
         ...state.items,
-        { ...toast, id: crypto.randomUUID() },
+        { ...toast, id: createToastId() },
       ],
     })),
   remove: (id) =>

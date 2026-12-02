@@ -1,3 +1,5 @@
+import { clearQuizDrafts } from "@/shared/lib/quizDrafts";
+
 const API_BASE_URL = import.meta.env.VITE_API_URL ?? "";
 const AUTH_TOKEN_KEY = "ctf-access-token";
 
@@ -13,6 +15,7 @@ export function onUnauthorized(listener: UnauthorizedListener): () => void {
 
 function notifyUnauthorized(): void {
   authTokenStorage.clear();
+  clearQuizDrafts();
   unauthorizedListeners.forEach((listener) => {
     try {
       listener();
