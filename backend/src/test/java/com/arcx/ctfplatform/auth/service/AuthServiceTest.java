@@ -133,14 +133,14 @@ class AuthServiceTest {
         ArgumentCaptor<String> actorUsernameCaptor = ArgumentCaptor.forClass(String.class);
         ArgumentCaptor<String> targetCaptor = ArgumentCaptor.forClass(String.class);
         verify(auditService).logEvent(
-                eq(null),
+                org.mockito.ArgumentMatchers.isNull(),
                 actorUsernameCaptor.capture(),
                 eq("ANONYMOUS"),
                 eq("LOGIN_FAILED"),
                 targetCaptor.capture(),
-                eq(null),
+                org.mockito.ArgumentMatchers.isNull(),
                 eq("User not found"),
-                eq(null)
+                org.mockito.ArgumentMatchers.isNull()
         );
         assertThat(actorUsernameCaptor.getValue()).isEqualTo("ANONYMOUS");
         assertThat(targetCaptor.getValue()).startsWith("LOGIN_HASH:");
