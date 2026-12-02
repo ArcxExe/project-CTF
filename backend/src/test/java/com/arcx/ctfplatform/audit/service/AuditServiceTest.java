@@ -88,4 +88,20 @@ class AuditServiceTest {
         verify(auditLogRepository).save(captor.capture());
         assertThat(captor.getValue().getActionType()).isEqualTo("UNKNOWN");
     }
+
+    @Test
+    @DisplayName("Issue #101: Truncates oversized oldValue and newValue to MAX_TEXT_VALUE_LENGTH")
+    void truncatesOversizedTextPayloads() {
+        when(auditLogRepository.save(any(AuditLog.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        String hugeOld = "o".repeat(5_000);
+        String hugeNew = "n".repeat(5_000);
+
+        auditService.logEvent(UUID.randomUUID(), "admin", "ADMIN", "BULK_EDIT", "GRADEBOOK", hugeOld, hugeNew, "127.0.0.1");
+
+        ArgumentCaptor<AuditLog> captor = ArgumentCaptor.forClass(AuditLog.class);
+        verify(auditLogRepository).save(captor.capture());
+        assertThat(captor.getValue().getOldValue()).hasSize(AuditService.MAX_TEXT_VALUE_LENGTH);
+        assertThat(captor.getValue().getNewValue()).hasSize(AuditService.MAX_TEXT_VALUE_LENGTH);
+    }
 }

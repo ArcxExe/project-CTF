@@ -118,6 +118,12 @@ public class JwtService {
         return username != null && username.equalsIgnoreCase(userDetails.getUsername());
     }
 
+    public Optional<Instant> extractExpiration(String token) {
+        Claims claims = extractAllClaims(token);
+        Date expiration = claims.getExpiration();
+        return expiration != null ? Optional.of(expiration.toInstant()) : Optional.empty();
+    }
+
     public long getAccessTokenTtl() {
         return accessTokenTtl;
     }

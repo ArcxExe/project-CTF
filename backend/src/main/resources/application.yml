@@ -8,7 +8,7 @@ spring:
   datasource:
     url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:ctf_platform}
     username: ${DB_USER:ctf_user}
-    password: ${DB_PASSWORD:ctf_password}
+    password: ${DB_PASSWORD}
     driver-class-name: org.postgresql.Driver
   jpa:
     hibernate:
@@ -33,6 +33,7 @@ management:
   endpoint:
     health:
       show-details: when_authorized
+      roles: ADMIN
 
 app:
   demo-accounts:

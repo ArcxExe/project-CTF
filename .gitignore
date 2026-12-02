@@ -9,3 +9,4 @@
 *.sql
 !backend/src/main/resources/db/migration/*.sql
 uploads/
+certs/

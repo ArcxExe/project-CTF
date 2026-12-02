@@ -375,9 +375,7 @@ public class GradebookService {
                 if (hasExplicitAccepted) {
                     accepted = Boolean.TRUE.equals(req.labAccepted().get(labNum));
                 } else {
-                    accepted = lab.getRawScore() >= 0.40 * spec.maxRawScore()
-                            && lab.getDefenseScore() >= 0.50 * spec.maxDefenseScore()
-                            && lab.getScore() >= 0.40 * spec.maxTotal();
+                    accepted = LabScoreService.isSummaryScoreAccepted(lab.getScore(), spec);
                 }
                 lab.setAccepted(accepted);
                 studentLabRepository.save(lab);

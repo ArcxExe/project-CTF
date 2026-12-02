@@ -38,11 +38,22 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class StudentImportService {
 
-    private static final int MAX_STUDENT_CODE_LENGTH = 50;
+    static final int MAX_STUDENT_CODE_LENGTH = 50;
+    static final int MAX_NAME_LENGTH = 100;
+    static final int MAX_TOKEN_LENGTH = 64;
+    static final int MAX_GROUP_NAME_LENGTH = 50;
+    static final int MAX_FLOW_NAME_LENGTH = 100;
+    static final int MAX_CSV_ROWS = 10_000;
+
     private static final Charset WINDOWS_1251 = Charset.forName("windows-1251");
 
     private static final Set<String> SUMMARY_MARKERS = Set.of(
             "max", "макс", "максимум", "min", "мин", "итого", "всего", "среднее", "total", "average", "avg"
+    );
+
+    private static final Set<String> RECOGNIZED_HEADERS = Set.of(
+            "фио студента", "фио", "студент", "ф.и.о.", "fullname", "full_name",
+            "фамилия", "lastname", "last_name", "studentcode", "student_code", "шифр", "зачетка"
     );
 
     private static final Pattern LAB_HEADER_PATTERN = Pattern.compile("^(?:лр|лаб|lab)\\s*№?\\s*([1-8])$", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
@@ -121,6 +132,9 @@ public class StudentImportService {
                 currentRow.add(clean(currentCell.toString()));
                 currentCell.setLength(0);
                 if (hasNonEmptyCell(currentRow)) {
+                    if (rows.size() >= MAX_CSV_ROWS) {
+                        throw new IllegalArgumentException("CSV file exceeds maximum allowed row count (" + MAX_CSV_ROWS + ")");
+                    }
                     rows.add(currentRow);
                 }
                 currentRow = new ArrayList<>();
@@ -130,6 +144,9 @@ public class StudentImportService {
         }
         currentRow.add(clean(currentCell.toString()));
         if (hasNonEmptyCell(currentRow)) {
+            if (rows.size() >= MAX_CSV_ROWS) {
+                throw new IllegalArgumentException("CSV file exceeds maximum allowed row count (" + MAX_CSV_ROWS + ")");
+            }
             rows.add(currentRow);
         }
         return rows;
@@ -156,23 +173,111 @@ public class StudentImportService {
         return false;
     }
 
+    /**
+     * Inspects up to the first 10 non-empty physical lines (accounting for optional title/banner rows above the header)
+     * and counts unquoted delimiters to pick the right separator (#60).
+     */
     private char detectDelimiter(String content) {
-        String firstLine = content.lines().filter(l -> !l.trim().isEmpty()).findFirst().orElse("");
-        long semicolons = firstLine.chars().filter(c -> c == ';').count();
-        long commas = firstLine.chars().filter(c -> c == ',').count();
-        long tabs = firstLine.chars().filter(c -> c == '\t').count();
-        if (tabs > commas && tabs > semicolons) {
+        List<String> sampleLines = content.lines()
+                .filter(l -> !l.trim().isEmpty())
+                .limit(10)
+                .toList();
+        if (sampleLines.isEmpty()) {
+            return ',';
+        }
+
+        char[] candidates = {'\t', ';', ','};
+        char bestHeaderDelimiter = 0;
+        int bestHeaderCols = 0;
+
+        for (String line : sampleLines) {
+            for (char candidate : candidates) {
+                List<String> cells = splitSingleLineUnquoted(line, candidate);
+                if (cells.size() > 1 && containsRecognizedHeader(cells) && cells.size() > bestHeaderCols) {
+                    bestHeaderCols = cells.size();
+                    bestHeaderDelimiter = candidate;
+                }
+            }
+        }
+        if (bestHeaderDelimiter != 0) {
+            return bestHeaderDelimiter;
+        }
+
+        int maxTabs = 0;
+        int maxSemicolons = 0;
+        int maxCommas = 0;
+        for (String line : sampleLines) {
+            maxTabs = Math.max(maxTabs, countUnquotedChar(line, '\t'));
+            maxSemicolons = Math.max(maxSemicolons, countUnquotedChar(line, ';'));
+            maxCommas = Math.max(maxCommas, countUnquotedChar(line, ','));
+        }
+
+        if (maxTabs > maxCommas && maxTabs > maxSemicolons) {
             return '\t';
         }
-        if (semicolons > commas) {
+        if (maxSemicolons > maxCommas) {
             return ';';
         }
         return ',';
     }
 
+    private List<String> splitSingleLineUnquoted(String line, char delimiter) {
+        List<String> cells = new ArrayList<>();
+        StringBuilder current = new StringBuilder();
+        boolean inQuotes = false;
+        for (int i = 0; i < line.length(); i++) {
+            char ch = line.charAt(i);
+            if (ch == '"') {
+                if (inQuotes && i + 1 < line.length() && line.charAt(i + 1) == '"') {
+                    current.append('"');
+                    i++;
+                } else {
+                    inQuotes = !inQuotes;
+                }
+            } else if (ch == delimiter && !inQuotes) {
+                cells.add(clean(current.toString()));
+                current.setLength(0);
+            } else {
+                current.append(ch);
+            }
+        }
+        cells.add(clean(current.toString()));
+        return cells;
+    }
+
+    private int countUnquotedChar(String line, char target) {
+        int count = 0;
+        boolean inQuotes = false;
+        for (int i = 0; i < line.length(); i++) {
+            char ch = line.charAt(i);
+            if (ch == '"') {
+                if (inQuotes && i + 1 < line.length() && line.charAt(i + 1) == '"') {
+                    i++;
+                } else {
+                    inQuotes = !inQuotes;
+                }
+            } else if (ch == target && !inQuotes) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    private boolean containsRecognizedHeader(List<String> cells) {
+        for (String cell : cells) {
+            if (RECOGNIZED_HEADERS.contains(normalizeHeader(cell))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private ImportResultDto importRows(List<List<String>> rows, UUID targetGroupId, User currentUser) {
         if (rows == null || rows.isEmpty()) {
             return new ImportResultDto(0, 0, 0, 0, 0);
+        }
+        if (rows.size() > SimpleXlsxUtil.MAX_ROWS) {
+            throw new IllegalArgumentException("Spreadsheet exceeds maximum allowed row count (" + SimpleXlsxUtil.MAX_ROWS + ")");
         }
 
         int headerRowIdx = findHeaderRowIndex(rows);
@@ -201,12 +306,17 @@ public class StudentImportService {
 
         UUID creatorId = currentUser != null ? currentUser.getId() : null;
         Set<String> usedCodesInBatch = new HashSet<>();
+        Map<UUID, List<Student>> groupStudentsCache = new HashMap<>();
+        List<Student>[] globalStudentsCache = new List[]{null};
+        Map<String, AcademicFlow> flowCache = new HashMap<>();
+        Map<String, AcademicGroup> groupCache = new HashMap<>();
 
         if (labScoreService != null) {
             labScoreService.setSuppressBroadcast(true);
         }
         try {
             for (int r = startDataRow; r < rows.size(); r++) {
+                int displayRow = r + 1;
                 List<String> row = rows.get(r);
                 if (isEmptyOrSummaryRow(row, colMap)) {
                     skippedRows++;
@@ -251,23 +361,40 @@ public class StudentImportService {
                     continue;
                 }
 
+                validateMaxLength(lastName, MAX_NAME_LENGTH, "lastName", displayRow);
+                validateMaxLength(firstName, MAX_NAME_LENGTH, "firstName", displayRow);
+                validateMaxLength(middleName, MAX_NAME_LENGTH, "middleName", displayRow);
+
                 String studentCode = getCell(row, colMap.studentCodeCol);
                 if (studentCode != null && studentCode.length() > MAX_STUDENT_CODE_LENGTH) {
-                    throw new IllegalArgumentException("Student code exceeds 50 characters: " + studentCode);
+                    throw new IllegalArgumentException("Student code exceeds 50 characters at row " + displayRow + ": " + studentCode);
                 }
                 String groupName = getCell(row, colMap.groupNameCol);
                 String flowName = getCell(row, colMap.flowNameCol);
+                validateMaxLength(groupName, MAX_GROUP_NAME_LENGTH, "groupName", displayRow);
+                validateMaxLength(flowName, MAX_FLOW_NAME_LENGTH, "flowName", displayRow);
 
-                AcademicGroup group = resolveGroup(groupName, flowName, defaultGroup);
+                String tokenVal = getCell(row, colMap.tokenCol);
+                validateMaxLength(tokenVal, MAX_TOKEN_LENGTH, "token", displayRow);
+
+                AcademicGroup group = resolveGroup(groupName, flowName, defaultGroup, flowCache, groupCache);
                 if (group == null) {
                     skippedRows++;
                     continue;
                 }
 
                 Integer pairNumber = parsePositiveInt(getCell(row, colMap.pairCol));
-                String tokenVal = getCell(row, colMap.tokenCol);
 
-                Optional<Student> existingOpt = findExistingStudent(studentCode, lastName, firstName, middleName, group.getId());
+                Optional<Student> existingOpt = findExistingStudent(
+                        studentCode,
+                        lastName,
+                        firstName,
+                        middleName,
+                        group.getId(),
+                        displayRow,
+                        groupStudentsCache,
+                        globalStudentsCache
+                );
                 Student student;
                 boolean isNew = false;
 
@@ -287,7 +414,7 @@ public class StudentImportService {
                     isNew = true;
                     String finalCode = (studentCode != null && !studentCode.isEmpty())
                             ? studentCode
-                            : generateStudentCode(group.getName(), r + 1, usedCodesInBatch);
+                            : generateStudentCode(group.getName(), displayRow, usedCodesInBatch);
                     usedCodesInBatch.add(finalCode.toUpperCase(Locale.ROOT));
                     student = Student.builder()
                             .lastName(lastName)
@@ -345,6 +472,14 @@ public class StudentImportService {
                 student = studentRepository.save(student);
                 if (isNew) {
                     importedCount++;
+                    if (group.getId() != null) {
+                        List<Student> cached = groupStudentsCache.get(group.getId());
+                        if (cached != null) {
+                            cached.add(student);
+                        }
+                    } else if (globalStudentsCache[0] != null) {
+                        globalStudentsCache[0].add(student);
+                    }
                 } else {
                     updatedCount++;
                 }
@@ -357,7 +492,7 @@ public class StudentImportService {
                         if (val != null) {
                             LabScoreService.LabSpec spec = LabScoreService.getLabSpec(labNum);
                             double clamped = Math.max(0.0, Math.min(val, spec.maxTotal()));
-                            boolean accepted = isImportedLabAccepted(clamped, spec);
+                            boolean accepted = LabScoreService.isSummaryScoreAccepted(clamped, spec);
                             labScoreService.recordLab(student.getId(), labNum, clamped, accepted);
                             labsImported++;
                         }
@@ -376,16 +511,12 @@ public class StudentImportService {
         return new ImportResultDto(importedCount, updatedCount, labsImported, ktImported, skippedRows);
     }
 
-    private boolean isImportedLabAccepted(double clampedScore, LabScoreService.LabSpec spec) {
-        if (spec.maxTotal() <= 0) {
-            return false;
+    private void validateMaxLength(String value, int maxLength, String fieldName, int rowNumber) {
+        if (value != null && value.length() > maxLength) {
+            throw new IllegalArgumentException(
+                    "Row " + rowNumber + ": field '" + fieldName + "' exceeds maximum length of " + maxLength + " characters"
+            );
         }
-        double ratio = clampedScore / spec.maxTotal();
-        double approxRaw = Math.round(spec.maxRawScore() * ratio * 100.0) / 100.0;
-        double approxDefense = Math.round((clampedScore - approxRaw) * 100.0) / 100.0;
-        boolean rawPassed = spec.maxRawScore() <= 0 || approxRaw >= 0.40 * spec.maxRawScore();
-        boolean defensePassed = spec.maxDefenseScore() <= 0 || approxDefense >= 0.50 * spec.maxDefenseScore();
-        return rawPassed && defensePassed;
     }
 
     private Optional<Student> findExistingStudent(
@@ -393,19 +524,41 @@ public class StudentImportService {
             String lastName,
             String firstName,
             String middleName,
-            UUID groupId
+            UUID groupId,
+            int rowNumber,
+            Map<UUID, List<Student>> groupStudentsCache,
+            List<Student>[] globalStudentsCache
     ) {
         if (studentCode != null && !studentCode.isEmpty()) {
             Optional<Student> byCode = studentRepository.findByStudentCode(studentCode)
                     .or(() -> studentRepository.findByStudentCodeIgnoreCase(studentCode));
             if (byCode.isPresent()) {
-                return byCode;
+                Student existing = byCode.get();
+                UUID existingGroupId = existing.getGroupId();
+                if (existingGroupId != null && groupId != null && !existingGroupId.equals(groupId)) {
+                    throw new IllegalArgumentException(
+                            "Row " + rowNumber + ": studentCode '" + studentCode + "' already belongs to another group"
+                    );
+                }
+                return Optional.of(existing);
             }
         }
-        List<Student> candidates = (groupId != null)
-                ? studentRepository.findByAcademicGroupId(groupId)
-                : studentRepository.findAll();
-        if (candidates == null || candidates.isEmpty()) {
+
+        List<Student> candidates;
+        if (groupId != null) {
+            candidates = groupStudentsCache.computeIfAbsent(groupId, gid -> {
+                List<Student> loaded = studentRepository.findByAcademicGroupId(gid);
+                return loaded != null ? new ArrayList<>(loaded) : new ArrayList<>();
+            });
+        } else {
+            if (globalStudentsCache[0] == null) {
+                List<Student> loaded = studentRepository.findAll();
+                globalStudentsCache[0] = loaded != null ? new ArrayList<>(loaded) : new ArrayList<>();
+            }
+            candidates = globalStudentsCache[0];
+        }
+
+        if (candidates.isEmpty()) {
             return Optional.empty();
         }
         for (Student s : candidates) {
@@ -424,44 +577,68 @@ public class StudentImportService {
         return sa.equalsIgnoreCase(sb);
     }
 
-    private AcademicGroup resolveGroup(String groupName, String flowName, AcademicGroup defaultGroup) {
+    private AcademicGroup resolveGroup(
+            String groupName,
+            String flowName,
+            AcademicGroup defaultGroup,
+            Map<String, AcademicFlow> flowCache,
+            Map<String, AcademicGroup> groupCache
+    ) {
         String academicYear = currentAcademicYear();
         if (groupName != null && !groupName.isEmpty()) {
+            String groupKey = groupName.trim().toLowerCase(Locale.ROOT);
+            AcademicGroup cachedGroup = groupCache.get(groupKey);
+            if (cachedGroup != null) {
+                return cachedGroup;
+            }
             String effectiveFlowName = (flowName != null && !flowName.isEmpty()) ? flowName : "Основной поток";
-            AcademicFlow flow = flowRepository.findByName(effectiveFlowName)
-                    .or(() -> flowRepository.findByNameIgnoreCase(effectiveFlowName))
-                    .orElseGet(() -> flowRepository.save(
-                            AcademicFlow.builder()
-                                    .name(effectiveFlowName)
-                                    .academicYear(academicYear)
-                                    .build()
-                    ));
-            return groupRepository.findByName(groupName)
+            String flowKey = effectiveFlowName.trim().toLowerCase(Locale.ROOT);
+            AcademicFlow flow = flowCache.computeIfAbsent(flowKey, k ->
+                    flowRepository.findByName(effectiveFlowName)
+                            .or(() -> flowRepository.findByNameIgnoreCase(effectiveFlowName))
+                            .orElseGet(() -> flowRepository.save(
+                                    AcademicFlow.builder()
+                                            .name(effectiveFlowName)
+                                            .academicYear(academicYear)
+                                            .build()
+                            ))
+            );
+            AcademicGroup resolved = groupRepository.findByName(groupName)
+                    .or(() -> groupRepository.findByNameIgnoreCase(groupName))
                     .orElseGet(() -> groupRepository.save(
                             AcademicGroup.builder()
                                     .name(groupName)
                                     .academicFlow(flow)
                                     .build()
                     ));
+            groupCache.put(groupKey, resolved);
+            return resolved;
         }
         if (defaultGroup != null) {
             return defaultGroup;
         }
-        AcademicFlow fallbackFlow = flowRepository.findByName("Основной поток")
-                .or(() -> flowRepository.findByNameIgnoreCase("Основной поток"))
-                .orElseGet(() -> flowRepository.save(
-                        AcademicFlow.builder()
-                                .name("Основной поток")
-                                .academicYear(academicYear)
-                                .build()
-                ));
-        return groupRepository.findByName("Общая группа")
-                .orElseGet(() -> groupRepository.save(
-                        AcademicGroup.builder()
-                                .name("Общая группа")
-                                .academicFlow(fallbackFlow)
-                                .build()
-                ));
+        String fallbackFlowName = "Основной поток";
+        AcademicFlow fallbackFlow = flowCache.computeIfAbsent(fallbackFlowName.toLowerCase(Locale.ROOT), k ->
+                flowRepository.findByName(fallbackFlowName)
+                        .or(() -> flowRepository.findByNameIgnoreCase(fallbackFlowName))
+                        .orElseGet(() -> flowRepository.save(
+                                AcademicFlow.builder()
+                                        .name(fallbackFlowName)
+                                        .academicYear(academicYear)
+                                        .build()
+                        ))
+        );
+        String fallbackGroupName = "Общая группа";
+        return groupCache.computeIfAbsent(fallbackGroupName.toLowerCase(Locale.ROOT), k ->
+                groupRepository.findByName(fallbackGroupName)
+                        .or(() -> groupRepository.findByNameIgnoreCase(fallbackGroupName))
+                        .orElseGet(() -> groupRepository.save(
+                                AcademicGroup.builder()
+                                        .name(fallbackGroupName)
+                                        .academicFlow(fallbackFlow)
+                                        .build()
+                        ))
+        );
     }
 
     private String currentAcademicYear() {

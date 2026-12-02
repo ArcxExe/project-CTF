@@ -77,12 +77,14 @@ class AdminDashboardControllerTest {
         when(attemptRepository.findAll()).thenReturn(List.of());
         when(promoCodeRepository.findAll()).thenReturn(List.of());
         when(userRepository.count()).thenReturn(12L);
-        when(auditLogRepository.findAll()).thenReturn(List.of());
+        when(auditLogRepository.findAll(org.mockito.ArgumentMatchers.any(org.springframework.data.domain.Pageable.class)))
+                .thenReturn(org.springframework.data.domain.Page.empty());
 
         ResponseEntity<AdminDashboardController.DashboardResponse> resp = controller.getDashboard();
 
         assertThat(resp.getBody()).isNotNull();
         assertThat(resp.getBody().publishedChallenges()).isEqualTo(2L);
         assertThat(resp.getBody().publishedTasksCount()).isEqualTo(2L);
+        org.mockito.Mockito.verify(auditLogRepository, org.mockito.Mockito.never()).findAll();
     }
 }

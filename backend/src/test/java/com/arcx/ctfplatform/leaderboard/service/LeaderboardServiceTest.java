@@ -69,6 +69,13 @@ class LeaderboardServiceTest {
 
     @BeforeEach
     void setUp() {
+        org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(
+                new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(
+                        "admin",
+                        null,
+                        List.of(new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_ADMIN"))
+                )
+        );
         leaderboardService = new LeaderboardService(
                 studentRepository,
                 userRepository,
@@ -88,6 +95,14 @@ class LeaderboardServiceTest {
         lenient().when(competitionRepository.findAll()).thenReturn(Collections.emptyList());
         lenient().when(promoCodeClaimRepository.findAllWithPromoCode()).thenReturn(Collections.emptyList());
         lenient().when(scoreAdjustmentRepository.findAll()).thenReturn(Collections.emptyList());
+    }
+
+    @org.junit.jupiter.api.AfterEach
+    void tearDown() {
+        org.springframework.security.core.context.SecurityContextHolder.clearContext();
+        if (leaderboardService != null) {
+            leaderboardService.shutdownSseExecutor();
+        }
     }
 
     @org.junit.jupiter.api.Test
@@ -606,10 +621,11 @@ class LeaderboardServiceTest {
         assertThat(e2.cPercent()).isEqualTo(100.00);
         assertThat(e2.sScore()).isEqualTo(85.00);
         assertThat(e2.recommendedGrade()).isEqualTo(5);
+        serviceWithRealGrading.shutdownSseExecutor();
     }
 
     @org.junit.jupiter.api.Test
-    @DisplayName("OUT_OF_RATING students are excluded for non-admins and DISQUALIFIED students have zeroed scores and grade 2")
+    @DisplayName("OUT_OF_RATING students are excluded for non-admins and DISQUALIFIED students have zeroed scores (grade 2 for admin, masked for other students)")
     void testOutOfRatingAndDisqualifiedSemantics() {
         UUID outId = UUID.randomUUID();
         UUID disqId = UUID.randomUUID();
@@ -641,16 +657,34 @@ class LeaderboardServiceTest {
         when(testRepository.findAll()).thenReturn(Collections.emptyList());
         when(quizAttemptRepository.findAll()).thenReturn(Collections.emptyList());
 
-        List<LeaderboardService.LeaderboardEntry> leaderboard = leaderboardService.getLeaderboardSnapshot(null, null);
+        // Non-admin viewer: OUT_OF_RATING excluded, DISQUALIFIED academic fields masked (#107)
+        org.springframework.security.core.context.SecurityContextHolder.clearContext();
+        List<LeaderboardService.LeaderboardEntry> publicLeaderboard = leaderboardService.getLeaderboardSnapshot(null, null);
 
-        assertThat(leaderboard).hasSize(1);
-        LeaderboardService.LeaderboardEntry disqEntry = leaderboard.get(0);
-        assertThat(disqEntry.studentId()).isEqualTo(disqId);
-        assertThat(disqEntry.ctfScore()).isZero();
-        assertThat(disqEntry.solvedCount()).isZero();
-        assertThat(disqEntry.sScore()).isZero();
-        assertThat(disqEntry.recommendedGrade()).isEqualTo(2);
-        assertThat(disqEntry.isEligible()).isFalse();
+        assertThat(publicLeaderboard).hasSize(1);
+        LeaderboardService.LeaderboardEntry publicDisqEntry = publicLeaderboard.get(0);
+        assertThat(publicDisqEntry.studentId()).isNull();
+        assertThat(publicDisqEntry.username()).isEqualTo("disq_user");
+        assertThat(publicDisqEntry.ctfScore()).isZero();
+        assertThat(publicDisqEntry.solvedCount()).isZero();
+        assertThat(publicDisqEntry.sScore()).isZero();
+        assertThat(publicDisqEntry.recommendedGrade()).isNull();
+        assertThat(publicDisqEntry.isEligible()).isFalse();
+
+        // Admin viewer: sees both entries and DISQUALIFIED grade = 2
+        org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(
+                new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(
+                        "admin",
+                        null,
+                        List.of(new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_ADMIN"))
+                )
+        );
+        List<LeaderboardService.LeaderboardEntry> adminLeaderboard = leaderboardService.getLeaderboardSnapshot(null, null);
+        LeaderboardService.LeaderboardEntry adminDisqEntry = adminLeaderboard.stream()
+                .filter(e -> disqId.equals(e.studentId()))
+                .findFirst()
+                .orElseThrow();
+        assertThat(adminDisqEntry.recommendedGrade()).isEqualTo(2);
     }
 
     @org.junit.jupiter.api.Test
@@ -708,26 +742,126 @@ class LeaderboardServiceTest {
     }
 
     @org.junit.jupiter.api.Test
-    @DisplayName("Issue #24: Unlinked imported student displays fullName/studentCode instead of Unknown")
-    void unlinkedStudentDisplaysFullNameOrCode() {
-        UUID s1Id = UUID.randomUUID();
-        UUID s2Id = UUID.randomUUID();
-        Student s1 = Student.builder().id(s1Id).userId(null).firstName("Иван").lastName("Иванов").studentCode("STU-1").build();
-        Student s2 = Student.builder().id(s2Id).userId(null).firstName("").lastName("").studentCode("STU-2").build();
+    @DisplayName("Issue #53: Never leaks studentCode in username, and hides unlinked/BLOCKED/PENDING profiles from non-admins")
+    void unlinkedAndBlockedProfilesHiddenFromStudentsAndStudentCodeNeverLeaked() {
+        UUID unlinkedNamedId = UUID.randomUUID();
+        UUID unlinkedBlankId = UUID.randomUUID();
+        UUID blockedId = UUID.randomUUID();
+        UUID pendingId = UUID.randomUUID();
+        UUID activeId = UUID.randomUUID();
+        UUID blockedUserId = UUID.randomUUID();
+        UUID pendingUserId = UUID.randomUUID();
+        UUID activeUserId = UUID.randomUUID();
 
-        when(studentRepository.findAll()).thenReturn(List.of(s1, s2));
-        when(userRepository.findAll()).thenReturn(Collections.emptyList());
+        Student sUnlinkedNamed = Student.builder()
+                .id(unlinkedNamedId).userId(null).firstName("Иван").lastName("Иванов").studentCode("SECRET-CODE-1").build();
+        Student sUnlinkedBlank = Student.builder()
+                .id(unlinkedBlankId).userId(null).firstName("").lastName("").studentCode("SECRET-CODE-2").build();
+        Student sBlocked = Student.builder()
+                .id(blockedId).userId(blockedUserId).studentCode("SECRET-CODE-3")
+                .status(com.arcx.ctfplatform.academic.entity.StudentStatus.BLOCKED).build();
+        Student sPending = Student.builder()
+                .id(pendingId).userId(pendingUserId).studentCode("SECRET-CODE-4")
+                .status(com.arcx.ctfplatform.academic.entity.StudentStatus.PENDING_BINDING_VERIFICATION).build();
+        Student sActive = Student.builder()
+                .id(activeId).userId(activeUserId).firstName("Пётр").lastName("Петров").studentCode("SECRET-CODE-5")
+                .status(com.arcx.ctfplatform.academic.entity.StudentStatus.ACTIVE).build();
+
+        User uBlocked = User.builder().id(blockedUserId).username("blocked_handle")
+                .role(com.arcx.ctfplatform.users.entity.Role.STUDENT).build();
+        User uPending = User.builder().id(pendingUserId).username("pending_handle")
+                .role(com.arcx.ctfplatform.users.entity.Role.STUDENT).build();
+        User uActive = User.builder().id(activeUserId).username("active_handle")
+                .role(com.arcx.ctfplatform.users.entity.Role.STUDENT).build();
+
+        when(studentRepository.findAll()).thenReturn(List.of(sUnlinkedNamed, sUnlinkedBlank, sBlocked, sPending, sActive));
+        when(userRepository.findAll()).thenReturn(List.of(uBlocked, uPending, uActive));
         when(academicGroupRepository.findAll()).thenReturn(Collections.emptyList());
         when(attemptRepository.findAll()).thenReturn(Collections.emptyList());
         when(quizAttemptRepository.findAll()).thenReturn(Collections.emptyList());
         when(testRepository.findAll()).thenReturn(Collections.emptyList());
-        when(labScoreService.getFinalLabScore(any())).thenReturn(0.0);
-        when(labScoreService.isEligible(any())).thenReturn(false);
+        lenient().when(labScoreService.getFinalLabScore(any())).thenReturn(0.0);
+        lenient().when(labScoreService.isEligible(any())).thenReturn(false);
 
-        List<LeaderboardService.LeaderboardEntry> leaderboard = leaderboardService.getLeaderboardSnapshot(null, null);
+        // 1. Admin view: sees fullName for unlinked named student, generic placeholder for nameless, NEVER studentCode
+        List<LeaderboardService.LeaderboardEntry> adminView = leaderboardService.getLeaderboardSnapshot(null, null);
+        assertThat(adminView).extracting(LeaderboardService.LeaderboardEntry::username)
+                .contains("Иванов Иван", "Непривязанный студент", "active_handle")
+                .doesNotContain("SECRET-CODE-1", "SECRET-CODE-2", "SECRET-CODE-3", "SECRET-CODE-4", "SECRET-CODE-5");
 
-        assertThat(leaderboard).extracting(LeaderboardService.LeaderboardEntry::username)
-                .containsExactlyInAnyOrder("Иванов Иван", "STU-2");
+        // 2. Student view: unlinked, BLOCKED, and PENDING_BINDING_VERIFICATION are all hidden
+        when(studentRepository.findByUserId(activeUserId)).thenReturn(Optional.of(sActive));
+        org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(
+                new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(
+                        uActive, null, uActive.getAuthorities()
+                )
+        );
+        List<LeaderboardService.LeaderboardEntry> studentView = leaderboardService.getLeaderboardSnapshot(null, null);
+        assertThat(studentView).extracting(LeaderboardService.LeaderboardEntry::username)
+                .containsExactly("active_handle");
+    }
+
+    @org.junit.jupiter.api.Test
+    @DisplayName("Issue #107: Student viewer sees own academic metrics but classmates' academic fields and studentId are masked")
+    void studentViewerCannotSeeClassmatesAcademicFields() {
+        UUID s1Id = UUID.randomUUID();
+        UUID s2Id = UUID.randomUUID();
+        UUID u1Id = UUID.randomUUID();
+        UUID u2Id = UUID.randomUUID();
+
+        Student s1 = Student.builder().id(s1Id).userId(u1Id).studentCode("S1").build();
+        Student s2 = Student.builder().id(s2Id).userId(u2Id).studentCode("S2").build();
+        User u1 = User.builder().id(u1Id).username("me_student")
+                .role(com.arcx.ctfplatform.users.entity.Role.STUDENT).build();
+        User u2 = User.builder().id(u2Id).username("other_student")
+                .role(com.arcx.ctfplatform.users.entity.Role.STUDENT).build();
+
+        when(studentRepository.findAll()).thenReturn(List.of(s1, s2));
+        when(userRepository.findAll()).thenReturn(List.of(u1, u2));
+        when(studentRepository.findByUserId(u1Id)).thenReturn(Optional.of(s1));
+        when(academicGroupRepository.findAll()).thenReturn(Collections.emptyList());
+        when(attemptRepository.findAll()).thenReturn(List.of(
+                Attempt.builder().studentId(s1Id).taskId(UUID.randomUUID()).isCorrect(true).scoreAwarded(400).build(),
+                Attempt.builder().studentId(s2Id).taskId(UUID.randomUUID()).isCorrect(true).scoreAwarded(600).build()
+        ));
+        when(quizAttemptRepository.findAll()).thenReturn(Collections.emptyList());
+        when(testRepository.findAll()).thenReturn(Collections.emptyList());
+        when(labScoreService.getLabSummariesForStudents(anyList())).thenReturn(Map.of(
+                s1Id, new LabScoreService.StudentLabSummary(143.0, true),
+                s2Id, new LabScoreService.StudentLabSummary(143.0, true)
+        ));
+        when(gradingService.loadPreloadedScales()).thenReturn(Optional.of(Collections.emptyList()));
+        when(gradingService.calculateGrade(anyDouble(), anyDouble(), anyDouble(), isNull(), anyList())).thenReturn(5);
+
+        org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(
+                new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(
+                        u1, null, u1.getAuthorities()
+                )
+        );
+
+        List<LeaderboardService.LeaderboardEntry> view = leaderboardService.getLeaderboardSnapshot(null, null);
+        assertThat(view).hasSize(2);
+
+        LeaderboardService.LeaderboardEntry otherRow = view.stream()
+                .filter(e -> "other_student".equals(e.username()))
+                .findFirst().orElseThrow();
+        assertThat(otherRow.studentId()).isNull();
+        assertThat(otherRow.ctfScore()).isEqualTo(600);
+        assertThat(otherRow.solvedCount()).isEqualTo(1);
+        assertThat(otherRow.cPercent()).isEqualTo(75.0);
+        assertThat(otherRow.lPercent()).isZero();
+        assertThat(otherRow.kPercent()).isZero();
+        assertThat(otherRow.sScore()).isZero();
+        assertThat(otherRow.recommendedGrade()).isNull();
+        assertThat(otherRow.isEligible()).isFalse();
+
+        LeaderboardService.LeaderboardEntry ownRow = view.stream()
+                .filter(e -> "me_student".equals(e.username()))
+                .findFirst().orElseThrow();
+        assertThat(ownRow.studentId()).isEqualTo(s1Id);
+        assertThat(ownRow.lPercent()).isEqualTo(100.0);
+        assertThat(ownRow.isEligible()).isTrue();
+        assertThat(ownRow.recommendedGrade()).isEqualTo(5);
     }
 
     @org.junit.jupiter.api.Test
@@ -760,8 +894,9 @@ class LeaderboardServiceTest {
     }
 
     @org.junit.jupiter.api.Test
-    @DisplayName("Issue #24: subscribeEvents does zero DB queries and broadcast computes snapshot once for multiple subscribers")
+    @DisplayName("Issue #24 & #56: subscribeEvents does zero DB queries, repeated subscribe reuses cached ProjectionContext, and broadcast refreshes once")
     void subscribeEventsZeroQueriesAndBroadcastComputesOnce() {
+        org.springframework.security.core.context.SecurityContextHolder.clearContext();
         org.springframework.web.servlet.mvc.method.annotation.SseEmitter eventsEmitter = leaderboardService.subscribeEvents();
         assertThat(eventsEmitter).isNotNull();
         verifyNoInteractions(studentRepository, attemptRepository, quizAttemptRepository, testRepository);
@@ -775,10 +910,65 @@ class LeaderboardServiceTest {
 
         leaderboardService.subscribe(null, null);
         leaderboardService.subscribe(null, null);
+        // Second subscribe within TTL reuses cached ProjectionContext -> only 1 findAll() across both subscribes!
+        verify(studentRepository, times(1)).findAll();
         clearInvocations(studentRepository);
 
         leaderboardService.executeBroadcastSync();
 
         verify(studentRepository, times(1)).findAll();
+    }
+
+    @org.junit.jupiter.api.Test
+    @DisplayName("Issue #56: Enforces per-user SSE subscription cap and evicts blocked or expired subscribers on broadcast/heartbeat")
+    void enforcesPerUserSseLimitAndEvictsBlockedOrExpiredSubscribers() {
+        UUID u1Id = UUID.randomUUID();
+        UUID s1Id = UUID.randomUUID();
+        User activeUser = User.builder()
+                .id(u1Id)
+                .username("student_sse")
+                .role(com.arcx.ctfplatform.users.entity.Role.STUDENT)
+                .status(com.arcx.ctfplatform.users.entity.UserStatus.ACTIVE)
+                .build();
+        Student activeStudent = Student.builder()
+                .id(s1Id)
+                .userId(u1Id)
+                .studentCode("S-SSE")
+                .status(com.arcx.ctfplatform.academic.entity.StudentStatus.ACTIVE)
+                .build();
+
+        when(studentRepository.findByUserId(u1Id)).thenReturn(Optional.of(activeStudent));
+        when(studentRepository.findAll()).thenReturn(List.of(activeStudent));
+        when(userRepository.findAll()).thenReturn(List.of(activeUser));
+        when(academicGroupRepository.findAll()).thenReturn(Collections.emptyList());
+        when(attemptRepository.findAll()).thenReturn(Collections.emptyList());
+        when(quizAttemptRepository.findAll()).thenReturn(Collections.emptyList());
+        when(testRepository.findAll()).thenReturn(Collections.emptyList());
+        when(labScoreService.getLabSummariesForStudents(anyList()))
+                .thenReturn(Map.of(s1Id, new LabScoreService.StudentLabSummary(0.0, false)));
+
+        org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(
+                new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(
+                        activeUser, null, activeUser.getAuthorities()
+                )
+        );
+
+        // Open 5 subscriptions for the same user -> capped at MAX_SUBSCRIPTIONS_PER_USER (3)
+        for (int i = 0; i < 5; i++) {
+            leaderboardService.subscribe(null, null, Instant.now().plusSeconds(600));
+        }
+        assertThat(leaderboardService.getActiveSubscriberCount()).isEqualTo(LeaderboardService.MAX_SUBSCRIPTIONS_PER_USER);
+
+        // Now block the student -> executeBroadcastSync immediately evicts all 3 subscriptions of that student
+        Student blockedStudent = Student.builder()
+                .id(s1Id)
+                .userId(u1Id)
+                .studentCode("S-SSE")
+                .status(com.arcx.ctfplatform.academic.entity.StudentStatus.BLOCKED)
+                .build();
+        when(studentRepository.findAll()).thenReturn(List.of(blockedStudent));
+
+        leaderboardService.executeBroadcastSync();
+        assertThat(leaderboardService.getActiveSubscriberCount()).isZero();
     }
 }

@@ -35,8 +35,8 @@ interface RawAuditLog {
 }
 
 export const auditLogsApi = {
-  async getAll(): Promise<AuditLog[]> {
-    const response = await apiRequest<any>("/api/audit-logs");
+  async getAll(page = 0, size = 200): Promise<AuditLog[]> {
+    const response = await apiRequest<any>(`/api/audit-logs?page=${page}&size=${size}`);
     const list: RawAuditLog[] = Array.isArray(response)
       ? response
       : (Array.isArray(response?.content) ? response.content : []);

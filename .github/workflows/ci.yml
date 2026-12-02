@@ -36,7 +36,16 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Run unit tests
-        run: ./gradlew test --no-daemon
+        run: |
+          set -o pipefail
+          ./gradlew test --no-daemon --stacktrace 2>&1 | tee /tmp/gradle-test.log || {
+            MSG=$(grep -E "error:|FAILED|AssertionError|AssertionFailedError|Exception|Caused by:|> Task|cannot find symbol" -A 4 /tmp/gradle-test.log | head -n 50 | sed ':a;N;$!ba;s/\n/%0A/g')
+            if [ -z "$MSG" ]; then
+              MSG=$(tail -n 50 /tmp/gradle-test.log | sed ':a;N;$!ba;s/\n/%0A/g')
+            fi
+            echo "::error title=GradleTestFailure::$MSG"
+            exit 1
+          }
 
       - name: Build bootJar
         run: ./gradlew bootJar --no-daemon
@@ -86,7 +95,12 @@ jobs:
       - name: Validate docker-compose files
         run: |
           docker compose -f docker-compose.yml config --quiet
-          JWT_SECRET=Y2ktZHVtbXktc2VjcmV0LWtleS1hdC1sZWFzdC0zMi1ieXRlcw== docker compose -f docker-compose.prod.yml config --quiet
+          JWT_SECRET=Y2ktZHVtbXktc2VjcmV0LWtleS1hdC1sZWFzdC0zMi1ieXRlcw== DB_PASSWORD=ci-dummy-db-password docker compose -f backend/docker-compose.yml config --quiet
+          JWT_SECRET=Y2ktZHVtbXktc2VjcmV0LWtleS1hdC1sZWFzdC0zMi1ieXRlcw== DB_PASSWORD=ci-dummy-db-password docker compose -f docker-compose.prod.yml config --quiet
+          if JWT_SECRET=Y2ktZHVtbXktc2VjcmV0LWtleS1hdC1sZWFzdC0zMi1ieXRlcw== docker compose -f docker-compose.prod.yml config --quiet 2>/dev/null; then
+            echo "::error::docker-compose.prod.yml must fail when DB_PASSWORD is unset"
+            exit 1
+          fi
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
