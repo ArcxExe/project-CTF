@@ -95,6 +95,9 @@ const AdminTasksManagerPage = () => {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingTask, setEditingTask] = useState<Challenge | null>(null);
   const [previousFlag, setPreviousFlag] = useState<string>("");
+  const [isLoadingSecrets, setIsLoadingSecrets] = useState(false);
+  // Monotonic id of the latest getFlag() request; stale responses are ignored (issue #128).
+  const secretsRequestRef = useRef(0);
   const [form, setForm] = useState(emptyTaskForm);
 
   // Bulk Import Modal state
@@ -231,8 +234,12 @@ const AdminTasksManagerPage = () => {
     setPreviousFlag("");
     setIsModalOpen(true);
 
+    const requestId = ++secretsRequestRef.current;
+    setIsLoadingSecrets(true);
+
     try {
       const response = await adminChallengesApi.getFlag(task.id);
+      if (requestId !== secretsRequestRef.current) return;
       setPreviousFlag(response.flag);
       setForm((current) => ({
         ...current,
@@ -240,7 +247,16 @@ const AdminTasksManagerPage = () => {
         solutionInternal: response.solutionInternal ?? "",
       }));
     } catch (err) {
+      if (requestId !== secretsRequestRef.current) return;
       console.error("Failed to load task flag", err);
+      push({
+        title: err instanceof Error ? err.message : "Не удалось загрузить флаг задания",
+        variant: "error",
+      });
+    } finally {
+      if (requestId === secretsRequestRef.current) {
+        setIsLoadingSecrets(false);
+      }
     }
   };
 
@@ -355,7 +371,10 @@ const AdminTasksManagerPage = () => {
             </Button>
             <Button
               onClick={() => {
+                secretsRequestRef.current += 1;
+                setIsLoadingSecrets(false);
                 setEditingTask(null);
+                setPreviousFlag("");
                 setForm(emptyTaskForm);
                 setIsModalOpen(true);
               }}
@@ -605,6 +624,8 @@ const AdminTasksManagerPage = () => {
         open={isModalOpen}
         title={editingTask ? "Редактировать задание" : "Новое задание"}
         onClose={() => {
+          secretsRequestRef.current += 1;
+          setIsLoadingSecrets(false);
           setIsModalOpen(false);
           setEditingTask(null);
           setPreviousFlag("");
@@ -717,6 +738,7 @@ const AdminTasksManagerPage = () => {
             placeholder={editingTask ? "Введите флаг повторно для сохранения изменений" : "CTF{example}"}
             value={form.flag}
             onChange={(event) => setForm((current) => ({ ...current, flag: event.target.value }))}
+            disabled={isLoadingSecrets}
             required
           />
           {form.flag.trim().length > 0 &&
@@ -738,11 +760,12 @@ const AdminTasksManagerPage = () => {
               rows={2}
               value={form.solutionInternal}
               onChange={(event) => setForm((current) => ({ ...current, solutionInternal: event.target.value }))}
+              disabled={isLoadingSecrets}
             />
           </label>
 
-          <Button type="submit" disabled={isSaving}>
-            {isSaving ? "Сохраняем..." : editingTask ? "Сохранить" : "Создать"}
+          <Button type="submit" disabled={isSaving || isLoadingSecrets}>
+            {isSaving ? "Сохраняем..." : isLoadingSecrets ? "Загружаем флаг..." : editingTask ? "Сохранить" : "Создать"}
           </Button>
         </form>
       </Modal>
