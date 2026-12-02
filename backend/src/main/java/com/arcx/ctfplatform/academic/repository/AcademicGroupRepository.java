@@ -10,7 +10,9 @@ import com.arcx.ctfplatform.academic.entity.AcademicGroup;
 @Repository
 public interface AcademicGroupRepository extends JpaRepository<AcademicGroup, UUID> {
     Optional<AcademicGroup> findByName(String name);
+    Optional<AcademicGroup> findByNameIgnoreCase(String name);
     boolean existsByName(String name);
+    boolean existsByNameIgnoreCase(String name);
     long countByAcademicFlowId(UUID flowId);
     List<AcademicGroup> findAllByAcademicFlowId(UUID flowId);
 

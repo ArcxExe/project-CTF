@@ -3,6 +3,7 @@ import type { Student } from "@/shared/types/education";
 
 interface BackendStudentResponse {
   id: string;
+  userId?: string;
   firstName?: string;
   lastName?: string;
   middleName?: string;
@@ -10,14 +11,33 @@ interface BackendStudentResponse {
   username?: string;
   email?: string;
   studentCode?: string;
+  tokenInfo?: string | null;
   groupId?: string;
   groupName?: string;
   flowId?: string;
   flowName?: string;
   status?: string;
-  laboratoryScore?: number;
   createdBy?: string;
+  createdAt?: string;
+  updatedAt?: string;
   pairNumber?: number | null;
+}
+
+interface SpringPageResponse<T> {
+  content?: T[];
+  number?: number;
+  size?: number;
+  totalElements?: number;
+  totalPages?: number;
+  last?: boolean;
+}
+
+export interface StudentPageResult {
+  content: Student[];
+  page: number;
+  size: number;
+  totalElements: number;
+  totalPages: number;
 }
 
 const statusMap: Record<string, Student["status"]> = {
@@ -45,8 +65,14 @@ const toStudent = (response: BackendStudentResponse): Student => {
       ? response.fullName
       : [last, first, middle].filter(Boolean).join(" ");
 
+  const mappedStatus: Student["status"] = response.status
+    ? statusMap[response.status] ??
+      (response.status.toLowerCase() as Student["status"])
+    : "active";
+
   return {
     id: response.id,
+    userId: response.userId,
     fullName: calculatedFullName || "Студент",
     firstName: response.firstName,
     lastName: response.lastName,
@@ -54,28 +80,47 @@ const toStudent = (response: BackendStudentResponse): Student => {
     nickname: response.username ?? "",
     email: response.email ?? "",
     studentCode: response.studentCode,
+    tokenInfo: response.tokenInfo ?? null,
     groupId: response.groupId,
     group: response.groupName ?? "Без группы",
     streamId: response.flowId,
     stream: response.flowName ?? "Без потока",
     pairNumber: response.pairNumber ?? null,
-    laboratoryScore: response.laboratoryScore ?? 0,
-    status: response.status ? (statusMap[response.status] ?? (response.status.toLowerCase() as any)) : "active",
+    status: mappedStatus,
     createdBy: response.createdBy,
+    createdAt: response.createdAt,
+    updatedAt: response.updatedAt,
   };
 };
 
-// Helper to extract array from Spring Page or raw array response
-function extractContent(response: any): BackendStudentResponse[] {
-  if (Array.isArray(response)) {
-    return response;
-  }
-  if (response && Array.isArray(response.content)) {
-    return response.content;
-  }
-  return [];
-}
+async function fetchAllStudentPages(basePath: string, pageSize = 500): Promise<Student[]> {
+  const collected: Student[] = [];
+  let page = 0;
+  const maxPagesSafety = 100;
 
+  while (page < maxPagesSafety) {
+    const separator = basePath.includes("?") ? "&" : "?";
+    const response = await apiRequest<SpringPageResponse<BackendStudentResponse> | BackendStudentResponse[]>(
+      `${basePath}${separator}page=${page}&size=${pageSize}`
+    );
+
+    if (Array.isArray(response)) {
+      return response.map(toStudent);
+    }
+
+    const items = Array.isArray(response?.content) ? response.content : [];
+    collected.push(...items.map(toStudent));
+
+    const totalPages = typeof response?.totalPages === "number" ? response.totalPages : 1;
+    const isLast = response?.last === true || page + 1 >= totalPages || items.length === 0;
+    if (isLast) {
+      break;
+    }
+    page += 1;
+  }
+
+  return collected;
+}
 
 export interface CreateStudentPayload {
   firstName: string;
@@ -115,9 +160,49 @@ export const studentsApi = {
     });
   },
 
+  async getPage(params?: {
+    page?: number;
+    size?: number;
+    firstName?: string;
+    lastName?: string;
+    studentCode?: string;
+  }): Promise<StudentPageResult> {
+    const page = params?.page ?? 0;
+    const size = params?.size ?? 50;
+    const searchParams = new URLSearchParams();
+    searchParams.set("page", String(page));
+    searchParams.set("size", String(size));
+    if (params?.firstName) searchParams.set("firstName", params.firstName);
+    if (params?.lastName) searchParams.set("lastName", params.lastName);
+    if (params?.studentCode) searchParams.set("studentCode", params.studentCode);
+
+    const response = await apiRequest<
+      SpringPageResponse<BackendStudentResponse> | BackendStudentResponse[]
+    >(`/api/admin/students?${searchParams.toString()}`);
+
+    if (Array.isArray(response)) {
+      const content = response.map(toStudent);
+      return {
+        content,
+        page: 0,
+        size: content.length,
+        totalElements: content.length,
+        totalPages: 1,
+      };
+    }
+
+    const content = Array.isArray(response?.content) ? response.content.map(toStudent) : [];
+    return {
+      content,
+      page: response?.number ?? page,
+      size: response?.size ?? size,
+      totalElements: response?.totalElements ?? content.length,
+      totalPages: response?.totalPages ?? 1,
+    };
+  },
+
   async getAll(): Promise<Student[]> {
-    const response = await apiRequest<any>("/api/admin/students?size=1000");
-    return extractContent(response).map(toStudent);
+    return fetchAllStudentPages("/api/admin/students", 500);
   },
 
   async importStudents(file: File, groupId?: string): Promise<StudentImportResult> {
@@ -139,8 +224,7 @@ export const studentsApi = {
   },
 
   async getPending(): Promise<Student[]> {
-    const response = await apiRequest<any>("/api/admin/students/pending-bindings?size=1000");
-    return extractContent(response).map(toStudent);
+    return fetchAllStudentPages("/api/admin/students/pending-bindings", 500);
   },
 
   async approveStudent(id: string): Promise<void> {

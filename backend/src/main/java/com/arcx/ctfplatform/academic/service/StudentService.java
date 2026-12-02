@@ -1,29 +1,33 @@
 package com.arcx.ctfplatform.academic.service;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import com.arcx.ctfplatform.academic.dto.StudentResponse;
 import com.arcx.ctfplatform.academic.dto.StudentCreateRequest;
+import com.arcx.ctfplatform.academic.dto.StudentResponse;
 import com.arcx.ctfplatform.academic.dto.StudentUpdateRequest;
-import com.arcx.ctfplatform.academic.entity.Student;
-import com.arcx.ctfplatform.academic.entity.StudentStatus;
 import com.arcx.ctfplatform.academic.entity.AcademicGroup;
-import com.arcx.ctfplatform.academic.repository.StudentRepository;
+import com.arcx.ctfplatform.academic.entity.Student;
+import com.arcx.ctfplatform.academic.entity.StudentBindingRequest;
+import com.arcx.ctfplatform.academic.entity.StudentBindingRequestStatus;
+import com.arcx.ctfplatform.academic.entity.StudentStatus;
 import com.arcx.ctfplatform.academic.repository.AcademicGroupRepository;
+import com.arcx.ctfplatform.academic.repository.StudentBindingRequestRepository;
+import com.arcx.ctfplatform.academic.repository.StudentRepository;
 import com.arcx.ctfplatform.audit.service.AuditService;
 import com.arcx.ctfplatform.common.config.IMapping;
 import com.arcx.ctfplatform.leaderboard.service.LeaderboardService;
 import com.arcx.ctfplatform.modifiers.repository.PromoCodeClaimRepository;
 import com.arcx.ctfplatform.modifiers.repository.PromoCodeRepository;
-
 import com.arcx.ctfplatform.users.entity.Role;
 import com.arcx.ctfplatform.users.entity.User;
 import com.arcx.ctfplatform.users.entity.UserStatus;
@@ -42,6 +46,8 @@ public class StudentService {
     private PromoCodeClaimRepository promoCodeClaimRepository;
     private AuditService auditService;
     private LeaderboardService leaderboardService;
+    private StudentBindingRequestRepository bindingRequestRepository;
+    private final boolean demoAccountsEnabled;
 
     public StudentService(
             StudentRepository studentRepository,
@@ -49,7 +55,8 @@ public class StudentService {
             UserRepository userRepository,
             IMapping<Student, StudentResponse> studentMapper
     ) {
-        this(studentRepository, groupRepository, userRepository, studentMapper, null, null, null, null);
+        this(studentRepository, groupRepository, userRepository, studentMapper,
+                null, null, null, null, null, false);
     }
 
     public StudentService(
@@ -62,7 +69,21 @@ public class StudentService {
             AuditService auditService
     ) {
         this(studentRepository, groupRepository, userRepository, studentMapper,
-                promoCodeRepository, promoCodeClaimRepository, auditService, null);
+                promoCodeRepository, promoCodeClaimRepository, auditService, null, null, false);
+    }
+
+    public StudentService(
+            StudentRepository studentRepository,
+            AcademicGroupRepository groupRepository,
+            UserRepository userRepository,
+            IMapping<Student, StudentResponse> studentMapper,
+            PromoCodeRepository promoCodeRepository,
+            PromoCodeClaimRepository promoCodeClaimRepository,
+            AuditService auditService,
+            LeaderboardService leaderboardService
+    ) {
+        this(studentRepository, groupRepository, userRepository, studentMapper,
+                promoCodeRepository, promoCodeClaimRepository, auditService, leaderboardService, null, false);
     }
 
     @Autowired
@@ -74,7 +95,9 @@ public class StudentService {
             @Autowired(required = false) PromoCodeRepository promoCodeRepository,
             @Autowired(required = false) PromoCodeClaimRepository promoCodeClaimRepository,
             @Autowired(required = false) AuditService auditService,
-            @Autowired(required = false) @Lazy LeaderboardService leaderboardService
+            @Autowired(required = false) @Lazy LeaderboardService leaderboardService,
+            @Autowired(required = false) StudentBindingRequestRepository bindingRequestRepository,
+            @Value("${app.demo-accounts.enabled:false}") boolean demoAccountsEnabled
     ) {
         this.studentRepository = studentRepository;
         this.groupRepository = groupRepository;
@@ -84,6 +107,12 @@ public class StudentService {
         this.promoCodeClaimRepository = promoCodeClaimRepository;
         this.auditService = auditService;
         this.leaderboardService = leaderboardService;
+        this.bindingRequestRepository = bindingRequestRepository;
+        this.demoAccountsEnabled = demoAccountsEnabled;
+    }
+
+    public void setBindingRequestRepository(StudentBindingRequestRepository bindingRequestRepository) {
+        this.bindingRequestRepository = bindingRequestRepository;
     }
 
     @Transactional
@@ -109,13 +138,11 @@ public class StudentService {
                 .pairNumber(request.pairNumber())
                 .build();
         Student saved = studentRepository.save(student);
-        if (auditService != null && currentUser != null) {
-            auditService.logEvent(currentUser.getId(), currentUser.getUsername(), "STUDENT_CREATED", saved.getId().toString(),
-                    "Created student " + saved.getStudentCode(), null);
-        }
+        logAudit(currentUser, "STUDENT_CREATED", saved.getId().toString(), null,
+                "Created student " + saved.getStudentCode());
+        broadcastLeaderboardUpdate();
         return studentMapper.mapping(saved);
     }
-
 
     @Transactional(readOnly = true)
     public Page<StudentResponse> getStudents(String firstName, String lastName, String studentCode, Pageable pageable) {
@@ -133,15 +160,18 @@ public class StudentService {
         if (status == null) {
             throw new IllegalArgumentException("Student status is required");
         }
+        if (status == StudentStatus.PENDING_BINDING_VERIFICATION) {
+            throw new IllegalArgumentException("Cannot manually set status to PENDING_BINDING_VERIFICATION");
+        }
         Student student = studentRepository.findById(id)
                 .orElseThrow(() -> new IllegalArgumentException("Student not found"));
+        String oldStatus = student.getStatus() != null ? student.getStatus().name() : null;
         student.setStatus(status);
         Student saved = studentRepository.save(student);
         syncLinkedUserStatus(saved, status);
-        if (auditService != null && currentUser != null) {
-            auditService.logEvent(currentUser.getId(), currentUser.getUsername(), "STUDENT_STATUS_UPDATED", saved.getId().toString(),
-                    "Status updated to " + status, null);
-        }
+        logAudit(currentUser, "STUDENT_STATUS_UPDATED", saved.getId().toString(), oldStatus,
+                "Status updated to " + status);
+        broadcastLeaderboardUpdate();
         return studentMapper.mapping(saved);
     }
 
@@ -166,47 +196,206 @@ public class StudentService {
 
     @Transactional(readOnly = true)
     public Page<StudentResponse> getPendingBindings(Pageable pageable) {
+        if (bindingRequestRepository != null) {
+            return bindingRequestRepository
+                    .findByStatusOrderByCreatedAtDesc(StudentBindingRequestStatus.PENDING, pageable)
+                    .map(this::mapBindingRequestToStudentResponse);
+        }
         return studentRepository.findByStatus(StudentStatus.PENDING_BINDING_VERIFICATION, pageable)
                 .map(studentMapper::mapping);
     }
 
     @Transactional
     public void approveBinding(UUID id, User currentUser) {
+        if (bindingRequestRepository != null) {
+            Optional<StudentBindingRequest> reqOpt = resolveBindingRequest(id);
+            if (reqOpt.isPresent()) {
+                approveBindingRequest(reqOpt.get(), currentUser);
+                return;
+            }
+        }
+
         Student student = studentRepository.findById(id)
                 .orElseThrow(() -> new IllegalArgumentException("Student not found"));
         if (student.getStatus() != StudentStatus.PENDING_BINDING_VERIFICATION) {
             throw new IllegalStateException("Student is not pending binding verification");
         }
+        if (student.getUserId() != null) {
+            userRepository.findById(student.getUserId()).ifPresent(applicant -> {
+                if (applicant.getStatus() == UserStatus.BLOCKED) {
+                    applicant.setStatus(UserStatus.ACTIVE);
+                    userRepository.save(applicant);
+                }
+            });
+        }
         student.setStatus(StudentStatus.ACTIVE);
         studentRepository.save(student);
-        if (auditService != null && currentUser != null) {
-            auditService.logEvent(currentUser.getId(), currentUser.getUsername(), "STUDENT_BINDING_APPROVED", student.getId().toString(),
-                    "Approved binding for student " + student.getStudentCode(), null);
+        logAudit(currentUser, "STUDENT_BINDING_APPROVED", student.getId().toString(), null,
+                "Approved binding for student " + student.getStudentCode());
+        broadcastLeaderboardUpdate();
+    }
+
+    private void approveBindingRequest(StudentBindingRequest req, User currentUser) {
+        if (req.getStatus() != StudentBindingRequestStatus.PENDING) {
+            throw new IllegalStateException("Student is not pending binding verification");
         }
+        Student student = studentRepository.findByIdWithLock(req.getStudentId())
+                .or(() -> studentRepository.findById(req.getStudentId()))
+                .orElseThrow(() -> new IllegalArgumentException("Student not found"));
+
+        if (student.getUserId() != null) {
+            throw new IllegalStateException("Student is already linked to a user account");
+        }
+        if (student.getStatus() == StudentStatus.BLOCKED || student.getStatus() == StudentStatus.DISQUALIFIED) {
+            throw new IllegalStateException("Cannot approve binding for blocked or disqualified student");
+        }
+
+        User applicant = userRepository.findById(req.getUserId())
+                .orElseThrow(() -> new IllegalStateException("Applicant user account not found"));
+
+        if (applicant.getStatus() == UserStatus.BLOCKED) {
+            applicant.setStatus(UserStatus.ACTIVE);
+            userRepository.save(applicant);
+        }
+
+        student.setUserId(applicant.getId());
+        if (student.getStatus() == null || student.getStatus() == StudentStatus.PENDING_BINDING_VERIFICATION) {
+            student.setStatus(StudentStatus.ACTIVE);
+        }
+        studentRepository.save(student);
+
+        bindingRequestRepository.delete(req);
+
+        List<StudentBindingRequest> competing = bindingRequestRepository
+                .findAllByStudentIdAndStatus(student.getId(), StudentBindingRequestStatus.PENDING);
+        if (competing != null) {
+            for (StudentBindingRequest other : competing) {
+                if (!req.getId().equals(other.getId())) {
+                    UUID otherUserId = other.getUserId();
+                    bindingRequestRepository.delete(other);
+                    deleteUnlinkedApplicantUserIfSafe(otherUserId);
+                }
+            }
+        }
+
+        logAudit(currentUser, "STUDENT_BINDING_APPROVED", student.getId().toString(), null,
+                "Approved binding for student " + student.getStudentCode() + " -> user " + applicant.getUsername());
+        broadcastLeaderboardUpdate();
     }
 
     @Transactional
     public void rejectBinding(UUID id, User currentUser) {
+        if (bindingRequestRepository != null) {
+            Optional<StudentBindingRequest> reqOpt = resolveBindingRequest(id);
+            if (reqOpt.isPresent()) {
+                rejectBindingRequest(reqOpt.get(), currentUser);
+                return;
+            }
+        }
+
         Student student = studentRepository.findById(id)
                 .orElseThrow(() -> new IllegalArgumentException("Student not found"));
         if (student.getStatus() != StudentStatus.PENDING_BINDING_VERIFICATION) {
             throw new IllegalStateException("Student is not pending binding verification");
         }
-        
+
         UUID userId = student.getUserId();
         student.setUserId(null);
         student.setStatus(StudentStatus.ACTIVE);
         studentRepository.save(student);
-        
-        if (userId != null && !DEMO_STUDENT_USER_ID.equals(userId)) {
-            userRepository.findById(userId)
-                    .filter(u -> !isProtectedUser(u))
-                    .ifPresent(u -> userRepository.deleteById(userId));
+
+        if (promoCodeClaimRepository != null) {
+            promoCodeClaimRepository.deleteByStudentIdIn(List.of(student.getId()));
         }
-        if (auditService != null && currentUser != null) {
-            auditService.logEvent(currentUser.getId(), currentUser.getUsername(), "STUDENT_BINDING_REJECTED", student.getId().toString(),
-                    "Rejected binding for student " + student.getStudentCode(), null);
+        if (promoCodeRepository != null) {
+            promoCodeRepository.recalculateUsedCounts();
         }
+
+        deleteApplicantUserIfNotProtected(userId);
+        logAudit(currentUser, "STUDENT_BINDING_REJECTED", student.getId().toString(), null,
+                "Rejected binding for student " + student.getStudentCode());
+        broadcastLeaderboardUpdate();
+    }
+
+    private void rejectBindingRequest(StudentBindingRequest req, User currentUser) {
+        if (req.getStatus() != StudentBindingRequestStatus.PENDING) {
+            throw new IllegalStateException("Student is not pending binding verification");
+        }
+        Student student = studentRepository.findById(req.getStudentId()).orElse(null);
+        UUID applicantUserId = req.getUserId();
+
+        bindingRequestRepository.delete(req);
+        deleteUnlinkedApplicantUserIfSafe(applicantUserId);
+
+        String targetId = student != null ? student.getId().toString() : req.getStudentId().toString();
+        String codeLabel = student != null ? student.getStudentCode() : req.getStudentId().toString();
+        logAudit(currentUser, "STUDENT_BINDING_REJECTED", targetId, null,
+                "Rejected binding request for student " + codeLabel);
+        broadcastLeaderboardUpdate();
+    }
+
+    private Optional<StudentBindingRequest> resolveBindingRequest(UUID id) {
+        Optional<StudentBindingRequest> direct = bindingRequestRepository.findById(id);
+        if (direct.isPresent()) {
+            return direct;
+        }
+        List<StudentBindingRequest> byStudent = bindingRequestRepository
+                .findAllByStudentIdAndStatus(id, StudentBindingRequestStatus.PENDING);
+        if (byStudent != null && byStudent.size() == 1) {
+            return Optional.of(byStudent.get(0));
+        }
+        if (byStudent != null && byStudent.size() > 1) {
+            throw new IllegalStateException("Multiple pending binding requests exist for this student");
+        }
+        return Optional.empty();
+    }
+
+    private StudentResponse mapBindingRequestToStudentResponse(StudentBindingRequest req) {
+        Student student = studentRepository.findById(req.getStudentId()).orElse(null);
+        User applicant = userRepository.findById(req.getUserId()).orElse(null);
+
+        UUID groupId = null;
+        String groupName = null;
+        UUID flowId = null;
+        String flowName = null;
+        if (student != null) {
+            groupId = student.getGroupId();
+            if (student.getAcademicGroup() != null) {
+                groupId = student.getAcademicGroup().getId();
+                groupName = student.getAcademicGroup().getName();
+                if (student.getAcademicGroup().getAcademicFlow() != null) {
+                    flowId = student.getAcademicGroup().getAcademicFlow().getId();
+                    flowName = student.getAcademicGroup().getAcademicFlow().getName();
+                }
+            }
+        }
+
+        return new StudentResponse(
+                req.getId(),
+                student != null ? student.getFirstName() : "",
+                student != null ? student.getLastName() : "",
+                student != null ? student.getMiddleName() : null,
+                student != null ? student.getFullName() : "",
+                student != null ? student.getStudentCode() : "",
+                req.getUserId(),
+                applicant != null ? applicant.getUsername() : null,
+                applicant != null ? applicant.getEmail() : null,
+                groupId,
+                groupName,
+                flowId,
+                flowName,
+                StudentStatus.PENDING_BINDING_VERIFICATION,
+                req.getCreatedAt(),
+                req.getUpdatedAt(),
+                student != null ? student.getCreatedBy() : null,
+                student != null ? student.getPairNumber() : null,
+                student != null ? student.getKt1() : 0.0,
+                student != null ? student.getKt2() : 0.0,
+                student != null ? student.getKt3() : 0.0,
+                student != null ? student.getKt4() : 0.0,
+                student != null ? student.getTokenInfo() : null,
+                student != null ? student.getExamScore() : null
+        );
     }
 
     @Transactional
@@ -220,25 +409,24 @@ public class StudentService {
                         || studentRepository.findByStudentCodeIgnoreCase(normalizedCode).isPresent())) {
             throw new IllegalArgumentException("Student code already exists");
         }
-        
+
         AcademicGroup group = null;
         if (request.groupId() != null) {
             group = groupRepository.findById(request.groupId())
                     .orElseThrow(() -> new IllegalArgumentException("Group not found"));
         }
-        
+
         student.setFirstName(request.firstName());
         student.setLastName(request.lastName());
         student.setMiddleName(request.middleName());
         student.setStudentCode(normalizedCode);
         student.setAcademicGroup(group);
         student.setPairNumber(request.pairNumber());
-        
+
         Student saved = studentRepository.save(student);
-        if (auditService != null && currentUser != null) {
-            auditService.logEvent(currentUser.getId(), currentUser.getUsername(), "STUDENT_UPDATED", saved.getId().toString(),
-                    "Updated student " + saved.getStudentCode(), null);
-        }
+        logAudit(currentUser, "STUDENT_UPDATED", saved.getId().toString(), null,
+                "Updated student " + saved.getStudentCode());
+        broadcastLeaderboardUpdate();
         return studentMapper.mapping(saved);
     }
 
@@ -251,10 +439,21 @@ public class StudentService {
     public void deleteStudent(UUID id, User currentUser) {
         Student student = studentRepository.findById(id)
                 .orElseThrow(() -> new IllegalArgumentException("Student not found"));
-        
+
         UUID studentId = student.getId();
         UUID userId = student.getUserId();
-        
+
+        if (bindingRequestRepository != null) {
+            List<StudentBindingRequest> pendingRequests = bindingRequestRepository
+                    .findAllByStudentIdAndStatus(studentId, StudentBindingRequestStatus.PENDING);
+            bindingRequestRepository.deleteByStudentId(studentId);
+            if (pendingRequests != null) {
+                for (StudentBindingRequest req : pendingRequests) {
+                    deleteUnlinkedApplicantUserIfSafe(req.getUserId());
+                }
+            }
+        }
+
         // Clean up dependent tables first
         studentRepository.deleteLabScoreHistoryByStudentId(studentId);
         studentRepository.deleteStudentLabsByStudentId(studentId);
@@ -266,33 +465,39 @@ public class StudentService {
         if (promoCodeClaimRepository != null) {
             promoCodeClaimRepository.deleteByStudentIdIn(List.of(studentId));
         }
-        
+
         // Delete student
         studentRepository.delete(student);
 
         if (promoCodeRepository != null) {
             promoCodeRepository.recalculateUsedCounts();
         }
-        
+
         // Delete user if exists (preserve demo/privileged accounts)
         if (userId != null && !isProtectedUserId(userId)) {
             userRepository.deleteById(userId);
         }
 
-        if (auditService != null && currentUser != null) {
-            auditService.logEvent(
-                    currentUser.getId(),
-                    currentUser.getUsername(),
-                    currentUser.getRole() != null ? currentUser.getRole().name() : null,
-                    "STUDENT_DELETED",
-                    studentId.toString(),
-                    student.getStudentCode(),
-                    "Deleted student " + student.getStudentCode(),
-                    null
-            );
+        logAudit(currentUser, "STUDENT_DELETED", studentId.toString(), student.getStudentCode(),
+                "Deleted student " + student.getStudentCode());
+        broadcastLeaderboardUpdate();
+    }
+
+    private void deleteUnlinkedApplicantUserIfSafe(UUID applicantUserId) {
+        if (applicantUserId == null || DEMO_STUDENT_USER_ID.equals(applicantUserId)) {
+            return;
         }
-        if (leaderboardService != null) {
-            leaderboardService.broadcastUpdate();
+        if (studentRepository.findByUserId(applicantUserId).isPresent()) {
+            return;
+        }
+        deleteApplicantUserIfNotProtected(applicantUserId);
+    }
+
+    private void deleteApplicantUserIfNotProtected(UUID userId) {
+        if (userId != null && !DEMO_STUDENT_USER_ID.equals(userId)) {
+            userRepository.findById(userId)
+                    .filter(u -> !isProtectedUser(u))
+                    .ifPresent(u -> userRepository.deleteById(userId));
         }
     }
 
@@ -306,8 +511,35 @@ public class StudentService {
     }
 
     private boolean isProtectedUser(User user) {
-        return user.getRole() != Role.STUDENT
-                || "student@ctf.local".equalsIgnoreCase(user.getEmail())
-                || "student".equalsIgnoreCase(user.getUsername());
+        if (user.getRole() != Role.STUDENT) {
+            return true;
+        }
+        if (DEMO_STUDENT_USER_ID.equals(user.getId())) {
+            return true;
+        }
+        return demoAccountsEnabled
+                && ("student@ctf.local".equalsIgnoreCase(user.getEmail())
+                || "student".equalsIgnoreCase(user.getUsername()));
+    }
+
+    private void logAudit(User currentUser, String action, String targetId, String oldVal, String newVal) {
+        if (auditService != null && currentUser != null) {
+            auditService.logEvent(
+                    currentUser.getId(),
+                    currentUser.getUsername(),
+                    currentUser.getRole() != null ? currentUser.getRole().name() : null,
+                    action,
+                    targetId,
+                    oldVal,
+                    newVal,
+                    null
+            );
+        }
+    }
+
+    private void broadcastLeaderboardUpdate() {
+        if (leaderboardService != null) {
+            leaderboardService.broadcastUpdate();
+        }
     }
 }

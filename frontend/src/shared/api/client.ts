@@ -1,6 +1,16 @@
 const API_BASE_URL = import.meta.env.VITE_API_URL ?? "";
 const AUTH_TOKEN_KEY = "ctf-access-token";
 
+export class ApiError extends Error {
+  readonly status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+  }
+}
+
 type UnauthorizedListener = () => void;
 const unauthorizedListeners = new Set<UnauthorizedListener>();
 
@@ -104,7 +114,10 @@ const FIELD_LABELS: Record<string, string> = {
   groupId: "Группа",
   studentId: "Студент",
   email: "Email",
+  login: "Логин",
   password: "Пароль",
+  currentPassword: "Текущий пароль",
+  newPassword: "Новый пароль",
   username: "Имя пользователя",
   studentCode: "Шифр студента",
   flag: "Флаг",
@@ -117,15 +130,28 @@ const localizeMessage = (raw: string): string => {
   const map: Record<string, string> = {
     "Invalid credentials": "Неверный логин (email) или пароль. Проверьте введённые данные.",
     "Bad credentials": "Неверный логин (email) или пароль. Проверьте введённые данные.",
+    "Current password is incorrect": "Текущий пароль введён неверно.",
+    "New password must differ from current password": "Новый пароль должен отличаться от текущего.",
+    "Password must be between 8 and 72 characters": "Длина пароля должна быть от 8 до 72 символов.",
+    "Too many authentication attempts. Please try again in a minute.":
+      "Слишком много попыток входа или регистрации. Подождите минуту и попробуйте снова.",
     "User is blocked": "Учётная запись заблокирована. Обратитесь к преподавателю или администратору.",
     "Student account is blocked": "Учётная запись студента заблокирована. Обратитесь к администратору.",
     "User account is blocked": "Учётная запись заблокирована. Обратитесь к администратору.",
     "Email already registered": "Этот email уже зарегистрирован.",
+    "User with this email already exists": "Этот email уже зарегистрирован.",
     "Username already taken": "Это имя пользователя уже занято.",
+    "User with this username already exists": "Это имя пользователя уже занято.",
+    "Username may only contain letters, digits, '.', '_' or '-' (3-50 chars)":
+      "Имя пользователя может содержать только латинские буквы, цифры и символы '.', '_', '-' (от 3 до 50 символов, без @).",
+    "Invalid or unavailable student registration code":
+      "Некорректный или уже привязанный шифр / токен студента.",
     "Student code not registered": "Шифр / токен студента не найден в списке курса.",
     "Invalid student code": "Шифр / токен студента не найден в списке курса.",
     "This student code is already linked": "Этот шифр студента уже привязан к другой учётной записи.",
     "Student code already claimed": "Этот шифр студента уже привязан к другой учётной записи.",
+    "Cannot manually set status to PENDING_BINDING_VERIFICATION":
+      "Статус ожидания привязки нельзя установить вручную.",
     "Student not found": "Профиль студента не найден.",
     "Competition not found": "Соревнование не найдено.",
     "Competition is not available": "Соревнование недоступно.",
@@ -148,7 +174,10 @@ const localizeMessage = (raw: string): string => {
     "HTTP 401": "Требуется авторизация. Войдите в систему заново.",
     "HTTP 403": "Недостаточно прав для выполнения операции.",
     "HTTP 404": "Запрошенный ресурс не найден.",
+    "HTTP 429": "Слишком много запросов. Подождите немного и попробуйте снова.",
     "HTTP 500": "Внутренняя ошибка сервера. Повторите попытку позже.",
+    "HTTP 502": "Сервер временно недоступен (502). Повторите попытку.",
+    "HTTP 503": "Сервис временно недоступен (503). Повторите попытку.",
     "Unexpected server error": "Внутренняя ошибка сервера. Повторите попытку позже.",
     "Validation failed": "Проверьте правильность заполнения полей формы.",
   };
@@ -211,11 +240,13 @@ export async function apiRequest<T>(path: string, init: RequestInit = {}): Promi
   const body = contentType.includes("application/json") ? await response.json() : await response.text();
 
   if (!response.ok) {
-    if (response.status === 401) {
+    const isPasswordCheckFailure =
+      response.status === 401 && path.startsWith("/api/users/me/password");
+    if (response.status === 401 && !isPasswordCheckFailure) {
       notifyUnauthorized();
     }
 
-    throw new Error(getErrorMessage(body, `HTTP ${response.status}`));
+    throw new ApiError(getErrorMessage(body, `HTTP ${response.status}`), response.status);
   }
 
   return body as T;
@@ -255,10 +286,11 @@ export async function downloadApiFile(
         ? localizeMessage(body)
         : getErrorMessage(body, fallback);
 
-    throw new Error(
+    throw new ApiError(
       resolvedMessage && resolvedMessage !== fallback
         ? resolvedMessage
-        : `${errorPrefix} (${response.status})`
+        : `${errorPrefix} (${response.status})`,
+      response.status
     );
   }
 

@@ -106,12 +106,14 @@
 
 ---
 
-## 👤 Демо-пользователи
+## 👤 Демо-пользователи (только `dev`-профиль)
 
-После старта базы данных автоматически применяются сид-данные (`V2__seed_demo_data.sql`):
+Демо-учётные записи активны **только** при `DEMO_ACCOUNTS_ENABLED=true` (локальный `docker-compose.yml` / профиль `dev`). В production (`docker-compose.prod.yml`, `DEMO_ACCOUNTS_ENABLED=false`) сидированные демо-аккаунты с паролем по умолчанию автоматически блокируются при старте приложения, а для первичной инициализации администратора используются переменные окружения `ADMIN_INITIAL_EMAIL`, `ADMIN_INITIAL_USERNAME` и `ADMIN_INITIAL_PASSWORD` (а также обязательный Base64-ключ `JWT_SECRET` длиной не менее 32 байт).
 
-| Роль | Логин (username / email) | Пароль |
+| Роль | Логин (username / email) | Пароль (dev) |
 | :--- | :--- | :--- |
 | **Администратор** | `admin` / `admin@ctf.local` | `password` |
+| **Преподаватель** | `instructor` / `instructor@ctf.local` | `password` |
 | **Студент** | `student` / `student@ctf.local` | `password` |
+
 

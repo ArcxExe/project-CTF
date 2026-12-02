@@ -209,6 +209,21 @@ public class GlobalExceptionHandler {
 
     private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
+    @ExceptionHandler({
+            org.springframework.orm.ObjectOptimisticLockingFailureException.class,
+            jakarta.persistence.OptimisticLockException.class
+    })
+    public ResponseEntity<ApiErrorResponse> handleOptimisticLock(
+            Exception ex,
+            HttpServletRequest request
+    ) {
+        log.warn("Optimistic lock conflict on path {}: {}", request.getRequestURI(), ex.getMessage());
+        return build(HttpStatus.CONFLICT,
+                "Данные были изменены параллельным запросом, обновите страницу и повторите попытку",
+                request,
+                null);
+    }
+
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ApiErrorResponse> handleUnhandled(
             Exception ex,
@@ -224,13 +239,24 @@ public class GlobalExceptionHandler {
         }
         return switch (raw) {
             case "Invalid credentials", "Bad credentials" -> "Неверный логин (email) или пароль";
+            case "Current password is incorrect" -> "Текущий пароль введён неверно";
+            case "New password must differ from current password" ->
+                    "Новый пароль должен отличаться от текущего";
+            case "Password must be between 8 and 72 characters" ->
+                    "Длина пароля должна быть от 8 до 72 символов";
+            case "Authentication is required" -> "Необходима авторизация";
+            case "User not found" -> "Пользователь не найден";
             case "User is blocked", "Student account is blocked", "User account is blocked" ->
                     "Учётная запись заблокирована. Обратитесь к преподавателю или администратору";
             case "Email already registered", "User with this email already exists" ->
                     "Этот email уже зарегистрирован";
             case "Username already taken", "User with this username already exists" ->
                     "Это имя пользователя уже занято";
+            case "Username may only contain letters, digits, '.', '_' or '-' (3-50 chars)" ->
+                    "Имя пользователя может содержать только латинские буквы, цифры и символы '.', '_', '-' (от 3 до 50 символов, без @)";
             case "Email is invalid" -> "Некорректный формат email";
+            case "Invalid or unavailable student registration code" ->
+                    "Некорректный или уже привязанный шифр / токен студента";
             case "Student code not registered", "Invalid student code" ->
                     "Шифр / токен студента не найден в списке курса";
             case "Ambiguous registration token" ->
@@ -240,6 +266,16 @@ public class GlobalExceptionHandler {
             case "Student code already exists" -> "Студент с таким шифром уже существует";
             case "Student is not pending binding verification" ->
                     "Учётная запись студента не ожидает подтверждения привязки";
+            case "Cannot manually set status to PENDING_BINDING_VERIFICATION" ->
+                    "Статус ожидания привязки нельзя установить вручную";
+            case "Student is already linked to a user account" ->
+                    "Этот студент уже привязан к подтверждённой учётной записи";
+            case "Cannot approve binding for blocked or disqualified student" ->
+                    "Невозможно подтвердить привязку для заблокированного или дисквалифицированного студента";
+            case "Applicant user account not found" ->
+                    "Учётная запись заявителя не найдена";
+            case "Multiple pending binding requests exist for this student" ->
+                    "Для этого студента есть несколько заявок на привязку — выберите конкретную заявку";
             case "Student not found" -> "Профиль студента не найден";
             case "studentId is required" -> "Не выбран студент";
             case "Student ID cannot be null" -> "Не выбран студент";

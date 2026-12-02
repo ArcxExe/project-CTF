@@ -82,6 +82,17 @@ class AcademicGroupServiceTest {
     }
 
     @Test
+    @DisplayName("Issue #100: Trims group name and rejects case-insensitive duplicate")
+    void caseInsensitiveDuplicateGroupNameThrowsRussianMessage() {
+        when(repository.existsByName("бист-24-1")).thenReturn(false);
+        when(repository.existsByNameIgnoreCase("бист-24-1")).thenReturn(true);
+
+        assertThatThrownBy(() -> service.createGroup(new AcademicGroupRequestDTO("  бист-24-1  ", null, 8)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Группа с таким названием уже существует");
+    }
+
+    @Test
     @DisplayName("Resolves existing streamId on createGroup and updateGroup")
     void resolvesExistingStreamId() {
         UUID flowId = UUID.randomUUID();

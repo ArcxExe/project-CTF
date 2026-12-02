@@ -72,13 +72,22 @@ public class LabScoreService {
             return null;
         }
         if (auth.getPrincipal() instanceof com.arcx.ctfplatform.users.entity.User u && u.getId() != null) {
-            return studentRepository.findByUserId(u.getId()).map(Student::getId).orElse(null);
+            return studentRepository.findByUserId(u.getId())
+                    .filter(s -> s.getStatus() != com.arcx.ctfplatform.academic.entity.StudentStatus.PENDING_BINDING_VERIFICATION
+                            && s.getStatus() != com.arcx.ctfplatform.academic.entity.StudentStatus.BLOCKED)
+                    .map(Student::getId)
+                    .orElse(null);
         }
         String name = auth.getName();
         if (name != null && !name.isBlank() && userRepository != null) {
-            return userRepository.findByUsername(name)
-                    .or(() -> userRepository.findByEmail(name))
+            String normalized = name.trim();
+            Optional<com.arcx.ctfplatform.users.entity.User> userOpt = normalized.contains("@")
+                    ? userRepository.findByEmail(normalized).or(() -> userRepository.findByUsername(normalized))
+                    : userRepository.findByUsername(normalized).or(() -> userRepository.findByEmail(normalized));
+            return userOpt
                     .flatMap(u -> studentRepository.findByUserId(u.getId()))
+                    .filter(s -> s.getStatus() != com.arcx.ctfplatform.academic.entity.StudentStatus.PENDING_BINDING_VERIFICATION
+                            && s.getStatus() != com.arcx.ctfplatform.academic.entity.StudentStatus.BLOCKED)
                     .map(Student::getId)
                     .orElse(null);
         }

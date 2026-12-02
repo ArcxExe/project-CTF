@@ -1,17 +1,21 @@
 package com.arcx.ctfplatform.auth.service;
 
+import com.arcx.ctfplatform.academic.entity.Student;
+import com.arcx.ctfplatform.academic.entity.StudentBindingRequest;
+import com.arcx.ctfplatform.academic.entity.StudentBindingRequestStatus;
+import com.arcx.ctfplatform.academic.entity.StudentStatus;
+import com.arcx.ctfplatform.academic.repository.StudentBindingRequestRepository;
+import com.arcx.ctfplatform.academic.repository.StudentRepository;
 import com.arcx.ctfplatform.audit.service.AuditService;
 import com.arcx.ctfplatform.auth.dto.AuthResponse;
 import com.arcx.ctfplatform.auth.dto.LoginRequest;
 import com.arcx.ctfplatform.auth.dto.RegisterRequest;
 import com.arcx.ctfplatform.common.security.JwtService;
+import com.arcx.ctfplatform.users.dto.ChangePasswordRequest;
 import com.arcx.ctfplatform.users.entity.Role;
 import com.arcx.ctfplatform.users.entity.User;
 import com.arcx.ctfplatform.users.entity.UserStatus;
 import com.arcx.ctfplatform.users.repository.UserRepository;
-import com.arcx.ctfplatform.academic.entity.Student;
-import com.arcx.ctfplatform.academic.entity.StudentStatus;
-import com.arcx.ctfplatform.academic.repository.StudentRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.authentication.BadCredentialsException;
@@ -19,12 +23,25 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.UUID;
+import java.util.regex.Pattern;
 
 @Service
 public class AuthService {
+
+    public static final String INVALID_REGISTRATION_CODE_MESSAGE =
+            "Invalid or unavailable student registration code";
+
+    private static final String DUMMY_BCRYPT_HASH =
+            "$2a$10$7EqJtq98hPqEX7fNZaFWoOHiH8nJ0G0g7z6qK2Q9t7v8w1x2y3z4a";
+    private static final Pattern USERNAME_PATTERN = Pattern.compile("^[a-zA-Z0-9_.-]{3,50}$");
 
     private final UserRepository userRepository;
     private final StudentRepository studentRepository;
@@ -32,6 +49,7 @@ public class AuthService {
     private final JwtService jwtService;
     private final AuditService auditService;
     private final boolean demoAccountsEnabled;
+    private StudentBindingRequestRepository bindingRequestRepository;
 
     public AuthService(
             UserRepository userRepository,
@@ -39,7 +57,7 @@ public class AuthService {
             PasswordEncoder passwordEncoder,
             JwtService jwtService
     ) {
-        this(userRepository, studentRepository, passwordEncoder, jwtService, null, false);
+        this(userRepository, studentRepository, passwordEncoder, jwtService, null, false, null);
     }
 
     public AuthService(
@@ -49,7 +67,18 @@ public class AuthService {
             JwtService jwtService,
             AuditService auditService
     ) {
-        this(userRepository, studentRepository, passwordEncoder, jwtService, auditService, false);
+        this(userRepository, studentRepository, passwordEncoder, jwtService, auditService, false, null);
+    }
+
+    public AuthService(
+            UserRepository userRepository,
+            StudentRepository studentRepository,
+            PasswordEncoder passwordEncoder,
+            JwtService jwtService,
+            AuditService auditService,
+            boolean demoAccountsEnabled
+    ) {
+        this(userRepository, studentRepository, passwordEncoder, jwtService, auditService, demoAccountsEnabled, null);
     }
 
     @Autowired
@@ -59,7 +88,8 @@ public class AuthService {
             PasswordEncoder passwordEncoder,
             JwtService jwtService,
             @Autowired(required = false) AuditService auditService,
-            @Value("${app.demo-accounts.enabled:false}") boolean demoAccountsEnabled
+            @Value("${app.demo-accounts.enabled:false}") boolean demoAccountsEnabled,
+            @Autowired(required = false) StudentBindingRequestRepository bindingRequestRepository
     ) {
         this.userRepository = userRepository;
         this.studentRepository = studentRepository;
@@ -67,10 +97,22 @@ public class AuthService {
         this.jwtService = jwtService;
         this.auditService = auditService;
         this.demoAccountsEnabled = demoAccountsEnabled;
+        this.bindingRequestRepository = bindingRequestRepository;
+    }
+
+    public void setBindingRequestRepository(StudentBindingRequestRepository bindingRequestRepository) {
+        this.bindingRequestRepository = bindingRequestRepository;
     }
 
     @Transactional
     public AuthResponse register(RegisterRequest request) {
+        if (request.email() == null || request.email().isBlank() || request.email().trim().length() > 150) {
+            throw new IllegalArgumentException("Email is invalid");
+        }
+        if (request.password() == null || request.password().length() < 8 || request.password().length() > 72) {
+            throw new IllegalArgumentException("Password must be between 8 and 72 characters");
+        }
+
         String email = normalizeCredential(request.email());
 
         if (userRepository.existsByEmail(email)) {
@@ -79,7 +121,12 @@ public class AuthService {
 
         String username;
         if (request.username() != null && !request.username().isBlank()) {
-            username = normalizeCredential(request.username());
+            String rawUsername = request.username().trim();
+            if (!USERNAME_PATTERN.matcher(rawUsername).matches()) {
+                throw new IllegalArgumentException(
+                        "Username may only contain letters, digits, '.', '_' or '-' (3-50 chars)");
+            }
+            username = normalizeCredential(rawUsername);
             if (userRepository.existsByUsername(username)) {
                 throw new IllegalArgumentException("User with this username already exists");
             }
@@ -95,16 +142,20 @@ public class AuthService {
         }
 
         String rawCode = request.studentCode() != null ? request.studentCode().trim() : "";
-        if (rawCode.isEmpty()) {
-            throw new IllegalArgumentException("Student code not registered");
+        if (rawCode.isEmpty() || rawCode.length() > 64) {
+            throw new IllegalArgumentException(INVALID_REGISTRATION_CODE_MESSAGE);
         }
-        Student student = resolveStudentByCodeOrToken(rawCode);
 
-        if (student.getUserId() != null) {
-            throw new IllegalArgumentException("This student code is already linked");
-        }
-        if (student.getStatus() == StudentStatus.BLOCKED) {
-            throw new IllegalArgumentException("Student account is blocked");
+        Student candidateStudent = resolveStudentByCodeOrToken(rawCode);
+        Student student = candidateStudent.getId() != null
+                ? studentRepository.findByIdWithLock(candidateStudent.getId()).orElse(candidateStudent)
+                : candidateStudent;
+
+        if (student.getUserId() != null
+                || student.getStatus() == StudentStatus.BLOCKED
+                || student.getStatus() == StudentStatus.DISQUALIFIED
+                || student.getStatus() == StudentStatus.PENDING_BINDING_VERIFICATION) {
+            throw new IllegalArgumentException(INVALID_REGISTRATION_CODE_MESSAGE);
         }
 
         User user = User.builder()
@@ -117,9 +168,18 @@ public class AuthService {
 
         User savedUser = userRepository.save(user);
 
-        student.setUserId(savedUser.getId());
-        student.setStatus(StudentStatus.PENDING_BINDING_VERIFICATION);
-        studentRepository.save(student);
+        if (bindingRequestRepository != null) {
+            StudentBindingRequest bindingRequest = StudentBindingRequest.builder()
+                    .studentId(student.getId())
+                    .userId(savedUser.getId())
+                    .status(StudentBindingRequestStatus.PENDING)
+                    .build();
+            bindingRequestRepository.save(bindingRequest);
+        } else {
+            student.setUserId(savedUser.getId());
+            student.setStatus(StudentStatus.PENDING_BINDING_VERIFICATION);
+            studentRepository.save(student);
+        }
 
         if (auditService != null) {
             auditService.logEvent(
@@ -147,26 +207,60 @@ public class AuthService {
     }
 
     public AuthResponse login(LoginRequest request) {
+        if (request.login() == null || request.login().isBlank() || request.login().trim().length() > 150
+                || request.password() == null || request.password().isEmpty() || request.password().length() > 72) {
+            throw new BadCredentialsException("Invalid credentials");
+        }
+
         String login = normalizeCredential(request.login());
 
         User user = findUserForLogin(login, request.password())
                 .orElseThrow(() -> {
+                    passwordEncoder.matches(request.password(), DUMMY_BCRYPT_HASH);
                     if (auditService != null) {
-                        auditService.logEvent(null, login, "ANONYMOUS", "LOGIN_FAILED", "USER:" + login, null, "User not found", null);
+                        String loginFingerprint = hashIdentifierForAudit(login);
+                        auditService.logEvent(
+                                null,
+                                "ANONYMOUS",
+                                "ANONYMOUS",
+                                "LOGIN_FAILED",
+                                "LOGIN_HASH:" + loginFingerprint,
+                                null,
+                                "User not found",
+                                null
+                        );
                     }
                     return new BadCredentialsException("Invalid credentials");
                 });
 
         if (!passwordEncoder.matches(request.password(), user.getPasswordHash())) {
             if (auditService != null) {
-                auditService.logEvent(user.getId(), user.getUsername(), user.getRole().name(), "LOGIN_FAILED", "USER:" + user.getId(), null, "Invalid password", null);
+                auditService.logEvent(
+                        user.getId(),
+                        user.getUsername(),
+                        user.getRole().name(),
+                        "LOGIN_FAILED",
+                        "USER:" + user.getId(),
+                        null,
+                        "Invalid password",
+                        null
+                );
             }
             throw new BadCredentialsException("Invalid credentials");
         }
 
         if (user.getStatus() == UserStatus.BLOCKED || user.getStatus() != UserStatus.ACTIVE) {
             if (auditService != null) {
-                auditService.logEvent(user.getId(), user.getUsername(), user.getRole().name(), "LOGIN_BLOCKED", "USER:" + user.getId(), null, "UserStatus=" + user.getStatus(), null);
+                auditService.logEvent(
+                        user.getId(),
+                        user.getUsername(),
+                        user.getRole().name(),
+                        "LOGIN_BLOCKED",
+                        "USER:" + user.getId(),
+                        null,
+                        "UserStatus=" + user.getStatus(),
+                        null
+                );
             }
             throw new BadCredentialsException("User is blocked");
         }
@@ -179,7 +273,16 @@ public class AuthService {
             studentOpt.ifPresent(student -> {
                 if (student.getStatus() == StudentStatus.BLOCKED) {
                     if (auditService != null) {
-                        auditService.logEvent(user.getId(), user.getUsername(), user.getRole().name(), "LOGIN_BLOCKED", "STUDENT:" + student.getId(), null, "StudentStatus=BLOCKED", null);
+                        auditService.logEvent(
+                                user.getId(),
+                                user.getUsername(),
+                                user.getRole().name(),
+                                "LOGIN_BLOCKED",
+                                "STUDENT:" + student.getId(),
+                                null,
+                                "StudentStatus=BLOCKED",
+                                null
+                        );
                     }
                     throw new BadCredentialsException("User is blocked");
                 }
@@ -211,6 +314,69 @@ public class AuthService {
         );
     }
 
+    @Transactional
+    public void changePassword(User principal, ChangePasswordRequest request) {
+        if (principal == null || principal.getId() == null) {
+            throw new BadCredentialsException("Authentication is required");
+        }
+        if (request.newPassword() == null || request.newPassword().length() < 8 || request.newPassword().length() > 72) {
+            throw new IllegalArgumentException("Password must be between 8 and 72 characters");
+        }
+        User user = userRepository.findById(principal.getId())
+                .orElseThrow(() -> new IllegalArgumentException("User not found"));
+
+        if (!passwordEncoder.matches(request.currentPassword(), user.getPasswordHash())) {
+            throw new BadCredentialsException("Current password is incorrect");
+        }
+        if (passwordEncoder.matches(request.newPassword(), user.getPasswordHash())) {
+            throw new IllegalArgumentException("New password must differ from current password");
+        }
+
+        user.setPasswordHash(passwordEncoder.encode(request.newPassword()));
+        userRepository.save(user);
+
+        if (auditService != null) {
+            auditService.logEvent(
+                    user.getId(),
+                    user.getUsername(),
+                    user.getRole().name(),
+                    "USER_PASSWORD_CHANGED",
+                    "USER:" + user.getId(),
+                    null,
+                    "Self-service password change",
+                    null
+            );
+        }
+    }
+
+    @Transactional
+    public void adminResetPassword(UUID targetUserId, String newPassword, User currentAdmin) {
+        if (newPassword == null || newPassword.length() < 8 || newPassword.length() > 72) {
+            throw new IllegalArgumentException("Password must be between 8 and 72 characters");
+        }
+        User targetUser = userRepository.findById(targetUserId)
+                .orElseThrow(() -> new IllegalArgumentException("User not found"));
+
+        targetUser.setPasswordHash(passwordEncoder.encode(newPassword));
+        if (targetUser.getStatus() == UserStatus.BLOCKED && targetUser.getRole() != Role.STUDENT) {
+            targetUser.setStatus(UserStatus.ACTIVE);
+        }
+        userRepository.save(targetUser);
+
+        if (auditService != null && currentAdmin != null) {
+            auditService.logEvent(
+                    currentAdmin.getId(),
+                    currentAdmin.getUsername(),
+                    currentAdmin.getRole() != null ? currentAdmin.getRole().name() : "ADMIN",
+                    "ADMIN_PASSWORD_RESET",
+                    "USER:" + targetUser.getId(),
+                    null,
+                    "Reset password for user " + targetUser.getUsername(),
+                    null
+            );
+        }
+    }
+
     private Student resolveStudentByCodeOrToken(String rawCode) {
         Optional<Student> exact = studentRepository.findByStudentCode(rawCode);
         if (exact.isPresent()) {
@@ -224,10 +390,7 @@ public class AuthService {
         if (byToken != null && byToken.size() == 1) {
             return byToken.get(0);
         }
-        if (byToken != null && byToken.size() > 1) {
-            throw new IllegalArgumentException("Ambiguous registration token");
-        }
-        throw new IllegalArgumentException("Student code not registered");
+        throw new IllegalArgumentException(INVALID_REGISTRATION_CODE_MESSAGE);
     }
 
     private Optional<User> findUserForLogin(String login, String rawPassword) {
@@ -316,6 +479,25 @@ public class AuthService {
         if (delimiter <= 0) {
             throw new IllegalArgumentException("Email is invalid");
         }
-        return email.substring(0, delimiter);
+        String sanitized = email.substring(0, delimiter)
+                .toLowerCase(Locale.ROOT)
+                .replaceAll("[^a-z0-9_.-]", "_");
+        if (sanitized.length() < 3) {
+            sanitized = "user_" + sanitized;
+        }
+        if (sanitized.length() > 42) {
+            sanitized = sanitized.substring(0, 42);
+        }
+        return sanitized;
+    }
+
+    private String hashIdentifierForAudit(String value) {
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            byte[] hash = digest.digest(value.getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(hash, 0, 8);
+        } catch (NoSuchAlgorithmException e) {
+            return "redacted";
+        }
     }
 }

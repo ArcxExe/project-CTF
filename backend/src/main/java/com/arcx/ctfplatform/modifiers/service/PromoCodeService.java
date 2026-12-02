@@ -33,6 +33,12 @@ public class PromoCodeService {
         Student student = studentRepository.findByUserIdWithLock(userId)
                 .orElseThrow(() -> new IllegalArgumentException("Профиль студента не найден"));
 
+        if (student.getStatus() == com.arcx.ctfplatform.academic.entity.StudentStatus.PENDING_BINDING_VERIFICATION
+                || student.getStatus() == com.arcx.ctfplatform.academic.entity.StudentStatus.BLOCKED
+                || student.getStatus() == com.arcx.ctfplatform.academic.entity.StudentStatus.DISQUALIFIED) {
+            throw new IllegalStateException("Активация промокодов недоступна до подтверждения учётной записи");
+        }
+
         PromoCode promo = promoCodeRepository.findByCodeForUpdate(normalizedCode)
                 .or(() -> promoCodeRepository.findByCode(normalizedCode))
                 .orElseThrow(() -> new IllegalArgumentException("Промокод не найден или введён неверно"));
