@@ -5,7 +5,6 @@ import com.arcx.ctfplatform.users.entity.Role;
 import com.arcx.ctfplatform.users.entity.User;
 import com.arcx.ctfplatform.users.entity.UserStatus;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.junit.jupiter.api.AfterEach;
@@ -24,6 +23,7 @@ import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.core.context.SecurityContextHolder;
 
 import java.lang.reflect.Method;
+import java.time.Clock;
 import java.time.Instant;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
@@ -129,7 +129,6 @@ class JwtAuthenticationFilterTest {
         Instant sessionExpiry = currentNow.get().plusSeconds(1800);
         when(userDetailsService.loadUserById(userId)).thenReturn(student);
 
-        // 1. Ticket ignored on non-SSE endpoint (must remain unconsumed or rejected)
         String adminAttemptTicket = sseTicketService.issueTicket(userId, sessionExpiry);
         MockHttpServletRequest restReq = new MockHttpServletRequest("GET", "/api/leaderboard");
         restReq.setServletPath("/api/leaderboard");
@@ -137,7 +136,6 @@ class JwtAuthenticationFilterTest {
         filter.doFilter(restReq, new MockHttpServletResponse(), new MockFilterChain());
         assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
 
-        // 2. Valid ticket works once on GET /api/leaderboard/live
         String validTicket = sseTicketService.issueTicket(userId, sessionExpiry);
         MockHttpServletRequest sseReq1 = new MockHttpServletRequest("GET", "/api/leaderboard/live");
         sseReq1.setServletPath("/api/leaderboard/live");
@@ -146,7 +144,6 @@ class JwtAuthenticationFilterTest {
         assertThat(SecurityContextHolder.getContext().getAuthentication()).isNotNull();
         assertThat(sseReq1.getAttribute(JwtAuthenticationFilter.ATTR_TOKEN_EXPIRES_AT)).isEqualTo(sessionExpiry);
 
-        // 3. Replaying the same ticket fails (single-use)
         SecurityContextHolder.clearContext();
         MockHttpServletRequest sseReplay = new MockHttpServletRequest("GET", "/api/leaderboard/live");
         sseReplay.setServletPath("/api/leaderboard/live");
@@ -154,7 +151,6 @@ class JwtAuthenticationFilterTest {
         filter.doFilter(sseReplay, new MockHttpServletResponse(), new MockFilterChain());
         assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
 
-        // 4. Expired ticket (> 30s TTL) fails
         String expiringTicket = sseTicketService.issueTicket(userId, sessionExpiry);
         currentNow.set(currentNow.get().plusSeconds(31));
         MockHttpServletRequest sseExpired = new MockHttpServletRequest("GET", "/api/leaderboard/events");
@@ -167,8 +163,8 @@ class JwtAuthenticationFilterTest {
     @Test
     @DisplayName("Issue #55: SecurityConfig.writeErrorResponse does not write JSON onto an already-committed SSE response")
     void writeErrorResponseSkipsCommittedResponse() throws Exception {
-        ObjectMapper mapper = new ObjectMapper().registerModule(new JavaTimeModule());
-        TimeProvider tp = Instant::now;
+        ObjectMapper mapper = new ObjectMapper().findAndRegisterModules();
+        TimeProvider tp = new TimeProvider(Clock.systemUTC());
         SecurityConfig config = new SecurityConfig(mock(AuthRateLimitFilter.class), filter, mapper, tp);
 
         HttpServletRequest req = new MockHttpServletRequest("GET", "/api/leaderboard/live");

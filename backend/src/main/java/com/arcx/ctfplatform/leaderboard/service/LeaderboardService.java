@@ -543,8 +543,7 @@ public class LeaderboardService {
         User user = usersById.get(sub.userId());
         if (user == null
                 || user.getStatus() == UserStatus.BLOCKED
-                || !user.isEnabled()
-                || !user.isAccountNonLocked()) {
+                || (user.getStatus() != null && (!user.isEnabled() || !user.isAccountNonLocked()))) {
             return false;
         }
         boolean currentIsAdmin = user.getRole() == Role.ADMIN || user.getRole() == Role.INSTRUCTOR;

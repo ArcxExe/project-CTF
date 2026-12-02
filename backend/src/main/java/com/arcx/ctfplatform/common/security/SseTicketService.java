@@ -13,6 +13,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Supplier;
 
 @Service
 public class SseTicketService {
@@ -31,25 +32,28 @@ public class SseTicketService {
     }
 
     private final ConcurrentHashMap<String, SseTicket> tickets = new ConcurrentHashMap<>();
-    private final TimeProvider timeProvider;
+    private final Supplier<Instant> nowSupplier;
 
     public SseTicketService() {
         this(Instant::now);
     }
 
+    public SseTicketService(Supplier<Instant> nowSupplier) {
+        this.nowSupplier = nowSupplier != null ? nowSupplier : Instant::now;
+    }
+
     @Autowired
     public SseTicketService(TimeProvider timeProvider) {
-        this.timeProvider = timeProvider != null ? timeProvider : Instant::now;
+        this(timeProvider != null ? timeProvider::now : Instant::now);
     }
 
     public String issueTicket(UUID userId, Instant sessionExpiresAt) {
         if (userId == null) {
             throw new IllegalArgumentException("User ID is required to issue SSE ticket");
         }
-        Instant now = timeProvider.now();
+        Instant now = nowSupplier.get();
         purgeExpired(now);
 
-        // Enforce per-user cap on unconsumed tickets
         var userEntries = tickets.entrySet().stream()
                 .filter(e -> userId.equals(e.getValue().userId()))
                 .sorted(Comparator.comparing(e -> e.getValue().expiresAt()))
@@ -61,7 +65,6 @@ public class SseTicketService {
             }
         }
 
-        // Enforce global cap on unconsumed tickets
         if (tickets.size() >= MAX_GLOBAL_TICKETS) {
             tickets.entrySet().stream()
                     .min(Comparator.comparing(e -> e.getValue().expiresAt()))
@@ -90,7 +93,7 @@ public class SseTicketService {
         if (ticket == null) {
             return Optional.empty();
         }
-        Instant now = timeProvider.now();
+        Instant now = nowSupplier.get();
         if (!ticket.expiresAt().isAfter(now)) {
             return Optional.empty();
         }
