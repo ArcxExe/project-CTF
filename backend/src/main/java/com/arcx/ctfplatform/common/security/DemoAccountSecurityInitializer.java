@@ -119,10 +119,8 @@ public class DemoAccountSecurityInitializer implements ApplicationRunner {
         String rawUsername = (initialAdminUsername != null && !initialAdminUsername.isBlank())
                 ? initialAdminUsername.trim().toLowerCase(Locale.ROOT)
                 : "admin";
-        String resolvedUsername = rawUsername.replaceAll("[^a-z0-9_.-]", "_");
-        if (resolvedUsername.length() < 3) {
-            resolvedUsername = "admin_user";
-        }
+        String sanitizedUsername = rawUsername.replaceAll("[^a-z0-9_.-]", "_");
+        final String resolvedUsername = sanitizedUsername.length() < 3 ? "admin_user" : sanitizedUsername;
 
         User target = userRepository.findByEmail(resolvedEmail)
                 .or(() -> userRepository.findByUsername(resolvedUsername))

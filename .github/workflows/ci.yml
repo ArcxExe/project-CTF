@@ -36,16 +36,7 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Run unit tests
-        run: |
-          set -o pipefail
-          ./gradlew test --no-daemon --stacktrace 2>&1 | tee /tmp/gradle-test.log || {
-            MSG=$(grep -E "error:|FAILED|AssertionError|AssertionFailedError|Exception|Caused by:|> Task|cannot find symbol" -A 3 /tmp/gradle-test.log | head -n 45 | sed ':a;N;$!ba;s/\n/%0A/g')
-            if [ -z "$MSG" ]; then
-              MSG=$(tail -n 45 /tmp/gradle-test.log | sed ':a;N;$!ba;s/\n/%0A/g')
-            fi
-            echo "::error title=GradleTestFailure::$MSG"
-            exit 1
-          }
+        run: ./gradlew test --no-daemon
 
       - name: Build bootJar
         run: ./gradlew bootJar --no-daemon
