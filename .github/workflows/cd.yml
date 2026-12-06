@@ -21,7 +21,7 @@ jobs:
     timeout-minutes: 5
     if: >-
       github.event_name == 'workflow_dispatch' ||
-      (github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success')
+      (github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'master')
     environment: production
     outputs:
       ready: ${{ steps.check.outputs.ready }}
@@ -30,17 +30,25 @@ jobs:
         id: check
         env:
           EVENT_NAME: ${{ github.event_name }}
+          GITHUB_REF: ${{ github.ref }}
           VPS_HOST: ${{ secrets.VPS_HOST }}
           VPS_USER: ${{ secrets.VPS_USER }}
           VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
           VPS_PASSWORD: ${{ secrets.VPS_PASSWORD }}
+          VPS_SSH_KNOWN_HOSTS: ${{ secrets.VPS_SSH_KNOWN_HOSTS }}
         run: |
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$GITHUB_REF" != "refs/heads/master" ]; then
+            echo "::error::Manual production deploys are only allowed from refs/heads/master (got: $GITHUB_REF)"
+            exit 1
+          fi
+
           missing=""
           [ -z "$VPS_HOST" ] && missing="$missing VPS_HOST"
           [ -z "$VPS_USER" ] && missing="$missing VPS_USER"
           if [ -z "$VPS_SSH_KEY" ] && [ -z "$VPS_PASSWORD" ]; then
             missing="$missing VPS_SSH_KEY(or_VPS_PASSWORD)"
           fi
+          [ -z "$VPS_SSH_KNOWN_HOSTS" ] && missing="$missing VPS_SSH_KNOWN_HOSTS"
 
           if [ -n "$missing" ]; then
             if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
@@ -60,22 +68,24 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     needs: preflight
-    if: needs.preflight.outputs.ready == 'true'
+    if: >-
+      needs.preflight.outputs.ready == 'true' &&
+      (github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/master')
     environment: production
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
 
       - name: Set up JDK 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: '21'
 
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
 
       - name: Run backend tests (manual dispatch)
         if: github.event_name == 'workflow_dispatch'
@@ -87,7 +97,7 @@ jobs:
         run: ./gradlew bootJar --no-daemon
 
       - name: Set up Node.js 20
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '20'
           cache: npm
@@ -143,15 +153,13 @@ jobs:
           mkdir -p "$HOME/.ssh"
           chmod 700 "$HOME/.ssh"
 
-          if [ -n "$VPS_SSH_KNOWN_HOSTS" ]; then
-            printf '%s\n' "$VPS_SSH_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
-            chmod 644 "$HOME/.ssh/known_hosts"
-            STRICT_HOST_KEY="yes"
-          else
-            ssh-keyscan -p "$VPS_PORT" "$VPS_HOST" > "$HOME/.ssh/known_hosts" 2>/dev/null || true
-            chmod 644 "$HOME/.ssh/known_hosts"
-            STRICT_HOST_KEY="accept-new"
+          if [ -z "$VPS_SSH_KNOWN_HOSTS" ]; then
+            echo "::error::VPS_SSH_KNOWN_HOSTS secret must be set"
+            exit 1
           fi
+          printf '%s\n' "$VPS_SSH_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+          chmod 644 "$HOME/.ssh/known_hosts"
+          STRICT_HOST_KEY="yes"
 
           COMMON_OPTS=(
             -o "StrictHostKeyChecking=$STRICT_HOST_KEY"

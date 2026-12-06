@@ -162,10 +162,10 @@ ssh root@<VPS_IP> "cd /opt/project-ctf && tar -xzf deploy.tar.gz && rm -f deploy
 Запускается на каждый `push` и `pull_request` в ветку `master`, а также вручную (`workflow_dispatch`):
 * **Backend:** прогон unit-тестов (`./gradlew test --no-daemon`) и сборка `bootJar` на Java 21 (с кэшированием Gradle и сохранением отчета тестов при падении).
 * **Frontend:** установка зависимостей (`npm ci`), проверка типов TypeScript и сборка Vite (`npm run build`) на Node.js 20.
-* **Docker & Compose:** валидация `docker-compose.yml` и `docker-compose.prod.yml` (`docker compose config --quiet`) и тестовая сборка образов `backend/Dockerfile` и `frontend/Dockerfile` (без публикации).
+* **Docker & Compose:** валидация `docker-compose.yml` и `docker-compose.prod.yml` (`docker compose config --quiet`) и тестовая сборка как полных образов (`backend/Dockerfile`, `frontend/Dockerfile`), так и прод-рантайм образов (`backend/Dockerfile.runtime`, `frontend/Dockerfile.runtime`) (без публикации).
 
 ### 6.2. CD (`.github/workflows/cd.yml`)
-Запускается автоматически после успешного завершения `CI` на `push` в `master`, а также вручную через **Actions → CD → Run workflow**:
+Запускается автоматически после успешного завершения `CI` на `push` в `master`, а также вручную через **Actions → CD → Run workflow** (разрешён только из ветки `master`):
 1. Собирает `bootJar` и `frontend/dist` прямо на раннере GitHub Actions (не нагружая VPS с 1 ГБ ОЗУ).
 2. Упаковывает рантайм-артефакты (`docker-compose.prod.yml`, `Dockerfile.runtime`, `.jar`, `nginx.conf`, `dist/`) в архив.
 3. Доставляет архив на VPS по `scp`, пересобирает легкие рантайм-контейнеры (`docker compose up -d --build`), чистит старые образы и проверяет `http://127.0.0.1/actuator/health`.
@@ -181,10 +181,10 @@ ssh root@<VPS_IP> "cd /opt/project-ctf && tar -xzf deploy.tar.gz && rm -f deploy
 | `VPS_SSH_KEY` | Secret | Один из двух | Приватный SSH-ключ (приоритетнее пароля, если заданы оба) |
 | `VPS_PASSWORD` | Secret | Один из двух | Пароль SSH для `VPS_USER` (используется через `sshpass`, если нет `VPS_SSH_KEY`) |
 | `VPS_PORT` | Secret | Нет | SSH-порт (по умолчанию `22`) |
-| `VPS_SSH_KNOWN_HOSTS` | Secret | Нет | Вывод `ssh-keyscan -p <PORT> <HOST>` для строгой проверки ключа хоста (`StrictHostKeyChecking=yes`) |
+| `VPS_SSH_KNOWN_HOSTS` | Secret | Да | Вывод `ssh-keyscan -p <PORT> <HOST>` для строгой проверки ключа хоста (`StrictHostKeyChecking=yes`) |
 | `VPS_DEPLOY_PATH` | Variable / Secret | Нет | Путь к каталогу деплоя на VPS (по умолчанию `/opt/project-ctf`) |
 | `VPS_ENV_FILE` | Secret | Нет | Содержимое `.env` для автоматического создания на новом VPS, если файл еще отсутствует (существующий `.env` на сервере не перезаписывается) |
 
 > **Безопасность:** на серверах, инициализированных по старой инструкции, немедленно замените `JWT_SECRET` (`openssl rand -base64 48`) и `DB_PASSWORD` в `/opt/project-ctf/.env` (CD не перезаписывает существующий `.env`). Backend с профилем `prod` не стартует, если `JWT_SECRET` совпадает с публичным dev-значением.
 
-> **Важно:** перед первым автоматическим деплоем на VPS должен существовать файл `/opt/project-ctf/.env` с `JWT_SECRET` (либо задан секрет `VPS_ENV_FILE`). Пока не заданы `VPS_HOST`, `VPS_USER` и хотя бы один из `VPS_SSH_KEY` / `VPS_PASSWORD`, автоматический запуск CD после CI мягко пропускается с предупреждением и не ломает статус сборки.
+> **Важно:** перед первым автоматическим деплоем на VPS должен существовать файл `/opt/project-ctf/.env` с `JWT_SECRET` (либо задан секрет `VPS_ENV_FILE`). Пока не заданы `VPS_HOST`, `VPS_USER`, `VPS_SSH_KNOWN_HOSTS` и хотя бы один из `VPS_SSH_KEY` / `VPS_PASSWORD`, автоматический запуск CD после CI мягко пропускается с предупреждением и не ломает статус сборки.
