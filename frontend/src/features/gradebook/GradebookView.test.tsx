@@ -1,0 +1,139 @@
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { gradebookApi, type GradebookRowDto } from "@/shared/api/services/gradebook";
+import { groupsApi } from "@/shared/api/services/groups";
+import { streamsApi } from "@/shared/api/services/streams";
+import { GradebookView } from "./GradebookView";
+
+vi.mock("@/shared/api/services/gradebook");
+vi.mock("@/shared/api/services/groups");
+vi.mock("@/shared/api/services/streams");
+
+const sampleRow: GradebookRowDto = {
+  studentId: "s1",
+  rowNumber: 1,
+  pairNumber: 1,
+  fullName: "Борис Волков",
+  studentCode: "ST-101",
+  groupId: "g1",
+  groupName: "ИБ-101",
+  status: "active",
+  labs: {
+    1: {
+      labNumber: 1,
+      score: 10,
+      maxScore: 10,
+      rawScore: 8,
+      maxRawScore: 8,
+      defenseScore: 2,
+      maxDefenseScore: 2,
+      penaltyCoefficient: 1,
+      accepted: true,
+    },
+  },
+  totalLab: 32,
+  acceptedLabsCount: 4,
+  isEligible: false,
+  lPercent: 22.38,
+  kt1: 15,
+  kt2: 10,
+  kt3: 0,
+  kt4: 0,
+  totalKt: 25,
+  kPercent: 25,
+  totalPoints: 57,
+  ctfScore: 400,
+  ctfCoeff: 0.5,
+  cPercent: 50,
+  token: "TOK-42",
+  sScore: 30,
+  examScore: null,
+  recommendedGrade: 4,
+  grade: 4,
+};
+
+describe("GradebookView", () => {
+  const originalInnerWidth = window.innerWidth;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    Object.defineProperty(window, "innerWidth", {
+      configurable: true,
+      writable: true,
+      value: 1024,
+    });
+    vi.mocked(groupsApi.getAll).mockResolvedValue([{ id: "g1", name: "ИБ-101" } as never]);
+    vi.mocked(streamsApi.getAll).mockResolvedValue([]);
+    vi.mocked(gradebookApi.getGradebook).mockResolvedValue([sampleRow]);
+    vi.mocked(gradebookApi.updateStudentRow).mockResolvedValue({
+      ...sampleRow,
+      kt1: 20,
+      totalKt: 30,
+      totalPoints: 62,
+    });
+  });
+
+  afterEach(() => {
+    Object.defineProperty(window, "innerWidth", {
+      configurable: true,
+      writable: true,
+      value: originalInnerWidth,
+    });
+  });
+
+  it("renders without hardcoded dark rgba(30, 41, 59, 0.85) header and supports mobile cards mode", async () => {
+    const { container } = render(<GradebookView editable />);
+    await waitFor(() => expect(screen.getAllByText("Борис Волков").length).toBeGreaterThan(0));
+
+    expect(container.innerHTML).not.toContain("rgba(30, 41, 59, 0.85)");
+    expect(container.innerHTML).not.toContain("rgba(30, 41, 59, 0.95)");
+    expect(container.innerHTML).not.toContain("rgba(15, 23, 42, 0.6)");
+
+    await userEvent.click(screen.getByRole("button", { name: "Карточки" }));
+    expect(screen.getByTestId("gradebook-mobile-cards")).toBeInTheDocument();
+  });
+
+  it("opens detailed score editing modal from mobile card and saves via updateStudentRow", async () => {
+    render(<GradebookView editable />);
+    await waitFor(() => expect(screen.getAllByText("Борис Волков").length).toBeGreaterThan(0));
+
+    await userEvent.click(screen.getByRole("button", { name: "Карточки" }));
+    const openDetailBtn = screen.getByRole("button", { name: /Редактировать.*Борис Волков|Подробнее.*Борис Волков/i });
+    await userEvent.click(openDetailBtn);
+
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).toBeInTheDocument();
+
+    const kt1Input = screen.getByLabelText(/КТ 1/i);
+    await userEvent.clear(kt1Input);
+    await userEvent.type(kt1Input, "20");
+
+    const saveBtn = screen.getByRole("button", { name: /Сохранить изменения/i });
+    await userEvent.click(saveBtn);
+
+    await waitFor(() => {
+      expect(gradebookApi.updateStudentRow).toHaveBeenCalledWith(
+        "s1",
+        expect.objectContaining({
+          kt1: 20,
+        }),
+      );
+    });
+  });
+
+  it("defaults to 'Карточки' on mobile viewport and switches to 'Таблица'", async () => {
+    Object.defineProperty(window, "innerWidth", {
+      configurable: true,
+      writable: true,
+      value: 375,
+    });
+
+    const { container } = render(<GradebookView editable={false} />);
+    await waitFor(() => expect(screen.getByTestId("gradebook-mobile-cards")).toBeInTheDocument());
+    expect(container.querySelector("table")).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Таблица" }));
+    expect(container.querySelector("table")).toBeInTheDocument();
+  });
+});

@@ -1,0 +1,122 @@
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { attendanceApi } from "@/shared/api/services/attendance";
+import { groupsApi } from "@/shared/api/services/groups";
+import { streamsApi } from "@/shared/api/services/streams";
+import type { StudentAttendanceRow } from "@/shared/types/attendance";
+import { AdminAttendancePage } from "./AttendancePage";
+
+vi.mock("@/shared/api/services/attendance");
+vi.mock("@/shared/api/services/groups");
+vi.mock("@/shared/api/services/streams");
+
+const baseRow: StudentAttendanceRow = {
+  studentId: "s1",
+  rowNumber: 1,
+  pairNumber: 1,
+  fullName: "Алиса Смирнова",
+  groupName: "ИБ-101",
+  lectures: {},
+  practices: {},
+  lectureComments: {},
+  practiceComments: {},
+  lecturesPresentCount: 0,
+  practicesPresentCount: 0,
+  excusedCount: 0,
+  attendancePercent: 0,
+};
+
+describe("AdminAttendancePage", () => {
+  const originalInnerWidth = window.innerWidth;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    Object.defineProperty(window, "innerWidth", {
+      configurable: true,
+      writable: true,
+      value: 1024,
+    });
+    vi.mocked(groupsApi.getAll).mockResolvedValue([{ id: "g1", name: "ИБ-101" } as never]);
+    vi.mocked(streamsApi.getAll).mockResolvedValue([]);
+    vi.mocked(attendanceApi.getSheet).mockResolvedValue([baseRow]);
+    vi.mocked(attendanceApi.updateCell).mockResolvedValue({
+      ...baseRow,
+      lectures: { "1": "PRESENT" },
+      lecturesPresentCount: 1,
+      attendancePercent: 100,
+    });
+    vi.mocked(attendanceApi.bulkMark).mockResolvedValue([
+      {
+        ...baseRow,
+        lectures: { "1": "PRESENT" },
+        lecturesPresentCount: 1,
+        attendancePercent: 100,
+      },
+    ]);
+  });
+
+  afterEach(() => {
+    Object.defineProperty(window, "innerWidth", {
+      configurable: true,
+      writable: true,
+      value: originalInnerWidth,
+    });
+  });
+
+  it("supports mobile 'По занятию' mode marking student status via the same API", async () => {
+    render(<AdminAttendancePage />);
+    await waitFor(() => expect(screen.getAllByText("Алиса Смирнова").length).toBeGreaterThan(0));
+
+    await userEvent.click(screen.getByRole("button", { name: "По занятию" }));
+    const mobileView = screen.getByTestId("attendance-mobile-session");
+    expect(mobileView).toBeInTheDocument();
+
+    const presentBtn = screen.getByRole("button", { name: /Присутствовал.*Алиса Смирнова/i });
+    await userEvent.click(presentBtn);
+
+    await waitFor(() => {
+      expect(attendanceApi.updateCell).toHaveBeenCalledWith(
+        expect.objectContaining({
+          studentId: "s1",
+          sessionType: "LECTURE",
+          cycleNumber: 1,
+          status: "PRESENT",
+        }),
+      );
+    });
+  });
+
+  it("supports bulk marking in 'По занятию' mode", async () => {
+    render(<AdminAttendancePage />);
+    await waitFor(() => expect(screen.getAllByText("Алиса Смирнова").length).toBeGreaterThan(0));
+
+    await userEvent.click(screen.getByRole("button", { name: "По занятию" }));
+    const bulkBtn = screen.getByRole("button", { name: /Отметить всех П/i });
+    await userEvent.click(bulkBtn);
+
+    await waitFor(() => {
+      expect(attendanceApi.bulkMark).toHaveBeenCalledWith({
+        groupId: "g1",
+        sessionType: "LECTURE",
+        cycleNumber: 1,
+        defaultStatus: "PRESENT",
+      });
+    });
+  });
+
+  it("defaults to 'По занятию' on mobile viewport and switches to 'Таблица'", async () => {
+    Object.defineProperty(window, "innerWidth", {
+      configurable: true,
+      writable: true,
+      value: 375,
+    });
+
+    const { container } = render(<AdminAttendancePage />);
+    await waitFor(() => expect(screen.getByTestId("attendance-mobile-session")).toBeInTheDocument());
+    expect(container.querySelector("table")).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Таблица" }));
+    expect(container.querySelector("table")).toBeInTheDocument();
+  });
+});

@@ -1,10 +1,20 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Card } from "@/shared/ui/Card/Card";
-import { Button } from "@/shared/ui/Button/Button";
-import { Input } from "@/shared/ui/Input/Input";
-import { Modal } from "@/shared/ui/Modal/Modal";
-import { Loader } from "@/shared/ui/Loader/Loader";
+import {
+  Download,
+  FileSpreadsheet,
+  LayoutGrid,
+  RefreshCw,
+  SlidersHorizontal,
+  Table as TableIcon,
+  Upload,
+} from "lucide-react";
 import { useToastStore } from "@/entities/notification/model/toastStore";
+import {
+  formatCommaDecimal,
+  GradeBadge,
+  GradebookMobileCards,
+  LAB_MAX_SCORES,
+} from "@/features/gradebook/GradebookMobileCards";
 import {
   gradebookApi,
   type GradebookRowDto,
@@ -13,24 +23,17 @@ import {
 import { groupsApi } from "@/shared/api/services/groups";
 import { streamsApi } from "@/shared/api/services/streams";
 import { studentsApi } from "@/shared/api/services/students";
+import { cn } from "@/shared/lib/cn";
 import type { Group, Stream } from "@/shared/types/education";
+import { Badge } from "@/shared/ui/Badge/Badge";
+import { Button } from "@/shared/ui/Button/Button";
+import { Card } from "@/shared/ui/Card/Card";
+import { Input } from "@/shared/ui/Input/Input";
+import { Loader } from "@/shared/ui/Loader/Loader";
+import { Modal } from "@/shared/ui/Modal/Modal";
+import { PageHeader } from "@/shared/ui/PageHeader/PageHeader";
 
-const LAB_MAX_SCORES: Record<number, { total: number; raw: number; defense: number }> = {
-  1: { total: 10, raw: 8, defense: 2 },
-  2: { total: 12, raw: 10, defense: 2 },
-  3: { total: 12, raw: 10, defense: 2 },
-  4: { total: 15, raw: 12, defense: 3 },
-  5: { total: 24, raw: 20, defense: 4 },
-  6: { total: 28, raw: 24, defense: 4 },
-  7: { total: 20, raw: 16, defense: 4 },
-  8: { total: 22, raw: 18, defense: 4 },
-};
-
-const formatCommaDecimal = (val: number | undefined | null, digits = 2): string => {
-  const num = Number(val ?? 0);
-  if (!Number.isFinite(num)) return "0,00";
-  return num.toFixed(digits).replace(".", ",");
-};
+type ViewMode = "cards" | "table";
 
 interface GradebookViewProps {
   editable?: boolean;
@@ -49,6 +52,20 @@ interface RowDraft {
   examScore: string;
 }
 
+const getIsMobileViewport = (): boolean => {
+  if (typeof window === "undefined") return false;
+  if (typeof window.matchMedia === "function") {
+    return window.matchMedia("(max-width: 767px)").matches;
+  }
+  return window.innerWidth < 768;
+};
+
+const COMPACT_INPUT_CLASS =
+  "w-[56px] min-h-[32px] rounded border border-border bg-surface px-1.5 py-1 text-center text-xs text-foreground tabular-nums transition-colors focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring";
+
+const TABLE_CELL_CLASS =
+  "border-b border-r border-border px-2 py-2 text-center text-xs sm:text-[13px] whitespace-nowrap align-middle";
+
 export const GradebookView = ({
   editable = false,
   title = "Электронная ведомость (Рейтинг)",
@@ -65,8 +82,16 @@ export const GradebookView = ({
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [savingStudentId, setSavingStudentId] = useState<string | null>(null);
 
+  const [viewMode, setViewMode] = useState<ViewMode>(() =>
+    getIsMobileViewport() ? "cards" : "table",
+  );
+  const userToggledViewRef = useRef(false);
+
   const [drafts, setDrafts] = useState<Record<string, RowDraft>>({});
   const [dirtyRows, setDirtyRows] = useState<Record<string, boolean>>({});
+
+  // Mobile/detail modal target student
+  const [detailStudentId, setDetailStudentId] = useState<string | null>(null);
 
   // Detailed Lab Calculator Modal state
   const [labModal, setLabModal] = useState<{
@@ -86,6 +111,28 @@ export const GradebookView = ({
   const [importFile, setImportFile] = useState<File | null>(null);
   const [isImporting, setIsImporting] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    let mql: MediaQueryList | null = null;
+    const handleMediaChange = (event: MediaQueryListEvent) => {
+      if (!userToggledViewRef.current) {
+        setViewMode(event.matches ? "cards" : "table");
+      }
+    };
+
+    if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
+      mql = window.matchMedia("(max-width: 767px)");
+      if (typeof mql.addEventListener === "function") {
+        mql.addEventListener("change", handleMediaChange);
+      }
+    }
+
+    return () => {
+      if (mql && typeof mql.removeEventListener === "function") {
+        mql.removeEventListener("change", handleMediaChange);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     void loadFilters();
@@ -143,7 +190,7 @@ export const GradebookView = ({
     try {
       const data = await gradebookApi.getGradebook(
         selectedGroupId || undefined,
-        selectedStreamId || undefined
+        selectedStreamId || undefined,
       );
       setRows(data);
       initDrafts(data);
@@ -157,10 +204,7 @@ export const GradebookView = ({
     }
   };
 
-  const updateDraftField = (
-    studentId: string,
-    updater: (prev: RowDraft) => RowDraft
-  ) => {
+  const updateDraftField = (studentId: string, updater: (prev: RowDraft) => RowDraft) => {
     setDrafts((curr) => {
       const existing = curr[studentId];
       if (!existing) return curr;
@@ -186,16 +230,16 @@ export const GradebookView = ({
     return Math.max(0, Math.min(1, parsed));
   };
 
-  const handleSaveRow = async (studentId: string) => {
+  const handleSaveRow = async (studentId: string): Promise<boolean> => {
     const d = drafts[studentId];
-    if (!d) return;
+    if (!d) return false;
 
     if (d.token.trim().length > 64) {
       push({
         title: "Токен не должен превышать 64 символа",
         variant: "error",
       });
-      return;
+      return false;
     }
 
     for (const ktNum of [1, 2, 3, 4] as const) {
@@ -206,7 +250,7 @@ export const GradebookView = ({
           title: `Балл за КТ ${ktNum} должен быть в диапазоне от 0 до 100`,
           variant: "error",
         });
-        return;
+        return false;
       }
     }
 
@@ -220,7 +264,7 @@ export const GradebookView = ({
           title: "Балл за экзамен должен быть целым числом от 0 до 100",
           variant: "error",
         });
-        return;
+        return false;
       }
       examScorePayload = parsedExam;
     }
@@ -246,7 +290,7 @@ export const GradebookView = ({
       });
 
       setRows((curr) =>
-        curr.map((r) => (r.studentId === studentId ? { ...updated, rowNumber: r.rowNumber } : r))
+        curr.map((r) => (r.studentId === studentId ? { ...updated, rowNumber: r.rowNumber } : r)),
       );
       setDrafts((curr) => ({
         ...curr,
@@ -257,11 +301,13 @@ export const GradebookView = ({
         title: `Строка ведомости сохранена (${updated.fullName})`,
         variant: "success",
       });
+      return true;
     } catch (error) {
       push({
         title: error instanceof Error ? error.message : "Ошибка сохранения",
         variant: "error",
       });
+      return false;
     } finally {
       setSavingStudentId(null);
     }
@@ -293,7 +339,9 @@ export const GradebookView = ({
         penaltyCoefficient: parsePenaltyCoefficient(labModal.penaltyCoefficient),
       });
       setRows((curr) =>
-        curr.map((r) => (r.studentId === labModal.studentId ? { ...updated, rowNumber: r.rowNumber } : r))
+        curr.map((r) =>
+          r.studentId === labModal.studentId ? { ...updated, rowNumber: r.rowNumber } : r,
+        ),
       );
       setDrafts((curr) => {
         const existing = curr[labModal.studentId];
@@ -328,7 +376,7 @@ export const GradebookView = ({
     try {
       await gradebookApi.exportCsv(
         selectedGroupId || undefined,
-        selectedStreamId || undefined
+        selectedStreamId || undefined,
       );
       push({ title: "Ведомость выгружена в CSV", variant: "success" });
     } catch (error) {
@@ -343,7 +391,7 @@ export const GradebookView = ({
     try {
       await gradebookApi.exportXlsx(
         selectedGroupId || undefined,
-        selectedStreamId || undefined
+        selectedStreamId || undefined,
       );
       push({ title: "Ведомость выгружена в XLSX (Excel)", variant: "success" });
     } catch (error) {
@@ -393,122 +441,77 @@ export const GradebookView = ({
       (r) =>
         r.fullName.toLowerCase().includes(q) ||
         (r.groupName && r.groupName.toLowerCase().includes(q)) ||
-        (r.token && r.token.toLowerCase().includes(q))
+        (r.token && r.token.toLowerCase().includes(q)),
     );
   }, [rows, searchQuery]);
 
-  const renderGradeBadge = (grade: number, isEligible: boolean) => {
-    const colors: Record<number, { bg: string; border: string; text: string }> = {
-      5: { bg: "rgba(34, 197, 94, 0.18)", border: "#22c55e", text: "#4ade80" },
-      4: { bg: "rgba(59, 130, 246, 0.18)", border: "#3b82f6", text: "#60a5fa" },
-      3: { bg: "rgba(234, 179, 8, 0.18)", border: "#eab308", text: "#facc15" },
-      2: { bg: "rgba(239, 68, 68, 0.18)", border: "#ef4444", text: "#f87171" },
-    };
-    const style = colors[grade] ?? colors[2];
-    return (
-      <span
-        title={
-          isEligible
-            ? `Допущен (8/8 ЛР). Итоговая оценка: ${grade}`
-            : `Не зачтены все 8 обязательных ЛР — оценка 2 (недопуск)`
-        }
-        style={{
-          display: "inline-flex",
-          alignItems: "center",
-          justifyContent: "center",
-          minWidth: 32,
-          padding: "2px 8px",
-          borderRadius: 6,
-          fontWeight: 700,
-          background: style.bg,
-          border: `1px solid ${style.border}`,
-          color: style.text,
-        }}
-      >
-        {grade}
-      </span>
-    );
+  const detailRow = useMemo(
+    () => rows.find((r) => r.studentId === detailStudentId) ?? null,
+    [rows, detailStudentId],
+  );
+  const detailDraft = detailRow ? drafts[detailRow.studentId] : undefined;
+
+  const resetAllFilters = () => {
+    setSearchQuery("");
+    setSelectedGroupId("");
+    setSelectedStreamId("");
   };
 
-  const cellStyle: React.CSSProperties = {
-    padding: "6px 8px",
-    borderBottom: "1px solid rgba(148, 163, 184, 0.18)",
-    borderRight: "1px solid rgba(148, 163, 184, 0.12)",
-    textAlign: "center",
-    whiteSpace: "nowrap",
-    fontSize: "0.85rem",
+  const switchViewMode = (nextView: ViewMode) => {
+    userToggledViewRef.current = true;
+    setViewMode(nextView);
   };
 
-  const compactInputStyle: React.CSSProperties = {
-    width: 54,
-    padding: "3px 5px",
-    textAlign: "center",
-    borderRadius: 4,
-    border: "1px solid rgba(148, 163, 184, 0.35)",
-    background: "rgba(15, 23, 42, 0.6)",
-    color: "inherit",
-    fontSize: "0.83rem",
-  };
+  const hasActiveFilters = Boolean(searchQuery.trim() || selectedGroupId || selectedStreamId);
 
   return (
-    <div className="page-stack">
-      <div
-        style={{
-          display: "flex",
-          flexWrap: "wrap",
-          justifyContent: "space-between",
-          alignItems: "flex-start",
-          gap: "1rem",
-        }}
-      >
-        <div>
-          <h1 style={{ margin: 0, fontSize: "1.6rem" }}>{title}</h1>
-          <p className="muted" style={{ marginTop: "0.35rem" }}>
-            {subtitle}
-          </p>
-        </div>
+    <div className="min-w-0 space-y-5">
+      <PageHeader
+        title={title}
+        subtitle={subtitle}
+        actions={
+          editable ? (
+            <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap">
+              <Button
+                variant="secondary"
+                className="w-full sm:w-auto"
+                onClick={() => {
+                  if (selectedGroupId) setImportGroupId(selectedGroupId);
+                  setIsImportModalOpen(true);
+                }}
+              >
+                <Upload className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>Импорт (.xlsx / .csv)</span>
+              </Button>
+              <Button
+                variant="secondary"
+                className="w-full sm:w-auto"
+                onClick={() => void handleExportCsv()}
+              >
+                <Download className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>Экспорт CSV</span>
+              </Button>
+              <Button className="w-full sm:w-auto" onClick={() => void handleExportXlsx()}>
+                <FileSpreadsheet className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>Экспорт Excel (.xlsx)</span>
+              </Button>
+            </div>
+          ) : undefined
+        }
+      />
 
-        {editable && (
-          <div style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem" }}>
-            <Button
-              variant="secondary"
-              onClick={() => {
-                if (selectedGroupId) setImportGroupId(selectedGroupId);
-                setIsImportModalOpen(true);
-              }}
-            >
-              Импорт (.xlsx / .csv)
-            </Button>
-            <Button variant="secondary" onClick={handleExportCsv}>
-              Экспорт CSV
-            </Button>
-            <Button onClick={handleExportXlsx}>Экспорт Excel (.xlsx)</Button>
-          </div>
-        )}
-      </div>
-
-      <Card>
-        <div
-          style={{
-            display: "flex",
-            flexWrap: "wrap",
-            gap: "1rem",
-            alignItems: "flex-end",
-          }}
-        >
+      <Card className="space-y-4">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:flex lg:flex-wrap lg:items-end">
           {streams.length > 0 && (
-            <div style={{ minWidth: 200 }}>
-              <label style={{ display: "block", marginBottom: 4, fontSize: "0.85rem" }}>
-                Поток
-              </label>
+            <label className="ui-field min-w-0 lg:min-w-[190px]">
+              <span className="ui-field__label">Поток</span>
               <select
-                className="input"
+                className="ui-input"
                 value={selectedStreamId}
                 onChange={(e) => {
                   setSelectedStreamId(e.target.value);
                   setSelectedGroupId("");
                 }}
-                style={{ width: "100%", padding: "0.5rem", borderRadius: 6 }}
               >
                 <option value="">Все потоки</option>
                 {streams.map((s) => (
@@ -517,19 +520,16 @@ export const GradebookView = ({
                   </option>
                 ))}
               </select>
-            </div>
+            </label>
           )}
 
           {groups.length > 0 && (
-            <div style={{ minWidth: 200 }}>
-              <label style={{ display: "block", marginBottom: 4, fontSize: "0.85rem" }}>
-                Учебная группа
-              </label>
+            <label className="ui-field min-w-0 lg:min-w-[200px]">
+              <span className="ui-field__label">Учебная группа</span>
               <select
-                className="input"
+                className="ui-input"
                 value={selectedGroupId}
                 onChange={(e) => setSelectedGroupId(e.target.value)}
-                style={{ width: "100%", padding: "0.5rem", borderRadius: 6 }}
               >
                 <option value="">Все группы</option>
                 {filteredGroups.map((g) => (
@@ -538,10 +538,10 @@ export const GradebookView = ({
                   </option>
                 ))}
               </select>
-            </div>
+            </label>
           )}
 
-          <div style={{ flex: 1, minWidth: 240 }}>
+          <div className="min-w-0 sm:col-span-2 lg:flex-1 lg:min-w-[240px]">
             <Input
               label="Поиск по ФИО, группе или токену"
               placeholder="Например: Абитов Дамир Рамилевич..."
@@ -550,57 +550,101 @@ export const GradebookView = ({
             />
           </div>
 
-          {searchQuery.trim() && (
-            <Button variant="secondary" onClick={() => setSearchQuery("")}>
-              Сбросить поиск
+          <div className="flex flex-wrap items-center gap-2 sm:col-span-2 lg:col-span-1">
+            {searchQuery.trim() && (
+              <Button
+                variant="secondary"
+                className="w-full sm:w-auto"
+                onClick={() => setSearchQuery("")}
+              >
+                Сбросить поиск
+              </Button>
+            )}
+            <Button
+              variant="ghost"
+              className="w-full sm:w-auto"
+              onClick={() => void loadGradebook()}
+            >
+              <RefreshCw className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>Обновить</span>
             </Button>
-          )}
-          <Button variant="ghost" onClick={() => void loadGradebook()}>
-            Обновить
-          </Button>
+
+            <div
+              className="inline-grid w-full grid-cols-2 gap-1 rounded-sm border border-border bg-muted p-1 sm:w-auto"
+              role="group"
+              aria-label="Режим просмотра ведомости"
+            >
+              <button
+                type="button"
+                aria-pressed={viewMode === "cards"}
+                onClick={() => switchViewMode("cards")}
+                className={cn(
+                  "inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-sm px-3 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:min-h-[34px]",
+                  viewMode === "cards"
+                    ? "bg-surface text-foreground shadow-sm"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                <LayoutGrid className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>Карточки</span>
+              </button>
+              <button
+                type="button"
+                aria-pressed={viewMode === "table"}
+                onClick={() => switchViewMode("table")}
+                className={cn(
+                  "inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-sm px-3 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:min-h-[34px]",
+                  viewMode === "table"
+                    ? "bg-surface text-foreground shadow-sm"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                <TableIcon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>Таблица</span>
+              </button>
+            </div>
+          </div>
         </div>
       </Card>
 
       {isLoading ? (
         <Loader label="Загружаем ведомость..." />
+      ) : viewMode === "cards" ? (
+        <GradebookMobileCards
+          rows={filteredRows}
+          editable={editable}
+          dirtyRows={dirtyRows}
+          hasActiveFilters={hasActiveFilters}
+          hasGroupOrStreamFilter={Boolean(selectedGroupId || selectedStreamId)}
+          onResetFilters={resetAllFilters}
+          onOpenDetail={(row) => setDetailStudentId(row.studentId)}
+        />
       ) : (
-        <Card>
-          <div style={{ overflowX: "auto" }}>
-            <table
-              style={{
-                width: "100%",
-                borderCollapse: "collapse",
-                minWidth: 1450,
-              }}
-            >
+        <Card className="p-0 sm:p-0 overflow-hidden">
+          <div className="min-w-0 max-w-full overflow-x-auto">
+            <table className="w-full min-w-[1450px] border-collapse bg-surface text-foreground">
               <thead>
-                <tr
-                  style={{
-                    background: "rgba(30, 41, 59, 0.85)",
-                    borderBottom: "2px solid rgba(148, 163, 184, 0.3)",
-                  }}
-                >
-                  <th style={cellStyle}>№ п/п</th>
-                  <th style={cellStyle}>Пара</th>
-                  <th style={{ ...cellStyle, textAlign: "left", minWidth: 230 }}>
+                <tr className="border-b-2 border-border bg-muted text-foreground">
+                  <th className={TABLE_CELL_CLASS}>№ п/п</th>
+                  <th className={TABLE_CELL_CLASS}>Пара</th>
+                  <th
+                    className={cn(
+                      TABLE_CELL_CLASS,
+                      "sticky left-0 z-20 min-w-[220px] bg-muted text-left font-semibold shadow-[2px_0_6px_-2px_rgba(15,23,42,0.08)] dark:shadow-[2px_0_8px_-2px_rgba(0,0,0,0.35)]",
+                    )}
+                  >
                     ФИО студента
                   </th>
                   {[1, 2, 3, 4, 5, 6, 7, 8].map((labNum) => (
                     <th
                       key={labNum}
-                      style={cellStyle}
+                      className={TABLE_CELL_CLASS}
                       title={`Макс: ${LAB_MAX_SCORES[labNum].total} б. (выполнение ${LAB_MAX_SCORES[labNum].raw} + защита ${LAB_MAX_SCORES[labNum].defense})`}
                     >
                       ЛР {labNum}
                     </th>
                   ))}
-                  <th
-                    style={{
-                      ...cellStyle,
-                      background: "rgba(59, 130, 246, 0.14)",
-                      fontWeight: 700,
-                    }}
-                  >
+                  <th className={cn(TABLE_CELL_CLASS, "bg-blue-500/[0.12] font-bold")}>
                     Общее ЛР
                   </th>
                   {[1, 2, 3, 4].map((ktNum) => {
@@ -609,51 +653,47 @@ export const GradebookView = ({
                     return (
                       <th
                         key={ktNum}
-                        style={cellStyle}
-                        title={maxKtVal != null ? `Макс: ${formatCommaDecimal(maxKtVal)} б.` : "Контрольная точка"}
+                        className={TABLE_CELL_CLASS}
+                        title={
+                          maxKtVal != null
+                            ? `Макс: ${formatCommaDecimal(maxKtVal)} б.`
+                            : "Контрольная точка"
+                        }
                       >
                         КТ {ktNum}
                       </th>
                     );
                   })}
-                  <th
-                    style={{
-                      ...cellStyle,
-                      background: "rgba(168, 85, 247, 0.14)",
-                      fontWeight: 700,
-                    }}
-                  >
+                  <th className={cn(TABLE_CELL_CLASS, "bg-purple-500/[0.12] font-bold")}>
                     Общее КТ
                   </th>
                   <th
-                    style={{
-                      ...cellStyle,
-                      background: "rgba(234, 179, 8, 0.14)",
-                      fontWeight: 700,
-                    }}
+                    className={cn(TABLE_CELL_CLASS, "bg-amber-500/[0.14] font-bold")}
                     title={`Общее ЛР + Общее КТ (макс. ${formatCommaDecimal(rows[0]?.maxTotalPoints ?? 243)})`}
                   >
                     Итог баллов
                   </th>
-                  <th style={cellStyle} title="Коэффициент CTF = min(B_CTF / 800, 1,00)">
+                  <th
+                    className={TABLE_CELL_CLASS}
+                    title="Коэффициент CTF = min(B_CTF / 800, 1,00)"
+                  >
                     CTF
                   </th>
-                  <th style={cellStyle}>Токен</th>
+                  <th className={TABLE_CELL_CLASS}>Токен</th>
                   <th
-                    style={{
-                      ...cellStyle,
-                      background: "rgba(16, 185, 129, 0.14)",
-                      fontWeight: 700,
-                    }}
+                    className={cn(TABLE_CELL_CLASS, "bg-emerald-500/[0.12] font-bold")}
                     title="S = 0.50*L + 0.25*K + 0.25*C"
                   >
                     Успеваемость
                   </th>
-                  <th style={cellStyle} title="Балл за добровольный экзамен (0–100)">
+                  <th
+                    className={TABLE_CELL_CLASS}
+                    title="Балл за добровольный экзамен (0–100)"
+                  >
                     Экзамен
                   </th>
-                  <th style={{ ...cellStyle, fontWeight: 700 }}>Оценка</th>
-                  {editable && <th style={cellStyle}>Действия</th>}
+                  <th className={cn(TABLE_CELL_CLASS, "font-bold")}>Оценка</th>
+                  {editable && <th className={cn(TABLE_CELL_CLASS, "border-r-0")}>Действия</th>}
                 </tr>
               </thead>
 
@@ -662,23 +702,16 @@ export const GradebookView = ({
                   <tr>
                     <td
                       colSpan={editable ? 24 : 23}
-                      style={{ ...cellStyle, padding: "2rem", textAlign: "center" }}
+                      className="px-4 py-8 text-center text-sm text-muted-foreground"
                     >
-                      {searchQuery.trim() || selectedGroupId || selectedStreamId ? (
-                        <div style={{ display: "inline-flex", flexDirection: "column", alignItems: "center", gap: "0.75rem" }}>
+                      {hasActiveFilters ? (
+                        <div className="inline-flex flex-col items-center gap-3">
                           <span>
                             {editable
                               ? "По вашему запросу совпадений не найдено. Измените строку поиска или очистите фильтры."
                               : "По вашему запросу совпадений не найдено. Измените строку поиска."}
                           </span>
-                          <Button
-                            variant="secondary"
-                            onClick={() => {
-                              setSearchQuery("");
-                              setSelectedGroupId("");
-                              setSelectedStreamId("");
-                            }}
-                          >
+                          <Button variant="secondary" onClick={resetAllFilters}>
                             {editable ? "Очистить поиск и фильтры" : "Очистить поиск"}
                           </Button>
                         </div>
@@ -693,27 +726,24 @@ export const GradebookView = ({
                   filteredRows.map((row, idx) => {
                     const draft = drafts[row.studentId];
                     const isDirty = Boolean(dirtyRows[row.studentId]);
+                    const rowBgClass = idx % 2 === 0 ? "bg-surface" : "bg-muted";
                     return (
                       <tr
                         key={row.studentId}
-                        style={{
-                          background:
-                            idx % 2 === 0
-                              ? "transparent"
-                              : "rgba(148, 163, 184, 0.04)",
-                        }}
+                        className={cn("group transition-colors hover:bg-surface-hover", rowBgClass)}
                       >
-                        <td style={cellStyle}>{row.rowNumber}</td>
+                        <td className={cn(TABLE_CELL_CLASS, "tabular-nums")}>{row.rowNumber}</td>
 
-                        <td style={cellStyle}>
+                        <td className={cn(TABLE_CELL_CLASS, "tabular-nums")}>
                           {editable && draft ? (
                             <input
                               type="number"
                               min={1}
                               max={30}
-                              style={{ ...compactInputStyle, width: 44 }}
+                              className={cn(COMPACT_INPUT_CLASS, "w-[46px]")}
                               value={draft.pairNumber}
                               placeholder="-"
+                              aria-label={`Пара — ${row.fullName}`}
                               onChange={(e) =>
                                 updateDraftField(row.studentId, (prev) => ({
                                   ...prev,
@@ -726,24 +756,30 @@ export const GradebookView = ({
                           )}
                         </td>
 
-                        <td style={{ ...cellStyle, textAlign: "left", fontWeight: 500 }}>
-                          <div>
-                            {row.fullName}
+                        <td
+                          className={cn(
+                            TABLE_CELL_CLASS,
+                            "sticky left-0 z-10 min-w-[220px] text-left font-medium text-foreground shadow-[2px_0_6px_-2px_rgba(15,23,42,0.08)] dark:shadow-[2px_0_8px_-2px_rgba(0,0,0,0.35)] group-hover:bg-surface-hover",
+                            rowBgClass,
+                          )}
+                        >
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span>{row.fullName}</span>
                             {row.status === "disqualified" && (
-                              <span style={{ marginLeft: 6, color: "#f87171", fontSize: "0.75rem" }}>
+                              <span className="text-xs font-semibold text-danger">
                                 (Дисквалифицирован)
                               </span>
                             )}
                           </div>
-                          <div className="muted" style={{ fontSize: "0.74rem" }}>
+                          <div className="text-[11px] font-normal text-muted-foreground">
                             {row.groupName} • Допуск ЛР: {row.acceptedLabsCount}/8{" "}
                             {row.isEligible
                               ? row.acceptedLabsCount >= 8
                                 ? "✓"
                                 : "✓ (вручную)"
                               : row.totalLab > 0 && row.acceptedLabsCount === 0
-                              ? "✗ (зачёт не подтверждён)"
-                              : "✗"}
+                                ? "✗ (зачёт не подтверждён)"
+                                : "✗"}
                           </div>
                         </td>
 
@@ -753,29 +789,22 @@ export const GradebookView = ({
                           return (
                             <td
                               key={labNum}
-                              style={{
-                                ...cellStyle,
-                                background: accepted
-                                  ? "rgba(34, 197, 94, 0.07)"
-                                  : undefined,
-                              }}
+                              className={cn(
+                                TABLE_CELL_CLASS,
+                                "tabular-nums",
+                                accepted && "bg-emerald-500/[0.07]",
+                              )}
                             >
                               {editable && draft ? (
-                                <div
-                                  style={{
-                                    display: "flex",
-                                    alignItems: "center",
-                                    justifyContent: "center",
-                                    gap: 2,
-                                  }}
-                                >
+                                <div className="flex items-center justify-center gap-1">
                                   <input
                                     type="number"
                                     step="0.25"
                                     min={0}
                                     max={LAB_MAX_SCORES[labNum].total}
-                                    style={compactInputStyle}
+                                    className={COMPACT_INPUT_CLASS}
                                     value={draft.labs[labNum] ?? "0"}
+                                    aria-label={`ЛР ${labNum} — ${row.fullName}`}
                                     onChange={(e) =>
                                       updateDraftField(row.studentId, (prev) => ({
                                         ...prev,
@@ -789,17 +818,11 @@ export const GradebookView = ({
                                   <button
                                     type="button"
                                     title="Подробный расчёт ЛР (выполнение + защита + штраф)"
+                                    aria-label={`Подробный расчёт ЛР ${labNum} — ${row.fullName}`}
                                     onClick={() => openLabDetailModal(row, labNum)}
-                                    style={{
-                                      border: "none",
-                                      background: "transparent",
-                                      color: "#94a3b8",
-                                      cursor: "pointer",
-                                      padding: "0 2px",
-                                      fontSize: "0.78rem",
-                                    }}
+                                    className="inline-flex h-7 w-6 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                                   >
-                                    ⚙
+                                    <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
                                   </button>
                                 </div>
                               ) : (
@@ -818,15 +841,14 @@ export const GradebookView = ({
                         })}
 
                         <td
-                          style={{
-                            ...cellStyle,
-                            fontWeight: 700,
-                            background: "rgba(59, 130, 246, 0.09)",
-                          }}
+                          className={cn(
+                            TABLE_CELL_CLASS,
+                            "bg-blue-500/[0.08] font-bold tabular-nums",
+                          )}
                           title={`L = ${formatCommaDecimal(row.lPercent)}%`}
                         >
                           <div>{formatCommaDecimal(row.totalLab)}</div>
-                          <div className="muted" style={{ fontSize: "0.7rem" }}>
+                          <div className="text-[11px] font-normal text-muted-foreground">
                             {formatCommaDecimal(row.lPercent)}%
                           </div>
                         </td>
@@ -834,15 +856,16 @@ export const GradebookView = ({
                         {([1, 2, 3, 4] as const).map((ktNum) => {
                           const fieldKey = `kt${ktNum}` as "kt1" | "kt2" | "kt3" | "kt4";
                           return (
-                            <td key={ktNum} style={cellStyle}>
+                            <td key={ktNum} className={cn(TABLE_CELL_CLASS, "tabular-nums")}>
                               {editable && draft ? (
                                 <input
                                   type="number"
                                   step="0.5"
                                   min={0}
                                   max={100}
-                                  style={compactInputStyle}
+                                  className={COMPACT_INPUT_CLASS}
                                   value={draft[fieldKey]}
+                                  aria-label={`КТ ${ktNum} — ${row.fullName}`}
                                   onChange={(e) =>
                                     updateDraftField(row.studentId, (prev) => ({
                                       ...prev,
@@ -858,47 +881,44 @@ export const GradebookView = ({
                         })}
 
                         <td
-                          style={{
-                            ...cellStyle,
-                            fontWeight: 700,
-                            background: "rgba(168, 85, 247, 0.09)",
-                          }}
+                          className={cn(
+                            TABLE_CELL_CLASS,
+                            "bg-purple-500/[0.08] font-bold tabular-nums",
+                          )}
                           title={`K = ${formatCommaDecimal(row.kPercent)}%`}
                         >
                           <div>{formatCommaDecimal(row.totalKt)}</div>
-                          <div className="muted" style={{ fontSize: "0.7rem" }}>
+                          <div className="text-[11px] font-normal text-muted-foreground">
                             {formatCommaDecimal(row.kPercent)}%
                           </div>
                         </td>
 
                         <td
-                          style={{
-                            ...cellStyle,
-                            fontWeight: 700,
-                            background: "rgba(234, 179, 8, 0.09)",
-                          }}
+                          className={cn(
+                            TABLE_CELL_CLASS,
+                            "bg-amber-500/[0.09] font-bold tabular-nums",
+                          )}
                         >
                           {formatCommaDecimal(row.totalPoints)}
                         </td>
 
                         <td
-                          style={cellStyle}
+                          className={cn(TABLE_CELL_CLASS, "tabular-nums")}
                           title={`Баллы CTF: ${row.ctfScore} / 800 (${formatCommaDecimal(row.cPercent)}%)`}
                         >
                           <div>{formatCommaDecimal(row.ctfCoeff)}</div>
-                          <div className="muted" style={{ fontSize: "0.7rem" }}>
-                            {row.ctfScore} б.
-                          </div>
+                          <div className="text-[11px] text-muted-foreground">{row.ctfScore} б.</div>
                         </td>
 
-                        <td style={cellStyle}>
+                        <td className={TABLE_CELL_CLASS}>
                           {editable && draft ? (
                             <input
                               type="text"
                               maxLength={64}
-                              style={{ ...compactInputStyle, width: 76 }}
+                              className={cn(COMPACT_INPUT_CLASS, "w-[80px] font-mono")}
                               value={draft.token}
                               placeholder="Токен"
+                              aria-label={`Токен — ${row.fullName}`}
                               onChange={(e) =>
                                 updateDraftField(row.studentId, (prev) => ({
                                   ...prev,
@@ -912,25 +932,25 @@ export const GradebookView = ({
                         </td>
 
                         <td
-                          style={{
-                            ...cellStyle,
-                            fontWeight: 700,
-                            background: "rgba(16, 185, 129, 0.09)",
-                          }}
+                          className={cn(
+                            TABLE_CELL_CLASS,
+                            "bg-emerald-500/[0.08] font-bold tabular-nums",
+                          )}
                         >
                           {formatCommaDecimal(row.sScore)}
                         </td>
 
-                        <td style={cellStyle}>
+                        <td className={cn(TABLE_CELL_CLASS, "tabular-nums")}>
                           {editable && draft ? (
                             <input
                               type="number"
                               min={0}
                               max={100}
-                              style={{ ...compactInputStyle, width: 52 }}
+                              className={cn(COMPACT_INPUT_CLASS, "w-[54px]")}
                               value={draft.examScore}
                               placeholder="—"
                               title="Баллы за экзамен (0–100)"
+                              aria-label={`Экзамен — ${row.fullName}`}
                               onChange={(e) =>
                                 updateDraftField(row.studentId, (prev) => ({
                                   ...prev,
@@ -938,18 +958,22 @@ export const GradebookView = ({
                                 }))
                               }
                             />
+                          ) : row.examScore != null ? (
+                            row.examScore
                           ) : (
-                            row.examScore != null ? row.examScore : "—"
+                            "—"
                           )}
                         </td>
 
-                        <td style={cellStyle}>
-                          {renderGradeBadge(row.grade, row.isEligible)}
+                        <td className={TABLE_CELL_CLASS}>
+                          <GradeBadge grade={row.grade} isEligible={row.isEligible} />
                         </td>
 
                         {editable && (
-                          <td style={cellStyle}>
+                          <td className={cn(TABLE_CELL_CLASS, "border-r-0")}>
                             <Button
+                              size="sm"
+                              className="min-h-[40px] md:min-h-[34px]"
                               variant={isDirty ? "primary" : "ghost"}
                               disabled={savingStudentId === row.studentId}
                               onClick={() => void handleSaveRow(row.studentId)}
@@ -957,8 +981,8 @@ export const GradebookView = ({
                               {savingStudentId === row.studentId
                                 ? "..."
                                 : isDirty
-                                ? "Сохранить*"
-                                : "Сохранить"}
+                                  ? "Сохранить*"
+                                  : "Сохранить"}
                             </Button>
                           </td>
                         )}
@@ -969,59 +993,348 @@ export const GradebookView = ({
               </tbody>
 
               <tfoot>
-                <tr
-                  style={{
-                    background: "rgba(30, 41, 59, 0.95)",
-                    borderTop: "2px solid rgba(148, 163, 184, 0.4)",
-                    fontWeight: 700,
-                  }}
-                >
-                  <td style={cellStyle}></td>
-                  <td style={cellStyle}></td>
-                  <td style={{ ...cellStyle, textAlign: "left" }}>MAX</td>
-                  <td style={cellStyle}>10,00</td>
-                  <td style={cellStyle}>12,00</td>
-                  <td style={cellStyle}>12,00</td>
-                  <td style={cellStyle}>15,00</td>
-                  <td style={cellStyle}>24,00</td>
-                  <td style={cellStyle}>28,00</td>
-                  <td style={cellStyle}>20,00</td>
-                  <td style={cellStyle}>22,00</td>
-                  <td style={{ ...cellStyle, background: "rgba(59, 130, 246, 0.2)" }}>
-                    143,00
+                <tr className="border-t-2 border-border bg-muted font-bold text-foreground tabular-nums">
+                  <td className={TABLE_CELL_CLASS}></td>
+                  <td className={TABLE_CELL_CLASS}></td>
+                  <td
+                    className={cn(
+                      TABLE_CELL_CLASS,
+                      "sticky left-0 z-20 bg-muted text-left shadow-[2px_0_6px_-2px_rgba(15,23,42,0.08)] dark:shadow-[2px_0_8px_-2px_rgba(0,0,0,0.35)]",
+                    )}
+                  >
+                    MAX
                   </td>
-                  <td style={cellStyle}>
+                  <td className={TABLE_CELL_CLASS}>10,00</td>
+                  <td className={TABLE_CELL_CLASS}>12,00</td>
+                  <td className={TABLE_CELL_CLASS}>12,00</td>
+                  <td className={TABLE_CELL_CLASS}>15,00</td>
+                  <td className={TABLE_CELL_CLASS}>24,00</td>
+                  <td className={TABLE_CELL_CLASS}>28,00</td>
+                  <td className={TABLE_CELL_CLASS}>20,00</td>
+                  <td className={TABLE_CELL_CLASS}>22,00</td>
+                  <td className={cn(TABLE_CELL_CLASS, "bg-blue-500/[0.14]")}>143,00</td>
+                  <td className={TABLE_CELL_CLASS}>
                     {rows[0]?.maxKt1 != null ? formatCommaDecimal(rows[0].maxKt1) : "25"}
                   </td>
-                  <td style={cellStyle}>
+                  <td className={TABLE_CELL_CLASS}>
                     {rows[0]?.maxKt2 != null ? formatCommaDecimal(rows[0].maxKt2) : "25"}
                   </td>
-                  <td style={cellStyle}>
+                  <td className={TABLE_CELL_CLASS}>
                     {rows[0]?.maxKt3 != null ? formatCommaDecimal(rows[0].maxKt3) : "25"}
                   </td>
-                  <td style={cellStyle}>
+                  <td className={TABLE_CELL_CLASS}>
                     {rows[0]?.maxKt4 != null ? formatCommaDecimal(rows[0].maxKt4) : "25"}
                   </td>
-                  <td style={{ ...cellStyle, background: "rgba(168, 85, 247, 0.2)" }}>
+                  <td className={cn(TABLE_CELL_CLASS, "bg-purple-500/[0.14]")}>
                     {formatCommaDecimal(rows[0]?.maxTotalKt ?? 100)}
                   </td>
-                  <td style={{ ...cellStyle, background: "rgba(234, 179, 8, 0.2)" }}>
+                  <td className={cn(TABLE_CELL_CLASS, "bg-amber-500/[0.16]")}>
                     {formatCommaDecimal(rows[0]?.maxTotalPoints ?? 243)}
                   </td>
-                  <td style={cellStyle}>1,00</td>
-                  <td style={cellStyle}></td>
-                  <td style={{ ...cellStyle, background: "rgba(16, 185, 129, 0.2)" }}>
-                    100,00
-                  </td>
-                  <td style={cellStyle}>100</td>
-                  <td style={cellStyle}>5</td>
-                  {editable && <td style={cellStyle}></td>}
+                  <td className={TABLE_CELL_CLASS}>1,00</td>
+                  <td className={TABLE_CELL_CLASS}></td>
+                  <td className={cn(TABLE_CELL_CLASS, "bg-emerald-500/[0.14]")}>100,00</td>
+                  <td className={TABLE_CELL_CLASS}>100</td>
+                  <td className={TABLE_CELL_CLASS}>5</td>
+                  {editable && <td className={cn(TABLE_CELL_CLASS, "border-r-0")}></td>}
                 </tr>
               </tfoot>
             </table>
           </div>
         </Card>
       )}
+
+      {/* Student Detail / Mobile Edit Modal */}
+      <Modal
+        open={Boolean(detailRow) && !labModal?.open}
+        size="lg"
+        title={detailRow ? `${detailRow.fullName} — Ведомость` : "Карточка студента"}
+        onClose={() => setDetailStudentId(null)}
+      >
+        {detailRow && (
+          <div className="space-y-4">
+            <div className="grid grid-cols-2 gap-3 rounded-sm border border-border bg-muted p-3 sm:grid-cols-4">
+              <div>
+                <div className="text-[11px] uppercase tracking-wide text-muted-foreground">
+                  Группа
+                </div>
+                <div className="mt-0.5 text-sm font-medium text-foreground">
+                  {detailRow.groupName || "—"}
+                </div>
+              </div>
+              <div>
+                <div className="text-[11px] uppercase tracking-wide text-muted-foreground">
+                  Допуск ЛР
+                </div>
+                <div className="mt-0.5 text-sm font-medium text-foreground tabular-nums">
+                  {detailRow.acceptedLabsCount ?? 0}/8{" "}
+                  {detailRow.isEligible ? (
+                    <Badge tone="success">Допущен</Badge>
+                  ) : (
+                    <Badge tone="danger">Недопуск</Badge>
+                  )}
+                </div>
+              </div>
+              <div>
+                <div className="text-[11px] uppercase tracking-wide text-muted-foreground">
+                  Итог / S%
+                </div>
+                <div className="mt-0.5 text-sm font-semibold text-foreground tabular-nums">
+                  {formatCommaDecimal(detailRow.totalPoints)} /{" "}
+                  {formatCommaDecimal(detailRow.sScore)}%
+                </div>
+              </div>
+              <div>
+                <div className="text-[11px] uppercase tracking-wide text-muted-foreground">
+                  Оценка
+                </div>
+                <div className="mt-0.5">
+                  <GradeBadge grade={detailRow.grade} isEligible={detailRow.isEligible} />
+                </div>
+              </div>
+            </div>
+
+            {editable && detailDraft ? (
+              <div className="space-y-4">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  <Input
+                    label="Пара"
+                    type="number"
+                    min={1}
+                    max={30}
+                    value={detailDraft.pairNumber}
+                    placeholder="—"
+                    onChange={(e) =>
+                      updateDraftField(detailRow.studentId, (prev) => ({
+                        ...prev,
+                        pairNumber: e.target.value,
+                      }))
+                    }
+                  />
+                  <Input
+                    label="Токен"
+                    type="text"
+                    maxLength={64}
+                    value={detailDraft.token}
+                    placeholder="Токен"
+                    onChange={(e) =>
+                      updateDraftField(detailRow.studentId, (prev) => ({
+                        ...prev,
+                        token: e.target.value,
+                      }))
+                    }
+                  />
+                  <Input
+                    label="Экзамен (0–100)"
+                    type="number"
+                    min={0}
+                    max={100}
+                    value={detailDraft.examScore}
+                    placeholder="—"
+                    onChange={(e) =>
+                      updateDraftField(detailRow.studentId, (prev) => ({
+                        ...prev,
+                        examScore: e.target.value,
+                      }))
+                    }
+                  />
+                </div>
+
+                <div className="space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h4 className="text-sm font-semibold text-foreground">Лабораторные работы</h4>
+                    <span className="text-xs text-muted-foreground tabular-nums">
+                      Сумма: {formatCommaDecimal(detailRow.totalLab)} (
+                      {formatCommaDecimal(detailRow.lPercent)}%)
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    {[1, 2, 3, 4, 5, 6, 7, 8].map((labNum) => {
+                      const accepted = detailRow.labs?.[labNum]?.accepted ?? false;
+                      return (
+                        <div
+                          key={labNum}
+                          className={cn(
+                            "flex items-end gap-2 rounded-sm border border-border p-2.5",
+                            accepted ? "bg-emerald-500/[0.07]" : "bg-surface",
+                          )}
+                        >
+                          <div className="min-w-0 flex-1">
+                            <Input
+                              label={`ЛР ${labNum} (макс. ${LAB_MAX_SCORES[labNum].total})`}
+                              type="number"
+                              step="0.25"
+                              min={0}
+                              max={LAB_MAX_SCORES[labNum].total}
+                              value={detailDraft.labs[labNum] ?? "0"}
+                              onChange={(e) =>
+                                updateDraftField(detailRow.studentId, (prev) => ({
+                                  ...prev,
+                                  labs: {
+                                    ...prev.labs,
+                                    [labNum]: e.target.value,
+                                  },
+                                }))
+                              }
+                            />
+                          </div>
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            size="sm"
+                            className="min-h-[40px] w-10 shrink-0 px-0"
+                            title="Подробный расчёт ЛР (выполнение + защита + штраф)"
+                            aria-label={`Подробный расчёт ЛР ${labNum}`}
+                            onClick={() => openLabDetailModal(detailRow, labNum)}
+                          >
+                            <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
+                          </Button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h4 className="text-sm font-semibold text-foreground">Контрольные точки</h4>
+                    <span className="text-xs text-muted-foreground tabular-nums">
+                      Сумма: {formatCommaDecimal(detailRow.totalKt)} (
+                      {formatCommaDecimal(detailRow.kPercent)}%)
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                    {([1, 2, 3, 4] as const).map((ktNum) => {
+                      const fieldKey = `kt${ktNum}` as "kt1" | "kt2" | "kt3" | "kt4";
+                      return (
+                        <Input
+                          key={ktNum}
+                          label={`КТ ${ktNum}`}
+                          type="number"
+                          step="0.5"
+                          min={0}
+                          max={100}
+                          value={detailDraft[fieldKey]}
+                          onChange={(e) =>
+                            updateDraftField(detailRow.studentId, (prev) => ({
+                              ...prev,
+                              [fieldKey]: e.target.value,
+                            }))
+                          }
+                        />
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="flex flex-col-reverse gap-2 border-t border-border pt-3 sm:flex-row sm:justify-end">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    className="w-full sm:w-auto"
+                    onClick={() => setDetailStudentId(null)}
+                  >
+                    Закрыть
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="primary"
+                    className="w-full sm:w-auto"
+                    disabled={savingStudentId === detailRow.studentId}
+                    onClick={async () => {
+                      const saved = await handleSaveRow(detailRow.studentId);
+                      if (saved) {
+                        setDetailStudentId(null);
+                      }
+                    }}
+                  >
+                    {savingStudentId === detailRow.studentId
+                      ? "Сохранение..."
+                      : "Сохранить изменения"}
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-4">
+                <div className="space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h4 className="text-sm font-semibold text-foreground">Лабораторные работы</h4>
+                    <span className="text-xs text-muted-foreground tabular-nums">
+                      Сумма: {formatCommaDecimal(detailRow.totalLab)} (
+                      {formatCommaDecimal(detailRow.lPercent)}%)
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                    {[1, 2, 3, 4, 5, 6, 7, 8].map((labNum) => {
+                      const cell = detailRow.labs?.[labNum];
+                      const accepted = cell?.accepted ?? false;
+                      return (
+                        <div
+                          key={labNum}
+                          className={cn(
+                            "rounded-sm border border-border p-2.5 text-xs",
+                            accepted ? "bg-emerald-500/[0.08]" : "bg-surface",
+                          )}
+                        >
+                          <div className="flex items-center justify-between text-muted-foreground">
+                            <span>ЛР {labNum}</span>
+                            <span>{accepted ? "✓" : "—"}</span>
+                          </div>
+                          <div className="mt-1 text-sm font-semibold text-foreground tabular-nums">
+                            {formatCommaDecimal(cell?.score)} / {LAB_MAX_SCORES[labNum].total}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h4 className="text-sm font-semibold text-foreground">Контрольные точки</h4>
+                    <span className="text-xs text-muted-foreground tabular-nums">
+                      Сумма: {formatCommaDecimal(detailRow.totalKt)} (
+                      {formatCommaDecimal(detailRow.kPercent)}%)
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                    {([1, 2, 3, 4] as const).map((ktNum) => {
+                      const fieldKey = `kt${ktNum}` as "kt1" | "kt2" | "kt3" | "kt4";
+                      return (
+                        <div key={ktNum} className="rounded-sm border border-border bg-surface p-2.5">
+                          <div className="text-xs text-muted-foreground">КТ {ktNum}</div>
+                          <div className="mt-1 text-sm font-semibold text-foreground tabular-nums">
+                            {formatCommaDecimal(detailRow[fieldKey])}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-4 rounded-sm border border-border bg-muted p-3 text-xs text-muted-foreground tabular-nums">
+                  <span>
+                    CTF: {formatCommaDecimal(detailRow.ctfCoeff)} ({detailRow.ctfScore ?? 0} б.)
+                  </span>
+                  <span>Экзамен: {detailRow.examScore != null ? detailRow.examScore : "—"}</span>
+                  <span className="break-all">Токен: {detailRow.token || "—"}</span>
+                </div>
+
+                <div className="flex justify-end pt-2">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    className="w-full sm:w-auto"
+                    onClick={() => setDetailStudentId(null)}
+                  >
+                    Закрыть
+                  </Button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </Modal>
 
       {/* Detailed Lab Calculator Modal */}
       <Modal
@@ -1034,14 +1347,18 @@ export const GradebookView = ({
         onClose={() => setLabModal(null)}
       >
         {labModal && (
-          <div className="admin-form">
-            <div className="muted" style={{ fontSize: "0.88rem", marginBottom: "0.5rem" }}>
+          <div className="grid gap-4">
+            <div className="rounded-sm border border-border bg-muted p-3 text-xs leading-relaxed text-muted-foreground sm:text-sm">
               Норматив ЛР {labModal.labNumber}: выполнение макс.{" "}
-              <strong>{LAB_MAX_SCORES[labModal.labNumber].raw} б.</strong> (минимум для зачёта 40% ={" "}
+              <strong className="text-foreground">{LAB_MAX_SCORES[labModal.labNumber].raw} б.</strong>{" "}
+              (минимум для зачёта 40% ={" "}
               {(LAB_MAX_SCORES[labModal.labNumber].raw * 0.4).toFixed(1)} б.), защита макс.{" "}
-              <strong>{LAB_MAX_SCORES[labModal.labNumber].defense} б.</strong> (минимум для зачёта 50% ={" "}
-              {(LAB_MAX_SCORES[labModal.labNumber].defense * 0.5).toFixed(1)} б.). При несданной защите
-              итоговый балл ограничивается 60% от максимума.
+              <strong className="text-foreground">
+                {LAB_MAX_SCORES[labModal.labNumber].defense} б.
+              </strong>{" "}
+              (минимум для зачёта 50% ={" "}
+              {(LAB_MAX_SCORES[labModal.labNumber].defense * 0.5).toFixed(1)} б.). При несданной
+              защите итоговый балл ограничивается 60% от максимума.
             </div>
 
             <Input
@@ -1052,9 +1369,7 @@ export const GradebookView = ({
               max={LAB_MAX_SCORES[labModal.labNumber].raw}
               value={labModal.rawScore}
               onChange={(e) =>
-                setLabModal((curr) =>
-                  curr ? { ...curr, rawScore: e.target.value } : null
-                )
+                setLabModal((curr) => (curr ? { ...curr, rawScore: e.target.value } : null))
               }
             />
 
@@ -1066,38 +1381,41 @@ export const GradebookView = ({
               max={LAB_MAX_SCORES[labModal.labNumber].defense}
               value={labModal.defenseScore}
               onChange={(e) =>
-                setLabModal((curr) =>
-                  curr ? { ...curr, defenseScore: e.target.value } : null
-                )
+                setLabModal((curr) => (curr ? { ...curr, defenseScore: e.target.value } : null))
               }
             />
 
-            <div>
-              <label style={{ display: "block", marginBottom: 6, fontWeight: 500 }}>
-                Коэффициент своевременности сдачи (Раздел 1.2)
-              </label>
+            <label className="ui-field min-w-0">
+              <span className="ui-field__label">Коэффициент своевременности сдачи (Раздел 1.2)</span>
               <select
-                className="input"
+                className="ui-input"
                 value={labModal.penaltyCoefficient}
                 onChange={(e) =>
                   setLabModal((curr) =>
-                    curr ? { ...curr, penaltyCoefficient: e.target.value } : null
+                    curr ? { ...curr, penaltyCoefficient: e.target.value } : null,
                   )
                 }
-                style={{ width: "100%", padding: "0.55rem", borderRadius: 6 }}
               >
                 <option value="1">1.00 — Сдано в срок (без штрафа)</option>
                 <option value="0.85">0.85 — Опоздание до 7 дней (−15%)</option>
                 <option value="0.7">0.70 — Опоздание более 7 дней (−30%)</option>
                 <option value="0">0.00 — Работа аннулирована (0%)</option>
               </select>
-            </div>
+            </label>
 
-            <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.5rem", marginTop: "1rem" }}>
-              <Button variant="ghost" onClick={() => setLabModal(null)}>
+            <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end">
+              <Button
+                variant="secondary"
+                className="w-full sm:w-auto"
+                onClick={() => setLabModal(null)}
+              >
                 Отмена
               </Button>
-              <Button disabled={isSavingLabDetail} onClick={() => void handleSaveLabDetail()}>
+              <Button
+                className="w-full sm:w-auto"
+                disabled={isSavingLabDetail}
+                onClick={() => void handleSaveLabDetail()}
+              >
                 {isSavingLabDetail ? "Расчёт..." : "Рассчитать и сохранить"}
               </Button>
             </div>
@@ -1111,23 +1429,26 @@ export const GradebookView = ({
         title="Импорт списка студентов и ведомости (.xlsx / .csv)"
         onClose={() => setIsImportModalOpen(false)}
       >
-        <div className="admin-form">
-          <div className="muted" style={{ fontSize: "0.88rem" }}>
-            Поддерживаются файлы Excel (<code>.xlsx</code>) и <code>.csv</code> в формате ведомости{" "}
-            <strong>«Рейтинг»</strong> (колонки <code>№ п/п</code>, <code>Пара</code>,{" "}
-            <code>ФИО студента</code>, <code>ЛР 1..8</code>, <code>КТ 1..4</code>, <code>Токен</code>), а
-            также стандартные списки студентов. Итоговая строка <code>MAX</code> пропускается автоматически.
+        <div className="grid gap-4">
+          <div className="rounded-sm border border-border bg-muted p-3 text-xs leading-relaxed text-muted-foreground sm:text-sm">
+            Поддерживаются файлы Excel (<code className="font-mono">.xlsx</code>) и{" "}
+            <code className="font-mono">.csv</code> в формате ведомости{" "}
+            <strong className="text-foreground">«Рейтинг»</strong> (колонки{" "}
+            <code className="font-mono">№ п/п</code>, <code className="font-mono">Пара</code>,{" "}
+            <code className="font-mono">ФИО студента</code>,{" "}
+            <code className="font-mono">ЛР 1..8</code>, <code className="font-mono">КТ 1..4</code>,{" "}
+            <code className="font-mono">Токен</code>), а также стандартные списки студентов.
+            Итоговая строка <code className="font-mono">MAX</code> пропускается автоматически.
           </div>
 
-          <div>
-            <label style={{ display: "block", marginBottom: 6, fontWeight: 500 }}>
+          <label className="ui-field min-w-0">
+            <span className="ui-field__label">
               Целевая учебная группа (если в файле нет колонки «Группа»)
-            </label>
+            </span>
             <select
-              className="input"
+              className="ui-input"
               value={importGroupId}
               onChange={(e) => setImportGroupId(e.target.value)}
-              style={{ width: "100%", padding: "0.55rem", borderRadius: 6 }}
             >
               <option value="">Определить из файла / Общая группа</option>
               {groups.map((g) => (
@@ -1136,25 +1457,32 @@ export const GradebookView = ({
                 </option>
               ))}
             </select>
-          </div>
+          </label>
 
-          <div>
-            <label style={{ display: "block", marginBottom: 6, fontWeight: 500 }}>
-              Файл ведомости (.xlsx или .csv)
-            </label>
+          <label className="ui-field min-w-0">
+            <span className="ui-field__label">Файл ведомости (.xlsx или .csv)</span>
             <input
               ref={fileInputRef}
               type="file"
               accept=".xlsx,.csv"
+              className="ui-input"
               onChange={(e) => setImportFile(e.target.files?.[0] ?? null)}
             />
-          </div>
+          </label>
 
-          <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.5rem", marginTop: "1rem" }}>
-            <Button variant="ghost" onClick={() => setIsImportModalOpen(false)}>
+          <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end">
+            <Button
+              variant="secondary"
+              className="w-full sm:w-auto"
+              onClick={() => setIsImportModalOpen(false)}
+            >
               Отмена
             </Button>
-            <Button disabled={isImporting || !importFile} onClick={() => void handleImportSubmit()}>
+            <Button
+              className="w-full sm:w-auto"
+              disabled={isImporting || !importFile}
+              onClick={() => void handleImportSubmit()}
+            >
               {isImporting ? "Импортируем..." : "Импортировать"}
             </Button>
           </div>

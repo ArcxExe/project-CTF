@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Download, FileSpreadsheet, LayoutGrid, MessageSquareText, Table as TableIcon } from "lucide-react";
 import { useToastStore } from "@/entities/notification/model/toastStore";
+import { AttendanceMobileSessionView } from "@/features/attendance/ui/AttendanceMobileSessionView";
 import { attendanceApi } from "@/shared/api/services/attendance";
 import { groupsApi } from "@/shared/api/services/groups";
 import { streamsApi } from "@/shared/api/services/streams";
@@ -17,10 +19,10 @@ import { Input } from "@/shared/ui/Input/Input";
 import { Loader } from "@/shared/ui/Loader/Loader";
 import { Modal } from "@/shared/ui/Modal/Modal";
 import { PageHeader } from "@/shared/ui/PageHeader/PageHeader";
-import "./pages.css";
 import "./attendance.css";
 
 type SheetMode = "LECTURES" | "PRACTICES" | "ALL";
+type ViewMode = "session" | "table";
 
 interface CycleColumn {
   sessionType: SessionType;
@@ -59,6 +61,17 @@ const MODES: { value: SheetMode; label: string }[] = [
   { value: "ALL", label: "Все (Лек 1..8 + Пр 1..8)" },
 ];
 
+const getIsMobileViewport = (): boolean => {
+  if (typeof window === "undefined") return false;
+  if (typeof window.matchMedia === "function") {
+    return window.matchMedia("(max-width: 767px)").matches;
+  }
+  return window.innerWidth < 768;
+};
+
+const MENU_ESTIMATED_WIDTH = 216;
+const MENU_ESTIMATED_HEIGHT = 240;
+
 export const AdminAttendancePage = () => {
   const { push } = useToastStore();
 
@@ -68,6 +81,15 @@ export const AdminAttendancePage = () => {
   const [metaLoaded, setMetaLoaded] = useState(false);
   const [groupId, setGroupId] = useState("");
   const [mode, setMode] = useState<SheetMode>("LECTURES");
+  const [viewMode, setViewMode] = useState<ViewMode>(() =>
+    getIsMobileViewport() ? "session" : "table",
+  );
+  const userToggledViewRef = useRef(false);
+
+  // Mobile session-by-session selector state
+  const [mobileSessionType, setMobileSessionType] = useState<SessionType>("LECTURE");
+  const [mobileCycle, setMobileCycle] = useState<number>(1);
+
   const [rows, setRows] = useState<StudentAttendanceRow[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [pendingCell, setPendingCell] = useState<string | null>(null);
@@ -83,9 +105,34 @@ export const AdminAttendancePage = () => {
 
   useEffect(() => {
     const handleGlobalClick = () => setContextMenu(null);
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setContextMenu(null);
+      }
+    };
     window.addEventListener("click", handleGlobalClick);
+    window.addEventListener("keydown", handleKeyDown);
+
+    let mql: MediaQueryList | null = null;
+    const handleMediaChange = (event: MediaQueryListEvent) => {
+      if (!userToggledViewRef.current) {
+        setViewMode(event.matches ? "session" : "table");
+      }
+    };
+
+    if (typeof window.matchMedia === "function") {
+      mql = window.matchMedia("(max-width: 767px)");
+      if (typeof mql.addEventListener === "function") {
+        mql.addEventListener("change", handleMediaChange);
+      }
+    }
+
     return () => {
       window.removeEventListener("click", handleGlobalClick);
+      window.removeEventListener("keydown", handleKeyDown);
+      if (mql && typeof mql.removeEventListener === "function") {
+        mql.removeEventListener("change", handleMediaChange);
+      }
       if (clickTimerRef.current) {
         clearTimeout(clickTimerRef.current);
       }
@@ -101,7 +148,8 @@ export const AdminAttendancePage = () => {
       })
       .catch((error: unknown) => {
         push({
-          title: error instanceof Error ? error.message : "Не удалось загрузить списки групп и потоков",
+          title:
+            error instanceof Error ? error.message : "Не удалось загрузить списки групп и потоков",
           variant: "error",
         });
       })
@@ -116,11 +164,15 @@ export const AdminAttendancePage = () => {
   const loadSheet = useCallback(async () => {
     setIsLoading(true);
     try {
-      const sheet = await attendanceApi.getSheet(groupId || undefined, (!groupId && streamId) ? streamId : undefined);
+      const sheet = await attendanceApi.getSheet(
+        groupId || undefined,
+        !groupId && streamId ? streamId : undefined,
+      );
       setRows(sheet);
     } catch (error: unknown) {
       push({
-        title: error instanceof Error ? error.message : "Не удалось загрузить ведомость посещаемости",
+        title:
+          error instanceof Error ? error.message : "Не удалось загрузить ведомость посещаемости",
         variant: "error",
       });
     } finally {
@@ -152,14 +204,16 @@ export const AdminAttendancePage = () => {
   const applyRowUpdate = (updated: StudentAttendanceRow) => {
     setRows((current) =>
       current.map((item) =>
-        item.studentId === updated.studentId
-          ? { ...updated, rowNumber: item.rowNumber }
-          : item,
+        item.studentId === updated.studentId ? { ...updated, rowNumber: item.rowNumber } : item,
       ),
     );
   };
 
-  const handleCellClick = async (row: StudentAttendanceRow, sessionType: SessionType, cycleNumber: number) => {
+  const handleCellClick = async (
+    row: StudentAttendanceRow,
+    sessionType: SessionType,
+    cycleNumber: number,
+  ) => {
     const map = sessionType === "LECTURE" ? row.lectures : row.practices;
     const next = nextStatus(map[String(cycleNumber)] ?? null);
     const cellKey = `${row.studentId}:${sessionType}:${cycleNumber}`;
@@ -217,13 +271,21 @@ export const AdminAttendancePage = () => {
     cycleNumber: number,
   ) => {
     event.preventDefault();
+    const clampedX =
+      typeof window !== "undefined"
+        ? Math.max(8, Math.min(event.clientX, window.innerWidth - MENU_ESTIMATED_WIDTH - 8))
+        : event.clientX;
+    const clampedY =
+      typeof window !== "undefined"
+        ? Math.max(8, Math.min(event.clientY, window.innerHeight - MENU_ESTIMATED_HEIGHT - 8))
+        : event.clientY;
     setContextMenu({
       studentId: row.studentId,
       row,
       sessionType,
       cycleNumber,
-      x: event.clientX,
-      y: event.clientY,
+      x: clampedX,
+      y: clampedY,
     });
   };
 
@@ -249,7 +311,11 @@ export const AdminAttendancePage = () => {
     }, 220);
   };
 
-  const handleCommentEdit = (row: StudentAttendanceRow, sessionType: SessionType, cycleNumber: number) => {
+  const handleCommentEdit = (
+    row: StudentAttendanceRow,
+    sessionType: SessionType,
+    cycleNumber: number,
+  ) => {
     if (clickTimerRef.current) {
       clearTimeout(clickTimerRef.current);
       clickTimerRef.current = null;
@@ -356,217 +422,322 @@ export const AdminAttendancePage = () => {
     }
   };
 
+  const switchViewMode = (nextView: ViewMode) => {
+    userToggledViewRef.current = true;
+    setContextMenu(null);
+    setViewMode(nextView);
+  };
+
   if (!metaLoaded || isLoading) {
     return <Loader label="Загружаем ведомость посещаемости..." />;
   }
 
   return (
-    <div className="page-stack">
+    <div className="min-w-0 space-y-5">
       <PageHeader
         title="Посещаемость лекций и практик"
         subtitle="Ведомость посещений: 8 лекций и 8 практических занятий. Посещаемость учитывается в аналитике и не изменяет рейтинговый балл (п. 3.4 регламента)."
         actions={
-          <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
-            <button
+          <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap">
+            <Button
               type="button"
-              className="attendance-mode-btn"
+              variant="secondary"
+              className="w-full sm:w-auto"
               onClick={() => void handleExportCsv()}
             >
-              Экспорт CSV
-            </button>
-            <button
+              <Download className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>Экспорт CSV</span>
+            </Button>
+            <Button
               type="button"
-              className="attendance-mode-btn is-active"
+              variant="primary"
+              className="w-full sm:w-auto"
               onClick={() => void handleExportXlsx()}
             >
-              Экспорт Excel (.xlsx)
-            </button>
+              <FileSpreadsheet className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>Экспорт Excel (.xlsx)</span>
+            </Button>
           </div>
         }
       />
 
-      <Card>
-        <div className="attendance-toolbar">
-          {streams.length > 0 && (
-            <label className="ui-field attendance-group-select">
-              <span className="ui-field__label">Учебный поток</span>
+      <Card className="space-y-4">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:flex lg:flex-wrap lg:items-end lg:justify-between">
+          <div className="grid min-w-0 grid-cols-1 gap-4 sm:col-span-2 sm:grid-cols-2 lg:flex lg:flex-wrap lg:items-end">
+            {streams.length > 0 && (
+              <label className="ui-field min-w-0 lg:min-w-[210px]">
+                <span className="ui-field__label">Учебный поток</span>
+                <select
+                  className="ui-input"
+                  value={streamId}
+                  onChange={(event) => {
+                    setStreamId(event.target.value);
+                    setGroupId("");
+                  }}
+                >
+                  <option value="">Все потоки</option>
+                  {streams.map((stream) => (
+                    <option key={stream.id} value={stream.id}>
+                      {stream.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+
+            <label className="ui-field min-w-0 lg:min-w-[230px]">
+              <span className="ui-field__label">Академическая группа</span>
               <select
                 className="ui-input"
-                value={streamId}
-                onChange={(event) => {
-                  setStreamId(event.target.value);
-                  setGroupId("");
-                }}
+                value={groupId}
+                onChange={(event) => setGroupId(event.target.value)}
               >
-                <option value="">Все потоки</option>
-                {streams.map((stream) => (
-                  <option key={stream.id} value={stream.id}>
-                    {stream.name}
+                <option value="">Все студенты {streamId ? "потока" : ""}</option>
+                {filteredGroups.map((group) => (
+                  <option key={group.id} value={group.id}>
+                    {group.name}
                   </option>
                 ))}
               </select>
             </label>
-          )}
-
-          <label className="ui-field attendance-group-select">
-            <span className="ui-field__label">Академическая группа</span>
-            <select className="ui-input" value={groupId} onChange={(event) => setGroupId(event.target.value)}>
-              <option value="">Все студенты {streamId ? "потока" : ""}</option>
-              {filteredGroups.map((group) => (
-                <option key={group.id} value={group.id}>
-                  {group.name}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <div className="attendance-mode-switch" role="group" aria-label="Режим отображения колонок">
-            {MODES.map((item) => (
-              <button
-                key={item.value}
-                type="button"
-                className={cn("attendance-mode-btn", mode === item.value && "is-active")}
-                onClick={() => setMode(item.value)}
-              >
-                {item.label}
-              </button>
-            ))}
           </div>
 
-          <div className="attendance-legend">
+          <div
+            className="inline-grid w-full grid-cols-2 gap-1 rounded-sm border border-border bg-muted p-1 sm:col-span-2 lg:w-auto"
+            role="group"
+            aria-label="Режим просмотра посещаемости"
+          >
+            <button
+              type="button"
+              aria-pressed={viewMode === "session"}
+              onClick={() => switchViewMode("session")}
+              className={cn(
+                "inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-sm px-3 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:min-h-[34px]",
+                viewMode === "session"
+                  ? "bg-surface text-foreground shadow-sm"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              <LayoutGrid className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>По занятию</span>
+            </button>
+            <button
+              type="button"
+              aria-pressed={viewMode === "table"}
+              onClick={() => switchViewMode("table")}
+              className={cn(
+                "inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-sm px-3 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:min-h-[34px]",
+                viewMode === "table"
+                  ? "bg-surface text-foreground shadow-sm"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              <TableIcon className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>Таблица</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="flex flex-col gap-3 border-t border-border pt-3 lg:flex-row lg:items-center lg:justify-between">
+          {viewMode === "table" && (
+            <div
+              className="flex flex-wrap gap-1.5 rounded-sm border border-border bg-muted p-1"
+              role="group"
+              aria-label="Режим отображения колонок"
+            >
+              {MODES.map((item) => {
+                const active = mode === item.value;
+                return (
+                  <button
+                    key={item.value}
+                    type="button"
+                    aria-pressed={active}
+                    className={cn(
+                      "min-h-[40px] flex-1 rounded-sm px-3 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:flex-none sm:text-sm md:min-h-[34px]",
+                      active
+                        ? "bg-primary text-white"
+                        : "text-muted-foreground hover:bg-surface-hover hover:text-foreground",
+                    )}
+                    onClick={() => setMode(item.value)}
+                  >
+                    {item.label}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-muted-foreground sm:text-sm">
             {(Object.keys(STATUS_META) as AttendanceStatus[]).map((status) => (
-              <span key={status} className="attendance-legend__item">
-                <span className={cn("attendance-chip", `attendance-chip--${STATUS_META[status].tone}`)}>
+              <span key={status} className="inline-flex items-center gap-1.5">
+                <span
+                  className={cn("attendance-chip", `attendance-chip--${STATUS_META[status].tone}`)}
+                >
                   {STATUS_META[status].short}
                 </span>
-                {STATUS_META[status].label}
+                <span>{STATUS_META[status].label}</span>
               </span>
             ))}
-            <span className="attendance-legend__item">
+            <span className="inline-flex items-center gap-1.5">
               <span className="attendance-chip">—</span>
-              не отмечено
+              <span>не отмечено</span>
             </span>
           </div>
         </div>
       </Card>
 
-      <div className="attendance-table-wrap">
-        <table className="attendance-table">
-          <thead>
-            <tr>
-              <th>№ п/п</th>
-              <th>Пара</th>
-              <th className="attendance-name">ФИО студента</th>
-              {columns.map((column) => (
+      {viewMode === "session" ? (
+        <AttendanceMobileSessionView
+          rows={rows}
+          selectedGroupId={groupId}
+          selectedSessionType={mobileSessionType}
+          selectedCycle={mobileCycle}
+          pendingCell={pendingCell}
+          onSessionTypeChange={setMobileSessionType}
+          onCycleChange={setMobileCycle}
+          onSelectStatus={(row, sessionType, cycleNumber, status) =>
+            void handleDirectStatusSelect(row, sessionType, cycleNumber, status)
+          }
+          onBulkMarkPresent={(sessionType, cycleNumber) =>
+            void handleBulkMark(sessionType, cycleNumber)
+          }
+          onOpenComment={handleCommentEdit}
+        />
+      ) : (
+        <div className="attendance-table-wrap">
+          <table className="attendance-table">
+            <thead>
+              <tr>
+                <th>№ п/п</th>
+                <th>Пара</th>
+                <th className="attendance-name">ФИО студента</th>
+                {columns.map((column) => (
+                  <th
+                    key={`${column.sessionType}-${column.cycle}`}
+                    className={cn(
+                      "attendance-cyc-col",
+                      column.sessionType === "PRACTICE" && "attendance-cyc-col--practice",
+                    )}
+                  >
+                    <span>{column.title}</span>
+                    <button
+                      type="button"
+                      className="attendance-bulk-btn"
+                      disabled={!groupId || pendingCell === `bulk:${column.sessionType}:${column.cycle}`}
+                      onClick={() => void handleBulkMark(column.sessionType, column.cycle)}
+                      title={`Отметить всех присутствующими (${sessionTitle(column.sessionType)} ${column.cycle})`}
+                      aria-label={`Отметить всех присутствующими: ${sessionTitle(column.sessionType)} ${column.cycle}`}
+                    >
+                      +
+                    </button>
+                  </th>
+                ))}
+                <th className="attendance-summary-col">Лекции (из 8)</th>
+                <th className="attendance-summary-col">Практики (из 8)</th>
+                <th className="attendance-summary-col">Уваж.</th>
                 <th
-                  key={`${column.sessionType}-${column.cycle}`}
-                  className={cn("attendance-cyc-col", column.sessionType === "PRACTICE" && "attendance-cyc-col--practice")}
+                  className="attendance-summary-col"
+                  title="Доля присутствий (П) от числа проведённых (отмеченных в журнале) занятий"
                 >
-                  <span>{column.title}</span>
-                  <button
-                    type="button"
-                    className="attendance-bulk-btn"
-                    disabled={!groupId || pendingCell === `bulk:${column.sessionType}:${column.cycle}`}
-                    onClick={() => void handleBulkMark(column.sessionType, column.cycle)}
-                    title={`Отметить всех присутствующими (${sessionTitle(column.sessionType)} ${column.cycle})`}
-                  >
-                    +
-                  </button>
+                  Итого % (от отм.)
                 </th>
-              ))}
-              <th className="attendance-summary-col">Лекции (из 8)</th>
-              <th className="attendance-summary-col">Практики (из 8)</th>
-              <th className="attendance-summary-col">Уваж.</th>
-              <th
-                className="attendance-summary-col"
-                title="Доля присутствий (П) от числа проведённых (отмеченных в журнале) занятий"
-              >
-                Итого % (от отм.)
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.length > 0 ? (
-              rows.map((row) => {
-                const markedLectures = Object.values(row.lectures ?? {}).filter(Boolean).length;
-                const markedPractices = Object.values(row.practices ?? {}).filter(Boolean).length;
-                const conductedCount = markedLectures + markedPractices;
-                const attendedCount = row.lecturesPresentCount + row.practicesPresentCount;
-                return (
-                <tr key={row.studentId}>
-                  <td>{row.rowNumber}</td>
-                  <td>{row.pairNumber ?? "—"}</td>
-                  <td className="attendance-name">{row.fullName}</td>
-                  {columns.map((column) => {
-                    const statusMap = column.sessionType === "LECTURE" ? row.lectures : row.practices;
-                    const status = statusMap[String(column.cycle)] ?? null;
-                    const meta = status ? STATUS_META[status] : null;
+              </tr>
+            </thead>
+            <tbody>
+              {rows.length > 0 ? (
+                rows.map((row) => {
+                  const markedLectures = Object.values(row.lectures ?? {}).filter(Boolean).length;
+                  const markedPractices = Object.values(row.practices ?? {}).filter(Boolean).length;
+                  const conductedCount = markedLectures + markedPractices;
+                  const attendedCount = row.lecturesPresentCount + row.practicesPresentCount;
+                  return (
+                    <tr key={row.studentId}>
+                      <td className="tabular-nums">{row.rowNumber}</td>
+                      <td className="tabular-nums">{row.pairNumber ?? "—"}</td>
+                      <td className="attendance-name font-medium text-foreground">{row.fullName}</td>
+                      {columns.map((column) => {
+                        const statusMap =
+                          column.sessionType === "LECTURE" ? row.lectures : row.practices;
+                        const status = statusMap[String(column.cycle)] ?? null;
+                        const meta = status ? STATUS_META[status] : null;
 
-                    const commentMap = column.sessionType === "LECTURE" ? row.lectureComments : row.practiceComments;
-                    const comment = commentMap?.[String(column.cycle)];
-                    const hasComment = Boolean(comment);
+                        const commentMap =
+                          column.sessionType === "LECTURE"
+                            ? row.lectureComments
+                            : row.practiceComments;
+                        const comment = commentMap?.[String(column.cycle)];
+                        const hasComment = Boolean(comment);
 
-                    const cellKey = `${row.studentId}:${column.sessionType}:${column.cycle}`;
-                    return (
-                      <td key={`${column.sessionType}-${column.cycle}`}>
-                        <button
-                          type="button"
-                          className={cn(
-                            "attendance-cell",
-                            meta && `attendance-cell--${meta.tone}`,
-                            hasComment && "attendance-cell--has-comment",
-                          )}
-                          disabled={pendingCell === cellKey}
-                          onClick={(event) => handleCellSingleClick(event, row, column.sessionType, column.cycle)}
-                          onContextMenu={(event) =>
-                            handleCellContextMenu(event, row, column.sessionType, column.cycle)
-                          }
-                          onDoubleClick={() => handleCommentEdit(row, column.sessionType, column.cycle)}
-                          title={`${sessionTitle(column.sessionType)} ${column.cycle}: ${
-                            meta ? meta.label : "не отмечено"
-                          }${comment ? ` [Примечание: ${comment}]` : ""}. Клик — сменить статус, ПКМ — быстрое меню, двойной клик — примечание.`}
-                        >
-                          {meta ? meta.short : "—"}
-                        </button>
+                        const cellKey = `${row.studentId}:${column.sessionType}:${column.cycle}`;
+                        return (
+                          <td key={`${column.sessionType}-${column.cycle}`}>
+                            <button
+                              type="button"
+                              className={cn(
+                                "attendance-cell",
+                                meta && `attendance-cell--${meta.tone}`,
+                                hasComment && "attendance-cell--has-comment",
+                              )}
+                              disabled={pendingCell === cellKey}
+                              onClick={(event) =>
+                                handleCellSingleClick(event, row, column.sessionType, column.cycle)
+                              }
+                              onContextMenu={(event) =>
+                                handleCellContextMenu(event, row, column.sessionType, column.cycle)
+                              }
+                              onDoubleClick={() =>
+                                handleCommentEdit(row, column.sessionType, column.cycle)
+                              }
+                              aria-label={`${sessionTitle(column.sessionType)} ${column.cycle} — ${row.fullName}: ${meta ? meta.label : "не отмечено"}`}
+                              title={`${sessionTitle(column.sessionType)} ${column.cycle}: ${
+                                meta ? meta.label : "не отмечено"
+                              }${comment ? ` [Примечание: ${comment}]` : ""}. Клик — сменить статус, ПКМ — быстрое меню, двойной клик — примечание.`}
+                            >
+                              {meta ? meta.short : "—"}
+                            </button>
+                          </td>
+                        );
+                      })}
+                      <td className="attendance-summary">{row.lecturesPresentCount} / 8</td>
+                      <td className="attendance-summary">{row.practicesPresentCount} / 8</td>
+                      <td className="attendance-summary">{row.excusedCount}</td>
+                      <td
+                        className="attendance-summary attendance-summary--percent"
+                        title={`Присутствовал на ${attendedCount} из ${conductedCount} отмеченных занятий (всего по плану курса: 16)`}
+                      >
+                        <div>{(row.attendancePercent ?? 0).toFixed(1)}%</div>
+                        <div className="text-[11px] font-normal text-muted-foreground">
+                          {attendedCount}/{conductedCount} отм.
+                        </div>
                       </td>
-                    );
-                  })}
-                  <td className="attendance-summary">{row.lecturesPresentCount} / 8</td>
-                  <td className="attendance-summary">{row.practicesPresentCount} / 8</td>
-                  <td className="attendance-summary">{row.excusedCount}</td>
+                    </tr>
+                  );
+                })
+              ) : (
+                <tr>
                   <td
-                    className="attendance-summary attendance-summary--percent"
-                    title={`Присутствовал на ${attendedCount} из ${conductedCount} отмеченных занятий (всего по плану курса: 16)`}
+                    className="px-3 py-8 text-center text-sm text-muted-foreground"
+                    colSpan={columns.length + 7}
                   >
-                    <div>{(row.attendancePercent ?? 0).toFixed(1)}%</div>
-                    <div className="muted" style={{ fontSize: "0.72rem", fontWeight: 400 }}>
-                      {attendedCount}/{conductedCount} отм.
-                    </div>
+                    {groupId ? "В выбранной группе нет студентов" : "Нет студентов для отображения"}
                   </td>
                 </tr>
-                );
-              })
-            ) : (
-              <tr>
-                <td className="attendance-empty" colSpan={columns.length + 7}>
-                  {groupId
-                    ? "В выбранной группе нет студентов"
-                    : "Нет студентов для отображения"}
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
-      </div>
+              )}
+            </tbody>
+          </table>
+        </div>
+      )}
 
       {contextMenu && (
         <div
           className="attendance-mini-menu"
+          role="menu"
           style={{ top: contextMenu.y, left: contextMenu.x }}
           onClick={(e) => e.stopPropagation()}
         >
           <button
             type="button"
+            role="menuitem"
             className="attendance-mini-menu__item"
             onClick={() =>
               void handleDirectStatusSelect(
@@ -578,10 +749,11 @@ export const AdminAttendancePage = () => {
             }
           >
             <span className="attendance-chip">—</span>
-            Очистить
+            <span>Очистить</span>
           </button>
           <button
             type="button"
+            role="menuitem"
             className="attendance-mini-menu__item"
             onClick={() =>
               void handleDirectStatusSelect(
@@ -593,10 +765,11 @@ export const AdminAttendancePage = () => {
             }
           >
             <span className="attendance-chip attendance-chip--present">П</span>
-            Присутствовал
+            <span>Присутствовал</span>
           </button>
           <button
             type="button"
+            role="menuitem"
             className="attendance-mini-menu__item"
             onClick={() =>
               void handleDirectStatusSelect(
@@ -608,10 +781,11 @@ export const AdminAttendancePage = () => {
             }
           >
             <span className="attendance-chip attendance-chip--absent">Н</span>
-            Пропуск
+            <span>Пропуск</span>
           </button>
           <button
             type="button"
+            role="menuitem"
             className="attendance-mini-menu__item"
             onClick={() =>
               void handleDirectStatusSelect(
@@ -623,11 +797,12 @@ export const AdminAttendancePage = () => {
             }
           >
             <span className="attendance-chip attendance-chip--excused">У</span>
-            Уважительная причина
+            <span>Уважительная причина</span>
           </button>
           <hr className="attendance-mini-menu__divider" />
           <button
             type="button"
+            role="menuitem"
             className="attendance-mini-menu__item"
             onClick={() =>
               handleCommentEdit(
@@ -637,8 +812,8 @@ export const AdminAttendancePage = () => {
               )
             }
           >
-            <span>✎</span>
-            Примечание / справка...
+            <MessageSquareText className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+            <span>Примечание / справка...</span>
           </button>
         </div>
       )}
@@ -654,13 +829,13 @@ export const AdminAttendancePage = () => {
       >
         {commentModal && (
           <form
-            className="admin-form"
+            className="grid gap-4"
             onSubmit={(e) => {
               e.preventDefault();
               void handleSaveCommentModal();
             }}
           >
-            <label className="ui-field">
+            <label className="ui-field min-w-0">
               <span className="ui-field__label">Статус отметки</span>
               <select
                 className="ui-input"
@@ -686,11 +861,16 @@ export const AdminAttendancePage = () => {
               }
             />
 
-            <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.5rem", marginTop: "0.5rem" }}>
-              <Button type="button" variant="secondary" onClick={() => setCommentModal(null)}>
+            <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end">
+              <Button
+                type="button"
+                variant="secondary"
+                className="w-full sm:w-auto"
+                onClick={() => setCommentModal(null)}
+              >
                 Отмена
               </Button>
-              <Button type="submit">
+              <Button type="submit" className="w-full sm:w-auto">
                 Сохранить примечание
               </Button>
             </div>
@@ -699,13 +879,28 @@ export const AdminAttendancePage = () => {
       </Modal>
 
       <Card>
-        <div className="attendance-hint">
-          Одиночный клик по ячейке циклически меняет статус: пусто → <strong>П</strong> (присутствовал) →{" "}
-          <strong>Н</strong> (пропуск) → <strong>У</strong> (уважительная причина) → пусто. Правый клик (ПКМ)
-          открывает быстрое меню выбора статуса и вызова редактора примечания. Двойной клик открывает окно
-          редактирования примечания (например, номера справки) без сброса статуса. Процент посещаемости
-          рассчитывается как доля присутствий от числа проведённых (отмеченных) занятий.
-        </div>
+        <p className="text-xs leading-relaxed text-muted-foreground sm:text-sm">
+          {viewMode === "table" ? (
+            <>
+              Одиночный клик по ячейке циклически меняет статус: пусто →{" "}
+              <strong className="text-foreground">П</strong> (присутствовал) →{" "}
+              <strong className="text-foreground">Н</strong> (пропуск) →{" "}
+              <strong className="text-foreground">У</strong> (уважительная причина) → пусто.
+              Правый клик (ПКМ) открывает быстрое меню выбора статуса и вызова редактора
+              примечания. Двойной клик открывает окно редактирования примечания (например, номера
+              справки) без сброса статуса.{" "}
+            </>
+          ) : (
+            <>
+              В режиме «По занятию» выберите тип и номер занятия, затем отмечайте присутствие
+              кнопками <strong className="text-foreground">П</strong> /{" "}
+              <strong className="text-foreground">Н</strong> /{" "}
+              <strong className="text-foreground">У</strong> или добавляйте примечание.{" "}
+            </>
+          )}
+          Процент посещаемости рассчитывается как доля присутствий от числа проведённых (отмеченных)
+          занятий.
+        </p>
       </Card>
     </div>
   );
