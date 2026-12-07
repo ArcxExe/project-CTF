@@ -371,8 +371,9 @@ export const ParticipantCtfPage = () => {
                     <button
                       key={item.value}
                       type="button"
+                      aria-pressed={statusFilter === item.value}
                       className={cn(
-                        "min-h-[38px] rounded-[8px] px-2.5 text-center text-xs font-semibold transition-colors sm:px-3 sm:text-sm",
+                        "min-h-[40px] rounded-[8px] px-2.5 text-center text-xs font-semibold transition-colors sm:min-h-[38px] sm:px-3 sm:text-sm",
                         statusFilter === item.value
                           ? "bg-surface text-foreground shadow-soft"
                           : "text-muted-foreground hover:text-foreground",
