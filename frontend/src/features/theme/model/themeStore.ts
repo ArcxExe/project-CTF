@@ -1,6 +1,39 @@
 import { create } from "zustand";
 
-type Theme = "light" | "dark";
+export type Theme = "light" | "dark";
+
+const THEME_STORAGE_KEY = "ctf_theme";
+
+const isValidTheme = (value: unknown): value is Theme =>
+  value === "light" || value === "dark";
+
+const readStoredTheme = (): Theme => {
+  try {
+    if (typeof localStorage === "undefined") {
+      return "light";
+    }
+    const stored = localStorage.getItem(THEME_STORAGE_KEY);
+    return isValidTheme(stored) ? stored : "light";
+  } catch {
+    return "light";
+  }
+};
+
+const writeStoredTheme = (theme: Theme): void => {
+  try {
+    if (typeof localStorage !== "undefined") {
+      localStorage.setItem(THEME_STORAGE_KEY, theme);
+    }
+  } catch {
+    // Ignore storage quota / security errors.
+  }
+};
+
+const applyThemeAttribute = (theme: Theme): void => {
+  if (typeof document !== "undefined") {
+    document.documentElement.setAttribute("data-theme", theme);
+  }
+};
 
 interface ThemeState {
   theme: Theme;
@@ -9,13 +42,16 @@ interface ThemeState {
 }
 
 export const useThemeStore = create<ThemeState>((set, get) => ({
-  theme: "light",
+  theme: readStoredTheme(),
   toggleTheme: () => {
-    const next = get().theme === "light" ? "dark" : "light";
-    document.documentElement.setAttribute("data-theme", next);
+    const next: Theme = get().theme === "light" ? "dark" : "light";
+    writeStoredTheme(next);
+    applyThemeAttribute(next);
     set({ theme: next });
   },
   syncTheme: () => {
-    document.documentElement.setAttribute("data-theme", get().theme);
+    const theme = readStoredTheme();
+    applyThemeAttribute(theme);
+    set({ theme });
   },
 }));

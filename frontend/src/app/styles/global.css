@@ -8,6 +8,10 @@ body {
   min-height: 100vh;
 }
 
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
 .container {
   width: min(1200px, calc(100% - 32px));
   margin: 0 auto;
