@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { Link } from "react-router-dom";
+import { Download, Plus, Search, Upload, User } from "lucide-react";
 import { useToastStore } from "@/entities/notification/model/toastStore";
 import { connectSseStream } from "@/shared/api/client";
 import { adminChallengesApi } from "@/shared/api/services/challenges";
@@ -19,6 +20,7 @@ import { labScoresApi } from "@/shared/api/services/labScores";
 import type { LabScore } from "@/shared/api/services/labScores";
 import { leaderboardApi } from "@/shared/api/services/leaderboard";
 import type { LeaderboardRow } from "@/shared/api/services/leaderboard";
+import { Badge } from "@/shared/ui/Badge/Badge";
 import { Button } from "@/shared/ui/Button/Button";
 import { Card } from "@/shared/ui/Card/Card";
 import { DataTable } from "@/shared/ui/DataTable/DataTable";
@@ -348,17 +350,19 @@ const AdminTasksManagerPage = () => {
   const reservePoolTasksCount = tasks.filter((t) => (t.pool || "MAIN").toUpperCase() === "RESERVE").length;
 
   return (
-    <div className="page-stack">
+    <div className="space-y-5">
       <PageHeader
         title="Задания"
         subtitle="Банк CTF-заданий из backend API: создание, массовый импорт (.xlsx / .csv), экспорт и публикация."
         actions={
-          <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+          <div className="flex flex-wrap gap-2">
             <Button variant="secondary" onClick={() => void handleDownloadTemplate()}>
-              Шаблон (.xlsx)
+              <Download className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>Шаблон (.xlsx)</span>
             </Button>
             <Button variant="secondary" onClick={() => void handleExportTasks()}>
-              Экспорт (.xlsx)
+              <Download className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>Экспорт (.xlsx)</span>
             </Button>
             <Button
               variant="secondary"
@@ -368,7 +372,8 @@ const AdminTasksManagerPage = () => {
                 setIsImportModalOpen(true);
               }}
             >
-              Импорт (.xlsx / .csv)
+              <Upload className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>Импорт (.xlsx / .csv)</span>
             </Button>
             <Button
               onClick={() => {
@@ -380,49 +385,69 @@ const AdminTasksManagerPage = () => {
                 setIsModalOpen(true);
               }}
             >
-              Создать задание
+              <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>Создать задание</span>
             </Button>
           </div>
         }
       />
 
-      <div className="metric-grid">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <Card>
-          <div className="metric-card">
-            <span className="muted">Всего в банке</span>
-            <strong>{tasks.length}</strong>
-          </div>
-        </Card>
-        <Card>
-          <div className="metric-card">
-            <span className="muted">Основной пул (MAIN / RESERVE)</span>
-            <strong>
-              {mainPoolTasksCount} / {reservePoolTasksCount}
+          <div className="flex flex-col gap-2">
+            <span className="text-sm font-medium text-muted-foreground">Всего в банке</span>
+            <strong className="text-3xl font-bold leading-none tracking-tight text-foreground tabular-nums">
+              {tasks.length}
             </strong>
           </div>
         </Card>
         <Card>
-          <div className="metric-card">
-            <span className="muted">Баллов всего</span>
-            <strong>{tasks.reduce((sum, task) => sum + task.baseScore, 0)}</strong>
+          <div className="flex flex-col gap-2">
+            <span className="text-sm font-medium text-muted-foreground">
+              Основной пул (MAIN / RESERVE)
+            </span>
+            <strong className="text-3xl font-bold leading-none tracking-tight text-foreground tabular-nums">
+              {mainPoolTasksCount} / {reservePoolTasksCount}
+            </strong>
+          </div>
+        </Card>
+        <Card className="sm:col-span-2 lg:col-span-1">
+          <div className="flex flex-col gap-2">
+            <span className="text-sm font-medium text-muted-foreground">Баллов всего</span>
+            <strong className="text-3xl font-bold leading-none tracking-tight text-foreground tabular-nums">
+              {tasks.reduce((sum, task) => sum + task.baseScore, 0)}
+            </strong>
           </div>
         </Card>
       </div>
 
       <Card>
-        <div className="admin-toolbar" style={{ display: "flex", gap: "1rem", flexWrap: "wrap" }}>
-          <div style={{ flex: 2, minWidth: "220px" }}>
-            <Input
-              label="Поиск"
-              placeholder="Код (IR-013), название, категория, описание"
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-            />
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:flex lg:items-end">
+          <div className="min-w-0 sm:col-span-2 lg:flex-1">
+            <label className="ui-field min-w-0">
+              <span className="ui-field__label">Поиск</span>
+              <div className="relative">
+                <Search
+                  className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+                  aria-hidden="true"
+                />
+                <input
+                  className="ui-input pl-9"
+                  placeholder="Код (IR-013), название, категория, описание"
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                />
+              </div>
+            </label>
           </div>
-          <div style={{ minWidth: "160px" }}>
-            <label className="ui-field">
+          <div className="min-w-0 lg:w-52">
+            <label className="ui-field min-w-0">
               <span className="ui-field__label">Категория</span>
-              <select className="ui-input" value={categoryFilter} onChange={(e) => setCategoryFilter(e.target.value)}>
+              <select
+                className="ui-input"
+                value={categoryFilter}
+                onChange={(e) => setCategoryFilter(e.target.value)}
+              >
                 <option value="">Все категории</option>
                 {categories.map((cat) => (
                   <option key={cat} value={cat}>
@@ -432,20 +457,28 @@ const AdminTasksManagerPage = () => {
               </select>
             </label>
           </div>
-          <div style={{ minWidth: "130px" }}>
-            <label className="ui-field">
+          <div className="min-w-0 lg:w-40">
+            <label className="ui-field min-w-0">
               <span className="ui-field__label">Пул</span>
-              <select className="ui-input" value={poolFilter} onChange={(e) => setPoolFilter(e.target.value)}>
+              <select
+                className="ui-input"
+                value={poolFilter}
+                onChange={(e) => setPoolFilter(e.target.value)}
+              >
                 <option value="">Все пулы</option>
                 <option value="MAIN">MAIN</option>
                 <option value="RESERVE">RESERVE</option>
               </select>
             </label>
           </div>
-          <div style={{ minWidth: "130px" }}>
-            <label className="ui-field">
+          <div className="min-w-0 lg:w-40">
+            <label className="ui-field min-w-0">
               <span className="ui-field__label">Банк</span>
-              <select className="ui-input" value={bankFilter} onChange={(e) => setBankFilter(e.target.value)}>
+              <select
+                className="ui-input"
+                value={bankFilter}
+                onChange={(e) => setBankFilter(e.target.value)}
+              >
                 <option value="">Все банки</option>
                 {banks.map((b) => (
                   <option key={b} value={b}>
@@ -460,7 +493,13 @@ const AdminTasksManagerPage = () => {
 
       <DataTable
         columns={[
-          { key: "taskCode", title: "Код", render: (task) => task.taskCode || "—" },
+          {
+            key: "taskCode",
+            title: "Код",
+            render: (task) => (
+              <span className="font-mono text-xs tabular-nums">{task.taskCode || "—"}</span>
+            ),
+          },
           { key: "title", title: "Задание" },
           { key: "category", title: "Категория", render: (task) => task.category || "—" },
           {
@@ -475,7 +514,11 @@ const AdminTasksManagerPage = () => {
               return diffLabels[task.difficulty || ""] || task.difficulty || "—";
             },
           },
-          { key: "baseScore", title: "Баллы", render: (task) => task.baseScore },
+          {
+            key: "baseScore",
+            title: "Баллы",
+            render: (task) => <span className="tabular-nums">{task.baseScore}</span>,
+          },
           {
             key: "pool",
             title: "Пул / Банк",
@@ -484,7 +527,11 @@ const AdminTasksManagerPage = () => {
           {
             key: "isFirstBloodOnly",
             title: "Режим",
-            render: (task) => (task.isFirstBloodOnly ? "Только First Blood" : "Обычный"),
+            render: (task) => (
+              <Badge tone={task.isFirstBloodOnly ? "warning" : "neutral"}>
+                {task.isFirstBloodOnly ? "Только First Blood" : "Обычный"}
+              </Badge>
+            ),
           },
           {
             key: "competitionId",
@@ -498,11 +545,21 @@ const AdminTasksManagerPage = () => {
             key: "actions",
             title: "Действия",
             render: (task) => (
-              <div className="table-actions">
-                <Button variant="secondary" onClick={() => handleEditClick(task)}>
+              <div className="flex flex-wrap justify-end gap-2 md:justify-start">
+                <Button
+                  size="sm"
+                  className="min-h-[40px] md:min-h-[34px]"
+                  variant="secondary"
+                  onClick={() => handleEditClick(task)}
+                >
                   Редактировать
                 </Button>
-                <Button variant="danger" onClick={() => void handleDelete(task)}>
+                <Button
+                  size="sm"
+                  className="min-h-[40px] md:min-h-[34px]"
+                  variant="danger"
+                  onClick={() => void handleDelete(task)}
+                >
                   Удалить
                 </Button>
               </div>
@@ -517,19 +574,30 @@ const AdminTasksManagerPage = () => {
         title="Массовый импорт заданий (.xlsx, .csv)"
         onClose={() => setIsImportModalOpen(false)}
       >
-        <div className="page-stack">
-          <p className="muted" style={{ margin: 0, fontSize: "0.88rem" }}>
-            Поддерживаются таблицы Excel (<code>.xlsx</code>) и <code>.csv</code> (UTF-8) с заголовками:{" "}
-            <code>task_id</code>, <code>title</code>, <code>description</code>, <code>category</code>,{" "}
-            <code>difficulty</code>, <code>points</code>, <code>first_blood_only</code>, <code>flag</code>,{" "}
-            <code>bank_id</code>, <code>pool</code>, <code>wave</code>, <code>artifact_url</code>,{" "}
-            <code>solution_internal</code>. Повторный импорт с тем же <code>task_id</code> обновляет задание без дублей.
+        <div className="space-y-4">
+          <p className="m-0 text-sm leading-relaxed text-muted-foreground">
+            Поддерживаются таблицы Excel (<code className="rounded bg-muted px-1 py-0.5 font-mono text-xs text-foreground">.xlsx</code>) и{" "}
+            <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs text-foreground">.csv</code> (UTF-8) с заголовками:{" "}
+            <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs text-foreground">task_id</code>,{" "}
+            <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs text-foreground">title</code>,{" "}
+            <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs text-foreground">description</code>,{" "}
+            <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs text-foreground">category</code>,{" "}
+            <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs text-foreground">difficulty</code>,{" "}
+            <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs text-foreground">points</code>,{" "}
+            <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs text-foreground">first_blood_only</code>,{" "}
+            <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs text-foreground">flag</code>,{" "}
+            <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs text-foreground">bank_id</code>,{" "}
+            <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs text-foreground">pool</code>,{" "}
+            <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs text-foreground">wave</code>,{" "}
+            <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs text-foreground">artifact_url</code>,{" "}
+            <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs text-foreground">solution_internal</code>. Повторный импорт с тем же{" "}
+            <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs text-foreground">task_id</code> обновляет задание без дублей.
             Нижние сводные таблицы плана автоматически игнорируются. Рекомендуемый шаблон флага:{" "}
-            <code>CTF{"{...}"}</code> (произвольный формат также допускается, а в диагностике Dry-Run полные значения
+            <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs text-foreground">CTF{"{...}"}</code> (произвольный формат также допускается, а в диагностике Dry-Run полные значения
             флагов не раскрываются).
           </p>
 
-          <label className="ui-field">
+          <label className="ui-field min-w-0">
             <span className="ui-field__label">Автоматически привязать пул MAIN к соревнованию (опционально)</span>
             <select
               className="ui-input"
@@ -545,7 +613,7 @@ const AdminTasksManagerPage = () => {
             </select>
           </label>
 
-          <label className="ui-field">
+          <label className="ui-field min-w-0">
             <span className="ui-field__label">Файл таблицы (.xlsx или .csv)</span>
             <input
               type="file"
@@ -558,29 +626,38 @@ const AdminTasksManagerPage = () => {
             />
           </label>
 
-          <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.75rem", flexWrap: "wrap" }}>
-            <Button variant="secondary" onClick={() => setIsImportModalOpen(false)}>
+          <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:flex-wrap sm:justify-end sm:gap-3">
+            <Button
+              variant="secondary"
+              className="w-full sm:w-auto"
+              onClick={() => setIsImportModalOpen(false)}
+            >
               Закрыть
             </Button>
             <Button
               variant="secondary"
+              className="w-full sm:w-auto"
               disabled={!importFile || isImporting}
               onClick={() => void handleRunImport(true)}
             >
               {isImporting ? "Проверяем..." : "Проверить (Dry-Run)"}
             </Button>
-            <Button disabled={!importFile || isImporting} onClick={() => void handleRunImport(false)}>
+            <Button
+              className="w-full sm:w-auto"
+              disabled={!importFile || isImporting}
+              onClick={() => void handleRunImport(false)}
+            >
               {isImporting ? "Импортируем..." : "Импортировать"}
             </Button>
           </div>
 
           {importResult && (
             <Card>
-              <div className="page-stack" style={{ gap: "0.5rem", fontSize: "0.9rem" }}>
-                <strong>
+              <div className="space-y-3 text-sm">
+                <strong className="block text-foreground">
                   {importResult.dryRun ? "Результат проверки (Dry-Run)" : "Результат импорта"}
                 </strong>
-                <div>
+                <div className="leading-relaxed text-foreground tabular-nums">
                   Новых: <strong>{importResult.createdCount}</strong> · Обновлено:{" "}
                   <strong>{importResult.updatedCount}</strong> · MAIN: <strong>{importResult.mainPoolCount}</strong> ·
                   RESERVE: <strong>{importResult.reservePoolCount}</strong> · Сумма баллов:{" "}
@@ -595,9 +672,9 @@ const AdminTasksManagerPage = () => {
                 </div>
 
                 {importResult.errors.length > 0 && (
-                  <div style={{ color: "var(--danger)" }}>
+                  <div className="text-danger">
                     <strong>Ошибки ({importResult.errors.length}):</strong>
-                    <ul className="page-list" style={{ maxHeight: "140px", overflowY: "auto", marginTop: "0.25rem" }}>
+                    <ul className="mt-1 max-h-36 list-disc space-y-1 overflow-y-auto pl-5">
                       {importResult.errors.map((err, idx) => (
                         <li key={idx}>{err}</li>
                       ))}
@@ -606,9 +683,9 @@ const AdminTasksManagerPage = () => {
                 )}
 
                 {importResult.warnings.length > 0 && (
-                  <div style={{ color: "#f59e0b" }}>
+                  <div className="text-warning">
                     <strong>Предупреждения ({importResult.warnings.length}):</strong>
-                    <ul className="page-list" style={{ maxHeight: "140px", overflowY: "auto", marginTop: "0.25rem" }}>
+                    <ul className="mt-1 max-h-36 list-disc space-y-1 overflow-y-auto pl-5">
                       {importResult.warnings.map((warn, idx) => (
                         <li key={idx}>{warn}</li>
                       ))}
@@ -634,8 +711,8 @@ const AdminTasksManagerPage = () => {
           setForm(emptyTaskForm);
         }}
       >
-        <form className="admin-form" onSubmit={handleCreate}>
-          <div className="admin-form-grid">
+        <form className="space-y-4" onSubmit={handleCreate}>
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             <Input
               label="Код задания (task_id)"
               placeholder="IR-013"
@@ -658,7 +735,7 @@ const AdminTasksManagerPage = () => {
             placeholder="Опишите условие задания. Для логов, конфигов и кода используйте блоки ```...```"
           />
 
-          <div className="admin-form-grid">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             <Input
               label="Категория"
               placeholder="Linux, Recon, Auth, Network, Web, Crypto, Containers, Forensics"
@@ -666,7 +743,7 @@ const AdminTasksManagerPage = () => {
               onChange={(event) => setForm((current) => ({ ...current, category: event.target.value }))}
             />
 
-            <label className="ui-field">
+            <label className="ui-field min-w-0">
               <span className="ui-field__label">Сложность</span>
               <select
                 className="ui-input"
@@ -680,7 +757,7 @@ const AdminTasksManagerPage = () => {
             </label>
           </div>
 
-          <div className="admin-form-grid">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             <Input
               label="Баллы"
               type="number"
@@ -689,9 +766,10 @@ const AdminTasksManagerPage = () => {
               onChange={(event) => setForm((current) => ({ ...current, baseScore: event.target.value }))}
               required
             />
-            <label className="ui-field" style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: "0.5rem", marginTop: "1.5rem" }}>
+            <label className="flex min-h-[40px] cursor-pointer items-center gap-2.5 text-sm text-foreground md:mt-6">
               <input
                 type="checkbox"
+                className="h-4 w-4 shrink-0 accent-primary"
                 checked={form.isFirstBloodOnly}
                 onChange={(event) => setForm((current) => ({ ...current, isFirstBloodOnly: event.target.checked }))}
               />
@@ -699,14 +777,14 @@ const AdminTasksManagerPage = () => {
             </label>
           </div>
 
-          <div className="admin-form-grid">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
             <Input
               label="Банк (bank_id)"
               placeholder="GLOBAL"
               value={form.bankId}
               onChange={(event) => setForm((current) => ({ ...current, bankId: event.target.value }))}
             />
-            <label className="ui-field">
+            <label className="ui-field min-w-0">
               <span className="ui-field__label">Пул (pool)</span>
               <select
                 className="ui-input"
@@ -743,17 +821,17 @@ const AdminTasksManagerPage = () => {
           />
           {form.flag.trim().length > 0 &&
             (!form.flag.trim().startsWith("CTF{") || !form.flag.trim().endsWith("}")) && (
-              <div style={{ fontSize: "0.84rem", color: "#f59e0b", marginTop: "-8px", marginBottom: "6px" }}>
+              <div className="rounded-sm border border-amber-500/30 bg-amber-500/[0.12] px-3 py-2 text-xs leading-relaxed text-warning">
                 Предупреждение: флаг не соответствует рекомендуемому шаблону CTF{"{...}"}. Задание будет сохранено и примет этот ответ в точном виде (аналогично импорту).
               </div>
             )}
           {editingTask && previousFlag && (
-            <div className="muted" style={{ fontSize: "0.85em", marginTop: "-8px", marginBottom: "8px" }}>
-              Предыдущий ответ: <strong style={{ color: "var(--primary)" }}>{previousFlag}</strong>
+            <div className="text-xs text-muted-foreground">
+              Предыдущий ответ: <strong className="font-mono text-primary">{previousFlag}</strong>
             </div>
           )}
 
-          <label className="ui-field">
+          <label className="ui-field min-w-0">
             <span className="ui-field__label">Внутренний разбор решения (solution_internal, скрыто от студентов)</span>
             <textarea
               className="ui-input ui-textarea"
@@ -764,9 +842,30 @@ const AdminTasksManagerPage = () => {
             />
           </label>
 
-          <Button type="submit" disabled={isSaving || isLoadingSecrets}>
-            {isSaving ? "Сохраняем..." : isLoadingSecrets ? "Загружаем флаг..." : editingTask ? "Сохранить" : "Создать"}
-          </Button>
+          <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end sm:gap-3">
+            <Button
+              type="button"
+              variant="secondary"
+              className="w-full sm:w-auto"
+              onClick={() => {
+                secretsRequestRef.current += 1;
+                setIsLoadingSecrets(false);
+                setIsModalOpen(false);
+                setEditingTask(null);
+                setPreviousFlag("");
+                setForm(emptyTaskForm);
+              }}
+            >
+              Отмена
+            </Button>
+            <Button
+              type="submit"
+              className="w-full sm:w-auto"
+              disabled={isSaving || isLoadingSecrets}
+            >
+              {isSaving ? "Сохраняем..." : isLoadingSecrets ? "Загружаем флаг..." : editingTask ? "Сохранить" : "Создать"}
+            </Button>
+          </div>
         </form>
       </Modal>
     </div>
@@ -1325,20 +1424,38 @@ const AdminTestsManagerPage = () => {
   }
 
   return (
-    <div className="page-stack">
+    <div className="space-y-5">
       <PageHeader
         title="Тесты и Контрольные точки (КТ)"
         subtitle="Управление предварительными тестами и контрольными точками КТ 1–4."
-        actions={<Button onClick={handleCreateClick}>Создать тест</Button>}
+        actions={
+          <Button onClick={handleCreateClick}>
+            <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>Создать тест</span>
+          </Button>
+        }
       />
 
       <Card>
-        <Input
-          label="Поиск"
-          placeholder="Название, описание, статус"
-          value={search}
-          onChange={(event) => setSearch(event.target.value)}
-        />
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:flex lg:items-end">
+          <div className="min-w-0 sm:col-span-2 lg:flex-1">
+            <label className="ui-field min-w-0">
+              <span className="ui-field__label">Поиск</span>
+              <div className="relative">
+                <Search
+                  className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+                  aria-hidden="true"
+                />
+                <input
+                  className="ui-input pl-9"
+                  placeholder="Название, описание, статус"
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                />
+              </div>
+            </label>
+          </div>
+        </div>
       </Card>
 
       <DataTable
@@ -1352,38 +1469,81 @@ const AdminTestsManagerPage = () => {
               return test.type === "CONTROL_POINT" ? "Контрольная точка (КТ)" : "Лекционный тест";
             },
           },
-          { key: "questionsCount", title: "Вопросов" },
-          { key: "maxScore", title: "Макс. баллов" },
-          { key: "passingScore", title: "Проходной балл" },
-          { key: "timeLimitMinutes", title: "Лимит, мин" },
+          {
+            key: "questionsCount",
+            title: "Вопросов",
+            render: (test) => <span className="tabular-nums">{test.questionsCount ?? 0}</span>,
+          },
+          {
+            key: "maxScore",
+            title: "Макс. баллов",
+            render: (test) => <span className="tabular-nums">{test.maxScore ?? 0}</span>,
+          },
+          {
+            key: "passingScore",
+            title: "Проходной балл",
+            render: (test) => <span className="tabular-nums">{test.passingScore ?? 0}</span>,
+          },
+          {
+            key: "timeLimitMinutes",
+            title: "Лимит, мин",
+            render: (test) => <span className="tabular-nums">{test.timeLimitMinutes}</span>,
+          },
           {
             key: "status",
             title: "Статус",
             render: (test) => (
-              <select
-                className="ui-input"
-                style={{ padding: "0.25rem 0.5rem", height: "auto", fontSize: "0.85rem", width: "auto", minWidth: "120px" }}
-                value={test.status}
-                onChange={(e) => void handleStatusChange(test, e.target.value as CtfTest["status"])}
-              >
-                <option value="draft">Черновик</option>
-                <option value="published">Опубликовано</option>
-                <option value="archived">Архив</option>
-              </select>
+              <div className="flex flex-wrap items-center justify-end gap-2 md:justify-start">
+                <Badge
+                  tone={
+                    test.status === "published"
+                      ? "success"
+                      : test.status === "archived"
+                        ? "neutral"
+                        : "warning"
+                  }
+                >
+                  {testStatusLabels[test.status]}
+                </Badge>
+                <select
+                  aria-label={`Статус теста ${test.title}`}
+                  className="ui-input min-h-[40px] w-full px-2.5 py-1 text-xs sm:w-auto md:min-h-[34px]"
+                  value={test.status}
+                  onChange={(e) => void handleStatusChange(test, e.target.value as CtfTest["status"])}
+                >
+                  <option value="draft">Черновик</option>
+                  <option value="published">Опубликовано</option>
+                  <option value="archived">Архив</option>
+                </select>
+              </div>
             ),
           },
           {
             key: "actions",
             title: "Действия",
             render: (test) => (
-              <div style={{ display: "flex", gap: "0.5rem" }}>
-                <Button variant="secondary" onClick={() => handleEditTest(test)}>
+              <div className="flex flex-wrap justify-end gap-2 md:justify-start">
+                <Button
+                  size="sm"
+                  className="min-h-[40px] md:min-h-[34px]"
+                  variant="secondary"
+                  onClick={() => handleEditTest(test)}
+                >
                   Редактировать
                 </Button>
-                <Button onClick={() => handleOpenQuestionsConstructor(test)}>
+                <Button
+                  size="sm"
+                  className="min-h-[40px] md:min-h-[34px]"
+                  onClick={() => handleOpenQuestionsConstructor(test)}
+                >
                   Вопросы
                 </Button>
-                <Button variant="danger" onClick={() => void handleDeleteTest(test.id)}>
+                <Button
+                  size="sm"
+                  className="min-h-[40px] md:min-h-[34px]"
+                  variant="danger"
+                  onClick={() => void handleDeleteTest(test.id)}
+                >
                   Удалить
                 </Button>
               </div>
@@ -1394,7 +1554,7 @@ const AdminTestsManagerPage = () => {
       />
 
       <Modal open={isModalOpen} size="lg" title={editingTestId ? "Редактировать тест" : "Новый тест"} onClose={() => setIsModalOpen(false)}>
-        <form className="admin-form" onSubmit={handleSubmit}>
+        <form className="space-y-4" onSubmit={handleSubmit}>
           <Input
             label="Название"
             value={form.title}
@@ -1409,8 +1569,8 @@ const AdminTestsManagerPage = () => {
             onChange={(value) => setForm((current) => ({ ...current, description: value }))}
           />
 
-          <div className="admin-form-grid">
-            <label className="ui-field">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+            <label className="ui-field min-w-0">
               <span className="ui-field__label">Тип теста</span>
               <select
                 className="ui-input"
@@ -1429,7 +1589,7 @@ const AdminTestsManagerPage = () => {
               </select>
             </label>
 
-            <label className="ui-field">
+            <label className="ui-field min-w-0">
               <span className="ui-field__label">Привязка к КТ 1–4 в ведомости</span>
               <select
                 className="ui-input"
@@ -1451,7 +1611,7 @@ const AdminTestsManagerPage = () => {
             </label>
           </div>
 
-          <label className="ui-field">
+          <label className="ui-field min-w-0">
             <span className="ui-field__label">Соревнование</span>
             <select
               className="ui-input"
@@ -1467,7 +1627,7 @@ const AdminTestsManagerPage = () => {
             </select>
           </label>
 
-          <div className="admin-form-grid">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             <Input
               label="Лимит, мин"
               type="number"
@@ -1487,7 +1647,7 @@ const AdminTestsManagerPage = () => {
             />
           </div>
 
-          <label className="ui-field">
+          <label className="ui-field min-w-0">
             <span className="ui-field__label">Статус</span>
             <select
               className="ui-input"
@@ -1502,9 +1662,19 @@ const AdminTestsManagerPage = () => {
             </select>
           </label>
 
-          <Button type="submit" disabled={isSaving}>
-            {isSaving ? "Сохраняем..." : (editingTestId ? "Сохранить" : "Создать")}
-          </Button>
+          <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end sm:gap-3">
+            <Button
+              type="button"
+              variant="secondary"
+              className="w-full sm:w-auto"
+              onClick={() => setIsModalOpen(false)}
+            >
+              Отмена
+            </Button>
+            <Button type="submit" className="w-full sm:w-auto" disabled={isSaving}>
+              {isSaving ? "Сохраняем..." : (editingTestId ? "Сохранить" : "Создать")}
+            </Button>
+          </div>
         </form>
       </Modal>
 
@@ -1882,25 +2052,49 @@ const AdminPromoCodesManagerPage = () => {
   }
 
   return (
-    <div className="page-stack">
+    <div className="space-y-5">
       <PageHeader
         title="Промокоды"
         subtitle="Управление промокодами: начисление и списание баллов CTF, удвоение очков (x2) и временные множители."
-        actions={<Button onClick={() => setIsModalOpen(true)}>Создать промокод</Button>}
+        actions={
+          <Button onClick={() => setIsModalOpen(true)}>
+            <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>Создать промокод</span>
+          </Button>
+        }
       />
 
       <Card>
-        <Input
-          label="Поиск"
-          placeholder="Код, тип, имя студента"
-          value={search}
-          onChange={(event) => setSearch(event.target.value)}
-        />
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:flex lg:items-end">
+          <div className="min-w-0 sm:col-span-2 lg:flex-1">
+            <label className="ui-field min-w-0">
+              <span className="ui-field__label">Поиск</span>
+              <div className="relative">
+                <Search
+                  className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+                  aria-hidden="true"
+                />
+                <input
+                  className="ui-input pl-9"
+                  placeholder="Код, тип, имя студента"
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                />
+              </div>
+            </label>
+          </div>
+        </div>
       </Card>
 
       <DataTable
         columns={[
-          { key: "code", title: "Код" },
+          {
+            key: "code",
+            title: "Код",
+            render: (promoCode) => (
+              <span className="font-mono text-xs font-semibold tabular-nums">{promoCode.code}</span>
+            ),
+          },
           {
             key: "modifierType",
             title: "Тип бонуса",
@@ -1919,12 +2113,16 @@ const AdminPromoCodesManagerPage = () => {
               }
             },
           },
-          { key: "value", title: "Значение" },
+          {
+            key: "value",
+            title: "Значение",
+            render: (promoCode) => <span className="tabular-nums">{promoCode.value}</span>,
+          },
           {
             key: "maxUses",
             title: "Использовано",
             render: (promoCode) => (
-              <span>
+              <span className="tabular-nums">
                 {promoCode.usedCount} из {promoCode.maxUses}
               </span>
             ),
@@ -1935,26 +2133,33 @@ const AdminPromoCodesManagerPage = () => {
             render: (promoCode) => {
               if (promoCode.usedCount > 0) {
                 return (
-                  <span>
-                    👤 {promoCode.usedByStudentName || "Студент"}{" "}
-                    {promoCode.usedAt ? `(${formatDateTime(promoCode.usedAt)})` : ""}
+                  <span className="inline-flex items-center justify-end gap-1.5 md:justify-start">
+                    <User className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                    <span>
+                      {promoCode.usedByStudentName || "Студент"}{" "}
+                      {promoCode.usedAt ? `(${formatDateTime(promoCode.usedAt)})` : ""}
+                    </span>
                   </span>
                 );
               }
-              return <span className="muted">Не использован</span>;
+              return <span className="text-muted-foreground">Не использован</span>;
             },
           },
           {
             key: "actions",
             title: "Действия",
             render: (promoCode) => (
-              <Button
-                variant="danger"
-                onClick={() => handleDelete(promoCode.id)}
-                disabled={isSaving}
-              >
-                Удалить
-              </Button>
+              <div className="flex flex-wrap justify-end gap-2 md:justify-start">
+                <Button
+                  size="sm"
+                  className="min-h-[40px] md:min-h-[34px]"
+                  variant="danger"
+                  onClick={() => handleDelete(promoCode.id)}
+                  disabled={isSaving}
+                >
+                  Удалить
+                </Button>
+              </div>
             ),
           },
         ]}
@@ -1962,15 +2167,15 @@ const AdminPromoCodesManagerPage = () => {
       />
 
       <Modal open={isModalOpen} title="Новый промокод" onClose={() => setIsModalOpen(false)}>
-        <form className="admin-form" onSubmit={handleCreate}>
-          <div className="admin-form-grid">
+        <form className="space-y-4" onSubmit={handleCreate}>
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             <Input
               label="Код"
               value={form.code}
               onChange={(event) => setForm((current) => ({ ...current, code: event.target.value.toUpperCase() }))}
               required
             />
-            <label className="ui-field">
+            <label className="ui-field min-w-0">
               <span className="ui-field__label">Тип бонуса</span>
               <select
                 className="ui-input"
@@ -2002,9 +2207,19 @@ const AdminPromoCodesManagerPage = () => {
             />
           </div>
 
-          <Button type="submit" disabled={isSaving}>
-            {isSaving ? "Сохраняем..." : "Создать"}
-          </Button>
+          <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end sm:gap-3">
+            <Button
+              type="button"
+              variant="secondary"
+              className="w-full sm:w-auto"
+              onClick={() => setIsModalOpen(false)}
+            >
+              Отмена
+            </Button>
+            <Button type="submit" className="w-full sm:w-auto" disabled={isSaving}>
+              {isSaving ? "Сохраняем..." : "Создать"}
+            </Button>
+          </div>
         </form>
       </Modal>
     </div>
@@ -2087,40 +2302,96 @@ export const AdminGroupsPage = () => {
   if (isLoading) return <Loader label="Загрузка групп..." />;
 
   return (
-    <div className="page-stack">
-      <PageHeader title="Группы" subtitle="Учебные группы, привязка к потокам" actions={<Button onClick={handleAddClick}>Добавить группу</Button>} />
-      <Card><Input label="Поиск" value={search} onChange={(e) => setSearch(e.target.value)} /></Card>
+    <div className="space-y-5">
+      <PageHeader
+        title="Группы"
+        subtitle="Учебные группы, привязка к потокам"
+        actions={
+          <Button onClick={handleAddClick}>
+            <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>Добавить группу</span>
+          </Button>
+        }
+      />
+      <Card>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:flex lg:items-end">
+          <div className="min-w-0 sm:col-span-2 lg:flex-1">
+            <label className="ui-field min-w-0">
+              <span className="ui-field__label">Поиск</span>
+              <div className="relative">
+                <Search
+                  className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+                  aria-hidden="true"
+                />
+                <input
+                  className="ui-input pl-9"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                />
+              </div>
+            </label>
+          </div>
+        </div>
+      </Card>
       <DataTable
         columns={[
           { key: "name", title: "Группа" },
           { key: "streamId", title: "Поток", render: (g) => streams.find(s => s.id === g.streamId)?.name || "Не назначен" },
-          { key: "maxLabs", title: "Всего лаб. работ", render: (g) => g.maxLabs || 0 },
+          {
+            key: "maxLabs",
+            title: "Всего лаб. работ",
+            render: (g) => <span className="tabular-nums">{g.maxLabs || 0}</span>,
+          },
           { key: "actions", title: "Действия", render: (g) => (
-            <div style={{ display: "flex", gap: "0.5rem" }}>
-              <Button variant="secondary" onClick={() => handleEditClick(g)}>Редактировать</Button>
-              <Button variant="danger" onClick={async () => {
-                if(!confirm("Удалить?")) return;
+            <div className="flex flex-wrap justify-end gap-2 md:justify-start">
+              <Button
+                size="sm"
+                className="min-h-[40px] md:min-h-[34px]"
+                variant="secondary"
+                onClick={() => handleEditClick(g)}
+              >
+                Редактировать
+              </Button>
+              <Button
+                size="sm"
+                className="min-h-[40px] md:min-h-[34px]"
+                variant="danger"
+                onClick={async () => {
+                  if(!confirm("Удалить?")) return;
 
-                try {
-                  await groupsApi.delete(g.id);
-                  push({ title: "Группа удалена", variant: "success" });
-                  await loadData();
-                } catch (error) {
-                  push({
-                    title: error instanceof Error ? error.message : "Не удалось удалить группу",
-                    variant: "error",
-                  });
-                }
-              }}>Удалить</Button>
+                  try {
+                    await groupsApi.delete(g.id);
+                    push({ title: "Группа удалена", variant: "success" });
+                    await loadData();
+                  } catch (error) {
+                    push({
+                      title: error instanceof Error ? error.message : "Не удалось удалить группу",
+                      variant: "error",
+                    });
+                  }
+                }}
+              >
+                Удалить
+              </Button>
             </div>
           ) }
         ]}
         rows={filtered}
       />
       <Modal open={isModalOpen} title={editingGroupId ? "Редактировать группу" : "Новая группа"} onClose={() => setIsModalOpen(false)}>
-        <form className="admin-form" onSubmit={handleSubmit}>
-          <Input label="Название" value={form.name} onChange={(e) => setForm(c => ({...c, name: e.target.value}))} required />
-          <label className="ui-field">
+        <form className="space-y-4" onSubmit={handleSubmit}>
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+            <Input label="Название" value={form.name} onChange={(e) => setForm(c => ({...c, name: e.target.value}))} required />
+            <Input
+              label="Всего лабораторных работ"
+              type="number"
+              min={0}
+              value={form.maxLabs}
+              onChange={(e) => setForm(c => ({...c, maxLabs: e.target.value}))}
+              required
+            />
+          </div>
+          <label className="ui-field min-w-0">
             <span className="ui-field__label">Поток (необязательно)</span>
             <select className="ui-input" value={form.streamId} onChange={(e) => setForm(c => ({...c, streamId: e.target.value}))}>
               <option value="">Не назначен (без потока)</option>
@@ -2128,23 +2399,27 @@ export const AdminGroupsPage = () => {
             </select>
           </label>
           {streams.length === 0 && (
-            <div className="muted" style={{ fontSize: "0.84rem", marginTop: "-8px" }}>
+            <div className="text-xs leading-relaxed text-muted-foreground">
               Потоки ещё не созданы — группу можно сохранить без потока или{" "}
-              <Link to="/admin/streams" style={{ color: "var(--primary)", fontWeight: 600 }}>
+              <Link to="/admin/streams" className="font-semibold text-primary hover:underline">
                 создать поток в разделе «Потоки»
               </Link>
               .
             </div>
           )}
-          <Input
-            label="Всего лабораторных работ"
-            type="number"
-            min={0}
-            value={form.maxLabs}
-            onChange={(e) => setForm(c => ({...c, maxLabs: e.target.value}))}
-            required
-          />
-          <Button type="submit" disabled={isSaving}>{isSaving ? "Сохранение..." : (editingGroupId ? "Сохранить" : "Добавить")}</Button>
+          <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end sm:gap-3">
+            <Button
+              type="button"
+              variant="secondary"
+              className="w-full sm:w-auto"
+              onClick={() => setIsModalOpen(false)}
+            >
+              Отмена
+            </Button>
+            <Button type="submit" className="w-full sm:w-auto" disabled={isSaving}>
+              {isSaving ? "Сохранение..." : (editingGroupId ? "Сохранить" : "Добавить")}
+            </Button>
+          </div>
         </form>
       </Modal>
     </div>
@@ -2204,13 +2479,16 @@ export const AdminStreamsPage = () => {
   if (isLoading) return <Loader label="Загрузка потоков..." />;
 
   return (
-    <div className="page-stack">
+    <div className="space-y-5">
       <PageHeader
         title="Потоки"
         subtitle="Потоки обучения"
         actions={
-          <div style={{ display: "flex", gap: "0.5rem" }}>
-            <Button onClick={() => setIsModalOpen(true)}>Создать поток</Button>
+          <div className="flex flex-wrap gap-2">
+            <Button onClick={() => setIsModalOpen(true)}>
+              <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>Создать поток</span>
+            </Button>
             <Button variant="danger" onClick={() => setIsResetModalOpen(true)}>
               Очистить данные курса
             </Button>
@@ -2219,46 +2497,106 @@ export const AdminStreamsPage = () => {
       />
 
       <Card>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "1rem" }}>
-          <div>
-            <strong style={{ fontSize: "1.05rem" }}>Подготовка к новому семестру (Очистка данных)</strong>
-            <p style={{ margin: "0.25rem 0 0 0", color: "var(--text-secondary)", fontSize: "0.875rem" }}>
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="min-w-0">
+            <h3 className="text-base font-semibold text-foreground">
+              Подготовка к новому семестру (Очистка данных)
+            </h3>
+            <p className="mt-1 text-sm text-muted-foreground">
               Безопасный сброс академических результатов или полная очистка перед набором новых студентов. Каталог задач CTF и тесты сохраняются.
             </p>
           </div>
-          <Button variant="danger" onClick={() => setIsResetModalOpen(true)}>
+          <Button
+            variant="danger"
+            className="w-full shrink-0 sm:w-auto"
+            onClick={() => setIsResetModalOpen(true)}
+          >
             Очистить данные курса
           </Button>
         </div>
       </Card>
 
-      <Card><Input label="Поиск" value={search} onChange={(e) => setSearch(e.target.value)} /></Card>
+      <Card>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:flex lg:items-end">
+          <div className="min-w-0 sm:col-span-2 lg:flex-1">
+            <label className="ui-field min-w-0">
+              <span className="ui-field__label">Поиск</span>
+              <div className="relative">
+                <Search
+                  className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+                  aria-hidden="true"
+                />
+                <input
+                  className="ui-input pl-9"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                />
+              </div>
+            </label>
+          </div>
+        </div>
+      </Card>
       <DataTable
         columns={[
           { key: "name", title: "Поток" },
-          { key: "groupsCount", title: "Групп" },
-          { key: "studentsCount", title: "Студентов" },
-          { key: "actions", title: "Действия", render: (s) => <Button variant="danger" onClick={async () => {
-            if(!confirm("Удалить?")) return;
+          {
+            key: "groupsCount",
+            title: "Групп",
+            render: (s) => <span className="tabular-nums">{s.groupsCount ?? 0}</span>,
+          },
+          {
+            key: "studentsCount",
+            title: "Студентов",
+            render: (s) => <span className="tabular-nums">{s.studentsCount ?? 0}</span>,
+          },
+          {
+            key: "actions",
+            title: "Действия",
+            render: (s) => (
+              <div className="flex flex-wrap justify-end gap-2 md:justify-start">
+                <Button
+                  size="sm"
+                  className="min-h-[40px] md:min-h-[34px]"
+                  variant="danger"
+                  onClick={async () => {
+                    if(!confirm("Удалить?")) return;
 
-            try {
-              await streamsApi.delete(s.id);
-              push({ title: "Поток удален", variant: "success" });
-              await loadData();
-            } catch (error) {
-              push({
-                title: error instanceof Error ? error.message : "Не удалось удалить поток",
-                variant: "error",
-              });
-            }
-          }}>Удалить</Button> }
+                    try {
+                      await streamsApi.delete(s.id);
+                      push({ title: "Поток удален", variant: "success" });
+                      await loadData();
+                    } catch (error) {
+                      push({
+                        title: error instanceof Error ? error.message : "Не удалось удалить поток",
+                        variant: "error",
+                      });
+                    }
+                  }}
+                >
+                  Удалить
+                </Button>
+              </div>
+            ),
+          }
         ]}
         rows={filtered}
       />
       <Modal open={isModalOpen} title="Новый поток" onClose={() => setIsModalOpen(false)}>
-        <form className="admin-form" onSubmit={handleCreate}>
+        <form className="space-y-4" onSubmit={handleCreate}>
           <Input label="Название" value={form.name} onChange={(e) => setForm({name: e.target.value})} required />
-          <Button type="submit" disabled={isSaving}>{isSaving ? "Сохранение..." : "Добавить"}</Button>
+          <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end sm:gap-3">
+            <Button
+              type="button"
+              variant="secondary"
+              className="w-full sm:w-auto"
+              onClick={() => setIsModalOpen(false)}
+            >
+              Отмена
+            </Button>
+            <Button type="submit" className="w-full sm:w-auto" disabled={isSaving}>
+              {isSaving ? "Сохранение..." : "Добавить"}
+            </Button>
+          </div>
         </form>
       </Modal>
 
@@ -2433,16 +2771,18 @@ export const AdminRatingPage = () => {
   };
 
   return (
-    <div className="page-stack">
-      <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+    <div className="space-y-5">
+      <div className="flex flex-wrap gap-2">
         <Button
           variant={activeTab === "gradebook" ? "primary" : "secondary"}
+          className="w-full sm:w-auto"
           onClick={() => setActiveTab("gradebook")}
         >
           Ведомость курса (Рейтинг ЛР 1–8 / КТ 1–4 / CTF)
         </Button>
         <Button
           variant={activeTab === "ctf" ? "primary" : "secondary"}
+          className="w-full sm:w-auto"
           onClick={() => setActiveTab("ctf")}
         >
           Табло CTF и корректировки баллов
@@ -2458,20 +2798,27 @@ export const AdminRatingPage = () => {
           <PageHeader
             title="Рейтинг CTF и корректировки"
             subtitle="Административный вид рейтинга с возможностью ручной корректировки баллов участников."
-            actions={<Button onClick={() => setIsModalOpen(true)}>Корректировка баллов</Button>}
+            actions={
+              <Button onClick={() => setIsModalOpen(true)}>
+                <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>Корректировка баллов</span>
+              </Button>
+            }
           />
 
-          <div className="metric-grid">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Card>
-              <div className="metric-card">
-                <span className="muted">Участников</span>
-                <strong>{rows.length}</strong>
+              <div className="flex flex-col gap-2">
+                <span className="text-sm font-medium text-muted-foreground">Участников</span>
+                <strong className="text-3xl font-bold leading-none tracking-tight text-foreground tabular-nums">
+                  {rows.length}
+                </strong>
               </div>
             </Card>
             <Card>
-              <div className="metric-card">
-                <span className="muted">Средний балл</span>
-                <strong>
+              <div className="flex flex-col gap-2">
+                <span className="text-sm font-medium text-muted-foreground">Средний балл</span>
+                <strong className="text-3xl font-bold leading-none tracking-tight text-foreground tabular-nums">
                   {rows.length > 0
                     ? Math.round(rows.reduce((sum, r) => sum + r.score, 0) / rows.length)
                     : 0}
@@ -2482,118 +2829,152 @@ export const AdminRatingPage = () => {
 
           <DataTable
             columns={[
-              { key: "place", title: "Место" },
+              {
+                key: "place",
+                title: "Место",
+                render: (row: any) => <span className="tabular-nums">{row.place}</span>,
+              },
               { key: "participant", title: "Студент" },
               { key: "group", title: "Группа" },
-              { key: "score", title: "Баллы CTF" },
-              { key: "solved", title: "Решено задач" },
+              {
+                key: "score",
+                title: "Баллы CTF",
+                render: (row: any) => <span className="tabular-nums">{row.score}</span>,
+              },
+              {
+                key: "solved",
+                title: "Решено задач",
+                render: (row: any) => <span className="tabular-nums">{row.solved}</span>,
+              },
               {
                 key: "lPercent",
                 title: "Лаб (L, %)",
-                render: (row: any) => `${(row.lPercent ?? row.v1 ?? 0).toFixed(2)}%`,
+                render: (row: any) => (
+                  <span className="tabular-nums">{`${(row.lPercent ?? row.v1 ?? 0).toFixed(2)}%`}</span>
+                ),
               },
               {
                 key: "kPercent",
                 title: "КТ (K, %)",
-                render: (row: any) => `${(row.kPercent ?? 0).toFixed(2)}%`,
+                render: (row: any) => (
+                  <span className="tabular-nums">{`${(row.kPercent ?? 0).toFixed(2)}%`}</span>
+                ),
               },
               {
                 key: "cPercent",
                 title: "CTF (C, %)",
-                render: (row: any) => `${(row.cPercent ?? row.v2 ?? 0).toFixed(2)}%`,
+                render: (row: any) => (
+                  <span className="tabular-nums">{`${(row.cPercent ?? row.v2 ?? 0).toFixed(2)}%`}</span>
+                ),
               },
               {
                 key: "sScore",
                 title: "Итог (S, %)",
-                render: (row: any) => `${(row.sScore ?? row.sCoefficient ?? 0).toFixed(2)}%`,
+                render: (row: any) => (
+                  <span className="tabular-nums">{`${(row.sScore ?? row.sCoefficient ?? 0).toFixed(2)}%`}</span>
+                ),
               },
               {
                 key: "isEligible",
                 title: "Допуск",
                 render: (row: any) => (
-                  <span style={{ color: row.isEligible ? "var(--success)" : "var(--danger)", fontWeight: 500 }}>
+                  <Badge tone={row.isEligible ? "success" : "danger"}>
                     {row.isEligible ? "Да" : "Нет"}
-                  </span>
+                  </Badge>
                 ),
               },
               {
                 key: "recommendedGrade",
                 title: "Рекомендованная оценка",
-                render: (row: any) => (row.recommendedGrade != null ? row.recommendedGrade : "—"),
+                render: (row: any) => (
+                  <span className="tabular-nums">
+                    {row.recommendedGrade != null ? row.recommendedGrade : "—"}
+                  </span>
+                ),
               },
             ]}
             rows={rows}
           />
 
-          <div style={{ marginTop: "2.5rem" }}>
+          <div className="space-y-4 pt-4">
             <PageHeader
               title="История корректировок баллов"
               subtitle="Записи о ручном изменении баллов участников преподавателями."
             />
-            <div style={{ marginTop: "1rem" }}>
-              <DataTable
-                columns={[
-                  { key: "participant", title: "Участник" },
-                  { key: "date", title: "Когда" },
-                  { key: "reason", title: "За что" },
-                  {
-                    key: "amount",
-                    title: "Сколько",
-                    render: (row: any) => {
-                      const isNegative = row.amount.startsWith("-");
-                      return (
-                        <span style={{ color: isNegative ? "var(--danger)" : "var(--success)", fontWeight: "bold" }}>
-                          {row.amount}
-                        </span>
-                      );
-                    }
-                  },
-                ]}
-                rows={adjustments.map((adj) => ({
-                  id: adj.id,
-                  participant: `${adj.studentName} (${adj.username})`,
-                  date: new Date(adj.createdAt).toLocaleString("ru-RU"),
-                  reason: adj.reason,
-                  amount: adj.points > 0 ? `+${adj.points}` : adj.points.toString(),
-                }))}
-              />
-            </div>
+            <DataTable
+              columns={[
+                { key: "participant", title: "Участник" },
+                {
+                  key: "date",
+                  title: "Когда",
+                  render: (row: any) => <span className="tabular-nums">{row.date}</span>,
+                },
+                { key: "reason", title: "За что" },
+                {
+                  key: "amount",
+                  title: "Сколько",
+                  render: (row: any) => {
+                    const isNegative = row.amount.startsWith("-");
+                    return (
+                      <span
+                        className={
+                          isNegative
+                            ? "font-bold text-danger tabular-nums"
+                            : "font-bold text-success tabular-nums"
+                        }
+                      >
+                        {row.amount}
+                      </span>
+                    );
+                  }
+                },
+              ]}
+              rows={adjustments.map((adj) => ({
+                id: adj.id,
+                participant: `${adj.studentName} (${adj.username})`,
+                date: new Date(adj.createdAt).toLocaleString("ru-RU"),
+                reason: adj.reason,
+                amount: adj.points > 0 ? `+${adj.points}` : adj.points.toString(),
+              }))}
+            />
           </div>
 
           <Modal open={isModalOpen} title="Корректировка баллов" onClose={() => setIsModalOpen(false)}>
-            <form className="admin-form" onSubmit={handleSubmit}>
-              <label className="ui-field">
-                <span className="ui-field__label">Студент</span>
-                <select
-                  className="ui-input"
-                  value={form.studentId}
-                  onChange={(e) => setForm((current) => ({ ...current, studentId: e.target.value }))}
-                  required
-                >
-                  <option value="" disabled>-- Выберите студента --</option>
-                  {students.map((student) => (
-                    <option key={student.id} value={student.id}>
-                      {student.fullName} ({student.nickname})
-                    </option>
-                  ))}
-                </select>
-              </label>
+            <form className="space-y-4" onSubmit={handleSubmit}>
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                <label className="ui-field min-w-0">
+                  <span className="ui-field__label">Студент</span>
+                  <select
+                    className="ui-input"
+                    value={form.studentId}
+                    onChange={(e) => setForm((current) => ({ ...current, studentId: e.target.value }))}
+                    required
+                  >
+                    <option value="" disabled>-- Выберите студента --</option>
+                    {students.map((student) => (
+                      <option key={student.id} value={student.id}>
+                        {student.fullName} ({student.nickname})
+                      </option>
+                    ))}
+                  </select>
+                </label>
 
-              <label className="ui-field">
-                <span className="ui-field__label">Соревнование</span>
-                <select
-                  className="ui-input"
-                  value={form.competitionId}
-                  onChange={(e) => setForm((current) => ({ ...current, competitionId: e.target.value }))}
-                >
-                  <option value="">Не связано с соревнованием</option>
-                  {competitions.map((comp) => (
-                    <option key={comp.id} value={comp.id}>
-                      {comp.title}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                <label className="ui-field min-w-0">
+                  <span className="ui-field__label">Соревнование</span>
+                  <select
+                    className="ui-input"
+                    value={form.competitionId}
+                    onChange={(e) => setForm((current) => ({ ...current, competitionId: e.target.value }))}
+                  >
+                    <option value="">Не связано с соревнованием</option>
+                    {competitions.map((comp) => (
+                      <option key={comp.id} value={comp.id}>
+                        {comp.title}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
 
               <Input
                 label="Баллы (положительное или отрицательное число)"
@@ -2603,7 +2984,7 @@ export const AdminRatingPage = () => {
                 required
               />
 
-              <label className="ui-field">
+              <label className="ui-field min-w-0">
                 <span className="ui-field__label">Причина корректировки</span>
                 <textarea
                   className="ui-input ui-textarea"
@@ -2614,9 +2995,19 @@ export const AdminRatingPage = () => {
                 />
               </label>
 
-              <Button type="submit" disabled={isSaving}>
-                {isSaving ? "Сохраняем..." : "Сохранить"}
-              </Button>
+              <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end sm:gap-3">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  className="w-full sm:w-auto"
+                  onClick={() => setIsModalOpen(false)}
+                >
+                  Отмена
+                </Button>
+                <Button type="submit" className="w-full sm:w-auto" disabled={isSaving}>
+                  {isSaving ? "Сохраняем..." : "Сохранить"}
+                </Button>
+              </div>
             </form>
           </Modal>
         </>
@@ -2819,16 +3210,18 @@ const AdminLabsManagerPage = () => {
   };
 
   return (
-    <div className="page-stack">
-      <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+    <div className="space-y-5">
+      <div className="flex flex-wrap gap-2">
         <Button
           variant={activeTab === "gradebook" ? "primary" : "secondary"}
+          className="w-full sm:w-auto"
           onClick={() => setActiveTab("gradebook")}
         >
           Ведомость ЛР 1–8 и КТ 1–4 (по регламенту)
         </Button>
         <Button
           variant={activeTab === "legacy" ? "primary" : "secondary"}
+          className="w-full sm:w-auto"
           onClick={() => setActiveTab("legacy")}
         >
           Сводная таблица баллов ЛР
@@ -2844,16 +3237,35 @@ const AdminLabsManagerPage = () => {
           <PageHeader
             title="Лабораторные работы"
             subtitle="Управление баллами участников за выполнение лабораторных работ."
-            actions={<Button onClick={handleAddClick}>Задать баллы</Button>}
+            actions={
+              <Button onClick={handleAddClick}>
+                <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>Задать баллы</span>
+              </Button>
+            }
           />
 
-          <div className="admin-toolbar">
-            <Input
-              placeholder="Поиск по студенту, шифру или группе..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
-          </div>
+          <Card>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:flex lg:items-end">
+              <div className="min-w-0 sm:col-span-2 lg:flex-1">
+                <label className="ui-field min-w-0">
+                  <span className="ui-field__label">Поиск</span>
+                  <div className="relative">
+                    <Search
+                      className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+                      aria-hidden="true"
+                    />
+                    <input
+                      className="ui-input pl-9"
+                      placeholder="Поиск по студенту, шифру или группе..."
+                      value={search}
+                      onChange={(e) => setSearch(e.target.value)}
+                    />
+                  </div>
+                </label>
+              </div>
+            </div>
+          </Card>
 
           <DataTable
             columns={[
@@ -2862,19 +3274,23 @@ const AdminLabsManagerPage = () => {
               {
                 key: "score",
                 title: "Баллы за лаб",
-                render: (row) => `${row.score} / 143`,
+                render: (row) => <span className="tabular-nums">{`${row.score} / 143`}</span>,
               },
-              { 
-                key: "v1Coefficient", 
+              {
+                key: "v1Coefficient",
                 title: "Доля ЛР (L)",
-                render: (row) => `${(row.v1Coefficient * 100).toFixed(2)}%`
+                render: (row) => (
+                  <span className="tabular-nums">{`${(row.v1Coefficient * 100).toFixed(2)}%`}</span>
+                ),
               },
               {
                 key: "acceptedLabs",
                 title: "Зачтено ЛР",
                 render: (row) => {
                   const gbRow = gradebookByStudentId.get(row.studentId);
-                  return `${gbRow?.acceptedLabsCount ?? 0}/8`;
+                  return (
+                    <span className="tabular-nums">{`${gbRow?.acceptedLabsCount ?? 0}/8`}</span>
+                  );
                 },
               },
               {
@@ -2884,7 +3300,7 @@ const AdminLabsManagerPage = () => {
                   const gbRow = gradebookByStudentId.get(row.studentId);
                   const eligible = gbRow?.isEligible ?? false;
                   return (
-                    <span style={{ color: eligible ? "var(--success)" : "var(--danger)", fontWeight: 500 }}>
+                    <span className={eligible ? "font-medium text-success" : "font-medium text-danger"}>
                       {formatLabAdmission(gbRow, row.score)}
                     </span>
                   );
@@ -2899,12 +3315,16 @@ const AdminLabsManagerPage = () => {
                 key: "actions",
                 title: "Действия",
                 render: (row) => (
-                  <Button
-                    variant="secondary"
-                    onClick={() => handleEditClick(row)}
-                  >
-                    Редактировать
-                  </Button>
+                  <div className="flex flex-wrap justify-end gap-2 md:justify-start">
+                    <Button
+                      size="sm"
+                      className="min-h-[40px] md:min-h-[34px]"
+                      variant="secondary"
+                      onClick={() => handleEditClick(row)}
+                    >
+                      Редактировать
+                    </Button>
+                  </div>
                 ),
               },
             ]}
@@ -2912,12 +3332,12 @@ const AdminLabsManagerPage = () => {
           />
 
           <Modal open={isModalOpen} title={isEditing ? "Редактировать сводные баллы ЛР" : "Задать сводные баллы ЛР"} onClose={handleCloseModal}>
-            <form className="admin-form" onSubmit={handleSubmit}>
-              <div className="muted" style={{ fontSize: "0.85rem", lineHeight: 1.45 }}>
+            <form className="space-y-4" onSubmit={handleSubmit}>
+              <p className="m-0 text-sm leading-relaxed text-muted-foreground">
                 Сводный балл задаёт общую сумму баллов ЛР (из 143) для расчёта коэффициента L%. Уже выставленные в
                 ведомости индивидуальные оценки отдельных работ (ЛР 1–8) сохраняются без перезаписи. Допуск к аттестации
                 (8/8 ЛР) определяется по фактически зачтённым работам в ведомости.
-              </div>
+              </p>
               {isEditing ? (
                 <Input
                   label="Студент"
@@ -2925,14 +3345,14 @@ const AdminLabsManagerPage = () => {
                   disabled
                 />
               ) : (
-                <>
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                   <Input
                     label="Поиск студента (по фамилии, отчеству, имени)"
                     placeholder="Введите фамилию, отчество или имя..."
                     value={studentSearch}
                     onChange={(e) => setStudentSearch(e.target.value)}
                   />
-                  <label className="ui-field">
+                  <label className="ui-field min-w-0">
                     <span className="ui-field__label">Студент</span>
                     <select
                       className="ui-input"
@@ -2955,39 +3375,29 @@ const AdminLabsManagerPage = () => {
                       ))}
                     </select>
                   </label>
-                </>
+                </div>
               )}
 
               {hasExistingIndividualLabs && selectedGradebook && (
-                <div
-                  style={{
-                    border: "1px solid var(--border)",
-                    borderRadius: "var(--radius-sm)",
-                    padding: "0.75rem",
-                    background: "var(--bg-muted)",
-                    fontSize: "0.84rem",
-                    display: "grid",
-                    gap: "0.45rem",
-                  }}
-                >
-                  <strong>
+                <div className="grid gap-2 rounded-sm border border-border bg-muted p-3 text-xs leading-relaxed">
+                  <strong className="text-foreground tabular-nums">
                     Индивидуальные оценки в ведомости (сумма: {individualLabSum.toFixed(2)}, зачтено:{" "}
                     {selectedGradebook.acceptedLabsCount}/8):
                   </strong>
-                  <div style={{ display: "flex", flexWrap: "wrap", gap: "0.4rem 0.75rem" }}>
+                  <div className="flex flex-wrap gap-x-3 gap-y-1.5">
                     {[1, 2, 3, 4, 5, 6, 7, 8].map((n) => {
                       const cell = selectedGradebook.labs?.[n];
                       return (
-                        <span key={n}>
+                        <span key={n} className="tabular-nums">
                           ЛР {n}: <strong>{(cell?.score ?? 0).toFixed(2)}</strong>{" "}
-                          <span style={{ color: cell?.accepted ? "var(--success)" : "var(--text-secondary)" }}>
+                          <span className={cell?.accepted ? "text-success" : "text-muted-foreground"}>
                             {cell?.accepted ? "✓" : "✗"}
                           </span>
                         </span>
                       );
                     })}
                   </div>
-                  <span className="muted">
+                  <span className="text-muted-foreground">
                     Эти ячейки ЛР 1–8 останутся без перезаписи при сохранении сводного балла.
                   </span>
                 </div>
@@ -3007,24 +3417,12 @@ const AdminLabsManagerPage = () => {
               />
 
               {requiresDiffConfirmation && (
-                <label
-                  style={{
-                    display: "flex",
-                    alignItems: "flex-start",
-                    gap: "0.5rem",
-                    padding: "0.65rem 0.75rem",
-                    border: "1px solid rgba(245, 158, 11, 0.5)",
-                    borderRadius: "var(--radius-sm)",
-                    background: "rgba(245, 158, 11, 0.08)",
-                    fontSize: "0.84rem",
-                    cursor: "pointer",
-                  }}
-                >
+                <label className="flex cursor-pointer items-start gap-2.5 rounded-sm border border-amber-500/40 bg-amber-500/[0.1] px-3 py-2.5 text-xs leading-relaxed text-foreground">
                   <input
                     type="checkbox"
+                    className="mt-0.5 h-4 w-4 shrink-0 accent-primary"
                     checked={confirmPreserveDiff}
                     onChange={(e) => setConfirmPreserveDiff(e.target.checked)}
-                    style={{ marginTop: "0.2rem" }}
                   />
                   <span>
                     Введённый сводный балл ({enteredScoreNum}) отличается от суммы индивидуальных ЛР (
@@ -3034,7 +3432,7 @@ const AdminLabsManagerPage = () => {
                 </label>
               )}
 
-              <label className="ui-field">
+              <label className="ui-field min-w-0">
                 <span className="ui-field__label">Причина / Примечание</span>
                 <textarea
                   className="ui-input ui-textarea"
@@ -3044,9 +3442,19 @@ const AdminLabsManagerPage = () => {
                 />
               </label>
 
-              <Button type="submit" disabled={isSaving}>
-                {isSaving ? "Сохраняем..." : "Сохранить"}
-              </Button>
+              <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end sm:gap-3">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  className="w-full sm:w-auto"
+                  onClick={handleCloseModal}
+                >
+                  Отмена
+                </Button>
+                <Button type="submit" className="w-full sm:w-auto" disabled={isSaving}>
+                  {isSaving ? "Сохраняем..." : "Сохранить"}
+                </Button>
+              </div>
             </form>
           </Modal>
         </>
