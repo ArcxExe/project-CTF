@@ -1,60 +1,284 @@
-import { useState, type FormEvent } from "react";
-import { NavLink, Outlet } from "react-router-dom";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
+import * as Dialog from "@radix-ui/react-dialog";
+import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
+import {
+  Award,
+  BarChart3,
+  CalendarCheck,
+  ChevronDown,
+  ClipboardCheck,
+  ClipboardList,
+  Flag,
+  FlaskConical,
+  KeyRound,
+  Layers,
+  LayoutDashboard,
+  LogOut,
+  Menu,
+  Shield,
+  SlidersHorizontal,
+  Ticket,
+  TrendingUp,
+  Trophy,
+  User,
+  Users,
+  UsersRound,
+  X,
+  type LucideIcon,
+} from "lucide-react";
+import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { useToastStore } from "@/entities/notification/model/toastStore";
-import { ThemeToggle } from "@/features/theme/ui/ThemeToggle";
 import { useAuthStore } from "@/features/auth/model/authStore";
+import { ThemeToggle } from "@/features/theme/ui/ThemeToggle";
 import { authApi } from "@/shared/api/services/auth";
+import { cn } from "@/shared/lib/cn";
 import { Button } from "@/shared/ui/Button/Button";
 import { Input } from "@/shared/ui/Input/Input";
 import { Modal } from "@/shared/ui/Modal/Modal";
 import "./AppLayout.css";
 
-interface LayoutLink {
+interface NavItem {
   to: string;
   label: string;
+  icon: LucideIcon;
 }
 
-const adminLinks: LayoutLink[] = [
-  { to: "/admin/dashboard", label: "Dashboard" },
-  { to: "/admin/progress", label: "Прогресс" },
-  { to: "/admin/students", label: "Студенты" },
-  { to: "/admin/attendance", label: "Посещаемость" },
-  { to: "/admin/groups", label: "Группы" },
-  { to: "/admin/streams", label: "Потоки" },
-  { to: "/admin/competitions", label: "Соревнования" },
-  { to: "/admin/tests", label: "Тесты" },
-  { to: "/admin/tasks", label: "Задания" },
-  { to: "/admin/rating", label: "Ведомость / Рейтинг" },
-  { to: "/admin/labs", label: "Лабораторные" },
-  { to: "/admin/grading-scales", label: "Шкала оценок" },
-  { to: "/admin/promo-codes", label: "Промокоды" },
-  { to: "/admin/analytics", label: "Аналитика" },
+interface NavGroup {
+  title: string;
+  items: NavItem[];
+}
+
+const adminGroups: NavGroup[] = [
+  {
+    title: "Обзор",
+    items: [
+      { to: "/admin/dashboard", label: "Dashboard", icon: LayoutDashboard },
+      { to: "/admin/progress", label: "Прогресс", icon: TrendingUp },
+    ],
+  },
+  {
+    title: "Учебный процесс",
+    items: [
+      { to: "/admin/students", label: "Студенты", icon: Users },
+      { to: "/admin/attendance", label: "Посещаемость", icon: CalendarCheck },
+      { to: "/admin/groups", label: "Группы", icon: UsersRound },
+      { to: "/admin/streams", label: "Потоки", icon: Layers },
+    ],
+  },
+  {
+    title: "Соревнования и контент",
+    items: [
+      { to: "/admin/competitions", label: "Соревнования", icon: Trophy },
+      { to: "/admin/tests", label: "Тесты", icon: ClipboardList },
+      { to: "/admin/tasks", label: "Задания", icon: Flag },
+      { to: "/admin/labs", label: "Лабораторные", icon: FlaskConical },
+    ],
+  },
+  {
+    title: "Оценки и аналитика",
+    items: [
+      { to: "/admin/rating", label: "Ведомость / Рейтинг", icon: Award },
+      { to: "/admin/grading-scales", label: "Шкала оценок", icon: SlidersHorizontal },
+      { to: "/admin/promo-codes", label: "Промокоды", icon: Ticket },
+      { to: "/admin/analytics", label: "Аналитика", icon: BarChart3 },
+    ],
+  },
 ];
 
-const participantLinks: LayoutLink[] = [
-  { to: "/participant/profile", label: "Профиль" },
-  { to: "/participant/competition", label: "Соревнование" },
-  { to: "/participant/test", label: "Тест" },
-  { to: "/participant/ctf", label: "CTF" },
-  { to: "/participant/rating", label: "Рейтинг" },
-  { to: "/participant/labs", label: "Лабораторные" },
-  { to: "/participant/promo-code", label: "Промокод" },
+const participantGroups: NavGroup[] = [
+  {
+    title: "Участник",
+    items: [
+      { to: "/participant/profile", label: "Профиль", icon: User },
+      { to: "/participant/competition", label: "Соревнование", icon: Trophy },
+      { to: "/participant/test", label: "Тест", icon: ClipboardCheck },
+      { to: "/participant/ctf", label: "CTF", icon: Flag },
+      { to: "/participant/rating", label: "Рейтинг", icon: Award },
+      { to: "/participant/labs", label: "Лабораторные", icon: FlaskConical },
+      { to: "/participant/promo-code", label: "Промокод", icon: Ticket },
+    ],
+  },
 ];
+
+const EXTRA_SECTION_TITLES: Array<{ prefix: string; title: string }> = [
+  { prefix: "/participant/competitions/", title: "Соревнование" },
+  { prefix: "/participant/tasks/", title: "CTF" },
+];
+
+function resolveActiveSectionTitle(
+  pathname: string,
+  groups: NavGroup[],
+  fallbackTitle: string,
+): string {
+  for (const group of groups) {
+    for (const item of group.items) {
+      if (pathname === item.to || pathname.startsWith(`${item.to}/`)) {
+        return item.label;
+      }
+    }
+  }
+  const extra = EXTRA_SECTION_TITLES.find((entry) => pathname.startsWith(entry.prefix));
+  if (extra) {
+    return extra.title;
+  }
+  if (pathname === "/admin" || pathname === "/admin/") {
+    return "Dashboard";
+  }
+  if (pathname === "/participant" || pathname === "/participant/") {
+    return "Профиль";
+  }
+  return fallbackTitle;
+}
+
+const BrandHeader = ({ roleLabel }: { roleLabel: string }) => (
+  <div className="flex min-w-0 items-center gap-2.5">
+    <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-sm bg-primary text-white">
+      <Shield className="h-4 w-4" aria-hidden="true" />
+    </span>
+    <div className="min-w-0">
+      <div className="truncate text-sm font-bold leading-tight text-foreground">CTF Platform</div>
+      <div className="truncate text-xs text-muted-foreground">{roleLabel}</div>
+    </div>
+  </div>
+);
+
+const NavGroups = ({
+  groups,
+  onNavigate,
+}: {
+  groups: NavGroup[];
+  onNavigate?: () => void;
+}) => (
+  <div className="space-y-5">
+    {groups.map((group) => (
+      <div key={group.title} className="space-y-1.5">
+        <div className="px-2.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+          {group.title}
+        </div>
+        <div className="space-y-1">
+          {group.items.map((item) => {
+            const Icon = item.icon;
+            return (
+              <NavLink
+                key={item.to}
+                to={item.to}
+                onClick={onNavigate}
+                className={({ isActive }) =>
+                  cn(
+                    "flex min-h-[40px] items-center gap-2.5 rounded-sm px-2.5 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    isActive
+                      ? "bg-muted font-semibold text-foreground"
+                      : "text-muted-foreground hover:bg-surface-hover hover:text-foreground",
+                  )
+                }
+              >
+                {({ isActive }) => (
+                  <>
+                    <Icon
+                      className={cn(
+                        "h-4 w-4 shrink-0",
+                        isActive ? "text-primary" : "text-muted-foreground",
+                      )}
+                      aria-hidden="true"
+                    />
+                    <span className="truncate">{item.label}</span>
+                  </>
+                )}
+              </NavLink>
+            );
+          })}
+        </div>
+      </div>
+    ))}
+  </div>
+);
+
+interface UserDropdownMenuProps {
+  fullName: string;
+  email?: string;
+  hasUser: boolean;
+  onOpenPasswordModal: () => void;
+  onLogout: () => void;
+}
+
+const UserDropdownMenu = ({
+  fullName,
+  email,
+  hasUser,
+  onOpenPasswordModal,
+  onLogout,
+}: UserDropdownMenuProps) => (
+  <DropdownMenu.Root>
+    <DropdownMenu.Trigger asChild>
+      <button
+        type="button"
+        aria-label="Меню пользователя"
+        className="inline-flex h-10 max-w-[180px] items-center gap-1.5 rounded-sm border border-border bg-surface px-2.5 text-sm font-medium text-foreground transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <User className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+        <span className="hidden truncate sm:inline">{fullName}</span>
+        <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+      </button>
+    </DropdownMenu.Trigger>
+    <DropdownMenu.Portal>
+      <DropdownMenu.Content
+        align="end"
+        sideOffset={6}
+        className="z-50 min-w-[220px] rounded-md border border-border bg-surface p-1.5 text-foreground shadow-soft"
+      >
+        <DropdownMenu.Label className="px-2.5 py-2">
+          <div className="truncate text-sm font-semibold text-foreground">{fullName}</div>
+          {email && <div className="truncate text-xs text-muted-foreground">{email}</div>}
+        </DropdownMenu.Label>
+        <DropdownMenu.Separator className="my-1 h-px bg-border" />
+        {hasUser && (
+          <DropdownMenu.Item
+            onSelect={onOpenPasswordModal}
+            className="flex min-h-[38px] cursor-pointer items-center gap-2 rounded-sm px-2.5 py-1.5 text-sm text-foreground outline-none transition-colors hover:bg-surface-hover focus:bg-surface-hover"
+          >
+            <KeyRound className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+            <span>Сменить пароль</span>
+          </DropdownMenu.Item>
+        )}
+        <DropdownMenu.Item
+          onSelect={onLogout}
+          className="flex min-h-[38px] cursor-pointer items-center gap-2 rounded-sm px-2.5 py-1.5 text-sm text-danger outline-none transition-colors hover:bg-surface-hover focus:bg-surface-hover"
+        >
+          <LogOut className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>Выйти</span>
+        </DropdownMenu.Item>
+      </DropdownMenu.Content>
+    </DropdownMenu.Portal>
+  </DropdownMenu.Root>
+);
 
 interface RoleLayoutProps {
-  links: LayoutLink[];
+  groups: NavGroup[];
   navTitle: string;
   roleLabel: string;
 }
 
-const RoleLayout = ({ links, navTitle, roleLabel }: RoleLayoutProps) => {
+const RoleLayout = ({ groups, navTitle, roleLabel }: RoleLayoutProps) => {
   const { currentUser, logout } = useAuthStore();
   const { push } = useToastStore();
+  const location = useLocation();
+  const [isMobileNavOpen, setIsMobileNavOpen] = useState(false);
   const [isPasswordModalOpen, setIsPasswordModalOpen] = useState(false);
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [isChangingPassword, setIsChangingPassword] = useState(false);
+
+  useEffect(() => {
+    setIsMobileNavOpen(false);
+  }, [location.pathname]);
+
+  const activeSectionTitle = useMemo(
+    () => resolveActiveSectionTitle(location.pathname, groups, "CTF Platform"),
+    [groups, location.pathname],
+  );
+
+  const displayName = currentUser?.fullName ?? "Гость";
 
   const resetPasswordForm = () => {
     setCurrentPassword("");
@@ -94,58 +318,136 @@ const RoleLayout = ({ links, navTitle, roleLabel }: RoleLayoutProps) => {
   };
 
   return (
-    <div className="app-shell">
-      <aside className="app-sidebar">
-        <div className="app-brand">
-          <strong>CTF Platform</strong>
-          <span>{roleLabel}</span>
+    <div className="min-h-screen bg-bg text-foreground lg:grid lg:grid-cols-[260px_minmax(0,1fr)]">
+      <aside className="hidden lg:sticky lg:top-0 lg:flex lg:h-screen lg:flex-col lg:border-r lg:border-border lg:bg-surface">
+        <div className="shrink-0 border-b border-border px-4 py-4">
+          <BrandHeader roleLabel={roleLabel} />
         </div>
 
-        <nav className="app-nav">
-          <span className="app-nav__caption">{navTitle}</span>
-          {links.map((link) => (
-            <NavLink
-              key={link.to}
-              to={link.to}
-              className={({ isActive }) => `app-nav__link ${isActive ? "is-active" : ""}`}
-            >
-              {link.label}
-            </NavLink>
-          ))}
+        <nav aria-label={navTitle} className="app-nav-scroll flex-1 overflow-y-auto px-3 py-4">
+          <NavGroups groups={groups} />
         </nav>
-      </aside>
 
-      <div className="app-main">
-        <header className="app-topbar">
-          <div>
-            <div className="muted">Текущий пользователь</div>
-            <strong>{currentUser?.fullName ?? "Гость"}</strong>
+        <div className="shrink-0 space-y-2.5 border-t border-border p-3">
+          <ThemeToggle className="w-full justify-start" />
+
+          <div className="rounded-sm border border-border bg-muted px-3 py-2.5">
+            <div className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+              Текущий пользователь
+            </div>
+            <div className="mt-0.5 truncate text-sm font-semibold text-foreground">
+              {displayName}
+            </div>
+            {currentUser?.email && (
+              <div className="truncate text-xs text-muted-foreground">{currentUser.email}</div>
+            )}
           </div>
 
-          <div className="app-topbar__actions">
-            <ThemeToggle />
+          <div className="grid gap-1.5">
             {currentUser && (
-              <Button variant="secondary" onClick={() => setIsPasswordModalOpen(true)}>
-                Сменить пароль
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                fullWidth
+                className="justify-start"
+                onClick={() => setIsPasswordModalOpen(true)}
+              >
+                <KeyRound className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>Сменить пароль</span>
               </Button>
             )}
-            <Button variant="secondary" onClick={logout}>
-              Выйти
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              fullWidth
+              className="justify-start text-danger"
+              onClick={logout}
+            >
+              <LogOut className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>Выйти</span>
             </Button>
+          </div>
+        </div>
+      </aside>
+
+      <div className="flex min-w-0 flex-col">
+        <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center justify-between gap-2 border-b border-border bg-surface px-3 sm:px-4 lg:hidden">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <button
+              type="button"
+              aria-label="Открыть меню навигации"
+              onClick={() => setIsMobileNavOpen(true)}
+              className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-sm border border-border bg-surface text-foreground transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <Menu className="h-5 w-5" aria-hidden="true" />
+            </button>
+            <div className="min-w-0">
+              <div className="truncate text-sm font-semibold leading-tight text-foreground">
+                {activeSectionTitle}
+              </div>
+              <div className="truncate text-[11px] leading-tight text-muted-foreground">
+                CTF Platform
+              </div>
+            </div>
+          </div>
+
+          <div className="flex shrink-0 items-center gap-1.5">
+            <ThemeToggle compact />
+            <UserDropdownMenu
+              fullName={displayName}
+              email={currentUser?.email}
+              hasUser={Boolean(currentUser)}
+              onOpenPasswordModal={() => setIsPasswordModalOpen(true)}
+              onLogout={logout}
+            />
           </div>
         </header>
 
-        <main className="app-content">
+        <main className="min-w-0 flex-1 px-4 py-4 sm:px-6 sm:py-6 lg:px-8 lg:py-7">
           <Outlet />
         </main>
       </div>
+
+      <Dialog.Root open={isMobileNavOpen} onOpenChange={setIsMobileNavOpen}>
+        <Dialog.Portal>
+          <Dialog.Overlay className="fixed inset-0 z-40 bg-slate-950/55 backdrop-blur-[2px] lg:hidden" />
+          <Dialog.Content
+            aria-describedby={undefined}
+            className="fixed inset-y-0 left-0 z-50 flex w-[280px] max-w-[85vw] flex-col border-r border-border bg-surface text-foreground shadow-soft focus:outline-none lg:hidden"
+          >
+            <div className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-border px-4">
+              <BrandHeader roleLabel={roleLabel} />
+              <Dialog.Close asChild>
+                <button
+                  type="button"
+                  aria-label="Закрыть меню навигации"
+                  className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-sm border border-border bg-surface text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <X className="h-4 w-4" aria-hidden="true" />
+                </button>
+              </Dialog.Close>
+            </div>
+
+            <Dialog.Title className="sr-only">{navTitle}</Dialog.Title>
+
+            <nav
+              aria-label="Мобильная навигация"
+              className="app-nav-scroll flex-1 overflow-y-auto px-3 py-4"
+            >
+              <NavGroups groups={groups} onNavigate={() => setIsMobileNavOpen(false)} />
+            </nav>
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
 
       <Modal
         open={isPasswordModalOpen}
         title="Смена пароля"
         onClose={handleClosePasswordModal}
       >
-        <form className="page-stack" onSubmit={handlePasswordSubmit}>
+        <form className="grid gap-4" onSubmit={handlePasswordSubmit}>
           <Input
             label="Текущий пароль"
             type="password"
@@ -171,7 +473,7 @@ const RoleLayout = ({ links, navTitle, roleLabel }: RoleLayoutProps) => {
             onChange={(event) => setConfirmPassword(event.target.value)}
             required
           />
-          <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.75rem" }}>
+          <div className="flex flex-col-reverse gap-2 pt-1 sm:flex-row sm:justify-end sm:gap-3">
             <Button type="button" variant="secondary" onClick={handleClosePasswordModal}>
               Отмена
             </Button>
@@ -189,9 +491,9 @@ const RoleLayout = ({ links, navTitle, roleLabel }: RoleLayoutProps) => {
 };
 
 export const AdminLayout = () => (
-  <RoleLayout links={adminLinks} navTitle="Администрирование" roleLabel="Admin workspace" />
+  <RoleLayout groups={adminGroups} navTitle="Администрирование" roleLabel="Admin workspace" />
 );
 
 export const ParticipantLayout = () => (
-  <RoleLayout links={participantLinks} navTitle="Участник" roleLabel="Participant workspace" />
+  <RoleLayout groups={participantGroups} navTitle="Участник" roleLabel="Participant workspace" />
 );

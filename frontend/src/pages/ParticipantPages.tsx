@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
+import { Shield } from "lucide-react";
 import { Link, Navigate, useNavigate, useParams } from "react-router-dom";
 import { useToastStore } from "@/entities/notification/model/toastStore";
 import { useAuthStore } from "@/features/auth/model/authStore";
+import { ThemeToggle } from "@/features/theme/ui/ThemeToggle";
 import { apiRequest, authTokenStorage, connectSseStream } from "@/shared/api/client";
 import { attemptsApi } from "@/shared/api/services/attempts";
 import type { AttemptHistoryEntry } from "@/shared/api/services/attempts";
@@ -112,18 +114,30 @@ export const RegisterPage = () => {
   };
 
   return (
-    <div className="auth-page">
-      <Card className="auth-card">
-        <div className="page-stack">
-          <div>
-            <h1>Регистрация участника</h1>
-            <p className="muted">
+    <div className="flex min-h-screen w-full items-center justify-center bg-bg px-4 py-8 sm:px-6">
+      <div className="w-full max-w-[460px]">
+        <Card className="p-5 sm:p-7">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-sm bg-primary text-white">
+                <Shield className="h-4 w-4" aria-hidden="true" />
+              </span>
+              <span className="text-sm font-bold text-foreground">CTF Platform</span>
+            </div>
+            <ThemeToggle compact />
+          </div>
+
+          <div className="mt-5">
+            <h1 className="text-xl font-bold tracking-tight text-foreground sm:text-2xl">
+              Регистрация участника
+            </h1>
+            <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">
               Создание учебной учётной записи для участия в тестах и CTF. После регистрации привязка к шифру студента
               должна быть подтверждена преподавателем.
             </p>
           </div>
 
-          <form className="page-stack" onSubmit={handleSubmit}>
+          <form className="mt-6 grid gap-4" onSubmit={handleSubmit}>
             <Input
               label="Имя пользователя (логин)"
               placeholder="ivanov_21 (латиница, цифры, ., _, -)"
@@ -156,16 +170,19 @@ export const RegisterPage = () => {
               onChange={(event) => setPassword(event.target.value)}
               required
             />
-            <Button type="submit" fullWidth disabled={isLoading}>
+            <Button type="submit" fullWidth disabled={isLoading} className="mt-1">
               {isLoading ? "Регистрируем..." : "Зарегистрироваться"}
             </Button>
           </form>
 
-          <p className="auth-switch">
-            Уже есть аккаунт? <Link to="/login">Войти</Link>
+          <p className="mt-5 border-t border-border pt-4 text-center text-sm text-muted-foreground">
+            Уже есть аккаунт?{" "}
+            <Link to="/login" className="font-semibold text-primary hover:underline">
+              Войти
+            </Link>
           </p>
-        </div>
-      </Card>
+        </Card>
+      </div>
     </div>
   );
 };
