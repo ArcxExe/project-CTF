@@ -1,7 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { Shield } from "lucide-react";
+import {
+  Award,
+  ClipboardCheck,
+  Clock,
+  Flag,
+  ListChecks,
+  Shield,
+  Snowflake,
+  Target,
+  Ticket,
+} from "lucide-react";
 import { Link, Navigate, useNavigate, useParams } from "react-router-dom";
+import { cn } from "@/shared/lib/cn";
 import { useToastStore } from "@/entities/notification/model/toastStore";
 import { useAuthStore } from "@/features/auth/model/authStore";
 import { ThemeToggle } from "@/features/theme/ui/ThemeToggle";
@@ -221,16 +232,16 @@ export const ParticipantCompetitionPage = () => {
   }
 
   return (
-    <div className="page-stack">
+    <div className="space-y-5">
       <PageHeader
         title={competitions.length === 1 ? "Страница соревнования" : "Соревнования"}
         subtitle="Обзор этапов, сроков, допуска и быстрых переходов участника."
       />
 
       {competitions.length > 0 ? (
-        <div className="page-stack">
+        <div className="space-y-5">
           {competitions.map((competition) => {
-            const linkedTest = tests.find(t => t.competitionId === competition.id);
+            const linkedTest = tests.find((t) => t.competitionId === competition.id);
             const testUrl = linkedTest ? `/participant/test/${linkedTest.id}` : "/participant/test";
             const {
               isActiveStatus: isActive,
@@ -242,86 +253,129 @@ export const ParticipantCompetitionPage = () => {
             } = getCompetitionWindowState(competition);
 
             let windowStateLabel = "Открыто (приём решений идёт)";
-            let windowStateColor = "var(--success)";
+            let windowStateTone: "success" | "neutral" | "danger" | "warning" = "success";
+            let windowStateTextClass = "text-success";
             if (!isActive) {
               windowStateLabel = "Закрыто организаторами";
-              windowStateColor = "var(--text-secondary)";
+              windowStateTone = "neutral";
+              windowStateTextClass = "text-muted-foreground";
             } else if (isEnded) {
               windowStateLabel = "Завершено (срок сдачи истёк)";
-              windowStateColor = "var(--danger)";
+              windowStateTone = "danger";
+              windowStateTextClass = "text-danger";
             } else if (isNotStarted) {
               windowStateLabel = "Ожидает начала";
-              windowStateColor = "#eab308";
+              windowStateTone = "warning";
+              windowStateTextClass = "text-warning";
             }
 
+            const actionLinkClass =
+              "inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-sm border border-border bg-muted px-4 py-2.5 text-center text-sm font-semibold text-foreground transition-colors hover:border-primary hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+            const disabledActionClass =
+              "inline-flex min-h-[46px] w-full cursor-not-allowed items-center justify-center gap-2 rounded-sm border border-border bg-muted px-4 py-2.5 text-center text-sm font-semibold text-muted-foreground opacity-50";
+
             return (
-              <div key={competition.id} className="grid grid-2">
+              <div key={competition.id} className="grid grid-cols-1 gap-5 lg:grid-cols-2">
                 <Card>
-                  <div className="page-stack">
-                    <div>
-                      <h3>{competition.title}</h3>
-                      {competition.description && <MarkdownContent content={competition.description} compact />}
+                  <div className="space-y-4">
+                    <div className="space-y-2">
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <h3 className="text-lg font-semibold text-foreground">
+                          {competition.title}
+                        </h3>
+                        <Badge tone={windowStateTone}>{windowStateLabel}</Badge>
+                      </div>
+                      {competition.description && (
+                        <MarkdownContent content={competition.description} compact />
+                      )}
                     </div>
-                    <div className="info-grid">
-                      <span>Старт</span>
-                      <strong>{startDate ? startDate.toLocaleString("ru-RU") : "Не указан (открыто сразу)"}</strong>
-                      <span>Финиш</span>
-                      <strong>{endDate ? endDate.toLocaleString("ru-RU") : "Без ограничения по времени"}</strong>
-                      <span>Адм. статус</span>
-                      <strong>{isActive ? "Активно (опубликовано)" : "Завершено"}</strong>
-                      <span>Окно сдачи</span>
-                      <strong style={{ color: windowStateColor }}>{windowStateLabel}</strong>
-                      <span>Связанный тест</span>
-                      <strong>
-                        {linkedTest
-                          ? linkedTest.title
-                          : "Не привязан (доступен общий список тестов)"}
-                      </strong>
-                    </div>
+                    <dl className="divide-y divide-border">
+                      <div className="flex flex-col gap-1 py-2.5 first:pt-0 last:pb-0 sm:flex-row sm:items-baseline sm:justify-between sm:gap-4">
+                        <dt className="shrink-0 text-sm text-muted-foreground">Старт</dt>
+                        <dd className="min-w-0 text-sm font-semibold text-foreground tabular-nums sm:text-right">
+                          {startDate ? startDate.toLocaleString("ru-RU") : "Не указан (открыто сразу)"}
+                        </dd>
+                      </div>
+                      <div className="flex flex-col gap-1 py-2.5 first:pt-0 last:pb-0 sm:flex-row sm:items-baseline sm:justify-between sm:gap-4">
+                        <dt className="shrink-0 text-sm text-muted-foreground">Финиш</dt>
+                        <dd className="min-w-0 text-sm font-semibold text-foreground tabular-nums sm:text-right">
+                          {endDate ? endDate.toLocaleString("ru-RU") : "Без ограничения по времени"}
+                        </dd>
+                      </div>
+                      <div className="flex flex-col gap-1 py-2.5 first:pt-0 last:pb-0 sm:flex-row sm:items-baseline sm:justify-between sm:gap-4">
+                        <dt className="shrink-0 text-sm text-muted-foreground">Адм. статус</dt>
+                        <dd className="min-w-0 text-sm font-semibold text-foreground sm:text-right">
+                          {isActive ? "Активно (опубликовано)" : "Завершено"}
+                        </dd>
+                      </div>
+                      <div className="flex flex-col gap-1 py-2.5 first:pt-0 last:pb-0 sm:flex-row sm:items-baseline sm:justify-between sm:gap-4">
+                        <dt className="shrink-0 text-sm text-muted-foreground">Окно сдачи</dt>
+                        <dd
+                          className={cn(
+                            "min-w-0 text-sm font-semibold sm:text-right",
+                            windowStateTextClass,
+                          )}
+                        >
+                          {windowStateLabel}
+                        </dd>
+                      </div>
+                      <div className="flex flex-col gap-1 py-2.5 first:pt-0 last:pb-0 sm:flex-row sm:items-baseline sm:justify-between sm:gap-4">
+                        <dt className="shrink-0 text-sm text-muted-foreground">Связанный тест</dt>
+                        <dd className="min-w-0 break-words text-sm font-semibold text-foreground sm:text-right">
+                          {linkedTest
+                            ? linkedTest.title
+                            : "Не привязан (доступен общий список тестов)"}
+                        </dd>
+                      </div>
+                    </dl>
                   </div>
                 </Card>
 
                 <Card>
-                  <div className="page-stack">
+                  <div className="space-y-4">
+                    <h3 className="text-base font-semibold text-foreground">Быстрые переходы</h3>
                     {isActive && isEnded && endDate && (
-                      <div className="muted" style={{ fontSize: "0.85rem", color: "#eab308" }}>
-                        Календарное окно сдачи этого соревнования завершилось ({endDate.toLocaleDateString("ru-RU")}). Задачи закрыты для отправки на странице CTF.
+                      <div
+                        role="alert"
+                        className="rounded-sm border border-amber-500/30 bg-amber-500/[0.12] px-3.5 py-2.5 text-sm leading-relaxed text-warning"
+                      >
+                        Календарное окно сдачи этого соревнования завершилось (
+                        {endDate.toLocaleDateString("ru-RU")}). Задачи закрыты для отправки на
+                        странице CTF.
                       </div>
                     )}
-                    <div className="action-grid">
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                       {isActive ? (
-                        <Link className="page-link-button" to={testUrl}>
-                          {linkedTest ? "Перейти к тесту" : "Перейти к списку тестов"}
+                        <Link className={actionLinkClass} to={testUrl}>
+                          <ClipboardCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
+                          <span>{linkedTest ? "Перейти к тесту" : "Перейти к списку тестов"}</span>
                         </Link>
                       ) : (
-                        <button
-                          type="button"
-                          className="page-link-button"
-                          disabled
-                          style={{ opacity: 0.5, cursor: "not-allowed" }}
-                        >
-                          Перейти к тесту
+                        <button type="button" className={disabledActionClass} disabled>
+                          <ClipboardCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
+                          <span>Перейти к тесту</span>
                         </button>
                       )}
                       {isActive ? (
-                        <Link className="page-link-button" to="/participant/ctf">
-                          {isWindowOpen ? "Открыть CTF" : "Открыть CTF (окно закрыто)"}
+                        <Link className={actionLinkClass} to="/participant/ctf">
+                          <Flag className="h-4 w-4 shrink-0" aria-hidden="true" />
+                          <span>
+                            {isWindowOpen ? "Открыть CTF" : "Открыть CTF (окно закрыто)"}
+                          </span>
                         </Link>
                       ) : (
-                        <button
-                          type="button"
-                          className="page-link-button"
-                          disabled
-                          style={{ opacity: 0.5, cursor: "not-allowed" }}
-                        >
-                          Открыть CTF
+                        <button type="button" className={disabledActionClass} disabled>
+                          <Flag className="h-4 w-4 shrink-0" aria-hidden="true" />
+                          <span>Открыть CTF</span>
                         </button>
                       )}
-                      <Link className="page-link-button" to="/participant/rating">
-                        Смотреть рейтинг
+                      <Link className={actionLinkClass} to="/participant/rating">
+                        <Award className="h-4 w-4 shrink-0" aria-hidden="true" />
+                        <span>Смотреть рейтинг</span>
                       </Link>
-                      <Link className="page-link-button" to="/participant/promo-code">
-                        Ввести промокод
+                      <Link className={actionLinkClass} to="/participant/promo-code">
+                        <Ticket className="h-4 w-4 shrink-0" aria-hidden="true" />
+                        <span>Ввести промокод</span>
                       </Link>
                     </div>
                   </div>
@@ -332,7 +386,7 @@ export const ParticipantCompetitionPage = () => {
         </div>
       ) : (
         <Card>
-          <p className="muted">Нет доступных соревнований.</p>
+          <p className="text-sm text-muted-foreground">Нет доступных соревнований.</p>
         </Card>
       )}
     </div>
@@ -369,7 +423,7 @@ export const ParticipantTestPage = () => {
   }
 
   return (
-    <div className="page-stack">
+    <div className="space-y-5">
       <PageHeader
         title="Тесты"
         subtitle="Список доступных тестов и контрольных точек (КТ) для прохождения."
@@ -377,9 +431,9 @@ export const ParticipantTestPage = () => {
       />
 
       {tests.length > 0 ? (
-        <div className="grid">
+        <div className="grid grid-cols-1 gap-4">
           {tests.map((test) => {
-            const attempt = attempts.find(a => a.quizId === test.id);
+            const attempt = attempts.find((a) => a.quizId === test.id);
             const isCompleted = attempt?.status === "COMPLETED";
             const isInProgress = attempt?.status === "IN_PROGRESS";
 
@@ -389,43 +443,59 @@ export const ParticipantTestPage = () => {
 
             return (
               <Card key={test.id}>
-                <div className="page-stack">
-                  <div className="test-row">
-                    <div>
-                      <h3>{test.title}</h3>
+                <div className="space-y-4">
+                  <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
+                    <div className="min-w-0 flex-1 space-y-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h3 className="text-lg font-semibold text-foreground">{test.title}</h3>
+                        {isCompleted && <Badge tone="success">Завершён</Badge>}
+                        {isInProgress && <Badge tone="info">Активная попытка</Badge>}
+                      </div>
                       <MarkdownContent
                         content={test.description}
                         compact
                         emptyText="Описание теста не указано."
                       />
                       {isCompleted && attempt && (
-                        <p style={{ marginTop: "0.4rem", color: "var(--success)", fontWeight: 600 }}>
+                        <p className="text-sm font-semibold text-success tabular-nums">
                           Статус: завершён · Ваш результат: {attempt.score} баллов
                         </p>
                       )}
                       {isInProgress && (
-                        <p style={{ marginTop: "0.4rem", color: "var(--primary)", fontWeight: 600 }}>
-                          Статус: попытка активна — нажмите «Продолжить тест» для возврата к вопросам
+                        <p className="text-sm font-semibold text-primary">
+                          Статус: попытка активна — нажмите «Продолжить тест» для возврата к
+                          вопросам
                         </p>
                       )}
                     </div>
-                    <div className="entity-summary">
-                      <span>{test.questionsCount} заданий</span>
-                      <span>{test.timeLimitMinutes} мин</span>
-                      <span>проходной балл: {test.passingScore ?? 0}</span>
+                    <div className="flex shrink-0 flex-wrap gap-2 text-xs font-semibold text-muted-foreground tabular-nums md:flex-col md:items-end">
+                      <span className="inline-flex items-center gap-1.5 rounded-sm border border-border bg-muted px-2.5 py-1">
+                        <ListChecks className="h-3.5 w-3.5" aria-hidden="true" />
+                        {test.questionsCount} заданий
+                      </span>
+                      <span className="inline-flex items-center gap-1.5 rounded-sm border border-border bg-muted px-2.5 py-1">
+                        <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+                        {test.timeLimitMinutes} мин
+                      </span>
+                      <span className="inline-flex items-center gap-1.5 rounded-sm border border-border bg-muted px-2.5 py-1">
+                        <Target className="h-3.5 w-3.5" aria-hidden="true" />
+                        проходной балл: {test.passingScore ?? 0}
+                      </span>
                     </div>
                   </div>
 
-                  <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginTop: '1rem' }}>
+                  <div className="flex flex-col-reverse gap-2 border-t border-border pt-4 sm:flex-row sm:justify-end">
                     {isCompleted && (
                       <Button
                         variant="secondary"
+                        className="w-full sm:w-auto"
                         onClick={() => navigate(`/participant/test/${test.id}`)}
                       >
                         Смотреть результат
                       </Button>
                     )}
-                    <Button 
+                    <Button
+                      className="w-full sm:w-auto"
                       onClick={() => navigate(`/participant/test/${test.id}`)}
                       disabled={isCompleted}
                     >
@@ -439,7 +509,9 @@ export const ParticipantTestPage = () => {
         </div>
       ) : (
         <Card>
-          <p className="muted">Опубликованных тестов пока нет. Создайте и опубликуйте тест в админке.</p>
+          <p className="text-sm text-muted-foreground">
+            Опубликованных тестов пока нет. Создайте и опубликуйте тест в админке.
+          </p>
         </Card>
       )}
     </div>
@@ -885,16 +957,18 @@ export const ParticipantRatingPage = () => {
   }, [activeTab, competitionChecked, leaderboardHidden, push]);
 
   return (
-    <div className="page-stack">
-      <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+    <div className="space-y-5">
+      <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
         <Button
           variant={activeTab === "gradebook" ? "primary" : "secondary"}
+          className="w-full sm:w-auto"
           onClick={() => setActiveTab("gradebook")}
         >
           Ведомость курса (Рейтинг ЛР 1–8 / КТ 1–4 / CTF)
         </Button>
         <Button
           variant={activeTab === "ctf" ? "primary" : "secondary"}
+          className="w-full sm:w-auto"
           onClick={() => setActiveTab("ctf")}
         >
           Табло CTF и история корректировок
@@ -913,31 +987,46 @@ export const ParticipantRatingPage = () => {
           />
           {leaderboardHidden ? (
             <Card>
-              <div style={{
-                display: "flex",
-                flexDirection: "column",
-                alignItems: "center",
-                justifyContent: "center",
-                padding: "3rem 1.5rem",
-                textAlign: "center",
-              }}>
-                <span style={{ fontSize: "3rem", marginBottom: "1rem" }}>❄️</span>
-                <h3 style={{ fontSize: "1.5rem", marginBottom: "0.5rem" }}>Рейтинг временно заморожен организаторами</h3>
-                <p className="muted">Результаты соревнования скрыты. Продолжайте решать задачи!</p>
+              <div className="flex flex-col items-center justify-center px-4 py-12 text-center">
+                <span className="mb-4 inline-flex h-14 w-14 items-center justify-center rounded-full bg-muted text-primary">
+                  <Snowflake className="h-7 w-7" aria-hidden="true" />
+                </span>
+                <h3 className="text-lg font-semibold text-foreground sm:text-xl">
+                  Рейтинг временно заморожен организаторами
+                </h3>
+                <p className="mt-1.5 text-sm text-muted-foreground">
+                  Результаты соревнования скрыты. Продолжайте решать задачи!
+                </p>
               </div>
             </Card>
           ) : (
             <DataTable
               columns={[
-                { key: "place", title: "Место" },
+                {
+                  key: "place",
+                  title: "Место",
+                  render: (row: any) => <span className="tabular-nums font-semibold">{row.place}</span>,
+                },
                 { key: "participant", title: "Участник" },
                 { key: "group", title: "Группа" },
-                { key: "score", title: "Баллы CTF" },
-                { key: "solved", title: "Решено" },
+                {
+                  key: "score",
+                  title: "Баллы CTF",
+                  render: (row: any) => <span className="tabular-nums font-semibold">{row.score}</span>,
+                },
+                {
+                  key: "solved",
+                  title: "Решено",
+                  render: (row: any) => <span className="tabular-nums">{row.solved}</span>,
+                },
                 {
                   key: "cPercent",
                   title: "CTF (C, %)",
-                  render: (row: any) => `${(row.cPercent ?? row.v2 ?? 0).toFixed(2)}%`,
+                  render: (row: any) => (
+                    <span className="tabular-nums">
+                      {`${(row.cPercent ?? row.v2 ?? 0).toFixed(2)}%`}
+                    </span>
+                  ),
                 },
               ]}
               rows={rows}
@@ -952,39 +1041,46 @@ export const ParticipantRatingPage = () => {
             />
           )}
 
-          <div style={{ marginTop: "2.5rem" }}>
+          <div className="space-y-4 pt-4">
             <PageHeader
               title="История корректировок баллов"
               subtitle="Записи о ручном изменении баллов участников преподавателями."
             />
-            <div style={{ marginTop: "1rem" }}>
-              <DataTable
-                columns={[
-                  { key: "participant", title: "Участник" },
-                  { key: "date", title: "Когда" },
-                  { key: "reason", title: "За что" },
-                  {
-                    key: "amount",
-                    title: "Сколько",
-                    render: (row: any) => {
-                      const isNegative = row.amount.startsWith("-");
-                      return (
-                        <span style={{ color: isNegative ? "var(--danger)" : "var(--success)", fontWeight: "bold" }}>
-                          {row.amount}
-                        </span>
-                      );
-                    }
+            <DataTable
+              columns={[
+                { key: "participant", title: "Участник" },
+                {
+                  key: "date",
+                  title: "Когда",
+                  render: (row: any) => <span className="tabular-nums">{row.date}</span>,
+                },
+                { key: "reason", title: "За что" },
+                {
+                  key: "amount",
+                  title: "Сколько",
+                  render: (row: any) => {
+                    const isNegative = row.amount.startsWith("-");
+                    return (
+                      <span
+                        className={cn(
+                          "font-bold tabular-nums",
+                          isNegative ? "text-danger" : "text-success",
+                        )}
+                      >
+                        {row.amount}
+                      </span>
+                    );
                   },
-                ]}
-                rows={adjustments.map((adj) => ({
-                  id: adj.id,
-                  participant: `${adj.studentName} (${adj.username})`,
-                  date: new Date(adj.createdAt).toLocaleString("ru-RU"),
-                  reason: adj.reason,
-                  amount: adj.points > 0 ? `+${adj.points}` : adj.points.toString(),
-                }))}
-              />
-            </div>
+                },
+              ]}
+              rows={adjustments.map((adj) => ({
+                id: adj.id,
+                participant: `${adj.studentName} (${adj.username})`,
+                date: new Date(adj.createdAt).toLocaleString("ru-RU"),
+                reason: adj.reason,
+                amount: adj.points > 0 ? `+${adj.points}` : adj.points.toString(),
+              }))}
+            />
           </div>
         </>
       )}
@@ -999,7 +1095,6 @@ export const PromoCodePage = () => {
 
   const isValidFormat = code.length >= 1;
   const hasInput = code.length > 0;
-  const validationColor = !hasInput ? undefined : isValidFormat ? "var(--success)" : "var(--danger)";
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
@@ -1030,27 +1125,39 @@ export const PromoCodePage = () => {
   };
 
   return (
-    <div className="page-stack">
+    <div className="space-y-5">
       <PageHeader
         title="Ввод промокода"
         subtitle="Активация промокодов для начисления бонусных баллов CTF, удвоения очков (x2) или применения временного множителя."
       />
 
-      <Card>
-        <div className="page-stack">
-          <p className="muted" style={{ margin: 0, fontSize: "0.88rem" }}>
-            Доступные виды бонусов по промокоду: добавление или корректировка баллов CTF, удвоение набранных очков (x2) и временный множитель баллов.
+      <Card className="max-w-2xl">
+        <div className="space-y-4">
+          <p className="text-sm leading-relaxed text-muted-foreground">
+            Доступные виды бонусов по промокоду: добавление или корректировка баллов CTF, удвоение
+            набранных очков (x2) и временный множитель баллов.
           </p>
-          <form className="promo-form" onSubmit={handleSubmit}>
-            <Input
-              label="Промокод"
-              placeholder="SPRING-CTF-2026"
-              value={code}
-              onChange={(event) => setCode(event.target.value.toUpperCase())}
-              style={{ borderColor: validationColor, borderWidth: validationColor ? '2px' : '1px' }}
-              error={hasInput && !isValidFormat ? "Минимум 1 символ" : undefined}
-            />
-            <Button type="submit" disabled={isSubmitting || (hasInput && !isValidFormat)}>
+          <form
+            className="flex flex-col gap-3 sm:flex-row sm:items-end"
+            onSubmit={handleSubmit}
+          >
+            <div className="min-w-0 flex-1">
+              <Input
+                label="Промокод"
+                placeholder="SPRING-CTF-2026"
+                value={code}
+                onChange={(event) => setCode(event.target.value.toUpperCase())}
+                className={cn(
+                  hasInput && isValidFormat && "border-success focus:border-success",
+                )}
+                error={hasInput && !isValidFormat ? "Минимум 1 символ" : undefined}
+              />
+            </div>
+            <Button
+              type="submit"
+              className="w-full sm:w-auto"
+              disabled={isSubmitting || (hasInput && !isValidFormat)}
+            >
               {isSubmitting ? "Активируем..." : "Активировать"}
             </Button>
           </form>
@@ -1110,16 +1217,18 @@ export const ParticipantLabsPage = () => {
   }, [scores, selectedGroupId, selectedGroupName, search]);
 
   return (
-    <div className="page-stack">
-      <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+    <div className="space-y-5">
+      <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
         <Button
           variant={activeTab === "gradebook" ? "primary" : "secondary"}
+          className="w-full sm:w-auto"
           onClick={() => setActiveTab("gradebook")}
         >
           Ведомость ЛР 1–8 и КТ 1–4 (по регламенту)
         </Button>
         <Button
           variant={activeTab === "summary" ? "primary" : "secondary"}
+          className="w-full sm:w-auto"
           onClick={() => setActiveTab("summary")}
         >
           Сводная таблица ЛР
@@ -1137,13 +1246,15 @@ export const ParticipantLabsPage = () => {
             subtitle="Просмотр баллов участников за выполнение лабораторных работ."
           />
 
-          <div className="admin-toolbar">
-            <Input
-              placeholder="Поиск по имени или фамилии..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
-            <label className="ui-field" style={{ margin: 0, minWidth: "200px" }}>
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+            <div className="min-w-0 flex-1">
+              <Input
+                placeholder="Поиск по имени или фамилии..."
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+            </div>
+            <label className="ui-field w-full sm:w-56">
               <select
                 className="ui-input"
                 value={selectedGroupId}
@@ -1166,19 +1277,21 @@ export const ParticipantLabsPage = () => {
               {
                 key: "score",
                 title: "Баллы за лаб",
-                render: (row) => `${row.score} / 143`,
+                render: (row) => <span className="tabular-nums">{`${row.score} / 143`}</span>,
               },
-              { 
-                key: "v1Coefficient", 
+              {
+                key: "v1Coefficient",
                 title: "Доля ЛР (L)",
-                render: (row) => `${(row.v1Coefficient * 100).toFixed(2)}%`
+                render: (row) => (
+                  <span className="tabular-nums">{`${(row.v1Coefficient * 100).toFixed(2)}%`}</span>
+                ),
               },
               {
                 key: "acceptedLabs",
                 title: "Зачтено ЛР",
                 render: (row) => {
                   const gbRow = gradebookByStudentId.get(row.studentId);
-                  return `${gbRow?.acceptedLabsCount ?? 0}/8`;
+                  return <span className="tabular-nums">{`${gbRow?.acceptedLabsCount ?? 0}/8`}</span>;
                 },
               },
               {
@@ -1189,7 +1302,7 @@ export const ParticipantLabsPage = () => {
                   if (!gbRow) return "Не подтверждён";
                   if (gbRow.isEligible) {
                     return (
-                      <span style={{ color: "var(--success)", fontWeight: 500 }}>
+                      <span className="font-medium text-success">
                         {gbRow.acceptedLabsCount >= 8
                           ? "Допущен (8/8)"
                           : `Допущен вручную (${gbRow.acceptedLabsCount}/8)`}
@@ -1197,7 +1310,7 @@ export const ParticipantLabsPage = () => {
                     );
                   }
                   return (
-                    <span style={{ color: "var(--danger)", fontWeight: 500 }}>
+                    <span className="font-medium text-danger">
                       {gbRow.acceptedLabsCount === 0 && row.score > 0
                         ? "Нет допуска (0/8 — зачёт не подтверждён)"
                         : `Нет допуска (${gbRow.acceptedLabsCount}/8)`}
