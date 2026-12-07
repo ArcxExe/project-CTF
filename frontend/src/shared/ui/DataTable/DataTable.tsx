@@ -37,7 +37,7 @@ export const DataTable = <T,>({
     >
       <table className="ui-table w-full border-collapse bg-surface text-sm">
         <thead>
-          <tr className="bg-muted/60">
+          <tr className="bg-muted">
             {columns.map((column) => (
               <th
                 key={String(column.key)}
@@ -96,9 +96,9 @@ export const DataTable = <T,>({
               {columns.map((column) => (
                 <div
                   key={String(column.key)}
-                  className="flex items-start justify-between gap-3 border-b border-border/60 pb-2 last:border-b-0 last:pb-0"
+                  className="flex items-start justify-between gap-3 border-b border-border pb-2 last:border-b-0 last:pb-0"
                 >
-                  <span className="shrink-0 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                  <span className="max-w-[45%] text-xs font-medium uppercase tracking-wide text-muted-foreground break-words">
                     {column.title}
                   </span>
                   <div className="min-w-0 break-words text-right text-sm text-foreground">
