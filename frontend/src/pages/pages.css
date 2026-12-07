@@ -567,7 +567,16 @@
   padding: 18px 0;
 }
 
+.task-detail-grid {
+  grid-template-columns: minmax(0, 1.55fr) minmax(300px, 1fr);
+  align-items: start;
+}
+
 @media (max-width: 960px) {
+  .task-detail-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   .ctf-toolbar__controls {
     grid-template-columns: 1fr;
   }

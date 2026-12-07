@@ -11,6 +11,8 @@ import { Button } from "@/shared/ui/Button/Button";
 import { Card } from "@/shared/ui/Card/Card";
 import { Input } from "@/shared/ui/Input/Input";
 import { Loader } from "@/shared/ui/Loader/Loader";
+import { MarkdownContent } from "@/shared/ui/MarkdownContent/MarkdownContent";
+import { MarkdownEditor } from "@/shared/ui/MarkdownEditor/MarkdownEditor";
 import { Modal } from "@/shared/ui/Modal/Modal";
 import { PageHeader } from "@/shared/ui/PageHeader/PageHeader";
 import type { Competition } from "@/shared/types/competition";
@@ -294,7 +296,9 @@ export const CompetitionsPage = () => {
                       </Badge>
                     </div>
                   </div>
-                  <p className="muted" style={{ margin: "0.5rem 0" }}>{competition.description || "Описание не указано"}</p>
+                  <div style={{ margin: "0.5rem 0" }}>
+                    <MarkdownContent content={competition.description} compact emptyText="Описание не указано" />
+                  </div>
                 </div>
 
                 <div className="competition-card__meta" style={{ display: "flex", flexDirection: "column", gap: "0.25rem", fontSize: "0.85rem", marginTop: "1rem" }}>
@@ -322,7 +326,7 @@ export const CompetitionsPage = () => {
         </Card>
       )}
 
-      <Modal open={isModalOpen} title={editingId ? "Редактировать соревнование" : "Новое соревнование"} onClose={() => setIsModalOpen(false)}>
+      <Modal open={isModalOpen} size="lg" title={editingId ? "Редактировать соревнование" : "Новое соревнование"} onClose={() => setIsModalOpen(false)}>
         <form className="admin-form" onSubmit={handleSubmit}>
           <Input
             label="Название"
@@ -331,14 +335,12 @@ export const CompetitionsPage = () => {
             required
           />
 
-          <label className="ui-field">
-            <span className="ui-field__label">Описание</span>
-            <textarea
-              className="ui-input ui-textarea"
-              value={form.description}
-              onChange={(event) => setForm((current) => ({ ...current, description: event.target.value }))}
-            />
-          </label>
+          <MarkdownEditor
+            label="Описание (Markdown)"
+            rows={6}
+            value={form.description}
+            onChange={(value) => setForm((current) => ({ ...current, description: value }))}
+          />
 
           <div className="admin-form-grid">
             <label className="ui-field">

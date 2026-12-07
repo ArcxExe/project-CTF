@@ -27,6 +27,7 @@ import { Card } from "@/shared/ui/Card/Card";
 import { DataTable } from "@/shared/ui/DataTable/DataTable";
 import { Input } from "@/shared/ui/Input/Input";
 import { Loader } from "@/shared/ui/Loader/Loader";
+import { MarkdownContent } from "@/shared/ui/MarkdownContent/MarkdownContent";
 import { PageHeader } from "@/shared/ui/PageHeader/PageHeader";
 import { GradebookView } from "@/features/gradebook/GradebookView";
 import { gradebookApi, type GradebookRowDto } from "@/shared/api/services/gradebook";
@@ -242,7 +243,7 @@ export const ParticipantCompetitionPage = () => {
                   <div className="page-stack">
                     <div>
                       <h3>{competition.title}</h3>
-                      <p className="muted">{competition.description}</p>
+                      {competition.description && <MarkdownContent content={competition.description} compact />}
                     </div>
                     <div className="info-grid">
                       <span>Старт</span>
@@ -375,7 +376,11 @@ export const ParticipantTestPage = () => {
                   <div className="test-row">
                     <div>
                       <h3>{test.title}</h3>
-                      <p className="muted">{test.description || "Описание теста не указано."}</p>
+                      <MarkdownContent
+                        content={test.description}
+                        compact
+                        emptyText="Описание теста не указано."
+                      />
                       {isCompleted && attempt && (
                         <p style={{ marginTop: "0.4rem", color: "var(--success)", fontWeight: 600 }}>
                           Статус: завершён · Ваш результат: {attempt.score} баллов
@@ -663,7 +668,7 @@ export const ParticipantTaskPage = () => {
         </div>
       )}
 
-      <div className="grid grid-2">
+      <div className="grid task-detail-grid">
         <Card>
           <div className="page-stack">
             <div className="task-card__head">
@@ -672,9 +677,9 @@ export const ParticipantTaskPage = () => {
             </div>
             <div>
               <h2>{task.title}</h2>
-              <p className="muted" style={{ whiteSpace: "pre-wrap", lineHeight: 1.6 }}>
-                {task.description}
-              </p>
+              <div style={{ marginTop: "0.75rem" }}>
+                <MarkdownContent content={task.description} emptyText="Описание задания отсутствует." />
+              </div>
             </div>
             <div className="hint-box">
               <strong>Материалы</strong>

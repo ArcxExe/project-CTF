@@ -24,6 +24,7 @@ import { Card } from "@/shared/ui/Card/Card";
 import { DataTable } from "@/shared/ui/DataTable/DataTable";
 import { Input } from "@/shared/ui/Input/Input";
 import { Loader } from "@/shared/ui/Loader/Loader";
+import { MarkdownEditor } from "@/shared/ui/MarkdownEditor/MarkdownEditor";
 import { Modal } from "@/shared/ui/Modal/Modal";
 import { PageHeader } from "@/shared/ui/PageHeader/PageHeader";
 import "./pages.css";
@@ -622,6 +623,7 @@ const AdminTasksManagerPage = () => {
 
       <Modal
         open={isModalOpen}
+        size="lg"
         title={editingTask ? "Редактировать задание" : "Новое задание"}
         onClose={() => {
           secretsRequestRef.current += 1;
@@ -648,15 +650,13 @@ const AdminTasksManagerPage = () => {
             />
           </div>
 
-          <label className="ui-field">
-            <span className="ui-field__label">Описание</span>
-            <textarea
-              className="ui-input ui-textarea"
-              rows={6}
-              value={form.description}
-              onChange={(event) => setForm((current) => ({ ...current, description: event.target.value }))}
-            />
-          </label>
+          <MarkdownEditor
+            label="Описание (Markdown)"
+            rows={10}
+            value={form.description}
+            onChange={(value) => setForm((current) => ({ ...current, description: value }))}
+            placeholder="Опишите условие задания. Для логов, конфигов и кода используйте блоки ```...```"
+          />
 
           <div className="admin-form-grid">
             <Input
@@ -1393,7 +1393,7 @@ const AdminTestsManagerPage = () => {
         rows={filteredTests}
       />
 
-      <Modal open={isModalOpen} title={editingTestId ? "Редактировать тест" : "Новый тест"} onClose={() => setIsModalOpen(false)}>
+      <Modal open={isModalOpen} size="lg" title={editingTestId ? "Редактировать тест" : "Новый тест"} onClose={() => setIsModalOpen(false)}>
         <form className="admin-form" onSubmit={handleSubmit}>
           <Input
             label="Название"
@@ -1402,14 +1402,12 @@ const AdminTestsManagerPage = () => {
             required
           />
 
-          <label className="ui-field">
-            <span className="ui-field__label">Описание</span>
-            <textarea
-              className="ui-input ui-textarea"
-              value={form.description}
-              onChange={(event) => setForm((current) => ({ ...current, description: event.target.value }))}
-            />
-          </label>
+          <MarkdownEditor
+            label="Описание (Markdown)"
+            rows={5}
+            value={form.description}
+            onChange={(value) => setForm((current) => ({ ...current, description: value }))}
+          />
 
           <div className="admin-form-grid">
             <label className="ui-field">

@@ -1,0 +1,164 @@
+import { Children, isValidElement, useEffect, useRef, useState, type ReactNode } from "react";
+import ReactMarkdown, { type Components } from "react-markdown";
+import rehypeHighlight from "rehype-highlight";
+import remarkBreaks from "remark-breaks";
+import remarkGfm from "remark-gfm";
+import { cn } from "@/shared/lib/cn";
+import "./MarkdownContent.css";
+
+interface MarkdownContentProps {
+  content?: string | null;
+  className?: string;
+  compact?: boolean;
+  emptyText?: string;
+}
+
+const SAFE_URL_PATTERN = /^((https?:|mailto:)|\/|#)/i;
+
+function extractText(node: ReactNode): string {
+  if (typeof node === "string" || typeof node === "number") {
+    return String(node);
+  }
+  if (Array.isArray(node)) {
+    return node.map(extractText).join("");
+  }
+  if (isValidElement<{ children?: ReactNode }>(node)) {
+    return extractText(node.props.children);
+  }
+  return "";
+}
+
+function extractLanguage(children: ReactNode): string | null {
+  for (const child of Children.toArray(children)) {
+    if (isValidElement<{ className?: string }>(child)) {
+      const className = child.props.className ?? "";
+      for (const token of className.split(/\s+/)) {
+        if (token.startsWith("language-")) {
+          const lang = token.slice("language-".length).trim();
+          if (lang && lang !== "hljs") {
+            return lang;
+          }
+        }
+      }
+    }
+  }
+  return null;
+}
+
+function copyTextFallback(text: string): boolean {
+  const textarea = document.createElement("textarea");
+  textarea.value = text;
+  textarea.setAttribute("readonly", "");
+  textarea.style.position = "fixed";
+  textarea.style.opacity = "0";
+  textarea.style.pointerEvents = "none";
+  document.body.appendChild(textarea);
+  textarea.select();
+  try {
+    return document.execCommand("copy");
+  } finally {
+    document.body.removeChild(textarea);
+  }
+}
+
+const CodeBlock = ({ children }: { children?: ReactNode }) => {
+  const [copied, setCopied] = useState(false);
+  const timerRef = useRef<number | null>(null);
+  const language = extractLanguage(children);
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current !== null) {
+        window.clearTimeout(timerRef.current);
+      }
+    };
+  }, []);
+
+  const handleCopy = async () => {
+    const rawText = extractText(children).replace(/\n$/, "");
+    let ok = false;
+    if (navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(rawText);
+        ok = true;
+      } catch {
+        ok = copyTextFallback(rawText);
+      }
+    } else {
+      ok = copyTextFallback(rawText);
+    }
+
+    if (ok) {
+      setCopied(true);
+      if (timerRef.current !== null) {
+        window.clearTimeout(timerRef.current);
+      }
+      timerRef.current = window.setTimeout(() => {
+        setCopied(false);
+        timerRef.current = null;
+      }, 1800);
+    }
+  };
+
+  return (
+    <div className="md-code-block">
+      <div className="md-code-block__header">
+        <span className="md-code-block__lang">{language ?? ""}</span>
+        <button
+          type="button"
+          className="md-code-block__copy"
+          onClick={() => void handleCopy()}
+        >
+          {copied ? "Скопировано" : "Копировать"}
+        </button>
+      </div>
+      <pre className="md-code-block__pre">{children}</pre>
+    </div>
+  );
+};
+
+const markdownComponents: Components = {
+  a: ({ href, children }) => {
+    const trimmed = href?.trim() ?? "";
+    if (!trimmed || !SAFE_URL_PATTERN.test(trimmed)) {
+      return <span>{children}</span>;
+    }
+    if (/^https?:/i.test(trimmed)) {
+      return (
+        <a href={trimmed} target="_blank" rel="noopener noreferrer">
+          {children}
+        </a>
+      );
+    }
+    return <a href={trimmed}>{children}</a>;
+  },
+  pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
+  table: ({ children }) => (
+    <div className="md-table-wrap">
+      <table>{children}</table>
+    </div>
+  ),
+};
+
+export const MarkdownContent = ({
+  content,
+  className,
+  compact = false,
+  emptyText,
+}: MarkdownContentProps) => {
+  if (!content || !content.trim()) {
+    return emptyText ? <p className="muted">{emptyText}</p> : null;
+  }
+
+  return (
+    <div className={cn("md-content", compact && "md-content--compact", className)}>
+      <ReactMarkdown
+        remarkPlugins={[remarkGfm, remarkBreaks]}
+        rehypePlugins={[[rehypeHighlight, { detect: false, ignoreMissing: true }]]}
+        components={markdownComponents}
+      >
+        {content}
+      </ReactMarkdown>
+    </div>
+  );
+};

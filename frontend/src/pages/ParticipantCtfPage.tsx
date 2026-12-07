@@ -16,12 +16,14 @@ import {
   type TaskStatusFilter,
 } from "@/shared/lib/ctfTasks";
 import { cn } from "@/shared/lib/cn";
+import { stripMarkdown } from "@/shared/lib/markdown";
 import type { Competition } from "@/shared/types/competition";
 import { Badge } from "@/shared/ui/Badge/Badge";
 import { Button } from "@/shared/ui/Button/Button";
 import { Card } from "@/shared/ui/Card/Card";
 import { Input } from "@/shared/ui/Input/Input";
 import { Loader } from "@/shared/ui/Loader/Loader";
+import { MarkdownContent } from "@/shared/ui/MarkdownContent/MarkdownContent";
 import { PageHeader } from "@/shared/ui/PageHeader/PageHeader";
 import "./pages.css";
 
@@ -37,6 +39,7 @@ interface CtfTaskCardProps {
 const CtfTaskCard = ({ task, isSolved, onSelectCategory }: CtfTaskCardProps) => {
   const categoryText = task.category?.trim() || "Без категории";
   const isFirstBloodLocked = Boolean(task.isFirstBloodOnly && task.firstBloodTaken && !isSolved);
+  const plainDescription = stripMarkdown(task.description);
 
   return (
     <Card className={cn("ctf-task-card-wrap", isSolved && "task-card-solved")}>
@@ -68,9 +71,9 @@ const CtfTaskCard = ({ task, isSolved, onSelectCategory }: CtfTaskCardProps) => 
           {task.taskCode && <div className="ctf-task-code">{task.taskCode}</div>}
           <h3 className="ctf-task-title">{task.title}</h3>
           <p className="muted ctf-task-desc">
-            {task.description && task.description.length > 160
-              ? `${task.description.slice(0, 160).trimEnd()}…`
-              : task.description || "Описание задания отсутствует."}
+            {plainDescription.length > 160
+              ? `${plainDescription.slice(0, 160).trimEnd()}…`
+              : plainDescription || "Описание задания отсутствует."}
           </p>
         </div>
 
@@ -462,9 +465,9 @@ export const ParticipantCtfPage = () => {
                     <div>
                       <h2>{competition.title}</h2>
                       {competition.description && (
-                        <p className="muted" style={{ marginTop: "0.25rem" }}>
-                          {competition.description}
-                        </p>
+                        <div style={{ marginTop: "0.25rem" }}>
+                          <MarkdownContent content={competition.description} compact />
+                        </div>
                       )}
                     </div>
                     <Badge tone="neutral">{filteredTasks.length} заданий</Badge>

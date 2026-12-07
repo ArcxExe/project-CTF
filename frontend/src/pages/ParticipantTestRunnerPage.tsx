@@ -3,6 +3,7 @@ import { useNavigate, useParams } from "react-router-dom";
 import { useToastStore } from "@/entities/notification/model/toastStore";
 import { useAuthStore } from "@/features/auth/model/authStore";
 import { QUIZ_DRAFT_STORAGE_PREFIX } from "@/shared/api/client";
+import { stripMarkdown } from "@/shared/lib/markdown";
 import { testsApi, computeInitialRemainingMs } from "@/shared/api/services/tests";
 import type { QuizQuestion, QuizAttempt, CtfTest } from "@/shared/api/services/tests";
 import { Button } from "@/shared/ui/Button/Button";
@@ -481,7 +482,7 @@ export const ParticipantTestRunnerPage = () => {
   return (
     <div className="page-stack">
       <div className="test-runner-header" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-        <PageHeader title={test.title} subtitle={test.description} />
+        <PageHeader title={test.title} subtitle={test.description ? stripMarkdown(test.description) : undefined} />
         {attempt?.status === "IN_PROGRESS" && timeLeft !== null && (
           <div
             className={`test-timer ${isTimerDanger ? "danger pulse" : ""}`}
