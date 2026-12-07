@@ -600,7 +600,7 @@ export const AdminAnalyticsPage = () => {
                       className={cn(
                         "min-h-[40px] rounded-sm px-3.5 py-2 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                         activeSubTab === "gradebook"
-                          ? "bg-primary text-white"
+                          ? "bg-primary text-primary-foreground"
                           : "bg-muted text-foreground hover:bg-surface-hover",
                       )}
                     >
@@ -614,7 +614,7 @@ export const AdminAnalyticsPage = () => {
                       className={cn(
                         "min-h-[40px] rounded-sm px-3.5 py-2 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                         activeSubTab === "tests"
-                          ? "bg-primary text-white"
+                          ? "bg-primary text-primary-foreground"
                           : "bg-muted text-foreground hover:bg-surface-hover",
                       )}
                     >
@@ -628,7 +628,7 @@ export const AdminAnalyticsPage = () => {
                       className={cn(
                         "min-h-[40px] rounded-sm px-3.5 py-2 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                         activeSubTab === "challenges"
-                          ? "bg-primary text-white"
+                          ? "bg-primary text-primary-foreground"
                           : "bg-muted text-foreground hover:bg-surface-hover",
                       )}
                     >

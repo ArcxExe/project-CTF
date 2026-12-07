@@ -316,7 +316,7 @@
 .ctf-topic-chip--active {
   background: var(--primary);
   border-color: var(--primary);
-  color: #ffffff;
+  color: var(--primary-foreground);
 }
 
 .ctf-topic-chip--completed {

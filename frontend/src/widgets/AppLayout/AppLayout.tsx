@@ -132,7 +132,7 @@ function resolveActiveSectionTitle(
 
 const BrandHeader = ({ roleLabel }: { roleLabel: string }) => (
   <div className="flex min-w-0 items-center gap-2.5">
-    <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-sm bg-primary text-white">
+    <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-sm bg-primary text-primary-foreground">
       <Shield className="h-4 w-4" aria-hidden="true" />
     </span>
     <div className="min-w-0">

@@ -82,7 +82,7 @@ export const AttendanceMobileSessionView = ({
                   className={cn(
                     "min-h-[40px] rounded-sm px-3 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                     active
-                      ? "bg-primary text-white shadow-sm"
+                      ? "bg-primary text-primary-foreground shadow-sm"
                       : "text-muted-foreground hover:bg-surface-hover hover:text-foreground",
                   )}
                 >
@@ -115,7 +115,7 @@ export const AttendanceMobileSessionView = ({
                   className={cn(
                     "min-h-[40px] rounded-sm border text-sm font-semibold tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                     active
-                      ? "border-primary bg-primary text-white"
+                      ? "border-primary bg-primary text-primary-foreground"
                       : "border-border bg-surface text-foreground hover:bg-surface-hover",
                   )}
                 >

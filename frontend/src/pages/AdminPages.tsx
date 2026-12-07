@@ -1781,16 +1781,21 @@ const AdminTestsManagerPage = () => {
                   >
                     <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2.5 gap-y-1.5">
                       {selectedQuestion.type !== "SEQUENCE" ? (
-                        <input
-                          type="checkbox"
-                          className="h-4 w-4 shrink-0 accent-primary"
-                          checked={Boolean(o.isCorrect)}
-                          onChange={(e) => void handleToggleOptionCorrect(o, e.target.checked)}
-                          aria-label={`Правильный ответ: ${o.text}`}
+                        <label
+                          className="inline-flex min-h-[40px] min-w-[40px] shrink-0 cursor-pointer items-center justify-center rounded-sm hover:bg-muted"
                           title="Правильный ответ"
-                        />
+                        >
+                          <input
+                            type="checkbox"
+                            className="h-4 w-4 shrink-0 accent-primary"
+                            checked={Boolean(o.isCorrect)}
+                            onChange={(e) => void handleToggleOptionCorrect(o, e.target.checked)}
+                            aria-label={`Правильный ответ: ${o.text}`}
+                            title="Правильный ответ"
+                          />
+                        </label>
                       ) : (
-                        <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-bold text-white tabular-nums">
+                        <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-bold text-primary-foreground tabular-nums">
                           {o.sequenceOrder ?? 0}
                         </span>
                       )}

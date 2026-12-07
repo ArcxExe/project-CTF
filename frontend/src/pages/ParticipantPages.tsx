@@ -133,7 +133,7 @@ export const RegisterPage = () => {
         <Card className="p-5 sm:p-7">
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
-              <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-sm bg-primary text-white">
+              <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-sm bg-primary text-primary-foreground">
                 <Shield className="h-4 w-4" aria-hidden="true" />
               </span>
               <span className="text-sm font-bold text-foreground">CTF Platform</span>

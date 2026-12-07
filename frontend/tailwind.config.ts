@@ -15,6 +15,7 @@ const config: Config = {
         "muted-foreground": "var(--text-secondary)",
         primary: "var(--primary)",
         "primary-hover": "var(--primary-hover)",
+        "primary-foreground": "var(--primary-foreground)",
         danger: "var(--danger)",
         success: "var(--success)",
         warning: "var(--warning)",

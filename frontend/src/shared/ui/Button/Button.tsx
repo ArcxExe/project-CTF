@@ -8,7 +8,7 @@ export interface ButtonProps extends PropsWithChildren, ButtonHTMLAttributes<HTM
 }
 
 const variantClasses: Record<NonNullable<ButtonProps["variant"]>, string> = {
-  primary: "bg-primary text-white hover:bg-primary-hover",
+  primary: "bg-primary text-primary-foreground hover:bg-primary-hover",
   secondary: "bg-surface text-foreground border-border hover:bg-surface-hover",
   ghost: "bg-transparent text-foreground border-border hover:bg-surface-hover",
   danger: "bg-danger text-white hover:opacity-90",

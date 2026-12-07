@@ -555,7 +555,7 @@ export const AdminAttendancePage = () => {
                     className={cn(
                       "min-h-[40px] flex-1 rounded-sm px-3 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:flex-none sm:text-sm md:min-h-[34px]",
                       active
-                        ? "bg-primary text-white"
+                        ? "bg-primary text-primary-foreground"
                         : "text-muted-foreground hover:bg-surface-hover hover:text-foreground",
                     )}
                     onClick={() => setMode(item.value)}
