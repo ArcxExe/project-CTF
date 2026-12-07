@@ -1,15 +1,15 @@
 import { useEffect, useState } from "react";
+import { Compass, Flag, ShieldCheck, Target, Users } from "lucide-react";
 import { Link } from "react-router-dom";
 import { useToastStore } from "@/entities/notification/model/toastStore";
-import { dashboardApi, type DashboardStats } from "@/shared/api/services/dashboard";
 import { auditLogsApi, type AuditLog } from "@/shared/api/services/auditLogs";
-import { Card } from "@/shared/ui/Card/Card";
-import { PageHeader } from "@/shared/ui/PageHeader/PageHeader";
+import { dashboardApi, type DashboardStats } from "@/shared/api/services/dashboard";
 import { Badge } from "@/shared/ui/Badge/Badge";
 import { Button } from "@/shared/ui/Button/Button";
+import { Card } from "@/shared/ui/Card/Card";
 import { DataTable } from "@/shared/ui/DataTable/DataTable";
 import { Loader } from "@/shared/ui/Loader/Loader";
-import "./pages.css";
+import { PageHeader } from "@/shared/ui/PageHeader/PageHeader";
 
 export const DashboardPage = () => {
   const { push } = useToastStore();
@@ -74,100 +74,169 @@ export const DashboardPage = () => {
   }
 
   return (
-    <div className="page-stack">
+    <div className="space-y-5">
       <PageHeader
         title="Административная панель"
         subtitle="Сводка учебной CTF-платформы и быстрый переход к ключевым рабочим разделам."
         actions={<Badge tone="success">backend live</Badge>}
       />
 
-      <div className="metric-grid">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <Card>
-          <div className="metric-card">
-            <span className="muted">Профилей студентов в курсе</span>
-            <strong>{stats.registeredStudents}</strong>
-            <Badge tone="success">
-              в ведомости · всего учётных записей: {stats.totalUsersCount ?? stats.registeredStudents}
+          <div className="flex flex-col gap-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-sm font-medium text-muted-foreground">
+                Профилей студентов в курсе
+              </span>
+              <Users className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+            </div>
+            <strong className="text-3xl font-bold leading-none tracking-tight text-foreground tabular-nums">
+              {stats.registeredStudents}
+            </strong>
+            <Badge tone="success" className="w-fit whitespace-normal text-left leading-snug">
+              в ведомости · всего учётных записей:{" "}
+              {stats.totalUsersCount ?? stats.registeredStudents}
             </Badge>
           </div>
         </Card>
+
         <Card>
-          <div className="metric-card">
-            <span className="muted">Заданий</span>
-            <strong>{stats.publishedChallenges}</strong>
-            <Badge tone="info">
+          <div className="flex flex-col gap-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-sm font-medium text-muted-foreground">Заданий</span>
+              <Flag className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+            </div>
+            <strong className="text-3xl font-bold leading-none tracking-tight text-foreground tabular-nums">
+              {stats.publishedChallenges}
+            </strong>
+            <Badge tone="info" className="w-fit whitespace-normal text-left leading-snug">
               опубликовано · тестов: {stats.publishedTestsCount ?? 0}
             </Badge>
           </div>
         </Card>
-        <Card>
-          <div className="metric-card">
-            <span className="muted">Попыток</span>
-            <strong>{stats.attemptsCount}</strong>
-            <Badge tone="neutral">{stats.solvedChallenges} решений</Badge>
+
+        <Card className="sm:col-span-2 lg:col-span-1">
+          <div className="flex flex-col gap-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-sm font-medium text-muted-foreground">Попыток</span>
+              <Target className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+            </div>
+            <strong className="text-3xl font-bold leading-none tracking-tight text-foreground tabular-nums">
+              {stats.attemptsCount}
+            </strong>
+            <Badge tone="neutral" className="w-fit tabular-nums">
+              {stats.solvedChallenges} решений
+            </Badge>
           </div>
         </Card>
       </div>
 
-      <div className="grid grid-2">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <Card>
-          <h3>Операционные разделы</h3>
-          <ul className="page-list">
+          <div className="flex items-center gap-2">
+            <Compass className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
+            <h3 className="text-base font-semibold text-foreground">Операционные разделы</h3>
+          </div>
+          <ul className="mt-3 list-disc space-y-2.5 pl-5 text-sm leading-relaxed text-muted-foreground">
             <li>
-              <Link to="/admin/students">Студенты и санкции (статусы)</Link>,{" "}
-              <Link to="/admin/groups">Группы</Link>,{" "}
-              <Link to="/admin/streams">Потоки</Link>,{" "}
-              <Link to="/admin/labs">Лабораторные баллы</Link> и{" "}
-              <Link to="/admin/attendance">Посещаемость</Link>
+              <Link className="font-medium text-primary hover:underline" to="/admin/students">
+                Студенты и санкции (статусы)
+              </Link>
+              ,{" "}
+              <Link className="font-medium text-primary hover:underline" to="/admin/groups">
+                Группы
+              </Link>
+              ,{" "}
+              <Link className="font-medium text-primary hover:underline" to="/admin/streams">
+                Потоки
+              </Link>
+              ,{" "}
+              <Link className="font-medium text-primary hover:underline" to="/admin/labs">
+                Лабораторные баллы
+              </Link>{" "}
+              и{" "}
+              <Link className="font-medium text-primary hover:underline" to="/admin/attendance">
+                Посещаемость
+              </Link>
             </li>
             <li>
-              <Link to="/admin/competitions">Соревнования</Link>,{" "}
-              <Link to="/admin/tests">Тесты и КТ</Link>,{" "}
-              <Link to="/admin/tasks">Категории и банк заданий</Link>
+              <Link className="font-medium text-primary hover:underline" to="/admin/competitions">
+                Соревнования
+              </Link>
+              ,{" "}
+              <Link className="font-medium text-primary hover:underline" to="/admin/tests">
+                Тесты и КТ
+              </Link>
+              ,{" "}
+              <Link className="font-medium text-primary hover:underline" to="/admin/tasks">
+                Категории и банк заданий
+              </Link>
             </li>
             <li>
-              <Link to="/admin/rating">Рейтинг, ведомость и ручные корректировки баллов</Link>,{" "}
-              <Link to="/admin/promo-codes">Промокоды</Link> и{" "}
-              <Link to="/admin/grading-scales">Шкалы оценивания</Link>
+              <Link className="font-medium text-primary hover:underline" to="/admin/rating">
+                Рейтинг, ведомость и ручные корректировки баллов
+              </Link>
+              ,{" "}
+              <Link className="font-medium text-primary hover:underline" to="/admin/promo-codes">
+                Промокоды
+              </Link>{" "}
+              и{" "}
+              <Link className="font-medium text-primary hover:underline" to="/admin/grading-scales">
+                Шкалы оценивания
+              </Link>
             </li>
           </ul>
         </Card>
 
         <Card>
-          <h3>Контроль и выгрузки</h3>
-          <ul className="page-list">
+          <div className="flex items-center gap-2">
+            <ShieldCheck className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
+            <h3 className="text-base font-semibold text-foreground">Контроль и выгрузки</h3>
+          </div>
+          <ul className="mt-3 list-disc space-y-2.5 pl-5 text-sm leading-relaxed text-muted-foreground">
             <li>
-              <Link to="/admin/analytics">Аналитика активности, успеваемости и качества заданий</Link>
+              <Link className="font-medium text-primary hover:underline" to="/admin/analytics">
+                Аналитика активности, успеваемости и качества заданий
+              </Link>
             </li>
             <li>
               <a
+                className="font-medium text-primary hover:underline"
                 href="#dashboard-audit-log"
                 onClick={(e) => {
                   e.preventDefault();
-                  document.getElementById("dashboard-audit-log")?.scrollIntoView({ behavior: "smooth" });
+                  document
+                    .getElementById("dashboard-audit-log")
+                    ?.scrollIntoView({ behavior: "smooth" });
                 }}
               >
                 Журнал действий для аудита (ниже на странице)
               </a>
             </li>
             <li>
-              <Link to="/admin/progress">Отчёты и выгрузки по учебным потокам, группам и ведомости</Link>
+              <Link className="font-medium text-primary hover:underline" to="/admin/progress">
+                Отчёты и выгрузки по учебным потокам, группам и ведомости
+              </Link>
             </li>
           </ul>
         </Card>
       </div>
 
       <Card>
-        <div id="dashboard-audit-log" className="page-stack">
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.75rem" }}>
-            <div>
-              <h3 style={{ margin: 0 }}>Журнал действий для аудита</h3>
-              <p className="muted" style={{ margin: "0.25rem 0 0 0", fontSize: "0.85rem" }}>
+        <div id="dashboard-audit-log" className="space-y-4">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="min-w-0">
+              <h3 className="text-base font-semibold text-foreground">
+                Журнал действий для аудита
+              </h3>
+              <p className="mt-1 text-sm text-muted-foreground">
                 Последние события безопасности, входов, оценивания и изменений в системе.
               </p>
             </div>
             <Button
               variant="secondary"
+              size="sm"
+              className="w-full shrink-0 sm:w-auto"
               disabled={isLoadingAllLogs}
               onClick={() => void handleLoadAllAuditLogs()}
             >
@@ -180,7 +249,11 @@ export const DashboardPage = () => {
               {
                 key: "timestamp",
                 title: "Время",
-                render: (row) => (row.timestamp ? new Date(row.timestamp).toLocaleString("ru-RU") : "—"),
+                render: (row) => (
+                  <span className="tabular-nums">
+                    {row.timestamp ? new Date(row.timestamp).toLocaleString("ru-RU") : "—"}
+                  </span>
+                ),
               },
               { key: "user", title: "Пользователь", render: (row) => row.user || "—" },
               { key: "role", title: "Роль", render: (row) => row.role || "—" },

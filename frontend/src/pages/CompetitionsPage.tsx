@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
+import { BarChart3, Calendar, CheckSquare, Clock, Flag, Plus, Users } from "lucide-react";
+import { useToastStore } from "@/entities/notification/model/toastStore";
+import { challengesApi } from "@/shared/api/services/challenges";
+import type { Challenge } from "@/shared/api/services/challenges";
 import { adminCompetitionsApi, getCompetitionWindowState } from "@/shared/api/services/competitions";
 import type { CompetitionPayload } from "@/shared/api/services/competitions";
 import { studentsApi } from "@/shared/api/services/students";
-import { challengesApi } from "@/shared/api/services/challenges";
-import type { Challenge } from "@/shared/api/services/challenges";
-import { useToastStore } from "@/entities/notification/model/toastStore";
+import type { Competition } from "@/shared/types/competition";
+import type { Student } from "@/shared/types/education";
 import { Badge } from "@/shared/ui/Badge/Badge";
 import { Button } from "@/shared/ui/Button/Button";
 import { Card } from "@/shared/ui/Card/Card";
@@ -15,9 +18,6 @@ import { MarkdownContent } from "@/shared/ui/MarkdownContent/MarkdownContent";
 import { MarkdownEditor } from "@/shared/ui/MarkdownEditor/MarkdownEditor";
 import { Modal } from "@/shared/ui/Modal/Modal";
 import { PageHeader } from "@/shared/ui/PageHeader/PageHeader";
-import type { Competition } from "@/shared/types/competition";
-import type { Student } from "@/shared/types/education";
-import "./pages.css";
 
 const statusLabels: Record<Competition["status"], string> = {
   draft: "Черновик",
@@ -168,7 +168,8 @@ export const CompetitionsPage = () => {
     setFormError(null);
 
     if (startsAtInputRef.current?.validity?.badInput || endsAtInputRef.current?.validity?.badInput) {
-      const msg = "Некорректно заполнены поля даты/времени. Проверьте все сегменты даты и времени.";
+      const msg =
+        "Некорректно заполнены поля даты/времени. Проверьте все сегменты даты и времени.";
       setFormError(msg);
       push({ title: msg, variant: "error" });
       return;
@@ -253,15 +254,20 @@ export const CompetitionsPage = () => {
   }
 
   return (
-    <div className="page-stack">
+    <div className="space-y-5">
       <PageHeader
         title="Соревнования"
         subtitle="Список соревнований из backend API и создание новых записей."
-        actions={<Button onClick={handleCreateClick}>Создать соревнование</Button>}
+        actions={
+          <Button onClick={handleCreateClick}>
+            <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>Создать соревнование</span>
+          </Button>
+        }
       />
 
       {items.length > 0 ? (
-        <div className="grid">
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
           {items.map((competition) => {
             const {
               isActiveStatus,
@@ -282,56 +288,121 @@ export const CompetitionsPage = () => {
             }
 
             return (
-            <Card key={competition.id}>
-              <div className="competition-card" style={{ display: "flex", flexDirection: "column", justifyContent: "space-between", height: "100%" }}>
-                <div>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "1rem", flexWrap: "wrap" }}>
-                    <h3>{competition.title}</h3>
-                    <div style={{ display: "flex", gap: "0.4rem", flexWrap: "wrap" }}>
-                      <Badge tone={isActiveStatus ? "success" : "info"}>
-                        Статус: {statusLabels[competition.status] || competition.status}
-                      </Badge>
-                      <Badge tone={isWindowOpen ? "success" : isEnded ? "danger" : "neutral"}>
-                        {windowBadgeText}
-                      </Badge>
+              <Card key={competition.id}>
+                <div className="flex h-full flex-col justify-between gap-4">
+                  <div className="min-w-0 space-y-2.5">
+                    <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+                      <h3 className="min-w-0 break-words text-lg font-semibold text-foreground">
+                        {competition.title}
+                      </h3>
+                      <div className="flex flex-wrap gap-1.5">
+                        <Badge tone={isActiveStatus ? "success" : "info"}>
+                          Статус: {statusLabels[competition.status] || competition.status}
+                        </Badge>
+                        <Badge
+                          tone={isWindowOpen ? "success" : isEnded ? "danger" : "neutral"}
+                          className="whitespace-normal text-left leading-snug"
+                        >
+                          {windowBadgeText}
+                        </Badge>
+                      </div>
+                    </div>
+                    <div className="min-w-0 text-sm text-muted-foreground">
+                      <MarkdownContent
+                        content={competition.description}
+                        compact
+                        emptyText="Описание не указано"
+                      />
                     </div>
                   </div>
-                  <div style={{ margin: "0.5rem 0" }}>
-                    <MarkdownContent content={competition.description} compact emptyText="Описание не указано" />
-                  </div>
-                </div>
 
-                <div className="competition-card__meta" style={{ display: "flex", flexDirection: "column", gap: "0.25rem", fontSize: "0.85rem", marginTop: "1rem" }}>
-                  <span>📅 Старт: {startD ? startD.toLocaleString("ru-RU") : "Не указан (открыто сразу)"}</span>
-                  <span>📅 Финиш: {endD ? endD.toLocaleString("ru-RU") : "Без ограничения по времени"}</span>
-                  <span>🕒 Календарное состояние: {windowBadgeText}</span>
-                  <span>📝 Тесты: {competition.sumTestPoints ? "Суммировать баллы" : "Не суммировать"}</span>
-                  <span>📊 Лидерборд: {competition.leaderboardHidden ? "Скрыт" : "Показан"}</span>
-                  <span>👥 Скрытых студентов: {competition.hiddenStudentIds?.length || 0}</span>
-                  <span>🎯 Заданий CTF: {competition.tasks?.length || 0}</span>
-                  
-                  <div style={{ display: "flex", gap: "0.5rem", marginTop: "1rem" }}>
-                    <Button variant="secondary" onClick={() => handleEditClick(competition)}>Редактировать</Button>
-                    <Button variant="danger" onClick={() => void handleDeleteClick(competition.id)}>Удалить</Button>
+                  <div className="space-y-3 border-t border-border pt-3">
+                    <div className="grid gap-1.5 text-xs text-muted-foreground">
+                      <div className="flex items-center gap-2 tabular-nums">
+                        <Calendar className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        <span>
+                          Старт:{" "}
+                          {startD ? startD.toLocaleString("ru-RU") : "Не указан (открыто сразу)"}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2 tabular-nums">
+                        <Calendar className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        <span>
+                          Финиш:{" "}
+                          {endD ? endD.toLocaleString("ru-RU") : "Без ограничения по времени"}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <Clock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        <span>Календарное состояние: {windowBadgeText}</span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <CheckSquare className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        <span>
+                          Тесты: {competition.sumTestPoints ? "Суммировать баллы" : "Не суммировать"}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <BarChart3 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        <span>
+                          Лидерборд: {competition.leaderboardHidden ? "Скрыт" : "Показан"}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2 tabular-nums">
+                        <Users className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        <span>
+                          Скрытых студентов: {competition.hiddenStudentIds?.length || 0}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2 tabular-nums">
+                        <Flag className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        <span>Заданий CTF: {competition.tasks?.length || 0}</span>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap gap-2">
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => handleEditClick(competition)}
+                      >
+                        Редактировать
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="danger"
+                        onClick={() => void handleDeleteClick(competition.id)}
+                      >
+                        Удалить
+                      </Button>
+                    </div>
                   </div>
                 </div>
-              </div>
-            </Card>
+              </Card>
             );
           })}
         </div>
       ) : (
         <Card>
-          <p className="muted">Пока нет соревнований. Создайте первое соревнование через форму.</p>
+          <p className="text-sm text-muted-foreground">
+            Пока нет соревнований. Создайте первое соревнование через форму.
+          </p>
         </Card>
       )}
 
-      <Modal open={isModalOpen} size="lg" title={editingId ? "Редактировать соревнование" : "Новое соревнование"} onClose={() => setIsModalOpen(false)}>
-        <form className="admin-form" onSubmit={handleSubmit}>
+      <Modal
+        open={isModalOpen}
+        size="lg"
+        title={editingId ? "Редактировать соревнование" : "Новое соревнование"}
+        onClose={() => setIsModalOpen(false)}
+      >
+        <form className="grid gap-4" onSubmit={handleSubmit}>
           <Input
             label="Название"
             value={form.title}
-            onChange={(event) => setForm((current) => ({ ...current, title: event.target.value }))}
+            onChange={(event) =>
+              setForm((current) => ({ ...current, title: event.target.value }))
+            }
             required
           />
 
@@ -342,7 +413,7 @@ export const CompetitionsPage = () => {
             onChange={(value) => setForm((current) => ({ ...current, description: value }))}
           />
 
-          <div className="admin-form-grid">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             <label className="ui-field">
               <span className="ui-field__label">Старт</span>
               <input
@@ -353,7 +424,10 @@ export const CompetitionsPage = () => {
                 onChange={(event) => {
                   setFormError(null);
                   if (event.target.validity?.badInput) return;
-                  setForm((current) => ({ ...current, startsAt: normalizeDateTimeValue(event.target.value) }));
+                  setForm((current) => ({
+                    ...current,
+                    startsAt: normalizeDateTimeValue(event.target.value),
+                  }));
                 }}
                 onInput={(event) => {
                   const target = event.target as HTMLInputElement;
@@ -366,7 +440,10 @@ export const CompetitionsPage = () => {
                 }}
                 onBlur={(event) => {
                   if (event.target.validity?.badInput) return;
-                  setForm((current) => ({ ...current, startsAt: normalizeDateTimeValue(event.target.value) }));
+                  setForm((current) => ({
+                    ...current,
+                    startsAt: normalizeDateTimeValue(event.target.value),
+                  }));
                 }}
               />
             </label>
@@ -380,7 +457,10 @@ export const CompetitionsPage = () => {
                 onChange={(event) => {
                   setFormError(null);
                   if (event.target.validity?.badInput) return;
-                  setForm((current) => ({ ...current, endsAt: normalizeDateTimeValue(event.target.value) }));
+                  setForm((current) => ({
+                    ...current,
+                    endsAt: normalizeDateTimeValue(event.target.value),
+                  }));
                 }}
                 onInput={(event) => {
                   const target = event.target as HTMLInputElement;
@@ -393,17 +473,23 @@ export const CompetitionsPage = () => {
                 }}
                 onBlur={(event) => {
                   if (event.target.validity?.badInput) return;
-                  setForm((current) => ({ ...current, endsAt: normalizeDateTimeValue(event.target.value) }));
+                  setForm((current) => ({
+                    ...current,
+                    endsAt: normalizeDateTimeValue(event.target.value),
+                  }));
                 }}
               />
             </label>
-            <label className="ui-field">
+            <label className="ui-field md:col-span-2">
               <span className="ui-field__label">Статус</span>
               <select
                 className="ui-input"
                 value={form.status}
                 onChange={(event) =>
-                  setForm((current) => ({ ...current, status: event.target.value as Competition["status"] }))
+                  setForm((current) => ({
+                    ...current,
+                    status: event.target.value as Competition["status"],
+                  }))
                 }
               >
                 <option value="draft">Черновик</option>
@@ -413,56 +499,65 @@ export const CompetitionsPage = () => {
             </label>
           </div>
 
-          <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem", margin: "1rem 0" }}>
-            <label style={{ display: "flex", alignItems: "center", gap: "0.5rem", cursor: "pointer" }}>
+          <div className="flex flex-col gap-2.5 rounded-sm border border-border bg-muted p-3">
+            <label className="flex cursor-pointer items-center gap-2.5 text-sm text-foreground">
               <input
                 type="checkbox"
                 checked={form.sumTestPoints}
-                onChange={(e) => setForm((current) => ({ ...current, sumTestPoints: e.target.checked }))}
+                onChange={(e) =>
+                  setForm((current) => ({ ...current, sumTestPoints: e.target.checked }))
+                }
               />
               <span>Суммировать баллы за тесты</span>
             </label>
 
-            <label style={{ display: "flex", alignItems: "center", gap: "0.5rem", cursor: "pointer" }}>
+            <label className="flex cursor-pointer items-center gap-2.5 text-sm text-foreground">
               <input
                 type="checkbox"
                 checked={form.leaderboardHidden}
-                onChange={(e) => setForm((current) => ({ ...current, leaderboardHidden: e.target.checked }))}
+                onChange={(e) =>
+                  setForm((current) => ({ ...current, leaderboardHidden: e.target.checked }))
+                }
               />
               <span>Скрыть лидерборд от участников</span>
             </label>
           </div>
 
-          <label className="ui-field">
-            <span className="ui-field__label">Задания CTF (выберите из пула — выбрано: {selectedTaskIds.length})</span>
-            <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap", margin: "0.25rem 0" }}>
+          <div className="ui-field">
+            <span className="ui-field__label tabular-nums">
+              Задания CTF (выберите из пула — выбрано: {selectedTaskIds.length})
+            </span>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:flex lg:items-center">
               <input
                 type="text"
-                className="ui-input"
+                className="ui-input text-sm sm:col-span-2 lg:flex-1"
                 placeholder="Поиск по коду, названию или категории..."
                 value={taskSearch}
                 onChange={(e) => setTaskSearch(e.target.value)}
-                style={{ fontSize: "0.85rem", padding: "0.4rem", flex: 2, minWidth: "180px" }}
               />
               <select
-                className="ui-input"
+                className="ui-input text-sm lg:w-36"
                 value={taskPoolFilter}
                 onChange={(e) => setTaskPoolFilter(e.target.value)}
-                style={{ fontSize: "0.85rem", padding: "0.4rem", width: "auto" }}
               >
                 <option value="">Все пулы</option>
                 <option value="MAIN">MAIN</option>
                 <option value="RESERVE">RESERVE</option>
               </select>
               <select
-                className="ui-input"
+                className="ui-input text-sm lg:w-36"
                 value={taskBankFilter}
                 onChange={(e) => setTaskBankFilter(e.target.value)}
-                style={{ fontSize: "0.85rem", padding: "0.4rem", width: "auto" }}
               >
                 <option value="">Все банки</option>
                 {Array.from(
-                  new Set(["GLOBAL", "G1", "G2", "G3", ...allTasks.map((t) => t.bankId || "GLOBAL")]),
+                  new Set([
+                    "GLOBAL",
+                    "G1",
+                    "G2",
+                    "G3",
+                    ...allTasks.map((t) => t.bankId || "GLOBAL"),
+                  ]),
                 ).map((bank) => (
                   <option key={bank} value={bank}>
                     {bank}
@@ -490,81 +585,84 @@ export const CompetitionsPage = () => {
 
               return (
                 <>
-                  <div style={{ display: "flex", gap: "0.5rem", margin: "0.25rem 0", flexWrap: "wrap" }}>
+                  <div className="flex flex-wrap gap-2 pt-1">
                     <Button
                       type="button"
+                      size="sm"
                       variant="secondary"
                       onClick={() =>
-                        setSelectedTaskIds((current) => Array.from(new Set([...current, ...matchingMainIds])))
+                        setSelectedTaskIds((current) =>
+                          Array.from(new Set([...current, ...matchingMainIds])),
+                        )
                       }
                     >
                       Выбрать все найденные (MAIN: {matchingMainIds.length})
                     </Button>
-                    <Button type="button" variant="secondary" onClick={() => setSelectedTaskIds([])}>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => setSelectedTaskIds([])}
+                    >
                       Снять выбор
                     </Button>
                   </div>
-                  <div className="task-checkbox-list" style={{
-                    maxHeight: "180px",
-                    overflowY: "auto",
-                    border: "1px solid var(--border)",
-                    borderRadius: "var(--radius)",
-                    padding: "0.5rem",
-                    marginTop: "0.25rem",
-                    background: "var(--card-bg)"
-                  }}>
+                  <div className="mt-1 max-h-48 space-y-1 overflow-y-auto rounded-sm border border-border bg-surface p-2">
                     {matchingTasks.map((task) => {
                       const isChecked = selectedTaskIds.includes(task.id);
                       return (
-                        <label key={task.id} style={{ display: "flex", alignItems: "center", gap: "0.5rem", padding: "0.25rem 0", cursor: "pointer" }}>
+                        <label
+                          key={task.id}
+                          className="flex cursor-pointer items-start gap-2 rounded-sm px-2 py-1 text-sm text-foreground transition-colors hover:bg-surface-hover"
+                        >
                           <input
                             type="checkbox"
+                            className="mt-1 shrink-0"
                             checked={isChecked}
                             onChange={(e) => {
                               const checked = e.target.checked;
                               setSelectedTaskIds((current) =>
                                 checked
                                   ? [...current, task.id]
-                                  : current.filter((id) => id !== task.id)
+                                  : current.filter((id) => id !== task.id),
                               );
                             }}
                           />
-                          <span>
+                          <span className="min-w-0 break-words">
                             {task.taskCode ? `[${task.taskCode}] ` : ""}
                             {task.title}{" "}
-                            <span className="muted" style={{ fontSize: "0.8rem" }}>
-                              ({task.category || "без категории"} · {task.points} pts · {task.pool || "MAIN"}/{task.bankId || "GLOBAL"})
+                            <span className="text-xs text-muted-foreground tabular-nums">
+                              ({task.category || "без категории"} · {task.points} pts ·{" "}
+                              {task.pool || "MAIN"}/{task.bankId || "GLOBAL"})
                             </span>
                           </span>
                         </label>
                       );
                     })}
                     {matchingTasks.length === 0 && (
-                      <span className="muted">Нет доступных заданий по фильтру</span>
+                      <span className="block px-2 py-1 text-sm text-muted-foreground">
+                        Нет доступных заданий по фильтру
+                      </span>
                     )}
                   </div>
                 </>
               );
             })()}
-          </label>
+          </div>
 
-          <label className="ui-field" style={{ marginTop: "1rem" }}>
+          <div className="ui-field">
             <span className="ui-field__label">Скрыть студентов из рейтинга</span>
-            <div className="student-checkbox-list" style={{
-              maxHeight: "150px",
-              overflowY: "auto",
-              border: "1px solid var(--border)",
-              borderRadius: "var(--radius)",
-              padding: "0.5rem",
-              marginTop: "0.25rem",
-              background: "var(--card-bg)"
-            }}>
+            <div className="mt-1 max-h-40 space-y-1 overflow-y-auto rounded-sm border border-border bg-surface p-2">
               {students.map((student) => {
                 const isChecked = form.hiddenStudentIds.includes(student.id);
                 return (
-                  <label key={student.id} style={{ display: "flex", alignItems: "center", gap: "0.5rem", padding: "0.25rem 0", cursor: "pointer" }}>
+                  <label
+                    key={student.id}
+                    className="flex cursor-pointer items-start gap-2 rounded-sm px-2 py-1 text-sm text-foreground transition-colors hover:bg-surface-hover"
+                  >
                     <input
                       type="checkbox"
+                      className="mt-1 shrink-0"
                       checked={isChecked}
                       onChange={(e) => {
                         const checked = e.target.checked;
@@ -576,36 +674,42 @@ export const CompetitionsPage = () => {
                         });
                       }}
                     />
-                    <span>{student.fullName} ({student.nickname})</span>
+                    <span className="min-w-0 break-words">
+                      {student.fullName} ({student.nickname})
+                    </span>
                   </label>
                 );
               })}
               {students.length === 0 && (
-                <span className="muted">Нет студентов</span>
+                <span className="block px-2 py-1 text-sm text-muted-foreground">
+                  Нет студентов
+                </span>
               )}
             </div>
-          </label>
+          </div>
 
           {formError && (
             <div
               role="alert"
-              style={{
-                color: "var(--danger)",
-                background: "rgba(239, 68, 68, 0.1)",
-                border: "1px solid rgba(239, 68, 68, 0.35)",
-                borderRadius: "var(--radius-sm)",
-                padding: "0.65rem 0.85rem",
-                fontSize: "0.88rem",
-                marginTop: "0.75rem",
-              }}
+              className="rounded-sm border border-red-500/35 bg-red-500/[0.1] px-3.5 py-2.5 text-sm text-danger"
             >
               {formError}
             </div>
           )}
 
-          <Button type="submit" disabled={isSaving} style={{ marginTop: "1rem" }}>
-            {isSaving ? "Сохраняем..." : (editingId ? "Сохранить" : "Создать")}
-          </Button>
+          <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end sm:gap-3">
+            <Button
+              type="button"
+              variant="secondary"
+              className="w-full sm:w-auto"
+              onClick={() => setIsModalOpen(false)}
+            >
+              Отмена
+            </Button>
+            <Button type="submit" className="w-full sm:w-auto" disabled={isSaving}>
+              {isSaving ? "Сохраняем..." : editingId ? "Сохранить" : "Создать"}
+            </Button>
+          </div>
         </form>
       </Modal>
     </div>

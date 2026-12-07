@@ -1,10 +1,11 @@
 import { useState } from "react";
-import { Modal } from "@/shared/ui/Modal/Modal";
-import { Button } from "@/shared/ui/Button/Button";
-import { Input } from "@/shared/ui/Input/Input";
+import { AlertTriangle, Download } from "lucide-react";
 import { useToastStore } from "@/entities/notification/model/toastStore";
 import { academicResetApi, ResetMode, ResetResultDto } from "@/shared/api/services/academicReset";
 import type { Group, Stream } from "@/shared/types/education";
+import { Button } from "@/shared/ui/Button/Button";
+import { Input } from "@/shared/ui/Input/Input";
+import { Modal } from "@/shared/ui/Modal/Modal";
 import "./AcademicResetModal.css";
 
 interface AcademicResetModalProps {
@@ -103,71 +104,83 @@ export const AcademicResetModal = ({
       onClose={onClose}
       size="lg"
     >
-      <div className="semester-reset-content">
-        <div className="reset-warning-banner">
-          <div className="reset-warning-banner__icon">⚠️</div>
-          <div className="reset-warning-banner__body">
-            <strong>Внимание! Необратимая операция</strong>
-            <p>
+      <div className="flex flex-col gap-4 sm:gap-5">
+        <div className="flex flex-col gap-3 rounded-sm border border-danger bg-red-500/[0.08] p-3.5 text-foreground sm:flex-row sm:items-start sm:gap-4 sm:p-4">
+          <AlertTriangle className="h-5 w-5 shrink-0 text-danger sm:mt-0.5" aria-hidden="true" />
+          <div className="min-w-0 flex-1 space-y-2 text-sm leading-relaxed">
+            <strong className="block text-sm font-semibold text-danger sm:text-base">
+              Внимание! Необратимая операция
+            </strong>
+            <p className="m-0 text-foreground">
               Каталог задач CTF, банк тестов и контрольных точек, шкалы оценивания и учётные
               записи преподавателей и администраторов <strong>сохранятся</strong>.
             </p>
-            <p>
-              Все результаты студентов (попытки сдачи CTF, баллы за квизы, лабораторные работы ЛР 1–8,
-              контрольные точки КТ 1–4, токены и журнал посещаемости) будут очищены{" "}
+            <p className="m-0 text-foreground">
+              Все результаты студентов (попытки сдачи CTF, баллы за квизы, лабораторные работы
+              ЛР 1–8, контрольные точки КТ 1–4, токены и журнал посещаемости) будут очищены{" "}
               <strong>безвозвратно</strong> (рекомендуется сначала скачать экспорт ведомости).
             </p>
-            <div className="reset-warning-banner__action">
+            <div className="pt-1">
               <Button
                 type="button"
                 variant="secondary"
+                size="sm"
+                className="h-auto w-full whitespace-normal text-center sm:w-auto"
                 onClick={handleDownloadCsv}
                 disabled={isDownloading}
               >
-                {isDownloading ? "Загрузка ведомости..." : "Скачать CSV-экспорт ведомости успеваемости"}
+                <Download className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>
+                  {isDownloading
+                    ? "Загрузка ведомости..."
+                    : "Скачать CSV-экспорт ведомости успеваемости"}
+                </span>
               </Button>
             </div>
           </div>
         </div>
 
-        <div className="reset-form-section">
-          <label className="ui-field__label">Область очистки</label>
-          <div className="reset-radio-group">
-            <label className="reset-radio-label">
+        <div className="flex flex-col gap-2">
+          <span className="ui-field__label">Область очистки</span>
+          <div className="flex flex-col gap-2.5 rounded-sm border border-border bg-muted p-3 sm:px-4 sm:py-3">
+            <label className="flex cursor-pointer items-start gap-2.5 text-sm text-foreground">
               <input
                 type="radio"
                 name="scopeType"
                 value="ALL"
+                className="mt-1 shrink-0 cursor-pointer"
                 checked={scopeType === "ALL"}
                 onChange={() => setScopeType("ALL")}
               />
-              <span>Вся платформа (все потоки и группы)</span>
+              <span className="min-w-0 break-words">Вся платформа (все потоки и группы)</span>
             </label>
-            <label className="reset-radio-label">
+            <label className="flex cursor-pointer items-start gap-2.5 text-sm text-foreground">
               <input
                 type="radio"
                 name="scopeType"
                 value="STREAM"
+                className="mt-1 shrink-0 cursor-pointer"
                 checked={scopeType === "STREAM"}
                 onChange={() => setScopeType("STREAM")}
               />
-              <span>Конкретный поток</span>
+              <span className="min-w-0 break-words">Конкретный поток</span>
             </label>
-            <label className="reset-radio-label">
+            <label className="flex cursor-pointer items-start gap-2.5 text-sm text-foreground">
               <input
                 type="radio"
                 name="scopeType"
                 value="GROUP"
+                className="mt-1 shrink-0 cursor-pointer"
                 checked={scopeType === "GROUP"}
                 onChange={() => setScopeType("GROUP")}
               />
-              <span>Конкретная группа</span>
+              <span className="min-w-0 break-words">Конкретная группа</span>
             </label>
           </div>
 
           {scopeType === "STREAM" && (
-            <div className="reset-select-wrapper">
-              <label className="ui-field__label">Выберите поток</label>
+            <label className="ui-field mt-1">
+              <span className="ui-field__label">Выберите поток</span>
               <select
                 className="ui-input"
                 value={selectedStreamId}
@@ -180,12 +193,12 @@ export const AcademicResetModal = ({
                   </option>
                 ))}
               </select>
-            </div>
+            </label>
           )}
 
           {scopeType === "GROUP" && (
-            <div className="reset-select-wrapper">
-              <label className="ui-field__label">Выберите группу</label>
+            <label className="ui-field mt-1">
+              <span className="ui-field__label">Выберите группу</span>
               <select
                 className="ui-input"
                 value={selectedGroupId}
@@ -198,66 +211,83 @@ export const AcademicResetModal = ({
                   </option>
                 ))}
               </select>
-            </div>
+            </label>
           )}
         </div>
 
-        <div className="reset-form-section">
-          <label className="ui-field__label">Режим очистки</label>
-          <div className="reset-radio-group">
-            <label className="reset-radio-label">
+        <div className="flex flex-col gap-2">
+          <span className="ui-field__label">Режим очистки</span>
+          <div className="flex flex-col gap-3 rounded-sm border border-border bg-muted p-3 sm:px-4 sm:py-3">
+            <label className="flex cursor-pointer items-start gap-2.5 text-sm text-foreground">
               <input
                 type="radio"
                 name="resetMode"
                 value="PROGRESS_ONLY"
+                className="mt-1 shrink-0 cursor-pointer"
                 checked={mode === "PROGRESS_ONLY"}
                 onChange={() => setMode("PROGRESS_ONLY")}
               />
-              <div>
-                <strong>Сбросить только баллы, попытки и посещаемость (оставить список студентов)</strong>
-                <p className="muted-hint">Списки студентов и академические группы сохраняются.</p>
+              <div className="min-w-0">
+                <strong className="block font-medium text-foreground">
+                  Сбросить только баллы, попытки и посещаемость (оставить список студентов)
+                </strong>
+                <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                  Списки студентов и академические группы сохраняются.
+                </p>
               </div>
             </label>
-            <label className="reset-radio-label">
+            <label className="flex cursor-pointer items-start gap-2.5 text-sm text-foreground">
               <input
                 type="radio"
                 name="resetMode"
                 value="FULL_SEMESTER_WIPE"
+                className="mt-1 shrink-0 cursor-pointer"
                 checked={mode === "FULL_SEMESTER_WIPE"}
                 onChange={() => setMode("FULL_SEMESTER_WIPE")}
               />
-              <div>
-                <strong style={{ color: "var(--danger)" }}>
+              <div className="min-w-0">
+                <strong className="block font-medium text-danger">
                   Полная очистка перед новым набором (удалить студентов, группы и все результаты)
                 </strong>
-                <p className="muted-hint">
-                  Удаляет студентов, связанные учётные записи (кроме преподавателей и администраторов), группы и все
-                  результаты.
+                <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                  Удаляет студентов, связанные учётные записи (кроме преподавателей и
+                  администраторов), группы и все результаты.
                 </p>
               </div>
             </label>
           </div>
         </div>
 
-        <div className="reset-confirmation-section">
-          <label className="ui-field__label">
-            Защита от случайного удаления. Введите фразу{" "}
-            <code className="reset-phrase-highlight">ОЧИСТИТЬ КУРС</code> для подтверждения:
+        <div className="flex flex-col gap-2 rounded-sm border border-dashed border-border bg-muted p-3 sm:px-4 sm:py-3">
+          <label className="ui-field">
+            <span className="ui-field__label leading-relaxed">
+              Защита от случайного удаления. Введите фразу{" "}
+              <code className="inline-block rounded bg-red-500/[0.15] px-1.5 py-0.5 font-mono text-xs font-bold tracking-wide text-danger">
+                ОЧИСТИТЬ КУРС
+              </code>{" "}
+              для подтверждения:
+            </span>
+            <Input
+              value={confirmationPhrase}
+              onChange={(e) => setConfirmationPhrase(e.target.value)}
+              placeholder="ОЧИСТИТЬ КУРС"
+              autoComplete="off"
+            />
           </label>
-          <Input
-            value={confirmationPhrase}
-            onChange={(e) => setConfirmationPhrase(e.target.value)}
-            placeholder="ОЧИСТИТЬ КУРС"
-            autoComplete="off"
-          />
         </div>
 
-        <div className="reset-modal-actions">
-          <Button variant="secondary" onClick={onClose} disabled={isSubmitting}>
+        <div className="flex flex-col-reverse gap-2 pt-1 sm:flex-row sm:justify-end sm:gap-3">
+          <Button
+            variant="secondary"
+            className="w-full sm:w-auto"
+            onClick={onClose}
+            disabled={isSubmitting}
+          >
             Отмена
           </Button>
           <Button
             variant="danger"
+            className="w-full sm:w-auto"
             onClick={handleReset}
             disabled={!isPhraseValid || !isScopeValid || isSubmitting}
           >

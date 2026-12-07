@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { Plus, RotateCcw, Search, Upload } from "lucide-react";
+import { useToastStore } from "@/entities/notification/model/toastStore";
+import { AcademicResetModal } from "@/features/academic/ui/AcademicResetModal";
+import { useAuthStore } from "@/features/auth/model/authStore";
 import { authApi } from "@/shared/api/services/auth";
-import { studentsApi } from "@/shared/api/services/students";
 import { groupsApi } from "@/shared/api/services/groups";
 import { streamsApi } from "@/shared/api/services/streams";
-import type { Group, Student, Stream } from "@/shared/types/education";
-import { useToastStore } from "@/entities/notification/model/toastStore";
-import { useAuthStore } from "@/features/auth/model/authStore";
+import { studentsApi } from "@/shared/api/services/students";
+import type { Group, Stream, Student } from "@/shared/types/education";
 import { Badge } from "@/shared/ui/Badge/Badge";
 import { Button } from "@/shared/ui/Button/Button";
 import { Card } from "@/shared/ui/Card/Card";
@@ -14,8 +16,6 @@ import { Input } from "@/shared/ui/Input/Input";
 import { Loader } from "@/shared/ui/Loader/Loader";
 import { Modal } from "@/shared/ui/Modal/Modal";
 import { PageHeader } from "@/shared/ui/PageHeader/PageHeader";
-import { AcademicResetModal } from "@/features/academic/ui/AcademicResetModal";
-import "./pages.css";
 
 const PAGE_SIZE = 50;
 
@@ -332,7 +332,7 @@ export const StudentsPage = () => {
         const matchesGroup = groupFilter ? student.group === groupFilter : true;
         return matchesSearch && matchesGroup;
       }),
-    [search, groupFilter, students]
+    [search, groupFilter, students],
   );
 
   const totalPages = Math.max(1, Math.ceil(filteredStudents.length / PAGE_SIZE));
@@ -347,19 +347,26 @@ export const StudentsPage = () => {
   }
 
   return (
-    <div className="page-stack">
+    <div className="space-y-5">
       <PageHeader
         title="Студенты"
         subtitle="Управление студентами, импорт списков и ведомостей (.xlsx / .csv), назначение пар и статусов."
         actions={
-          <div style={{ display: "flex", gap: "0.5rem", alignItems: "center", flexWrap: "wrap" }}>
-            <Badge tone="info">Всего профилей: {students.length}</Badge>
-            <Button onClick={() => setIsImportModalOpen(true)} variant="secondary">
-              Импорт (.xlsx / .csv)
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge tone="info" className="tabular-nums">
+              Всего профилей: {students.length}
+            </Badge>
+            <Button size="sm" onClick={() => setIsImportModalOpen(true)} variant="secondary">
+              <Upload className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>Импорт (.xlsx / .csv)</span>
             </Button>
-            <Button onClick={() => setIsCreateModalOpen(true)}>Добавить студента</Button>
-            <Button variant="danger" onClick={() => setIsResetModalOpen(true)}>
-              Очистить данные курса
+            <Button size="sm" onClick={() => setIsCreateModalOpen(true)}>
+              <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>Добавить студента</span>
+            </Button>
+            <Button size="sm" variant="danger" onClick={() => setIsResetModalOpen(true)}>
+              <RotateCcw className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>Очистить данные курса</span>
             </Button>
           </div>
         }
@@ -370,15 +377,50 @@ export const StudentsPage = () => {
         title="Импорт списка студентов / ведомости (.xlsx, .csv)"
         onClose={() => setIsImportModalOpen(false)}
       >
-        <div className="page-stack">
-          <p className="muted" style={{ margin: 0, fontSize: "0.88rem" }}>
-            Поддерживаются таблицы Excel (<code>.xlsx</code>) и <code>.csv</code>, включая ведомость{" "}
-            <strong>«Рейтинг»</strong> (колонки <code>№ п/п</code>, <code>Пара</code>,{" "}
-            <code>ФИО студента</code>, <code>ЛР 1..8</code>, <code>КТ 1..4</code>, <code>Токен</code>) и
-            стандартные списки студентов. Строка <code>MAX</code> автоматически игнорируется.
+        <div className="space-y-4">
+          <p className="m-0 text-sm leading-relaxed text-muted-foreground">
+            Поддерживаются таблицы Excel (
+            <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs text-foreground">
+              .xlsx
+            </code>
+            ) и{" "}
+            <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs text-foreground">
+              .csv
+            </code>
+            , включая ведомость <strong className="text-foreground">«Рейтинг»</strong> (колонки{" "}
+            <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs text-foreground">
+              № п/п
+            </code>
+            ,{" "}
+            <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs text-foreground">
+              Пара
+            </code>
+            ,{" "}
+            <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs text-foreground">
+              ФИО студента
+            </code>
+            ,{" "}
+            <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs text-foreground">
+              ЛР 1..8
+            </code>
+            ,{" "}
+            <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs text-foreground">
+              КТ 1..4
+            </code>
+            ,{" "}
+            <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs text-foreground">
+              Токен
+            </code>
+            ) и стандартные списки студентов. Строка{" "}
+            <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs text-foreground">
+              MAX
+            </code>{" "}
+            автоматически игнорируется.
           </p>
           <label className="ui-field">
-            <span className="ui-field__label">Целевая учебная группа (если не указана в файле)</span>
+            <span className="ui-field__label">
+              Целевая учебная группа (если не указана в файле)
+            </span>
             <select
               className="ui-input"
               value={importGroupId}
@@ -405,11 +447,19 @@ export const StudentsPage = () => {
               onChange={(e) => setImportFile(e.target.files?.[0] ?? null)}
             />
           </label>
-          <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.75rem", marginTop: "0.5rem" }}>
-            <Button variant="secondary" onClick={() => setIsImportModalOpen(false)}>
+          <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end sm:gap-3">
+            <Button
+              variant="secondary"
+              className="w-full sm:w-auto"
+              onClick={() => setIsImportModalOpen(false)}
+            >
               Отмена
             </Button>
-            <Button disabled={!importFile || isImporting} onClick={() => void handleImportSubmit()}>
+            <Button
+              className="w-full sm:w-auto"
+              disabled={!importFile || isImporting}
+              onClick={() => void handleImportSubmit()}
+            >
               {isImporting ? "Импортируем..." : "Импортировать"}
             </Button>
           </div>
@@ -417,14 +467,21 @@ export const StudentsPage = () => {
       </Modal>
 
       <Card>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "1rem" }}>
-          <div>
-            <strong style={{ fontSize: "1.05rem" }}>Подготовка к новому семестру (Очистка данных)</strong>
-            <p style={{ margin: "0.25rem 0 0 0", color: "var(--text-secondary)", fontSize: "0.875rem" }}>
-              Безопасный сброс академических результатов или полная очистка перед набором новых студентов. Каталог задач CTF и тесты сохраняются.
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="min-w-0">
+            <h3 className="text-base font-semibold text-foreground">
+              Подготовка к новому семестру (Очистка данных)
+            </h3>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Безопасный сброс академических результатов или полная очистка перед набором новых
+              студентов. Каталог задач CTF и тесты сохраняются.
             </p>
           </div>
-          <Button variant="danger" onClick={() => setIsResetModalOpen(true)}>
+          <Button
+            variant="danger"
+            className="w-full shrink-0 sm:w-auto"
+            onClick={() => setIsResetModalOpen(true)}
+          >
             Очистить данные курса
           </Button>
         </div>
@@ -435,43 +492,69 @@ export const StudentsPage = () => {
         title="Создание студента"
         onClose={() => setIsCreateModalOpen(false)}
       >
-        <div className="page-stack">
-          <Input label="Имя" value={firstName} onChange={(e) => setFirstName(e.target.value)} />
-          <Input label="Фамилия" value={lastName} onChange={(e) => setLastName(e.target.value)} />
-          <Input label="Отчество" value={middleName} onChange={(e) => setMiddleName(e.target.value)} />
-          <Input
-            label="Код студента (ИСУ и т.п.)"
-            value={studentCode}
-            onChange={(e) => setStudentCode(e.target.value)}
-          />
-          <Input
-            label="Номер пары (подгруппы)"
-            type="number"
-            min={1}
-            placeholder="Оставьте пустым, если студент работает индивидуально"
-            value={pairNumber}
-            onChange={(e) => setPairNumber(e.target.value)}
-          />
-          <label className="ui-field">
-            <span className="ui-field__label">Академическая группа</span>
-            <select className="ui-input" value={groupId} onChange={(e) => setGroupId(e.target.value)}>
-              <option value="">Выберите группу</option>
-              {groupedGroups.map((grouping) => (
-                <optgroup key={grouping.streamId || "no-stream"} label={grouping.streamName}>
-                  {grouping.groups.map((group) => (
-                    <option key={group.id} value={group.id}>
-                      {group.name}
-                    </option>
-                  ))}
-                </optgroup>
-              ))}
-            </select>
-          </label>
-          <div style={{ display: "flex", justifyContent: "flex-end", gap: "1rem", marginTop: "1rem" }}>
-            <Button variant="secondary" onClick={() => setIsCreateModalOpen(false)}>
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <Input
+              label="Имя"
+              value={firstName}
+              onChange={(e) => setFirstName(e.target.value)}
+            />
+            <Input
+              label="Фамилия"
+              value={lastName}
+              onChange={(e) => setLastName(e.target.value)}
+            />
+            <Input
+              label="Отчество"
+              value={middleName}
+              onChange={(e) => setMiddleName(e.target.value)}
+            />
+            <Input
+              label="Код студента (ИСУ и т.п.)"
+              value={studentCode}
+              onChange={(e) => setStudentCode(e.target.value)}
+            />
+            <Input
+              label="Номер пары (подгруппы)"
+              type="number"
+              min={1}
+              placeholder="Пусто — индивидуально"
+              value={pairNumber}
+              onChange={(e) => setPairNumber(e.target.value)}
+            />
+            <label className="ui-field">
+              <span className="ui-field__label">Академическая группа</span>
+              <select
+                className="ui-input"
+                value={groupId}
+                onChange={(e) => setGroupId(e.target.value)}
+              >
+                <option value="">Выберите группу</option>
+                {groupedGroups.map((grouping) => (
+                  <optgroup key={grouping.streamId || "no-stream"} label={grouping.streamName}>
+                    {grouping.groups.map((group) => (
+                      <option key={group.id} value={group.id}>
+                        {group.name}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))}
+              </select>
+            </label>
+          </div>
+          <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end sm:gap-3">
+            <Button
+              variant="secondary"
+              className="w-full sm:w-auto"
+              onClick={() => setIsCreateModalOpen(false)}
+            >
               Отмена
             </Button>
-            <Button onClick={handleCreateStudent} disabled={!firstName || !lastName || !studentCode}>
+            <Button
+              className="w-full sm:w-auto"
+              onClick={handleCreateStudent}
+              disabled={!firstName || !lastName || !studentCode}
+            >
               Создать
             </Button>
           </div>
@@ -483,59 +566,66 @@ export const StudentsPage = () => {
         title="Редактирование студента"
         onClose={() => setIsEditModalOpen(false)}
       >
-        <div className="page-stack">
-          <Input
-            label="Имя"
-            value={editFirstName}
-            onChange={(e) => setEditFirstName(e.target.value)}
-          />
-          <Input
-            label="Фамилия"
-            value={editLastName}
-            onChange={(e) => setEditLastName(e.target.value)}
-          />
-          <Input
-            label="Отчество"
-            value={editMiddleName}
-            onChange={(e) => setEditMiddleName(e.target.value)}
-          />
-          <Input
-            label="Код студента (ИСУ и т.п.)"
-            value={editStudentCode}
-            onChange={(e) => setEditStudentCode(e.target.value)}
-          />
-          <Input
-            label="Номер пары (подгруппы)"
-            type="number"
-            min={1}
-            placeholder="Оставьте пустым, если студент работает индивидуально"
-            value={editPairNumber}
-            onChange={(e) => setEditPairNumber(e.target.value)}
-          />
-          <label className="ui-field">
-            <span className="ui-field__label">Академическая группа</span>
-            <select
-              className="ui-input"
-              value={editGroupId}
-              onChange={(e) => setEditGroupId(e.target.value)}
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <Input
+              label="Имя"
+              value={editFirstName}
+              onChange={(e) => setEditFirstName(e.target.value)}
+            />
+            <Input
+              label="Фамилия"
+              value={editLastName}
+              onChange={(e) => setEditLastName(e.target.value)}
+            />
+            <Input
+              label="Отчество"
+              value={editMiddleName}
+              onChange={(e) => setEditMiddleName(e.target.value)}
+            />
+            <Input
+              label="Код студента (ИСУ и т.п.)"
+              value={editStudentCode}
+              onChange={(e) => setEditStudentCode(e.target.value)}
+            />
+            <Input
+              label="Номер пары (подгруппы)"
+              type="number"
+              min={1}
+              placeholder="Пусто — индивидуально"
+              value={editPairNumber}
+              onChange={(e) => setEditPairNumber(e.target.value)}
+            />
+            <label className="ui-field">
+              <span className="ui-field__label">Академическая группа</span>
+              <select
+                className="ui-input"
+                value={editGroupId}
+                onChange={(e) => setEditGroupId(e.target.value)}
+              >
+                <option value="">Без группы (Вольнослушатель)</option>
+                {groupedGroups.map((grouping) => (
+                  <optgroup key={grouping.streamId || "no-stream"} label={grouping.streamName}>
+                    {grouping.groups.map((group) => (
+                      <option key={group.id} value={group.id}>
+                        {group.name}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))}
+              </select>
+            </label>
+          </div>
+          <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end sm:gap-3">
+            <Button
+              variant="secondary"
+              className="w-full sm:w-auto"
+              onClick={() => setIsEditModalOpen(false)}
             >
-              <option value="">Без группы (Вольнослушатель)</option>
-              {groupedGroups.map((grouping) => (
-                <optgroup key={grouping.streamId || "no-stream"} label={grouping.streamName}>
-                  {grouping.groups.map((group) => (
-                    <option key={group.id} value={group.id}>
-                      {group.name}
-                    </option>
-                  ))}
-                </optgroup>
-              ))}
-            </select>
-          </label>
-          <div style={{ display: "flex", justifyContent: "flex-end", gap: "1rem", marginTop: "1rem" }}>
-            <Button variant="secondary" onClick={() => setIsEditModalOpen(false)}>
               Отмена
             </Button>
             <Button
+              className="w-full sm:w-auto"
               onClick={handleUpdateStudent}
               disabled={!editFirstName || !editLastName || !editStudentCode}
             >
@@ -553,10 +643,13 @@ export const StudentsPage = () => {
           setResetNewPassword("");
         }}
       >
-        <form className="page-stack" onSubmit={handleAdminPasswordReset}>
-          <p className="muted" style={{ margin: 0, fontSize: "0.88rem" }}>
+        <form className="space-y-4" onSubmit={handleAdminPasswordReset}>
+          <p className="m-0 text-sm text-muted-foreground">
             Установите новый временный пароль для привязанной учётной записи{" "}
-            <strong>{resetTargetStudent?.email || resetTargetStudent?.nickname}</strong>.
+            <strong className="text-foreground">
+              {resetTargetStudent?.email || resetTargetStudent?.nickname}
+            </strong>
+            .
           </p>
           <Input
             label="Новый пароль"
@@ -567,10 +660,11 @@ export const StudentsPage = () => {
             onChange={(e) => setResetNewPassword(e.target.value)}
             required
           />
-          <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.75rem" }}>
+          <div className="flex flex-col-reverse gap-2 pt-1 sm:flex-row sm:justify-end sm:gap-3">
             <Button
               type="button"
               variant="secondary"
+              className="w-full sm:w-auto"
               onClick={() => {
                 setResetTargetStudent(null);
                 setResetNewPassword("");
@@ -578,7 +672,11 @@ export const StudentsPage = () => {
             >
               Отмена
             </Button>
-            <Button type="submit" disabled={isResettingPassword || resetNewPassword.length < 8}>
+            <Button
+              type="submit"
+              className="w-full sm:w-auto"
+              disabled={isResettingPassword || resetNewPassword.length < 8}
+            >
               {isResettingPassword ? "Сбрасываем..." : "Установить пароль"}
             </Button>
           </div>
@@ -587,15 +685,17 @@ export const StudentsPage = () => {
 
       {pendingStudents.length > 0 && (
         <Card>
-          <div className="page-stack">
-            <h3>Ожидающие подтверждения ({pendingStudents.length})</h3>
+          <div className="space-y-4">
+            <h3 className="text-base font-semibold text-foreground tabular-nums">
+              Ожидающие подтверждения ({pendingStudents.length})
+            </h3>
             <DataTable
               columns={[
                 { key: "fullName", title: "ФИО" },
                 {
                   key: "studentCode",
                   title: "Код / Токен",
-                  render: (s) => formatCodeOrToken(s),
+                  render: (s) => <span className="tabular-nums">{formatCodeOrToken(s)}</span>,
                 },
                 { key: "nickname", title: "Ник" },
                 { key: "email", title: "Email" },
@@ -604,9 +704,11 @@ export const StudentsPage = () => {
                   key: "actions",
                   title: "Действия",
                   render: (s) => (
-                    <div style={{ display: "flex", gap: "0.5rem" }}>
-                      <Button onClick={() => handleApprove(s.id)}>Подтвердить</Button>
-                      <Button variant="danger" onClick={() => handleReject(s.id)}>
+                    <div className="flex flex-wrap justify-end gap-2 md:justify-start">
+                      <Button size="sm" onClick={() => handleApprove(s.id)}>
+                        Подтвердить
+                      </Button>
+                      <Button size="sm" variant="danger" onClick={() => handleReject(s.id)}>
                         Отклонить
                       </Button>
                     </div>
@@ -620,16 +722,25 @@ export const StudentsPage = () => {
       )}
 
       <Card>
-        <div className="admin-toolbar" style={{ display: "flex", gap: "1rem" }}>
-          <div style={{ flex: 1 }}>
-            <Input
-              label="Поиск"
-              placeholder="ФИО, код, токен, группа, поток, ник"
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-            />
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:flex lg:items-end">
+          <div className="min-w-0 lg:flex-1">
+            <label className="ui-field">
+              <span className="ui-field__label">Поиск</span>
+              <div className="relative">
+                <Search
+                  className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+                  aria-hidden="true"
+                />
+                <input
+                  className="ui-input pl-9"
+                  placeholder="ФИО, код, токен, группа, поток, ник"
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                />
+              </div>
+            </label>
           </div>
-          <div style={{ width: "200px" }}>
+          <div className="min-w-0 lg:w-64">
             <label className="ui-field">
               <span className="ui-field__label">Группа</span>
               <select
@@ -655,9 +766,15 @@ export const StudentsPage = () => {
           {
             key: "studentCode",
             title: "Код / Токен",
-            render: (student) => formatCodeOrToken(student),
+            render: (student) => (
+              <span className="tabular-nums">{formatCodeOrToken(student)}</span>
+            ),
           },
-          { key: "pairNumber", title: "Пара", render: (student) => student.pairNumber ?? "—" },
+          {
+            key: "pairNumber",
+            title: "Пара",
+            render: (student) => <span className="tabular-nums">{student.pairNumber ?? "—"}</span>,
+          },
           { key: "nickname", title: "Ник", render: (student) => student.nickname || "—" },
           { key: "group", title: "Группа" },
           { key: "stream", title: "Поток" },
@@ -669,14 +786,13 @@ export const StudentsPage = () => {
                 student.status === "active"
                   ? "success"
                   : student.status === "blocked" || student.status === "disqualified"
-                  ? "danger"
-                  : "info";
+                    ? "danger"
+                    : "info";
               return (
-                <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+                <div className="flex flex-wrap items-center justify-end gap-2 md:justify-start">
                   <Badge tone={tone}>{student.status}</Badge>
                   <select
-                    className="ui-input"
-                    style={{ padding: "0.25rem", height: "auto", width: "auto" }}
+                    className="ui-input min-h-[34px] w-full min-w-[140px] px-2.5 py-1 text-xs sm:w-auto"
                     value={student.status}
                     onChange={(e) => handleUpdateStatus(student.id, e.target.value)}
                   >
@@ -698,12 +814,13 @@ export const StudentsPage = () => {
             key: "actions",
             title: "Действия",
             render: (student) => (
-              <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
-                <Button variant="secondary" onClick={() => handleEditClick(student)}>
+              <div className="flex flex-wrap justify-end gap-2 md:justify-start">
+                <Button size="sm" variant="secondary" onClick={() => handleEditClick(student)}>
                   Редактировать
                 </Button>
                 {isStrictAdmin && student.userId && (
                   <Button
+                    size="sm"
                     variant="secondary"
                     onClick={() => {
                       setResetTargetStudent(student);
@@ -713,7 +830,7 @@ export const StudentsPage = () => {
                     Сбросить пароль
                   </Button>
                 )}
-                <Button variant="danger" onClick={() => handleDeleteStudent(student.id)}>
+                <Button size="sm" variant="danger" onClick={() => handleDeleteStudent(student.id)}>
                   Удалить
                 </Button>
               </div>
@@ -725,31 +842,25 @@ export const StudentsPage = () => {
 
       {filteredStudents.length > PAGE_SIZE && (
         <Card>
-          <div
-            style={{
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-              flexWrap: "wrap",
-              gap: "0.75rem",
-            }}
-          >
-            <span className="muted">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <span className="text-sm text-muted-foreground tabular-nums">
               Показаны {(safePage - 1) * PAGE_SIZE + 1}–
               {Math.min(safePage * PAGE_SIZE, filteredStudents.length)} из {filteredStudents.length}
             </span>
-            <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+            <div className="flex flex-wrap items-center gap-2">
               <Button
+                size="sm"
                 variant="secondary"
                 disabled={safePage <= 1}
                 onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
               >
                 Назад
               </Button>
-              <span className="muted">
+              <span className="text-sm text-muted-foreground tabular-nums">
                 Страница {safePage} из {totalPages}
               </span>
               <Button
+                size="sm"
                 variant="secondary"
                 disabled={safePage >= totalPages}
                 onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
