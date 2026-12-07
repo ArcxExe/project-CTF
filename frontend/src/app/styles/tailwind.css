@@ -1,5 +1,6 @@
 @import "./reset.css";
 @import "./global.css";
+@import "../../shared/ui/Input/Input.css";
 
 @tailwind base;
 @tailwind components;

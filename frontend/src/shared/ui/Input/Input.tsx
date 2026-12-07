@@ -1,6 +1,5 @@
 import type { InputHTMLAttributes } from "react";
 import { cn } from "@/shared/lib/cn";
-import "./Input.css";
 
 export interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
   label?: string;
