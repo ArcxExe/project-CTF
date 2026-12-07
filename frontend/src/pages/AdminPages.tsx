@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { Link } from "react-router-dom";
-import { Download, Plus, Search, Upload, User } from "lucide-react";
+import { Download, Pencil, Plus, Search, Trash2, Upload, User } from "lucide-react";
 import { useToastStore } from "@/entities/notification/model/toastStore";
+import { cn } from "@/shared/lib/cn";
 import { connectSseStream } from "@/shared/api/client";
 import { adminChallengesApi } from "@/shared/api/services/challenges";
 import type { Challenge, TaskImportResultDto } from "@/shared/api/services/challenges";
@@ -35,6 +36,7 @@ import { groupsApi } from "@/shared/api/services/groups";
 import { streamsApi } from "@/shared/api/services/streams";
 import { AcademicResetModal } from "@/features/academic/ui/AcademicResetModal";
 import { GradebookView } from "@/features/gradebook/GradebookView";
+import { TestConstructorModal } from "@/features/tests/ui/TestConstructorModal";
 import { gradebookApi, type GradebookRowDto } from "@/shared/api/services/gradebook";
 
 const STUDENT_STATUS_LABELS: Record<string, string> = {
@@ -1679,281 +1681,224 @@ const AdminTestsManagerPage = () => {
       </Modal>
 
       {/* Quiz Question Constructor Modal */}
-      <Modal
+      <TestConstructorModal
         open={isConstructorOpen}
         title={`Конструктор вопросов: ${constructorTest?.title || ""}`}
         onClose={handleCloseQuestionsConstructor}
-        size="lg"
-      >
-        <div className="constructor-layout" style={{ display: "grid", gridTemplateColumns: "1.2fr 1fr", gap: "1.5rem", height: "580px", overflow: "hidden" }}>
-          {/* Left Column: Questions List & Add/Edit Question */}
-          <div style={{ display: "flex", flexDirection: "column", borderRight: "1px solid var(--border)", paddingRight: "1.5rem", height: "100%", minHeight: 0 }}>
-            <h4>
-              Вопросы ({questions.length}) · Макс. баллов:{" "}
-              {questions.reduce((sum, q) => sum + (Number(q.points) || 0), 0)}
-            </h4>
-            <div style={{ flex: 1, overflowY: "auto", minHeight: 0, marginBottom: "1rem" }}>
-              {isQuestionsLoading ? (
-                <Loader label="Загрузка вопросов..." />
-              ) : (
-                <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem", marginTop: "0.5rem" }}>
-                  {questions.map((q) => (
-                    <div
-                      key={q.id}
-                      onClick={() => handleSelectQuestion(q)}
-                      style={{
-                        padding: "0.75rem",
-                        borderRadius: "var(--radius)",
-                        border: q.id === selectedQuestionId ? "2px solid var(--primary)" : "1px solid var(--border)",
-                        background: q.id === selectedQuestionId ? "rgba(var(--primary-rgb, 79, 70, 229), 0.08)" : "var(--card-bg)",
-                        cursor: "pointer",
-                        display: "flex",
-                        justifyContent: "space-between",
-                        alignItems: "flex-start",
-                        gap: "0.5rem"
-                      }}
-                    >
-                      <div style={{ flex: 1 }}>
-                        <div style={{ fontSize: "0.75rem", textTransform: "uppercase", letterSpacing: "0.05em", color: "var(--primary)", fontWeight: "bold" }}>
-                          {q.type} · {q.points} баллов · Порядок: {q.ordering}
-                        </div>
-                        <div style={{ fontWeight: "500", marginTop: "0.25rem" }}>{q.text}</div>
-                      </div>
-                      <div style={{ display: "flex", gap: "0.5rem" }}>
-                        <button
-                          type="button"
-                          style={{ background: "none", border: "none", cursor: "pointer", fontSize: "0.95rem" }}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleStartEditQuestion(q);
-                          }}
-                          title="Редактировать вопрос"
-                        >
-                          ✏️
-                        </button>
-                        <button
-                          type="button"
-                          style={{ background: "none", border: "none", cursor: "pointer", fontSize: "0.95rem" }}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            void handleDeleteQuestion(q.id);
-                          }}
-                          title="Удалить вопрос"
-                        >
-                          ❌
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                  {questions.length === 0 && <div className="muted" style={{ padding: "1rem 0" }}>Вопросов пока нет. Добавьте первый вопрос ниже.</div>}
-                </div>
+        questions={questions}
+        selectedQuestionId={selectedQuestionId}
+        isQuestionsLoading={isQuestionsLoading}
+        onSelectQuestion={handleSelectQuestion}
+        onStartEditQuestion={handleStartEditQuestion}
+        onDeleteQuestion={(id) => void handleDeleteQuestion(id)}
+        questionPanelFooter={
+          <form
+            onSubmit={handleSaveQuestion}
+            className="space-y-3 border-t border-dashed border-border pt-4"
+          >
+            <h5 className="text-sm font-semibold text-foreground">
+              {editingQuestionId ? "Редактировать вопрос" : "Добавить вопрос"}
+            </h5>
+            <Input
+              label="Текст вопроса"
+              value={questionForm.text}
+              onChange={(e) => setQuestionForm((c) => ({ ...c, text: e.target.value }))}
+              required
+            />
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <label className="ui-field min-w-0">
+                <span className="ui-field__label">Тип</span>
+                <select
+                  className="ui-input"
+                  value={questionForm.type}
+                  onChange={(e) =>
+                    setQuestionForm((c) => ({
+                      ...c,
+                      type: e.target.value as QuizQuestion["type"],
+                    }))
+                  }
+                >
+                  <option value="RADIO">Один выбор (Radio)</option>
+                  <option value="CHECKBOX">Множ. выбор (Checkbox)</option>
+                  <option value="SEQUENCE">Последовательность</option>
+                </select>
+              </label>
+              <div className="min-w-0">
+                <Input
+                  label="Баллы"
+                  type="number"
+                  min={0}
+                  value={questionForm.points}
+                  onChange={(e) => setQuestionForm((c) => ({ ...c, points: e.target.value }))}
+                  required
+                />
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Button type="submit" className="w-full sm:w-auto" disabled={isSaving}>
+                {!editingQuestionId && <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />}
+                <span>
+                  {isSaving ? "Сохранение..." : editingQuestionId ? "Сохранить" : "Добавить"}
+                </span>
+              </Button>
+              {editingQuestionId && (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  className="w-full sm:w-auto"
+                  onClick={handleCancelEditQuestion}
+                >
+                  Отмена
+                </Button>
               )}
             </div>
-
-            {/* Add/Edit Question Form */}
-            <form onSubmit={handleSaveQuestion} style={{ borderTop: "1px dashed var(--border)", paddingTop: "1rem", flexShrink: 0 }}>
-              <h5>{editingQuestionId ? "Редактировать вопрос" : "Добавить вопрос"}</h5>
-              <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem", marginTop: "0.5rem" }}>
-                <label className="ui-field">
-                  <span className="ui-field__label" style={{ fontSize: "0.8rem" }}>Текст вопроса</span>
-                  <input
-                    type="text"
-                    className="ui-input"
-                    value={questionForm.text}
-                    onChange={(e) => setQuestionForm((c) => ({ ...c, text: e.target.value }))}
-                    required
-                  />
-                </label>
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.5rem" }}>
-                  <label className="ui-field">
-                    <span className="ui-field__label" style={{ fontSize: "0.8rem" }}>Тип</span>
-                    <select
-                      className="ui-input"
-                      value={questionForm.type}
-                      onChange={(e) => setQuestionForm((c) => ({ ...c, type: e.target.value as QuizQuestion["type"] }))}
-                    >
-                      <option value="RADIO">Один выбор (Radio)</option>
-                      <option value="CHECKBOX">Множ. выбор (Checkbox)</option>
-                      <option value="SEQUENCE">Последовательность</option>
-                    </select>
-                  </label>
-                  <label className="ui-field">
-                    <span className="ui-field__label" style={{ fontSize: "0.8rem" }}>Баллы</span>
-                    <input
-                      type="number"
-                      className="ui-input"
-                      min={0}
-                      value={questionForm.points}
-                      onChange={(e) => setQuestionForm((c) => ({ ...c, points: e.target.value }))}
-                      required
-                    />
-                  </label>
-                </div>
-                <div style={{ display: "flex", gap: "0.5rem", marginTop: "0.25rem" }}>
-                  <Button type="submit" disabled={isSaving}>
-                    {isSaving ? "Сохранение..." : (editingQuestionId ? "Сохранить" : "Добавить")}
-                  </Button>
-                  {editingQuestionId && (
-                    <Button type="button" variant="secondary" onClick={handleCancelEditQuestion}>
-                      Отмена
-                    </Button>
-                  )}
+          </form>
+        }
+        optionsPanel={
+          selectedQuestion ? (
+            <div className="flex min-h-0 flex-1 flex-col gap-3">
+              <div className="shrink-0 space-y-1">
+                <h4 className="text-sm font-semibold text-foreground sm:text-base">
+                  Варианты ответов
+                </h4>
+                <div className="break-words text-sm text-muted-foreground">
+                  Вопрос: <strong className="text-foreground">{selectedQuestion.text}</strong>
                 </div>
               </div>
-            </form>
-          </div>
 
-          {/* Right Column: Selected Question Options */}
-          <div style={{ display: "flex", flexDirection: "column", height: "100%", minHeight: 0 }}>
-            {selectedQuestion ? (
-              <>
-                <h4>Варианты ответов</h4>
-                <div style={{ fontSize: "0.85rem", color: "var(--muted-color, #666)", marginBottom: "0.5rem", flexShrink: 0 }}>
-                  Вопрос: <strong>{selectedQuestion.text}</strong>
-                </div>
-
-                <div style={{ flex: 1, overflowY: "auto", minHeight: 0, marginBottom: "1rem", display: "flex", flexDirection: "column", gap: "0.5rem" }}>
-                  {selectedQuestion.options.map((o) => (
-                    <div
-                      key={o.id}
-                      style={{
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "space-between",
-                        padding: "0.5rem 0.75rem",
-                        borderRadius: "var(--radius)",
-                        border: o.id === editingOptionId
-                          ? "2px solid var(--primary)"
-                          : o.isCorrect
-                          ? "1px solid #10b981"
-                          : "1px solid var(--border)",
-                        background: o.isCorrect ? "rgba(16, 185, 129, 0.05)" : "var(--card-bg)",
-                        gap: "0.5rem"
-                      }}
-                    >
-                      <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flex: 1 }}>
-                        {selectedQuestion.type !== "SEQUENCE" ? (
-                          <input
-                            type="checkbox"
-                            checked={Boolean(o.isCorrect)}
-                            onChange={(e) => void handleToggleOptionCorrect(o, e.target.checked)}
-                            title="Правильный ответ"
-                          />
-                        ) : (
-                          <span style={{
-                            display: "inline-flex",
-                            alignItems: "center",
-                            justifyContent: "center",
-                            width: "20px",
-                            height: "20px",
-                            borderRadius: "50%",
-                            background: "var(--primary)",
-                            color: "white",
-                            fontSize: "0.75rem",
-                            fontWeight: "bold"
-                          }}>
-                            {o.sequenceOrder ?? 0}
-                          </span>
-                        )}
-                        <span style={{ fontSize: "0.95rem" }}>{o.text}</span>
-                        {o.isCorrect && (
-                          <span style={{
-                            marginLeft: "0.5rem",
-                            fontSize: "0.75rem",
-                            color: "#10b981",
-                            background: "rgba(16, 185, 129, 0.12)",
-                            padding: "0.15rem 0.45rem",
-                            borderRadius: "4px",
-                            fontWeight: "600"
-                          }}>
-                            Правильный
-                          </span>
-                        )}
-                      </div>
-                      <div style={{ display: "flex", gap: "0.35rem" }}>
-                        <button
-                          type="button"
-                          style={{ background: "none", border: "none", cursor: "pointer", fontSize: "0.95rem" }}
-                          onClick={() => handleStartEditOption(o)}
-                          title="Редактировать вариант ответа"
-                        >
-                          ✏️
-                        </button>
-                        <button
-                          type="button"
-                          style={{ background: "none", border: "none", cursor: "pointer", fontSize: "0.95rem" }}
-                          onClick={() => void handleDeleteOption(o.id)}
-                          title="Удалить вариант ответа"
-                        >
-                          ❌
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                  {selectedQuestion.options.length === 0 && (
-                    <div className="muted" style={{ padding: "1rem 0" }}>Вариантов ответов нет. Создайте первый вариант ниже.</div>
-                  )}
-                </div>
-
-                {/* Add / Edit Option Form */}
-                <form onSubmit={handleSaveOption} style={{ borderTop: "1px dashed var(--border)", paddingTop: "1rem", flexShrink: 0 }}>
-                  <h5>{editingOptionId ? "Редактировать вариант ответа" : "Добавить вариант ответа"}</h5>
-                  <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem", marginTop: "0.5rem" }}>
-                    <label className="ui-field">
-                      <span className="ui-field__label" style={{ fontSize: "0.8rem" }}>Текст варианта</span>
-                      <input
-                        type="text"
-                        className="ui-input"
-                        value={optionForm.text}
-                        onChange={(e) => setOptionForm((c) => ({ ...c, text: e.target.value }))}
-                        required
-                      />
-                    </label>
-                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.5rem" }}>
-                      {selectedQuestion.type === "SEQUENCE" ? (
-                        <label className="ui-field" style={{ width: "120px" }}>
-                          <span className="ui-field__label" style={{ fontSize: "0.8rem" }}>Порядок (1, 2, ...)</span>
-                          <input
-                            type="number"
-                            className="ui-input"
-                            min={1}
-                            value={optionForm.sequenceOrder}
-                            onChange={(e) => setOptionForm((c) => ({ ...c, sequenceOrder: e.target.value }))}
-                            required
-                          />
-                        </label>
+              <div className="min-h-0 flex-1 space-y-2 lg:overflow-y-auto lg:pr-1">
+                {selectedQuestion.options.map((o) => (
+                  <div
+                    key={o.id}
+                    className={cn(
+                      "flex items-center justify-between gap-2 rounded-sm border px-3 py-2.5 transition-colors",
+                      o.id === editingOptionId
+                        ? "border-2 border-primary bg-muted"
+                        : o.isCorrect
+                          ? "border-emerald-500/40 bg-emerald-500/[0.08]"
+                          : "border-border bg-surface",
+                    )}
+                  >
+                    <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2.5 gap-y-1.5">
+                      {selectedQuestion.type !== "SEQUENCE" ? (
+                        <input
+                          type="checkbox"
+                          className="h-4 w-4 shrink-0 accent-primary"
+                          checked={Boolean(o.isCorrect)}
+                          onChange={(e) => void handleToggleOptionCorrect(o, e.target.checked)}
+                          aria-label={`Правильный ответ: ${o.text}`}
+                          title="Правильный ответ"
+                        />
                       ) : (
-                        <label className="ui-field" style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: "0.5rem", margin: 0 }}>
-                          <input
-                            type="checkbox"
-                            checked={optionForm.isCorrect}
-                            onChange={(e) => setOptionForm((c) => ({ ...c, isCorrect: e.target.checked }))}
-                          />
-                          <span style={{ fontSize: "0.85rem" }}>Правильный ответ</span>
-                        </label>
+                        <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-bold text-white tabular-nums">
+                          {o.sequenceOrder ?? 0}
+                        </span>
                       )}
-                      <div style={{ display: "flex", gap: "0.5rem" }}>
-                        <Button type="submit" disabled={isSaving}>
-                          {isSaving ? "Сохранение..." : (editingOptionId ? "Сохранить" : "Добавить")}
-                        </Button>
-                        {editingOptionId && (
-                          <Button type="button" variant="secondary" onClick={handleCancelEditOption}>
-                            Отмена
-                          </Button>
-                        )}
-                      </div>
+                      <span className="min-w-0 break-words text-sm text-foreground">{o.text}</span>
+                      {o.isCorrect && (
+                        <Badge tone="success" className="shrink-0">
+                          Правильный
+                        </Badge>
+                      )}
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1">
+                      <button
+                        type="button"
+                        aria-label="Редактировать вариант ответа"
+                        title="Редактировать вариант ответа"
+                        onClick={() => handleStartEditOption(o)}
+                        className="inline-flex h-10 w-10 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring lg:h-8 lg:w-8"
+                      >
+                        <Pencil className="h-4 w-4" aria-hidden="true" />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label="Удалить вариант ответа"
+                        title="Удалить вариант ответа"
+                        onClick={() => void handleDeleteOption(o.id)}
+                        className="inline-flex h-10 w-10 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-muted hover:text-danger focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring lg:h-8 lg:w-8"
+                      >
+                        <Trash2 className="h-4 w-4" aria-hidden="true" />
+                      </button>
                     </div>
                   </div>
-                </form>
-              </>
-            ) : (
-              <div style={{ display: "flex", height: "100%", alignItems: "center", justifyContent: "center", color: "var(--muted-color)", minHeight: "200px" }}>
-                Выберите вопрос слева, чтобы просмотреть варианты ответов.
+                ))}
+                {selectedQuestion.options.length === 0 && (
+                  <div className="py-4 text-sm text-muted-foreground">
+                    Вариантов ответов нет. Создайте первый вариант ниже.
+                  </div>
+                )}
               </div>
-            )}
-          </div>
-        </div>
-      </Modal>
+
+              {/* Add / Edit Option Form */}
+              <form
+                onSubmit={handleSaveOption}
+                className="shrink-0 space-y-3 border-t border-dashed border-border pt-4"
+              >
+                <h5 className="text-sm font-semibold text-foreground">
+                  {editingOptionId ? "Редактировать вариант ответа" : "Добавить вариант ответа"}
+                </h5>
+                <Input
+                  label="Текст варианта"
+                  value={optionForm.text}
+                  onChange={(e) => setOptionForm((c) => ({ ...c, text: e.target.value }))}
+                  required
+                />
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+                  {selectedQuestion.type === "SEQUENCE" ? (
+                    <div className="w-full min-w-0 sm:w-32">
+                      <Input
+                        label="Порядок (1, 2, ...)"
+                        type="number"
+                        min={1}
+                        value={optionForm.sequenceOrder}
+                        onChange={(e) =>
+                          setOptionForm((c) => ({ ...c, sequenceOrder: e.target.value }))
+                        }
+                        required
+                      />
+                    </div>
+                  ) : (
+                    <label className="flex min-h-[40px] cursor-pointer items-center gap-2 text-sm text-foreground">
+                      <input
+                        type="checkbox"
+                        className="h-4 w-4 shrink-0 accent-primary"
+                        checked={optionForm.isCorrect}
+                        onChange={(e) =>
+                          setOptionForm((c) => ({ ...c, isCorrect: e.target.checked }))
+                        }
+                      />
+                      <span>Правильный ответ</span>
+                    </label>
+                  )}
+                  <div className="flex flex-wrap gap-2">
+                    <Button type="submit" className="w-full sm:w-auto" disabled={isSaving}>
+                      {!editingOptionId && <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />}
+                      <span>
+                        {isSaving ? "Сохранение..." : editingOptionId ? "Сохранить" : "Добавить"}
+                      </span>
+                    </Button>
+                    {editingOptionId && (
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        className="w-full sm:w-auto"
+                        onClick={handleCancelEditOption}
+                      >
+                        Отмена
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              </form>
+            </div>
+          ) : (
+            <div className="flex min-h-[200px] flex-1 items-center justify-center rounded-sm border border-dashed border-border p-4 text-center text-sm text-muted-foreground">
+              Выберите вопрос, чтобы просмотреть варианты ответов.
+            </div>
+          )
+        }
+      />
     </div>
   );
 };

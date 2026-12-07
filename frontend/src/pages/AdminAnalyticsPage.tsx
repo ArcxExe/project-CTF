@@ -1,11 +1,12 @@
 import { useState, useEffect, useMemo } from "react";
+import { Download, RefreshCw, Search } from "lucide-react";
+import { cn } from "@/shared/lib/cn";
 import { PageHeader } from "@/shared/ui/PageHeader/PageHeader";
 import { Card } from "@/shared/ui/Card/Card";
 import { Badge } from "@/shared/ui/Badge/Badge";
 import { Button } from "@/shared/ui/Button/Button";
 import { DataTable } from "@/shared/ui/DataTable/DataTable";
 import { Loader } from "@/shared/ui/Loader/Loader";
-import { Input } from "@/shared/ui/Input/Input";
 import { useToastStore } from "@/entities/notification/model/toastStore";
 import {
   analyticsApi,
@@ -190,34 +191,39 @@ export const AdminAnalyticsPage = () => {
   };
 
   return (
-    <div className="page-stack">
+    <div className="space-y-5">
       <PageHeader
         title="Аналитика с учётом лабораторных и успеваемости"
         subtitle="Комплексная аналитика по регламенту курса: лабораторные работы (143 б., допуск 8/8), контрольные точки (КТ 1–4), практикум CTF (800 б.), посещаемость и итоговые оценки."
         actions={
-          <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+          <div className="flex flex-wrap gap-2">
             <Button variant="secondary" onClick={handleExportCsv}>
-              Экспорт аналитики (CSV)
+              <Download className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>Экспорт аналитики (CSV)</span>
             </Button>
             <Button variant="secondary" onClick={() => void handleExportGradebookXlsx()}>
-              Экспорт Ведомости (.xlsx)
+              <Download className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>Экспорт Ведомости (.xlsx)</span>
             </Button>
-            <Button onClick={() => void loadData()}>Обновить</Button>
+            <Button onClick={() => void loadData()}>
+              <RefreshCw className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>Обновить</span>
+            </Button>
           </div>
         }
       />
 
       <Card>
-        <div className="page-stack" style={{ display: "flex", gap: "1rem", alignItems: "center", flexWrap: "wrap" }}>
-          <div>
-            <label style={{ display: "block", marginBottom: "0.5rem", fontWeight: 500 }}>Поток</label>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:max-w-2xl">
+          <label className="ui-field min-w-0">
+            <span className="ui-field__label">Поток</span>
             <select
+              className="ui-input"
               value={selectedFlowId}
               onChange={(e) => {
                 setSelectedFlowId(e.target.value);
                 setSelectedGroupId("");
               }}
-              style={{ padding: "0.5rem", borderRadius: "4px", border: "1px solid #ccc" }}
             >
               <option value="">Все потоки</option>
               {flows.map((f) => (
@@ -226,13 +232,13 @@ export const AdminAnalyticsPage = () => {
                 </option>
               ))}
             </select>
-          </div>
-          <div>
-            <label style={{ display: "block", marginBottom: "0.5rem", fontWeight: 500 }}>Группа</label>
+          </label>
+          <label className="ui-field min-w-0">
+            <span className="ui-field__label">Группа</span>
             <select
+              className="ui-input"
               value={selectedGroupId}
               onChange={(e) => setSelectedGroupId(e.target.value)}
-              style={{ padding: "0.5rem", borderRadius: "4px", border: "1px solid #ccc" }}
             >
               <option value="">Все группы</option>
               {groups
@@ -243,7 +249,7 @@ export const AdminAnalyticsPage = () => {
                   </option>
                 ))}
             </select>
-          </div>
+          </label>
         </div>
       </Card>
 
@@ -251,85 +257,130 @@ export const AdminAnalyticsPage = () => {
         <Loader label="Загрузка аналитики..." />
       ) : (
         <>
-          <div className="metric-grid">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
             <Card>
-              <div className="metric-card">
-                <span className="muted">Лабораторные (ЛР 1–8)</span>
-                <strong>{analytics.metrics.avgLabScore.toFixed(2)} / 143</strong>
-                <Badge tone="info">
-                  Ср. L%: {(analytics.metrics.avgLabPercent ?? 0).toFixed(1)}% | Макс: {analytics.metrics.maxLabScore}
+              <div className="flex flex-col gap-2">
+                <span className="text-sm font-medium text-muted-foreground">
+                  Лабораторные (ЛР 1–8)
+                </span>
+                <strong className="text-2xl font-bold leading-tight tracking-tight text-foreground tabular-nums sm:text-[28px]">
+                  {analytics.metrics.avgLabScore.toFixed(2)} / 143
+                </strong>
+                <Badge
+                  tone="info"
+                  className="w-fit whitespace-normal text-left leading-snug tabular-nums"
+                >
+                  Ср. L%: {(analytics.metrics.avgLabPercent ?? 0).toFixed(1)}% | Макс:{" "}
+                  {analytics.metrics.maxLabScore}
                 </Badge>
               </div>
             </Card>
             <Card>
-              <div className="metric-card">
-                <span className="muted">Допуск по ЛР (8 из 8)</span>
-                <strong>{(analytics.metrics.labAdmissionPercentage ?? 0).toFixed(1)}%</strong>
-                <Badge tone={(analytics.metrics.labAdmissionPercentage ?? 0) >= 70 ? "success" : "info"}>
-                  Активных: {analytics.metrics.admissionPercentage.toFixed(0)}% ({analytics.students.length} студ.)
+              <div className="flex flex-col gap-2">
+                <span className="text-sm font-medium text-muted-foreground">
+                  Допуск по ЛР (8 из 8)
+                </span>
+                <strong className="text-2xl font-bold leading-tight tracking-tight text-foreground tabular-nums sm:text-[28px]">
+                  {(analytics.metrics.labAdmissionPercentage ?? 0).toFixed(1)}%
+                </strong>
+                <Badge
+                  tone={(analytics.metrics.labAdmissionPercentage ?? 0) >= 70 ? "success" : "info"}
+                  className="w-fit whitespace-normal text-left leading-snug tabular-nums"
+                >
+                  Активных: {analytics.metrics.admissionPercentage.toFixed(0)}% (
+                  {analytics.students.length} студ.)
                 </Badge>
               </div>
             </Card>
             <Card>
-              <div className="metric-card">
-                <span className="muted">Контрольные точки (КТ 1–4)</span>
-                <strong>
+              <div className="flex flex-col gap-2">
+                <span className="text-sm font-medium text-muted-foreground">
+                  Контрольные точки (КТ 1–4)
+                </span>
+                <strong className="text-2xl font-bold leading-tight tracking-tight text-foreground tabular-nums sm:text-[28px]">
                   {(analytics.metrics.avgKtScore ?? 0).toFixed(2)} / {maxKtScore}
                 </strong>
-                <Badge tone="info">Ср. K%: {(analytics.metrics.avgKtPercent ?? 0).toFixed(1)}%</Badge>
-              </div>
-            </Card>
-            <Card>
-              <div className="metric-card">
-                <span className="muted">Практикум CTF (норма 800)</span>
-                <strong>{analytics.metrics.avgCtfScore.toFixed(1)} / 800</strong>
-                <Badge tone="info">
-                  Ср. C%: {(analytics.metrics.avgCtfPercent ?? 0).toFixed(1)}% | Макс: {analytics.metrics.maxCtfScore}
+                <Badge
+                  tone="info"
+                  className="w-fit whitespace-normal text-left leading-snug tabular-nums"
+                >
+                  Ср. K%: {(analytics.metrics.avgKtPercent ?? 0).toFixed(1)}%
                 </Badge>
               </div>
             </Card>
             <Card>
-              <div className="metric-card">
-                <span className="muted">Ср. Успеваемость (S%)</span>
-                <strong>{(analytics.metrics.avgSScore ?? 0).toFixed(2)}%</strong>
-                <Badge tone="success">
+              <div className="flex flex-col gap-2">
+                <span className="text-sm font-medium text-muted-foreground">
+                  Практикум CTF (норма 800)
+                </span>
+                <strong className="text-2xl font-bold leading-tight tracking-tight text-foreground tabular-nums sm:text-[28px]">
+                  {analytics.metrics.avgCtfScore.toFixed(1)} / 800
+                </strong>
+                <Badge
+                  tone="info"
+                  className="w-fit whitespace-normal text-left leading-snug tabular-nums"
+                >
+                  Ср. C%: {(analytics.metrics.avgCtfPercent ?? 0).toFixed(1)}% | Макс:{" "}
+                  {analytics.metrics.maxCtfScore}
+                </Badge>
+              </div>
+            </Card>
+            <Card>
+              <div className="flex flex-col gap-2">
+                <span className="text-sm font-medium text-muted-foreground">
+                  Ср. Успеваемость (S%)
+                </span>
+                <strong className="text-2xl font-bold leading-tight tracking-tight text-foreground tabular-nums sm:text-[28px]">
+                  {(analytics.metrics.avgSScore ?? 0).toFixed(2)}%
+                </strong>
+                <Badge
+                  tone="success"
+                  className="w-fit whitespace-normal text-left leading-snug tabular-nums"
+                >
                   Посещаемость (от отм.): {(analytics.metrics.avgAttendancePercent ?? 0).toFixed(1)}%
                 </Badge>
               </div>
             </Card>
             <Card>
-              <div className="metric-card">
-                <span className="muted">Распределение оценок</span>
-                <strong>
+              <div className="flex flex-col gap-2">
+                <span className="text-sm font-medium text-muted-foreground">
+                  Распределение оценок
+                </span>
+                <strong className="text-2xl font-bold leading-tight tracking-tight text-foreground tabular-nums sm:text-[28px]">
                   5: {analytics.metrics.grade5Count ?? 0} | 4: {analytics.metrics.grade4Count ?? 0} | 3:{" "}
                   {analytics.metrics.grade3Count ?? 0} | 2: {analytics.metrics.grade2Count ?? 0}
                 </strong>
-                <Badge tone={analytics.metrics.blockedOrDisqualifiedCount > 0 ? "danger" : "neutral"}>
+                <Badge
+                  tone={analytics.metrics.blockedOrDisqualifiedCount > 0 ? "danger" : "neutral"}
+                  className="w-fit whitespace-normal text-left leading-snug tabular-nums"
+                >
                   Вне рейтинга / блок: {analytics.metrics.blockedOrDisqualifiedCount}
                 </Badge>
               </div>
             </Card>
           </div>
 
-          <Card>
-            <div
-              className="page-stack"
-              style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.75rem" }}
-            >
-              <div>
-                <h3 style={{ margin: 0 }}>Сводная ведомость успеваемости студентов (по регламенту курса)</h3>
-                <p className="muted" style={{ margin: "0.25rem 0 0 0", fontSize: "0.85rem" }}>
+          <Card className="space-y-4">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="min-w-0">
+                <h3 className="text-base font-semibold text-foreground sm:text-lg">
+                  Сводная ведомость успеваемости студентов (по регламенту курса)
+                </h3>
+                <p className="mt-1 text-sm text-muted-foreground">
                   Нажмите на ФИО студента для просмотра детальной разбивки ЛР 1–8, КТ 1–4, тестов и задач CTF.
                 </p>
               </div>
-              <Button onClick={handleExportCsv}>Экспорт CSV</Button>
+              <Button onClick={handleExportCsv} className="w-full shrink-0 sm:w-auto">
+                <Download className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>Экспорт CSV</span>
+              </Button>
             </div>
             <DataTable
               columns={[
                 {
                   key: "pairNumber",
                   title: "Пара",
-                  render: (r: any) => r.pairNumber ?? "—",
+                  render: (r: any) => <span className="tabular-nums">{r.pairNumber ?? "—"}</span>,
                 },
                 {
                   key: "fio",
@@ -343,17 +394,7 @@ export const AdminAnalyticsPage = () => {
                           .getElementById("detailed-student-analytics")
                           ?.scrollIntoView({ behavior: "smooth" });
                       }}
-                      style={{
-                        background: "none",
-                        border: "none",
-                        color: "var(--primary)",
-                        textDecoration: "underline",
-                        cursor: "pointer",
-                        padding: 0,
-                        font: "inherit",
-                        textAlign: "left",
-                        fontWeight: 600,
-                      }}
+                      className="inline-block min-h-[40px] rounded-sm text-right font-semibold text-primary underline underline-offset-2 transition-colors hover:text-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:min-h-0 md:text-left"
                     >
                       {r.fio || r.fullName}
                     </button>
@@ -365,8 +406,10 @@ export const AdminAnalyticsPage = () => {
                   title: "Общее ЛР (143)",
                   render: (r: any) => (
                     <div>
-                      <strong>{(r.exactLabScore ?? r.labScore ?? 0).toFixed(2)}</strong>
-                      <div className="muted" style={{ fontSize: "0.75rem" }}>
+                      <strong className="tabular-nums">
+                        {(r.exactLabScore ?? r.labScore ?? 0).toFixed(2)}
+                      </strong>
+                      <div className="text-xs text-muted-foreground tabular-nums">
                         L: {(r.lPercent ?? r.v1 ?? 0).toFixed(1)}% ({r.acceptedLabsCount ?? 0}/8 зачт.)
                       </div>
                     </div>
@@ -377,8 +420,8 @@ export const AdminAnalyticsPage = () => {
                   title: `Общее КТ (${maxKtScore})`,
                   render: (r: any) => (
                     <div>
-                      <strong>{(r.ktScore ?? 0).toFixed(2)}</strong>
-                      <div className="muted" style={{ fontSize: "0.75rem" }}>
+                      <strong className="tabular-nums">{(r.ktScore ?? 0).toFixed(2)}</strong>
+                      <div className="text-xs text-muted-foreground tabular-nums">
                         K: {(r.kPercent ?? 0).toFixed(1)}%
                       </div>
                     </div>
@@ -388,7 +431,9 @@ export const AdminAnalyticsPage = () => {
                   key: "totalPoints",
                   title: `Итог баллов (${maxTotalPoints})`,
                   render: (r: any) => (
-                    <strong>{(r.totalPoints ?? r.labScore ?? 0).toFixed(2)}</strong>
+                    <strong className="tabular-nums">
+                      {(r.totalPoints ?? r.labScore ?? 0).toFixed(2)}
+                    </strong>
                   ),
                 },
                 {
@@ -396,8 +441,10 @@ export const AdminAnalyticsPage = () => {
                   title: "CTF",
                   render: (r: any) => (
                     <div>
-                      <strong>{(r.ctfCoeff ?? Math.min(r.ctfScore / 800, 1)).toFixed(2)}</strong>
-                      <div className="muted" style={{ fontSize: "0.75rem" }}>
+                      <strong className="tabular-nums">
+                        {(r.ctfCoeff ?? Math.min(r.ctfScore / 800, 1)).toFixed(2)}
+                      </strong>
+                      <div className="text-xs text-muted-foreground tabular-nums">
                         {r.ctfScore} б. ({(r.cPercent ?? r.v2 ?? 0).toFixed(1)}%)
                       </div>
                     </div>
@@ -406,13 +453,18 @@ export const AdminAnalyticsPage = () => {
                 {
                   key: "token",
                   title: "Токен",
-                  render: (r: any) => r.token || "—",
+                  render: (r: any) => (
+                    <span className="font-mono text-xs">{r.token || "—"}</span>
+                  ),
                 },
                 {
                   key: "attendancePercent",
                   title: "Посещ. (от отм.)",
                   render: (r: any) => (
-                    <span title="Доля присутствий от числа проведённых (отмеченных в журнале) занятий">
+                    <span
+                      className="tabular-nums"
+                      title="Доля присутствий от числа проведённых (отмеченных в журнале) занятий"
+                    >
                       {`${(r.attendancePercent ?? 0).toFixed(1)}%`}
                     </span>
                   ),
@@ -421,17 +473,22 @@ export const AdminAnalyticsPage = () => {
                   key: "sScore",
                   title: "Успеваемость (S%)",
                   render: (r: any) => (
-                    <strong>{(r.sScore ?? r.totalScore100 ?? 0).toFixed(2)}</strong>
+                    <strong className="tabular-nums">
+                      {(r.sScore ?? r.totalScore100 ?? 0).toFixed(2)}
+                    </strong>
                   ),
                 },
                 {
                   key: "numericGrade",
                   title: "Оценка",
                   render: (r: any) => {
-                    const g = r.numericGrade ?? (r.recommendedGrade !== "Н/Д" ? Number(r.recommendedGrade) : 2);
-                    const tone = g === 5 ? "success" : g === 4 ? "info" : g === 3 ? "neutral" : "danger";
+                    const g =
+                      r.numericGrade ??
+                      (r.recommendedGrade !== "Н/Д" ? Number(r.recommendedGrade) : 2);
+                    const tone =
+                      g === 5 ? "success" : g === 4 ? "info" : g === 3 ? "neutral" : "danger";
                     return (
-                      <Badge tone={tone}>
+                      <Badge tone={tone} className="tabular-nums">
                         {g} {!r.isEligible ? "(недопуск)" : ""}
                       </Badge>
                     );
@@ -443,125 +500,87 @@ export const AdminAnalyticsPage = () => {
           </Card>
 
           <Card>
-            <div className="page-stack" id="detailed-student-analytics">
-              <h3>Индивидуальная карточка успеваемости студента</h3>
+            <div className="space-y-5" id="detailed-student-analytics">
+              <h3 className="text-base font-semibold text-foreground sm:text-lg">
+                Индивидуальная карточка успеваемости студента
+              </h3>
 
-              <div
-                style={{
-                  display: "flex",
-                  gap: "1rem",
-                  alignItems: "center",
-                  flexWrap: "wrap",
-                  marginBottom: "1rem",
-                }}
-              >
-                <div style={{ flex: 1, minWidth: "250px" }}>
-                  <label style={{ display: "block", marginBottom: "0.5rem", fontWeight: 500 }}>
-                    Выберите студента для просмотра детальной истории
-                  </label>
-                  <select
-                    value={selectedStudentId}
-                    onChange={(e) => setSelectedStudentId(e.target.value)}
-                    style={{
-                      width: "100%",
-                      padding: "0.5rem",
-                      borderRadius: "4px",
-                      border: "1px solid var(--border)",
-                      background: "var(--bg)",
-                      color: "var(--text)",
-                      font: "inherit",
-                    }}
-                  >
-                    <option value="">-- Выберите студента --</option>
-                    {analytics.students.map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.fio || s.fullName} ({s.groupName || "Без группы"})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
+              <label className="ui-field min-w-0 max-w-xl">
+                <span className="ui-field__label">
+                  Выберите студента для просмотра детальной истории
+                </span>
+                <select
+                  className="ui-input"
+                  value={selectedStudentId}
+                  onChange={(e) => setSelectedStudentId(e.target.value)}
+                >
+                  <option value="">-- Выберите студента --</option>
+                  {analytics.students.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.fio || s.fullName} ({s.groupName || "Без группы"})
+                    </option>
+                  ))}
+                </select>
+              </label>
 
               {selectedStudent ? (
-                <div
-                  className="page-stack"
-                  style={{
-                    borderTop: "1px solid var(--border)",
-                    paddingTop: "1.5rem",
-                    marginTop: "1rem",
-                  }}
-                >
-                  <div
-                    style={{
-                      display: "flex",
-                      justifyContent: "space-between",
-                      alignItems: "center",
-                      flexWrap: "wrap",
-                      gap: "1rem",
-                    }}
-                  >
-                    <div>
-                      <h4 style={{ margin: 0, fontSize: "1.25rem" }}>
+                <div className="space-y-5 border-t border-border pt-5">
+                  <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+                    <div className="min-w-0 space-y-1.5">
+                      <h4 className="break-words text-lg font-bold text-foreground sm:text-xl">
                         {selectedStudent.fio || selectedStudent.fullName}
                       </h4>
-                      <div
-                        style={{
-                          color: "var(--text-secondary)",
-                          fontSize: "0.9rem",
-                          marginTop: "0.25rem",
-                        }}
-                      >
-                        Оценка по ведомости:{" "}
+                      <div className="flex flex-wrap items-center gap-1.5 text-sm text-muted-foreground">
+                        <span>Оценка по ведомости:</span>
                         <Badge tone={(selectedStudent.numericGrade ?? 2) >= 4 ? "success" : "danger"}>
                           {selectedStudent.numericGrade ?? 2}
-                        </Badge>{" "}
-                        • Допуск ЛР: {selectedStudent.acceptedLabsCount ?? 0}/8{" "}
-                        {selectedStudent.isEligible
-                          ? (selectedStudent.acceptedLabsCount ?? 0) < 8
-                            ? "(допущен вручную)"
-                            : "(допущен)"
-                          : (selectedStudent.acceptedLabsCount ?? 0) === 0 &&
-                            (selectedStudent.exactLabScore ?? selectedStudent.labScore) > 0
-                          ? "(не допущен — зачёт не подтверждён)"
-                          : "(не допущен)"}
+                        </Badge>
+                        <span>
+                          • Допуск ЛР: {selectedStudent.acceptedLabsCount ?? 0}/8{" "}
+                          {selectedStudent.isEligible
+                            ? (selectedStudent.acceptedLabsCount ?? 0) < 8
+                              ? "(допущен вручную)"
+                              : "(допущен)"
+                            : (selectedStudent.acceptedLabsCount ?? 0) === 0 &&
+                                (selectedStudent.exactLabScore ?? selectedStudent.labScore) > 0
+                              ? "(не допущен — зачёт не подтверждён)"
+                              : "(не допущен)"}
+                        </span>
                       </div>
                     </div>
-                    <div style={{ display: "flex", gap: "1.5rem", flexWrap: "wrap" }}>
-                      <div style={{ textAlign: "right" }}>
-                        <span className="muted" style={{ display: "block", fontSize: "0.8rem" }}>
-                          Общее ЛР (143)
-                        </span>
-                        <strong style={{ fontSize: "1.2rem" }}>
+
+                    <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:flex lg:flex-wrap lg:gap-5">
+                      <div className="rounded-sm border border-border bg-muted px-3 py-2 lg:border-0 lg:bg-transparent lg:p-0 lg:text-right">
+                        <span className="block text-xs text-muted-foreground">Общее ЛР (143)</span>
+                        <strong className="text-base font-bold text-foreground tabular-nums sm:text-lg">
                           {(selectedStudent.exactLabScore ?? selectedStudent.labScore).toFixed(2)}
                         </strong>
                       </div>
-                      <div style={{ textAlign: "right" }}>
-                        <span className="muted" style={{ display: "block", fontSize: "0.8rem" }}>
+                      <div className="rounded-sm border border-border bg-muted px-3 py-2 lg:border-0 lg:bg-transparent lg:p-0 lg:text-right">
+                        <span className="block text-xs text-muted-foreground">
                           Общее КТ ({selectedStudent.maxKtScore ?? maxKtScore})
                         </span>
-                        <strong style={{ fontSize: "1.2rem" }}>
+                        <strong className="text-base font-bold text-foreground tabular-nums sm:text-lg">
                           {(selectedStudent.ktScore ?? 0).toFixed(2)}
                         </strong>
                       </div>
-                      <div style={{ textAlign: "right" }}>
-                        <span className="muted" style={{ display: "block", fontSize: "0.8rem" }}>
+                      <div className="rounded-sm border border-border bg-muted px-3 py-2 lg:border-0 lg:bg-transparent lg:p-0 lg:text-right">
+                        <span className="block text-xs text-muted-foreground">
                           Итог баллов ({selectedStudent.maxTotalPoints ?? maxTotalPoints})
                         </span>
-                        <strong style={{ fontSize: "1.2rem" }}>
+                        <strong className="text-base font-bold text-foreground tabular-nums sm:text-lg">
                           {(selectedStudent.totalPoints ?? 0).toFixed(2)}
                         </strong>
                       </div>
-                      <div style={{ textAlign: "right" }}>
-                        <span className="muted" style={{ display: "block", fontSize: "0.8rem" }}>
-                          CTF (800)
-                        </span>
-                        <strong style={{ fontSize: "1.2rem" }}>{selectedStudent.ctfScore}</strong>
+                      <div className="rounded-sm border border-border bg-muted px-3 py-2 lg:border-0 lg:bg-transparent lg:p-0 lg:text-right">
+                        <span className="block text-xs text-muted-foreground">CTF (800)</span>
+                        <strong className="text-base font-bold text-foreground tabular-nums sm:text-lg">
+                          {selectedStudent.ctfScore}
+                        </strong>
                       </div>
-                      <div style={{ textAlign: "right" }}>
-                        <span className="muted" style={{ display: "block", fontSize: "0.8rem" }}>
-                          Успеваемость S%
-                        </span>
-                        <strong style={{ fontSize: "1.2rem" }}>
+                      <div className="col-span-2 rounded-sm border border-border bg-muted px-3 py-2 sm:col-span-1 lg:border-0 lg:bg-transparent lg:p-0 lg:text-right">
+                        <span className="block text-xs text-muted-foreground">Успеваемость S%</span>
+                        <strong className="text-base font-bold text-foreground tabular-nums sm:text-lg">
                           {(selectedStudent.sScore ?? selectedStudent.totalScore100).toFixed(2)}%
                         </strong>
                       </div>
@@ -569,145 +588,259 @@ export const AdminAnalyticsPage = () => {
                   </div>
 
                   <div
-                    style={{
-                      display: "flex",
-                      gap: "0.5rem",
-                      marginTop: "1.5rem",
-                      borderBottom: "1px solid var(--border)",
-                      paddingBottom: "0.5rem",
-                      flexWrap: "wrap",
-                    }}
+                    role="tablist"
+                    aria-label="Детализация по студенту"
+                    className="flex flex-wrap gap-2 border-b border-border pb-3"
                   >
                     <button
                       type="button"
+                      role="tab"
+                      aria-selected={activeSubTab === "gradebook"}
                       onClick={() => setActiveSubTab("gradebook")}
-                      style={{
-                        padding: "0.5rem 1rem",
-                        border: "none",
-                        background: activeSubTab === "gradebook" ? "var(--primary)" : "transparent",
-                        color: activeSubTab === "gradebook" ? "white" : "var(--text)",
-                        borderRadius: "4px",
-                        cursor: "pointer",
-                        fontWeight: 600,
-                      }}
+                      className={cn(
+                        "min-h-[40px] rounded-sm px-3.5 py-2 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                        activeSubTab === "gradebook"
+                          ? "bg-primary text-white"
+                          : "bg-muted text-foreground hover:bg-surface-hover",
+                      )}
                     >
                       Лабораторные ЛР 1–8 и КТ 1–4 (Ведомость)
                     </button>
                     <button
                       type="button"
+                      role="tab"
+                      aria-selected={activeSubTab === "tests"}
                       onClick={() => setActiveSubTab("tests")}
-                      style={{
-                        padding: "0.5rem 1rem",
-                        border: "none",
-                        background: activeSubTab === "tests" ? "var(--primary)" : "transparent",
-                        color: activeSubTab === "tests" ? "white" : "var(--text)",
-                        borderRadius: "4px",
-                        cursor: "pointer",
-                        fontWeight: 600,
-                      }}
+                      className={cn(
+                        "min-h-[40px] rounded-sm px-3.5 py-2 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                        activeSubTab === "tests"
+                          ? "bg-primary text-white"
+                          : "bg-muted text-foreground hover:bg-surface-hover",
+                      )}
                     >
                       Тесты ({selectedStudentTests.length})
                     </button>
                     <button
                       type="button"
+                      role="tab"
+                      aria-selected={activeSubTab === "challenges"}
                       onClick={() => setActiveSubTab("challenges")}
-                      style={{
-                        padding: "0.5rem 1rem",
-                        border: "none",
-                        background: activeSubTab === "challenges" ? "var(--primary)" : "transparent",
-                        color: activeSubTab === "challenges" ? "white" : "var(--text)",
-                        borderRadius: "4px",
-                        cursor: "pointer",
-                        fontWeight: 600,
-                      }}
+                      className={cn(
+                        "min-h-[40px] rounded-sm px-3.5 py-2 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                        activeSubTab === "challenges"
+                          ? "bg-primary text-white"
+                          : "bg-muted text-foreground hover:bg-surface-hover",
+                      )}
                     >
                       Задания CTF ({selectedStudentChallenges.length})
                     </button>
                   </div>
 
-                  <div style={{ marginTop: "1rem" }}>
+                  <div>
                     {activeSubTab === "gradebook" ? (
                       selectedStudentGradebook ? (
-                        <div style={{ overflowX: "auto" }}>
-                          <table style={{ width: "100%", borderCollapse: "collapse", textAlign: "center" }}>
-                            <thead>
-                              <tr style={{ borderBottom: "1px solid var(--border)" }}>
-                                {[1, 2, 3, 4, 5, 6, 7, 8].map((n) => (
-                                  <th key={n} style={{ padding: "0.5rem" }}>
-                                    ЛР {n}
-                                  </th>
-                                ))}
-                                <th style={{ padding: "0.5rem" }}>Общее ЛР</th>
-                                {[1, 2, 3, 4].map((n) => (
-                                  <th key={n} style={{ padding: "0.5rem" }}>
-                                    КТ {n}
-                                  </th>
-                                ))}
-                                <th style={{ padding: "0.5rem" }}>Общее КТ</th>
-                                <th style={{ padding: "0.5rem" }}>Итог баллов</th>
-                                <th style={{ padding: "0.5rem" }}>CTF</th>
-                                <th style={{ padding: "0.5rem" }}>Токен</th>
-                                <th style={{ padding: "0.5rem" }}>S%</th>
-                                <th style={{ padding: "0.5rem" }}>Оценка</th>
-                              </tr>
-                            </thead>
-                            <tbody>
-                              <tr>
+                        <>
+                          <div className="space-y-4 md:hidden">
+                            <div className="space-y-2">
+                              <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                                Лабораторные работы (1–8)
+                              </div>
+                              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
                                 {[1, 2, 3, 4, 5, 6, 7, 8].map((n) => {
                                   const cell = selectedStudentGradebook.labs?.[n];
                                   return (
-                                    <td key={n} style={{ padding: "0.5rem" }}>
-                                      <strong>{(cell?.score ?? 0).toFixed(2)}</strong>
-                                      <div
-                                        style={{
-                                          fontSize: "0.72rem",
-                                          color: cell?.accepted ? "#4ade80" : "#f87171",
-                                        }}
-                                      >
-                                        {cell?.accepted ? "Зачтено" : `из ${cell?.maxScore ?? 0}`}
+                                    <div
+                                      key={n}
+                                      className="rounded-sm border border-border bg-muted p-3"
+                                    >
+                                      <div className="text-xs font-semibold text-muted-foreground">
+                                        ЛР {n}
                                       </div>
-                                    </td>
+                                      <div className="mt-1 text-base font-bold text-foreground tabular-nums">
+                                        {(cell?.score ?? 0).toFixed(2)}
+                                      </div>
+                                      <div
+                                        className={cn(
+                                          "mt-0.5 text-xs tabular-nums",
+                                          cell?.accepted
+                                            ? "font-medium text-success"
+                                            : "text-danger",
+                                        )}
+                                      >
+                                        {cell?.accepted
+                                          ? "Зачтено"
+                                          : `из ${cell?.maxScore ?? 0}`}
+                                      </div>
+                                    </div>
                                   );
                                 })}
-                                <td style={{ padding: "0.5rem", fontWeight: 700 }}>
+                              </div>
+                            </div>
+
+                            <div className="space-y-2">
+                              <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                                Контрольные точки (1–4)
+                              </div>
+                              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                                {[
+                                  { label: "КТ 1", value: selectedStudentGradebook.kt1 },
+                                  { label: "КТ 2", value: selectedStudentGradebook.kt2 },
+                                  { label: "КТ 3", value: selectedStudentGradebook.kt3 },
+                                  { label: "КТ 4", value: selectedStudentGradebook.kt4 },
+                                ].map((kt) => (
+                                  <div
+                                    key={kt.label}
+                                    className="rounded-sm border border-border bg-muted p-3"
+                                  >
+                                    <div className="text-xs font-semibold text-muted-foreground">
+                                      {kt.label}
+                                    </div>
+                                    <div className="mt-1 text-base font-bold text-foreground tabular-nums">
+                                      {kt.value.toFixed(2)}
+                                    </div>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+
+                            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                              <div className="flex items-center justify-between rounded-sm border border-border bg-surface px-3 py-2.5">
+                                <span className="text-xs font-medium text-muted-foreground">
+                                  Общее ЛР
+                                </span>
+                                <strong className="text-sm font-bold text-foreground tabular-nums">
                                   {selectedStudentGradebook.totalLab.toFixed(2)}
-                                </td>
-                                <td style={{ padding: "0.5rem" }}>
-                                  {selectedStudentGradebook.kt1.toFixed(2)}
-                                </td>
-                                <td style={{ padding: "0.5rem" }}>
-                                  {selectedStudentGradebook.kt2.toFixed(2)}
-                                </td>
-                                <td style={{ padding: "0.5rem" }}>
-                                  {selectedStudentGradebook.kt3.toFixed(2)}
-                                </td>
-                                <td style={{ padding: "0.5rem" }}>
-                                  {selectedStudentGradebook.kt4.toFixed(2)}
-                                </td>
-                                <td style={{ padding: "0.5rem", fontWeight: 700 }}>
+                                </strong>
+                              </div>
+                              <div className="flex items-center justify-between rounded-sm border border-border bg-surface px-3 py-2.5">
+                                <span className="text-xs font-medium text-muted-foreground">
+                                  Общее КТ
+                                </span>
+                                <strong className="text-sm font-bold text-foreground tabular-nums">
                                   {selectedStudentGradebook.totalKt.toFixed(2)}
-                                </td>
-                                <td style={{ padding: "0.5rem", fontWeight: 700 }}>
+                                </strong>
+                              </div>
+                              <div className="flex items-center justify-between rounded-sm border border-border bg-surface px-3 py-2.5">
+                                <span className="text-xs font-medium text-muted-foreground">
+                                  Итог баллов
+                                </span>
+                                <strong className="text-sm font-bold text-foreground tabular-nums">
                                   {selectedStudentGradebook.totalPoints.toFixed(2)}
-                                </td>
-                                <td style={{ padding: "0.5rem" }}>
+                                </strong>
+                              </div>
+                              <div className="flex items-center justify-between rounded-sm border border-border bg-surface px-3 py-2.5">
+                                <span className="text-xs font-medium text-muted-foreground">
+                                  CTF (коэфф.)
+                                </span>
+                                <strong className="text-sm font-bold text-foreground tabular-nums">
                                   {selectedStudentGradebook.ctfCoeff.toFixed(2)}
-                                </td>
-                                <td style={{ padding: "0.5rem" }}>
+                                </strong>
+                              </div>
+                              <div className="flex items-center justify-between rounded-sm border border-border bg-surface px-3 py-2.5">
+                                <span className="text-xs font-medium text-muted-foreground">
+                                  Токен
+                                </span>
+                                <strong className="font-mono text-sm font-semibold text-foreground">
                                   {selectedStudentGradebook.token || "—"}
-                                </td>
-                                <td style={{ padding: "0.5rem", fontWeight: 700 }}>
-                                  {selectedStudentGradebook.sScore.toFixed(2)}
-                                </td>
-                                <td style={{ padding: "0.5rem", fontWeight: 700 }}>
+                                </strong>
+                              </div>
+                              <div className="flex items-center justify-between rounded-sm border border-border bg-surface px-3 py-2.5">
+                                <span className="text-xs font-medium text-muted-foreground">
+                                  S% / Оценка
+                                </span>
+                                <strong className="text-sm font-bold text-foreground tabular-nums">
+                                  {selectedStudentGradebook.sScore.toFixed(2)}% /{" "}
                                   {selectedStudentGradebook.grade}
-                                </td>
-                              </tr>
-                            </tbody>
-                          </table>
-                        </div>
+                                </strong>
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="hidden overflow-x-auto rounded-sm border border-border md:block">
+                            <table className="w-full border-collapse text-center text-sm">
+                              <thead>
+                                <tr className="border-b border-border bg-muted text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                                  {[1, 2, 3, 4, 5, 6, 7, 8].map((n) => (
+                                    <th key={n} className="whitespace-nowrap px-2.5 py-2.5">
+                                      ЛР {n}
+                                    </th>
+                                  ))}
+                                  <th className="whitespace-nowrap px-2.5 py-2.5">Общее ЛР</th>
+                                  {[1, 2, 3, 4].map((n) => (
+                                    <th key={n} className="whitespace-nowrap px-2.5 py-2.5">
+                                      КТ {n}
+                                    </th>
+                                  ))}
+                                  <th className="whitespace-nowrap px-2.5 py-2.5">Общее КТ</th>
+                                  <th className="whitespace-nowrap px-2.5 py-2.5">Итог баллов</th>
+                                  <th className="whitespace-nowrap px-2.5 py-2.5">CTF</th>
+                                  <th className="whitespace-nowrap px-2.5 py-2.5">Токен</th>
+                                  <th className="whitespace-nowrap px-2.5 py-2.5">S%</th>
+                                  <th className="whitespace-nowrap px-2.5 py-2.5">Оценка</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                <tr className="text-foreground">
+                                  {[1, 2, 3, 4, 5, 6, 7, 8].map((n) => {
+                                    const cell = selectedStudentGradebook.labs?.[n];
+                                    return (
+                                      <td key={n} className="px-2.5 py-2.5 tabular-nums">
+                                        <strong>{(cell?.score ?? 0).toFixed(2)}</strong>
+                                        <div
+                                          className={cn(
+                                            "text-[11px]",
+                                            cell?.accepted ? "text-success" : "text-danger",
+                                          )}
+                                        >
+                                          {cell?.accepted
+                                            ? "Зачтено"
+                                            : `из ${cell?.maxScore ?? 0}`}
+                                        </div>
+                                      </td>
+                                    );
+                                  })}
+                                  <td className="px-2.5 py-2.5 font-bold tabular-nums">
+                                    {selectedStudentGradebook.totalLab.toFixed(2)}
+                                  </td>
+                                  <td className="px-2.5 py-2.5 tabular-nums">
+                                    {selectedStudentGradebook.kt1.toFixed(2)}
+                                  </td>
+                                  <td className="px-2.5 py-2.5 tabular-nums">
+                                    {selectedStudentGradebook.kt2.toFixed(2)}
+                                  </td>
+                                  <td className="px-2.5 py-2.5 tabular-nums">
+                                    {selectedStudentGradebook.kt3.toFixed(2)}
+                                  </td>
+                                  <td className="px-2.5 py-2.5 tabular-nums">
+                                    {selectedStudentGradebook.kt4.toFixed(2)}
+                                  </td>
+                                  <td className="px-2.5 py-2.5 font-bold tabular-nums">
+                                    {selectedStudentGradebook.totalKt.toFixed(2)}
+                                  </td>
+                                  <td className="px-2.5 py-2.5 font-bold tabular-nums">
+                                    {selectedStudentGradebook.totalPoints.toFixed(2)}
+                                  </td>
+                                  <td className="px-2.5 py-2.5 tabular-nums">
+                                    {selectedStudentGradebook.ctfCoeff.toFixed(2)}
+                                  </td>
+                                  <td className="px-2.5 py-2.5 font-mono text-xs">
+                                    {selectedStudentGradebook.token || "—"}
+                                  </td>
+                                  <td className="px-2.5 py-2.5 font-bold tabular-nums">
+                                    {selectedStudentGradebook.sScore.toFixed(2)}
+                                  </td>
+                                  <td className="px-2.5 py-2.5 font-bold tabular-nums">
+                                    {selectedStudentGradebook.grade}
+                                  </td>
+                                </tr>
+                              </tbody>
+                            </table>
+                          </div>
+                        </>
                       ) : (
-                        <p className="muted">Данные ведомости для выбранного студента отсутствуют.</p>
+                        <p className="text-sm text-muted-foreground">
+                          Данные ведомости для выбранного студента отсутствуют.
+                        </p>
                       )
                     ) : activeSubTab === "tests" ? (
                       <DataTable
@@ -739,11 +872,13 @@ export const AdminAnalyticsPage = () => {
                                 r.percentage !== undefined
                                   ? Number(r.percentage)
                                   : max > 0
-                                  ? Math.min(100, (Number(r.score ?? 0) / max) * 100)
-                                  : 0;
+                                    ? Math.min(100, (Number(r.score ?? 0) / max) * 100)
+                                    : 0;
                               return (
-                                <span style={{ fontWeight: "bold" }}>
-                                  {max > 0 ? `${r.score} / ${max} (${pct.toFixed(1)}%)` : `${r.score} б.`}
+                                <span className="font-bold tabular-nums">
+                                  {max > 0
+                                    ? `${r.score} / ${max} (${pct.toFixed(1)}%)`
+                                    : `${r.score} б.`}
                                 </span>
                               );
                             },
@@ -751,8 +886,11 @@ export const AdminAnalyticsPage = () => {
                           {
                             key: "date",
                             title: "Время сдачи/активности",
-                            render: (r: any) =>
-                              r.date !== "-" ? new Date(r.date).toLocaleString("ru") : "—",
+                            render: (r: any) => (
+                              <span className="tabular-nums">
+                                {r.date !== "-" ? new Date(r.date).toLocaleString("ru") : "—"}
+                              </span>
+                            ),
                           },
                         ]}
                         rows={selectedStudentTests}
@@ -762,7 +900,11 @@ export const AdminAnalyticsPage = () => {
                         columns={[
                           { key: "challengeName", title: "Задание" },
                           { key: "category", title: "Категория" },
-                          { key: "maxScore", title: "Макс. балл" },
+                          {
+                            key: "maxScore",
+                            title: "Макс. балл",
+                            render: (r: any) => <span className="tabular-nums">{r.maxScore}</span>,
+                          },
                           {
                             key: "solved",
                             title: "Статус",
@@ -772,29 +914,42 @@ export const AdminAnalyticsPage = () => {
                                   r.solved
                                     ? "success"
                                     : r.attemptsCount > 0
-                                    ? "info"
-                                    : "neutral"
+                                      ? "info"
+                                      : "neutral"
                                 }
                               >
                                 {r.solved
                                   ? "Решено"
                                   : r.attemptsCount > 0
-                                  ? "Есть попытки"
-                                  : "Не приступал"}
+                                    ? "Есть попытки"
+                                    : "Не приступал"}
                               </Badge>
                             ),
                           },
                           {
                             key: "scoreAwarded",
                             title: "Получено баллов",
-                            render: (r: any) => (r.solved ? r.scoreAwarded : "—"),
+                            render: (r: any) => (
+                              <span className="tabular-nums">
+                                {r.solved ? r.scoreAwarded : "—"}
+                              </span>
+                            ),
                           },
-                          { key: "attemptsCount", title: "Всего попыток" },
+                          {
+                            key: "attemptsCount",
+                            title: "Всего попыток",
+                            render: (r: any) => (
+                              <span className="tabular-nums">{r.attemptsCount}</span>
+                            ),
+                          },
                           {
                             key: "date",
                             title: "Время последнего действия",
-                            render: (r: any) =>
-                              r.date !== "-" ? new Date(r.date).toLocaleString("ru") : "—",
+                            render: (r: any) => (
+                              <span className="tabular-nums">
+                                {r.date !== "-" ? new Date(r.date).toLocaleString("ru") : "—"}
+                              </span>
+                            ),
                           },
                         ]}
                         rows={selectedStudentChallenges}
@@ -803,107 +958,122 @@ export const AdminAnalyticsPage = () => {
                   </div>
                 </div>
               ) : (
-                <div
-                  style={{
-                    color: "var(--text-secondary)",
-                    padding: "2rem 0",
-                    textAlign: "center",
-                  }}
-                >
+                <div className="py-8 text-center text-sm text-muted-foreground">
                   Студент не выбран или список студентов пуст.
                 </div>
               )}
             </div>
           </Card>
 
-          <Card>
-            <div className="page-stack">
-              <h3>Игровая аналитика (По задачам CTF)</h3>
-              <DataTable
-                columns={[
-                  { key: "challengeName", title: "Задание" },
-                  {
-                    key: "solvePercentage",
-                    title: "% Решаемости",
-                    render: (r: any) => `${r.solvePercentage.toFixed(1)}%`,
-                  },
-                  { key: "firstBloodStudentName", title: "First Blood (Студент)" },
-                  {
-                    key: "firstBloodTime",
-                    title: "Время FB",
-                    render: (r: any) =>
-                      r.firstBloodTime !== "-"
+          <Card className="space-y-4">
+            <h3 className="text-base font-semibold text-foreground sm:text-lg">
+              Игровая аналитика (По задачам CTF)
+            </h3>
+            <DataTable
+              columns={[
+                { key: "challengeName", title: "Задание" },
+                {
+                  key: "solvePercentage",
+                  title: "% Решаемости",
+                  render: (r: any) => (
+                    <span className="tabular-nums">{r.solvePercentage.toFixed(1)}%</span>
+                  ),
+                },
+                { key: "firstBloodStudentName", title: "First Blood (Студент)" },
+                {
+                  key: "firstBloodTime",
+                  title: "Время FB",
+                  render: (r: any) => (
+                    <span className="tabular-nums">
+                      {r.firstBloodTime !== "-"
                         ? new Date(r.firstBloodTime).toLocaleString("ru")
-                        : "-",
-                  },
-                  { key: "incorrectAttempts", title: "Неверных попыток" },
-                ]}
-                rows={tasks}
-              />
-            </div>
+                        : "-"}
+                    </span>
+                  ),
+                },
+                {
+                  key: "incorrectAttempts",
+                  title: "Неверных попыток",
+                  render: (r: any) => (
+                    <span className="tabular-nums">{r.incorrectAttempts}</span>
+                  ),
+                },
+              ]}
+              rows={tasks}
+            />
           </Card>
 
-          <Card>
-            <div className="page-stack">
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                <h3>Прохождение тестов и КТ студентами</h3>
-                <Input
+          <Card className="space-y-4">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <h3 className="text-base font-semibold text-foreground sm:text-lg">
+                Прохождение тестов и КТ студентами
+              </h3>
+              <div className="relative w-full min-w-0 sm:max-w-[300px]">
+                <Search
+                  className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+                  aria-hidden="true"
+                />
+                <input
+                  aria-label="Поиск по студенту или тесту"
+                  className="ui-input pl-9"
                   placeholder="Поиск по студенту или тесту..."
                   value={testSearch}
                   onChange={(e) => setTestSearch(e.target.value)}
-                  style={{ maxWidth: "300px", margin: 0 }}
                 />
               </div>
-              <DataTable
-                columns={[
-                  { key: "studentName", title: "Студент" },
-                  { key: "groupName", title: "Группа" },
-                  { key: "testTitle", title: "Тест / КТ" },
-                  {
-                    key: "status",
-                    title: "Статус",
-                    render: (r: any) => {
-                      let tone: "success" | "danger" | "info" | "neutral" = "neutral";
-                      let label = "Не приступал";
-                      if (r.status === "COMPLETED") {
-                        tone = "success";
-                        label = "Решен";
-                      } else if (r.status === "IN_PROGRESS") {
-                        tone = "info";
-                        label = "В процессе";
-                      }
-                      return <Badge tone={tone}>{label}</Badge>;
-                    },
+            </div>
+            <DataTable
+              columns={[
+                { key: "studentName", title: "Студент" },
+                { key: "groupName", title: "Группа" },
+                { key: "testTitle", title: "Тест / КТ" },
+                {
+                  key: "status",
+                  title: "Статус",
+                  render: (r: any) => {
+                    let tone: "success" | "danger" | "info" | "neutral" = "neutral";
+                    let label = "Не приступал";
+                    if (r.status === "COMPLETED") {
+                      tone = "success";
+                      label = "Решен";
+                    } else if (r.status === "IN_PROGRESS") {
+                      tone = "info";
+                      label = "В процессе";
+                    }
+                    return <Badge tone={tone}>{label}</Badge>;
                   },
-                  {
-                    key: "score",
-                    title: "Баллы (%)",
-                    render: (r: any) => {
-                      if (r.status === "NOT_STARTED") return "-";
-                      const max = Number(r.maxScore ?? 0);
-                      const pct =
-                        r.percentage !== undefined
-                          ? Number(r.percentage)
-                          : max > 0
+                },
+                {
+                  key: "score",
+                  title: "Баллы (%)",
+                  render: (r: any) => {
+                    if (r.status === "NOT_STARTED") return "-";
+                    const max = Number(r.maxScore ?? 0);
+                    const pct =
+                      r.percentage !== undefined
+                        ? Number(r.percentage)
+                        : max > 0
                           ? Math.min(100, (Number(r.score ?? 0) / max) * 100)
                           : 0;
-                      return (
-                        <span style={{ fontWeight: "bold" }}>
-                          {max > 0 ? `${r.score} / ${max} (${pct.toFixed(1)}%)` : `${r.score} б.`}
-                        </span>
-                      );
-                    },
+                    return (
+                      <span className="font-bold tabular-nums">
+                        {max > 0 ? `${r.score} / ${max} (${pct.toFixed(1)}%)` : `${r.score} б.`}
+                      </span>
+                    );
                   },
-                  {
-                    key: "date",
-                    title: "Время сдачи",
-                    render: (r: any) =>
-                      r.date !== "-" ? new Date(r.date).toLocaleString("ru") : "-",
-                  },
-                ]}
-                rows={filteredStudentTests}
-              />
-            </div>
+                },
+                {
+                  key: "date",
+                  title: "Время сдачи",
+                  render: (r: any) => (
+                    <span className="tabular-nums">
+                      {r.date !== "-" ? new Date(r.date).toLocaleString("ru") : "-"}
+                    </span>
+                  ),
+                },
+              ]}
+              rows={filteredStudentTests}
+            />
           </Card>
         </>
       )}
