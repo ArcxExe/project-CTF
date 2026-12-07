@@ -580,6 +580,10 @@ export const ParticipantTaskPage = () => {
       push({ title: "Допустимые форматы файлов: .pdf, .zip, .txt", variant: "error" });
       return;
     }
+    if (selectedFile.size > 10 * 1024 * 1024) {
+      push({ title: "Файл больше 10 МБ", variant: "error" });
+      return;
+    }
 
     setIsUploadingFile(true);
     try {
@@ -722,7 +726,7 @@ export const ParticipantTaskPage = () => {
               style={!isFileUploadTask ? { borderTop: "1px solid var(--border)", paddingTop: "1rem" } : undefined}
             >
               <label className="ui-field">
-                <span className="ui-field__label">Загрузить файл решения (.pdf, .zip, .txt)</span>
+                <span className="ui-field__label">Загрузить файл решения (.pdf, .zip, .txt, до 10 МБ)</span>
                 <input
                   ref={fileInputRef}
                   type="file"
