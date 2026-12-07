@@ -363,6 +363,7 @@ export const CompetitionsPage = () => {
                     <div className="flex flex-wrap gap-2">
                       <Button
                         size="sm"
+                        className="min-h-[40px] md:min-h-[34px]"
                         variant="secondary"
                         onClick={() => handleEditClick(competition)}
                       >
@@ -370,6 +371,7 @@ export const CompetitionsPage = () => {
                       </Button>
                       <Button
                         size="sm"
+                        className="min-h-[40px] md:min-h-[34px]"
                         variant="danger"
                         onClick={() => void handleDeleteClick(competition.id)}
                       >
@@ -414,7 +416,7 @@ export const CompetitionsPage = () => {
           />
 
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-            <label className="ui-field">
+            <label className="ui-field min-w-0">
               <span className="ui-field__label">Старт</span>
               <input
                 ref={startsAtInputRef}
@@ -447,7 +449,7 @@ export const CompetitionsPage = () => {
                 }}
               />
             </label>
-            <label className="ui-field">
+            <label className="ui-field min-w-0">
               <span className="ui-field__label">Финиш</span>
               <input
                 ref={endsAtInputRef}
@@ -480,7 +482,7 @@ export const CompetitionsPage = () => {
                 }}
               />
             </label>
-            <label className="ui-field md:col-span-2">
+            <label className="ui-field min-w-0 md:col-span-2">
               <span className="ui-field__label">Статус</span>
               <select
                 className="ui-input"
@@ -588,7 +590,6 @@ export const CompetitionsPage = () => {
                   <div className="flex flex-wrap gap-2 pt-1">
                     <Button
                       type="button"
-                      size="sm"
                       variant="secondary"
                       onClick={() =>
                         setSelectedTaskIds((current) =>
@@ -600,7 +601,6 @@ export const CompetitionsPage = () => {
                     </Button>
                     <Button
                       type="button"
-                      size="sm"
                       variant="secondary"
                       onClick={() => setSelectedTaskIds([])}
                     >

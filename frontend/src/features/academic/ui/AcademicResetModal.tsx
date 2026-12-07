@@ -124,7 +124,6 @@ export const AcademicResetModal = ({
               <Button
                 type="button"
                 variant="secondary"
-                size="sm"
                 className="h-auto w-full whitespace-normal text-center sm:w-auto"
                 onClick={handleDownloadCsv}
                 disabled={isDownloading}
@@ -259,7 +258,7 @@ export const AcademicResetModal = ({
         </div>
 
         <div className="flex flex-col gap-2 rounded-sm border border-dashed border-border bg-muted p-3 sm:px-4 sm:py-3">
-          <label className="ui-field">
+          <div className="ui-field">
             <span className="ui-field__label leading-relaxed">
               Защита от случайного удаления. Введите фразу{" "}
               <code className="inline-block rounded bg-red-500/[0.15] px-1.5 py-0.5 font-mono text-xs font-bold tracking-wide text-danger">
@@ -273,7 +272,7 @@ export const AcademicResetModal = ({
               placeholder="ОЧИСТИТЬ КУРС"
               autoComplete="off"
             />
-          </label>
+          </div>
         </div>
 
         <div className="flex flex-col-reverse gap-2 pt-1 sm:flex-row sm:justify-end sm:gap-3">

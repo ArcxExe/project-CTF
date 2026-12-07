@@ -235,7 +235,6 @@ export const DashboardPage = () => {
             </div>
             <Button
               variant="secondary"
-              size="sm"
               className="w-full shrink-0 sm:w-auto"
               disabled={isLoadingAllLogs}
               onClick={() => void handleLoadAllAuditLogs()}

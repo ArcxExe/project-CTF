@@ -356,15 +356,15 @@ export const StudentsPage = () => {
             <Badge tone="info" className="tabular-nums">
               Всего профилей: {students.length}
             </Badge>
-            <Button size="sm" onClick={() => setIsImportModalOpen(true)} variant="secondary">
+            <Button onClick={() => setIsImportModalOpen(true)} variant="secondary">
               <Upload className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span>Импорт (.xlsx / .csv)</span>
             </Button>
-            <Button size="sm" onClick={() => setIsCreateModalOpen(true)}>
+            <Button onClick={() => setIsCreateModalOpen(true)}>
               <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span>Добавить студента</span>
             </Button>
-            <Button size="sm" variant="danger" onClick={() => setIsResetModalOpen(true)}>
+            <Button variant="danger" onClick={() => setIsResetModalOpen(true)}>
               <RotateCcw className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span>Очистить данные курса</span>
             </Button>
@@ -522,7 +522,7 @@ export const StudentsPage = () => {
               value={pairNumber}
               onChange={(e) => setPairNumber(e.target.value)}
             />
-            <label className="ui-field">
+            <label className="ui-field min-w-0">
               <span className="ui-field__label">Академическая группа</span>
               <select
                 className="ui-input"
@@ -596,7 +596,7 @@ export const StudentsPage = () => {
               value={editPairNumber}
               onChange={(e) => setEditPairNumber(e.target.value)}
             />
-            <label className="ui-field">
+            <label className="ui-field min-w-0">
               <span className="ui-field__label">Академическая группа</span>
               <select
                 className="ui-input"
@@ -705,10 +705,19 @@ export const StudentsPage = () => {
                   title: "Действия",
                   render: (s) => (
                     <div className="flex flex-wrap justify-end gap-2 md:justify-start">
-                      <Button size="sm" onClick={() => handleApprove(s.id)}>
+                      <Button
+                        size="sm"
+                        className="min-h-[40px] md:min-h-[34px]"
+                        onClick={() => handleApprove(s.id)}
+                      >
                         Подтвердить
                       </Button>
-                      <Button size="sm" variant="danger" onClick={() => handleReject(s.id)}>
+                      <Button
+                        size="sm"
+                        className="min-h-[40px] md:min-h-[34px]"
+                        variant="danger"
+                        onClick={() => handleReject(s.id)}
+                      >
                         Отклонить
                       </Button>
                     </div>
@@ -792,7 +801,7 @@ export const StudentsPage = () => {
                 <div className="flex flex-wrap items-center justify-end gap-2 md:justify-start">
                   <Badge tone={tone}>{student.status}</Badge>
                   <select
-                    className="ui-input min-h-[34px] w-full min-w-[140px] px-2.5 py-1 text-xs sm:w-auto"
+                    className="ui-input min-h-[40px] w-full min-w-[140px] px-2.5 py-1 text-xs sm:w-auto md:min-h-[34px]"
                     value={student.status}
                     onChange={(e) => handleUpdateStatus(student.id, e.target.value)}
                   >
@@ -815,12 +824,18 @@ export const StudentsPage = () => {
             title: "Действия",
             render: (student) => (
               <div className="flex flex-wrap justify-end gap-2 md:justify-start">
-                <Button size="sm" variant="secondary" onClick={() => handleEditClick(student)}>
+                <Button
+                  size="sm"
+                  className="min-h-[40px] md:min-h-[34px]"
+                  variant="secondary"
+                  onClick={() => handleEditClick(student)}
+                >
                   Редактировать
                 </Button>
                 {isStrictAdmin && student.userId && (
                   <Button
                     size="sm"
+                    className="min-h-[40px] md:min-h-[34px]"
                     variant="secondary"
                     onClick={() => {
                       setResetTargetStudent(student);
@@ -830,7 +845,12 @@ export const StudentsPage = () => {
                     Сбросить пароль
                   </Button>
                 )}
-                <Button size="sm" variant="danger" onClick={() => handleDeleteStudent(student.id)}>
+                <Button
+                  size="sm"
+                  className="min-h-[40px] md:min-h-[34px]"
+                  variant="danger"
+                  onClick={() => handleDeleteStudent(student.id)}
+                >
                   Удалить
                 </Button>
               </div>
@@ -849,7 +869,6 @@ export const StudentsPage = () => {
             </span>
             <div className="flex flex-wrap items-center gap-2">
               <Button
-                size="sm"
                 variant="secondary"
                 disabled={safePage <= 1}
                 onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
@@ -860,7 +879,6 @@ export const StudentsPage = () => {
                 Страница {safePage} из {totalPages}
               </span>
               <Button
-                size="sm"
                 variant="secondary"
                 disabled={safePage >= totalPages}
                 onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}

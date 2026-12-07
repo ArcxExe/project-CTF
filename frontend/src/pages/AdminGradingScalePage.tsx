@@ -319,10 +319,20 @@ export const AdminGradingScalePage = () => {
             title: "Действия",
             render: (row) => (
               <div className="flex flex-wrap justify-end gap-2 md:justify-start">
-                <Button size="sm" onClick={() => handleEdit(row)} variant="ghost">
+                <Button
+                  size="sm"
+                  className="min-h-[40px] md:min-h-[34px]"
+                  onClick={() => handleEdit(row)}
+                  variant="ghost"
+                >
                   Редактировать
                 </Button>
-                <Button size="sm" onClick={() => handleDelete(row.id)} variant="danger">
+                <Button
+                  size="sm"
+                  className="min-h-[40px] md:min-h-[34px]"
+                  onClick={() => handleDelete(row.id)}
+                  variant="danger"
+                >
                   Удалить
                 </Button>
               </div>
