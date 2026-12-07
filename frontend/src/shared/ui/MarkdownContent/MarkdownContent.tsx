@@ -6,7 +6,7 @@ import remarkGfm from "remark-gfm";
 import { cn } from "@/shared/lib/cn";
 import "./MarkdownContent.css";
 
-interface MarkdownContentProps {
+export interface MarkdownContentProps {
   content?: string | null;
   className?: string;
   compact?: boolean;
@@ -112,7 +112,7 @@ const CodeBlock = ({ children }: { children?: ReactNode }) => {
           {copied ? "Скопировано" : "Копировать"}
         </button>
       </div>
-      <pre className="md-code-block__pre">{children}</pre>
+      <pre className="md-code-block__pre overflow-x-auto">{children}</pre>
     </div>
   );
 };
@@ -134,7 +134,7 @@ const markdownComponents: Components = {
   },
   pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
   table: ({ children }) => (
-    <div className="md-table-wrap">
+    <div className="md-table-wrap overflow-x-auto">
       <table>{children}</table>
     </div>
   ),
@@ -147,11 +147,11 @@ export const MarkdownContent = ({
   emptyText,
 }: MarkdownContentProps) => {
   if (!content || !content.trim()) {
-    return emptyText ? <p className="muted">{emptyText}</p> : null;
+    return emptyText ? <p className="text-sm text-muted-foreground">{emptyText}</p> : null;
   }
 
   return (
-    <div className={cn("md-content", compact && "md-content--compact", className)}>
+    <div className={cn("md-content min-w-0 max-w-full", compact && "md-content--compact", className)}>
       <ReactMarkdown
         remarkPlugins={[remarkGfm, remarkBreaks]}
         rehypePlugins={[[rehypeHighlight, { detect: false, ignoreMissing: true }]]}

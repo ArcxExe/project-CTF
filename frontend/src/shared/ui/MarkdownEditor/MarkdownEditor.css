@@ -10,24 +10,31 @@
   display: inline-flex;
   padding: 2px;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: var(--bg-muted);
   gap: 2px;
 }
 
 .md-editor__tab {
-  padding: 4px 10px;
+  min-height: 30px;
+  padding: 4px 12px;
   border: 0;
-  border-radius: 6px;
+  border-radius: 8px;
   background: transparent;
   color: var(--text-secondary);
   font-size: 0.82rem;
   font-weight: 600;
   line-height: 1.35;
+  transition: color 0.15s ease, background-color 0.15s ease;
 }
 
 .md-editor__tab:hover {
   color: var(--text);
+}
+
+.md-editor__tab:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
 }
 
 .md-editor__tab--active {
@@ -41,6 +48,8 @@
   font-size: 0.88rem;
   line-height: 1.5;
   tab-size: 4;
+  padding-top: 10px;
+  padding-bottom: 10px;
 }
 
 .md-editor__hint {

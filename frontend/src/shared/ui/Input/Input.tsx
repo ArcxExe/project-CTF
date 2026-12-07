@@ -2,7 +2,7 @@ import type { InputHTMLAttributes } from "react";
 import { cn } from "@/shared/lib/cn";
 import "./Input.css";
 
-interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
+export interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
   label?: string;
   error?: string;
 }
@@ -10,7 +10,11 @@ interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
 export const Input = ({ label, error, className, ...props }: InputProps) => (
   <label className="ui-field">
     {label && <span className="ui-field__label">{label}</span>}
-    <input className={cn("ui-input", className)} {...props} />
+    <input
+      aria-invalid={error ? true : undefined}
+      className={cn("ui-input", error && "ui-input--error", className)}
+      {...props}
+    />
     {error && <span className="ui-field__error">{error}</span>}
   </label>
 );

@@ -1,29 +1,59 @@
 .ui-field {
   display: grid;
-  gap: 8px;
+  gap: 6px;
 }
 
 .ui-field__label {
-  font-size: 14px;
+  font-size: 13px;
+  font-weight: 500;
   color: var(--text-secondary);
 }
 
 .ui-field__error {
   color: var(--danger);
-  font-size: 13px;
+  font-size: 12.5px;
 }
 
 .ui-input {
   width: 100%;
-  min-height: 46px;
-  border-radius: 14px;
+  min-height: 40px;
+  border-radius: var(--radius-sm);
   border: 1px solid var(--border);
   background: var(--bg-elevated);
   color: var(--text);
-  padding: 0 14px;
+  padding: 0 12px;
+  font-size: 14px;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
   outline: none;
 }
 
-.ui-input:focus {
+.ui-input::placeholder {
+  color: var(--text-secondary);
+  opacity: 0.75;
+}
+
+.ui-input:focus,
+.ui-input:focus-visible {
   border-color: var(--primary);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 22%, transparent);
+}
+
+.ui-input:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+  background: var(--bg-muted);
+}
+
+.ui-input--error {
+  border-color: var(--danger);
+}
+
+.ui-input--error:focus,
+.ui-input--error:focus-visible {
+  border-color: var(--danger);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--danger) 20%, transparent);
+}
+
+input[type="file"].ui-input {
+  padding: 8px 12px;
 }

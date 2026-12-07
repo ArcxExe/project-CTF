@@ -3,7 +3,7 @@ import { cn } from "@/shared/lib/cn";
 import { MarkdownContent } from "@/shared/ui/MarkdownContent/MarkdownContent";
 import "./MarkdownEditor.css";
 
-interface MarkdownEditorProps {
+export interface MarkdownEditorProps {
   label: string;
   value: string;
   onChange: (value: string) => void;
@@ -23,7 +23,7 @@ export const MarkdownEditor = ({
   const [mode, setMode] = useState<"write" | "preview">("write");
 
   return (
-    <div className="ui-field md-editor">
+    <div className="ui-field md-editor min-w-0">
       <div className="md-editor__bar">
         <span className="ui-field__label">{label}</span>
         <div className="md-editor__tabs" role="tablist" aria-label={label}>
