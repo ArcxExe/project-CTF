@@ -279,8 +279,11 @@
 .ctf-topic-ribbon {
   display: flex;
   gap: 8px;
+  min-width: 0;
+  max-width: 100%;
   overflow-x: auto;
-  padding-bottom: 4px;
+  -webkit-overflow-scrolling: touch;
+  padding-bottom: 6px;
   scrollbar-width: thin;
 }
 
@@ -289,13 +292,13 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  min-height: 36px;
+  min-height: 40px;
   padding: 6px 12px;
   border-radius: 999px;
   border: 1px solid var(--border);
   background: var(--bg-muted);
   color: var(--text);
-  font-size: 14px;
+  font-size: 13.5px;
   font-weight: 600;
   white-space: nowrap;
   transition: border-color 0.18s ease, background 0.18s ease, color 0.18s ease;
@@ -303,6 +306,11 @@
 
 .ctf-topic-chip:hover {
   border-color: var(--primary);
+}
+
+.ctf-topic-chip:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
 }
 
 .ctf-topic-chip--active {
@@ -421,7 +429,10 @@
   grid-auto-flow: column;
   grid-auto-columns: minmax(275px, 310px);
   gap: 16px;
+  min-width: 0;
+  max-width: 100%;
   overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
   padding-bottom: 8px;
   scroll-snap-type: x proximity;
   scrollbar-width: thin;
@@ -516,7 +527,7 @@
   align-items: start;
 }
 
-@media (max-width: 960px) {
+@media (max-width: 1023px) {
   .task-detail-grid {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -526,12 +537,12 @@
   }
 }
 
-@media (max-width: 720px) {
+@media (max-width: 767px) {
   .ctf-lane-scroll-controls {
     display: none;
   }
 
   .ctf-category-feed {
-    grid-auto-columns: minmax(250px, 84%);
+    grid-auto-columns: minmax(256px, 84%);
   }
 }

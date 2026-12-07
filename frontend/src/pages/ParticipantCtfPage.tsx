@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ChevronLeft, ChevronRight, RotateCcw } from "lucide-react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useToastStore } from "@/entities/notification/model/toastStore";
 import { attemptsApi } from "@/shared/api/services/attempts";
@@ -42,44 +43,59 @@ const CtfTaskCard = ({ task, isSolved, onSelectCategory }: CtfTaskCardProps) => 
   const plainDescription = stripMarkdown(task.description);
 
   return (
-    <Card className={cn("ctf-task-card-wrap", isSolved && "task-card-solved")}>
-      <div className="task-card">
-        <div className="task-card__head">
-          <div className="ctf-task-card__badges">
-            {isSolved && <Badge tone="success">✓ Решено</Badge>}
-            {isFirstBloodLocked && <Badge tone="danger">🔒 First Blood занят</Badge>}
-            {task.isFirstBloodOnly && !task.firstBloodTaken && !isSolved && (
-              <Badge tone="warning">First Blood Only</Badge>
-            )}
-            {onSelectCategory ? (
-              <button
-                type="button"
-                className="ctf-category-tag"
-                onClick={() => onSelectCategory(task.category?.trim() || "__uncategorized__")}
-                title={`Показать все задания темы «${categoryText}»`}
-              >
-                {categoryText}
-              </button>
-            ) : (
-              <Badge tone="info">{categoryText}</Badge>
-            )}
+    <Card className={cn("flex h-full flex-col", isSolved && "border-success")}>
+      <div className="flex h-full min-h-[210px] flex-col justify-between gap-4">
+        <div className="space-y-3">
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+              {isSolved && <Badge tone="success">✓ Решено</Badge>}
+              {isFirstBloodLocked && <Badge tone="danger">🔒 First Blood занят</Badge>}
+              {task.isFirstBloodOnly && !task.firstBloodTaken && !isSolved && (
+                <Badge tone="warning">First Blood Only</Badge>
+              )}
+              {onSelectCategory ? (
+                <button
+                  type="button"
+                  className="inline-flex min-h-[28px] items-center rounded-full border border-border bg-blue-500/[0.12] px-2.5 py-0.5 text-xs font-medium text-primary transition-colors hover:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  onClick={() => onSelectCategory(task.category?.trim() || "__uncategorized__")}
+                  title={`Показать все задания темы «${categoryText}»`}
+                >
+                  {categoryText}
+                </button>
+              ) : (
+                <Badge tone="info">{categoryText}</Badge>
+              )}
+            </div>
+            <strong className="shrink-0 text-sm font-bold text-foreground tabular-nums">
+              {task.points} pts
+            </strong>
           </div>
-          <strong>{task.points} pts</strong>
+
+          <div className="min-w-0">
+            {task.taskCode && (
+              <div className="mb-1 text-xs font-bold uppercase tracking-wide text-muted-foreground">
+                {task.taskCode}
+              </div>
+            )}
+            <h3 className="break-words text-base font-semibold leading-snug text-foreground">
+              {task.title}
+            </h3>
+            <p className="mt-1.5 break-words text-sm leading-relaxed text-muted-foreground">
+              {plainDescription.length > 160
+                ? `${plainDescription.slice(0, 160).trimEnd()}…`
+                : plainDescription || "Описание задания отсутствует."}
+            </p>
+          </div>
         </div>
 
-        <div>
-          {task.taskCode && <div className="ctf-task-code">{task.taskCode}</div>}
-          <h3 className="ctf-task-title">{task.title}</h3>
-          <p className="muted ctf-task-desc">
-            {plainDescription.length > 160
-              ? `${plainDescription.slice(0, 160).trimEnd()}…`
-              : plainDescription || "Описание задания отсутствует."}
-          </p>
-        </div>
-
-        <div className="task-card__footer">
-          <span>{task.difficulty || "—"}</span>
-          <Link to={`/participant/tasks/${task.id}`}>Открыть</Link>
+        <div className="flex items-center justify-between gap-3 border-t border-border pt-3 text-sm text-muted-foreground">
+          <span className="truncate">{task.difficulty || "—"}</span>
+          <Link
+            to={`/participant/tasks/${task.id}`}
+            className="inline-flex min-h-[36px] shrink-0 items-center font-semibold text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            Открыть →
+          </Link>
         </div>
       </div>
     </Card>
@@ -103,40 +119,40 @@ const CategoryFeedLane = ({ group, solvedIds, onSelectCategory }: CategoryFeedLa
   };
 
   return (
-    <section className="ctf-category-lane" aria-label={`Тема ${group.label}`}>
-      <div className="ctf-category-lane__header">
-        <div className="ctf-category-lane__title-group">
-          <h3 className="ctf-category-lane__title">{group.label}</h3>
-          <Badge tone={allSolved ? "success" : "neutral"}>
+    <section className="grid min-w-0 gap-3" aria-label={`Тема ${group.label}`}>
+      <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-wrap items-center gap-2">
+          <h3 className="text-lg font-semibold text-foreground">{group.label}</h3>
+          <Badge tone={allSolved ? "success" : "neutral"} className="tabular-nums">
             Решено {group.solvedCount} / {group.totalCount}
           </Badge>
           {group.tasks.length !== group.totalCount && (
-            <span className="muted ctf-category-lane__filtered">
+            <span className="text-xs text-muted-foreground tabular-nums">
               (показано {group.tasks.length})
             </span>
           )}
         </div>
 
-        <div className="ctf-category-lane__actions">
-          <div className="ctf-lane-scroll-controls">
+        <div className="flex items-center gap-2">
+          <div className="hidden items-center gap-1.5 md:inline-flex">
             <button
               type="button"
-              className="ctf-scroll-btn"
+              className="inline-flex h-9 w-9 items-center justify-center rounded-sm border border-border bg-surface text-foreground transition-colors hover:border-primary hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               onClick={() => scrollTrack(-1)}
               aria-label={`Прокрутить ленту «${group.label}» влево`}
             >
-              ‹
+              <ChevronLeft className="h-4 w-4" aria-hidden="true" />
             </button>
             <button
               type="button"
-              className="ctf-scroll-btn"
+              className="inline-flex h-9 w-9 items-center justify-center rounded-sm border border-border bg-surface text-foreground transition-colors hover:border-primary hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               onClick={() => scrollTrack(1)}
               aria-label={`Прокрутить ленту «${group.label}» вправо`}
             >
-              ›
+              <ChevronRight className="h-4 w-4" aria-hidden="true" />
             </button>
           </div>
-          <Button variant="secondary" onClick={() => onSelectCategory(group.key)}>
+          <Button size="sm" variant="secondary" onClick={() => onSelectCategory(group.key)}>
             Все задания ({group.tasks.length}) →
           </Button>
         </div>
@@ -155,11 +171,15 @@ const CategoryFeedLane = ({ group, solvedIds, onSelectCategory }: CategoryFeedLa
 
         {remainingCount > 0 && (
           <div className="ctf-category-feed__item">
-            <Card className="ctf-lane-more-card">
-              <div className="ctf-lane-more-card__content">
-                <span className="muted">В ленте показаны первые {LANE_PREVIEW_LIMIT}</span>
-                <strong>Ещё {remainingCount} задач в теме «{group.label}»</strong>
-                <Button onClick={() => onSelectCategory(group.key)}>
+            <Card className="flex min-h-[210px] items-center justify-center border-dashed">
+              <div className="grid justify-items-center gap-3 text-center">
+                <span className="text-xs text-muted-foreground">
+                  В ленте показаны первые {LANE_PREVIEW_LIMIT}
+                </span>
+                <strong className="text-sm font-semibold text-foreground">
+                  Ещё {remainingCount} задач в теме «{group.label}»
+                </strong>
+                <Button size="sm" onClick={() => onSelectCategory(group.key)}>
                   Открыть всю тему
                 </Button>
               </div>
@@ -308,13 +328,13 @@ export const ParticipantCtfPage = () => {
   const selectedCategorySummary = categorySummaries.find((c) => c.key === selectedCategory);
 
   return (
-    <div className="page-stack">
+    <div className="min-w-0 space-y-5">
       <PageHeader
         title="Страница CTF"
         subtitle="Выбирайте нужную тему или просматривайте ленты заданий по категориям."
         actions={
           hasAnyActiveTasks ? (
-            <Badge tone="info">
+            <Badge tone="info" className="tabular-nums">
               Решено {totalSolvedCount} из {allActiveTasks.length}
             </Badge>
           ) : undefined
@@ -323,9 +343,9 @@ export const ParticipantCtfPage = () => {
 
       {hasAnyActiveTasks ? (
         <>
-          <Card className="ctf-toolbar">
-            <div className="ctf-toolbar__controls">
-              <div className="ctf-toolbar__search">
+          <Card className="grid gap-4">
+            <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-[minmax(220px,1.4fr)_auto_minmax(190px,0.8fr)] lg:items-end">
+              <div className="min-w-0">
                 <Input
                   label="Поиск заданий"
                   placeholder="Название, код или тема..."
@@ -334,9 +354,13 @@ export const ParticipantCtfPage = () => {
                 />
               </div>
 
-              <div className="ui-field">
+              <div className="ui-field min-w-0">
                 <span className="ui-field__label">Статус</span>
-                <div className="ctf-status-pills" role="group" aria-label="Фильтр по статусу">
+                <div
+                  className="grid w-full grid-cols-3 gap-1 rounded-sm border border-border bg-muted p-1 lg:inline-flex lg:w-auto lg:items-center"
+                  role="group"
+                  aria-label="Фильтр по статусу"
+                >
                   {(
                     [
                       { value: "all", label: "Все" },
@@ -348,8 +372,10 @@ export const ParticipantCtfPage = () => {
                       key={item.value}
                       type="button"
                       className={cn(
-                        "ctf-status-pill",
-                        statusFilter === item.value && "ctf-status-pill--active",
+                        "min-h-[38px] rounded-[8px] px-2.5 text-center text-xs font-semibold transition-colors sm:px-3 sm:text-sm",
+                        statusFilter === item.value
+                          ? "bg-surface text-foreground shadow-soft"
+                          : "text-muted-foreground hover:text-foreground",
                       )}
                       onClick={() => setStatusFilter(item.value)}
                     >
@@ -359,7 +385,7 @@ export const ParticipantCtfPage = () => {
                 </div>
               </div>
 
-              <label className="ui-field ctf-toolbar__sort">
+              <label className="ui-field min-w-0">
                 <span className="ui-field__label">Сортировка</span>
                 <select
                   className="ui-input"
@@ -375,23 +401,28 @@ export const ParticipantCtfPage = () => {
               </label>
             </div>
 
-            <div className="ctf-topic-ribbon-wrap">
-              <div className="ctf-topic-ribbon__head">
-                <span className="ui-field__label">
+            <div className="grid min-w-0 gap-2.5 border-t border-border pt-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="ui-field__label tabular-nums">
                   Темы ({categorySummaries.length})
                 </span>
                 {hasActiveFilters && (
                   <button
                     type="button"
-                    className="ctf-reset-link"
+                    className="inline-flex min-h-[32px] items-center gap-1 text-xs font-semibold text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     onClick={resetAllFilters}
                   >
-                    Сбросить фильтры
+                    <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Сбросить фильтры</span>
                   </button>
                 )}
               </div>
 
-              <div className="ctf-topic-ribbon" role="tablist" aria-label="Выбор темы заданий">
+              <div
+                className="ctf-topic-ribbon"
+                role="tablist"
+                aria-label="Выбор темы заданий"
+              >
                 <button
                   type="button"
                   role="tab"
@@ -403,7 +434,7 @@ export const ParticipantCtfPage = () => {
                   onClick={() => setSelectedCategory("")}
                 >
                   <span>Все темы</span>
-                  <span className="ctf-topic-chip__count">
+                  <span className="ctf-topic-chip__count tabular-nums">
                     {totalSolvedCount}/{allActiveTasks.length}
                   </span>
                 </button>
@@ -429,7 +460,7 @@ export const ParticipantCtfPage = () => {
                         {isCompleted ? "✓ " : ""}
                         {cat.label}
                       </span>
-                      <span className="ctf-topic-chip__count">
+                      <span className="ctf-topic-chip__count tabular-nums">
                         {cat.solved}/{cat.total}
                       </span>
                     </button>
@@ -440,14 +471,16 @@ export const ParticipantCtfPage = () => {
           </Card>
 
           {selectedCategory && (
-            <div className="ctf-selected-topic-bar">
-              <div className="ctf-selected-topic-bar__info">
-                <Button variant="secondary" onClick={() => setSelectedCategory("")}>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-3">
+                <Button size="sm" variant="secondary" onClick={() => setSelectedCategory("")}>
                   ← Все темы
                 </Button>
-                <div>
-                  <h2>{getTaskCategoryLabel(selectedCategory)}</h2>
-                  <span className="muted">
+                <div className="min-w-0">
+                  <h2 className="text-lg font-bold text-foreground sm:text-xl">
+                    {getTaskCategoryLabel(selectedCategory)}
+                  </h2>
+                  <span className="text-sm text-muted-foreground tabular-nums">
                     {selectedCategorySummary
                       ? `Решено ${selectedCategorySummary.solved} из ${selectedCategorySummary.total} · найдено ${totalMatchingTasks}`
                       : `Найдено заданий: ${totalMatchingTasks}`}
@@ -458,24 +491,26 @@ export const ParticipantCtfPage = () => {
           )}
 
           {competitionViews.length > 0 ? (
-            <div className="page-stack" style={{ gap: "2rem" }}>
+            <div className="space-y-8">
               {competitionViews.map(({ competition, filteredTasks, categoryGroups }) => (
-                <div key={competition.id} className="page-stack" style={{ gap: "1.25rem" }}>
-                  <div className="ctf-competition-head">
-                    <div>
-                      <h2>{competition.title}</h2>
+                <div key={competition.id} className="min-w-0 space-y-5">
+                  <div className="flex flex-col items-start justify-between gap-2 border-b border-border pb-3 sm:flex-row sm:items-end">
+                    <div className="min-w-0">
+                      <h2 className="text-xl font-bold text-foreground">{competition.title}</h2>
                       {competition.description && (
-                        <div style={{ marginTop: "0.25rem" }}>
+                        <div className="mt-1">
                           <MarkdownContent content={competition.description} compact />
                         </div>
                       )}
                     </div>
-                    <Badge tone="neutral">{filteredTasks.length} заданий</Badge>
+                    <Badge tone="neutral" className="shrink-0 tabular-nums">
+                      {filteredTasks.length} заданий
+                    </Badge>
                   </div>
 
                   {selectedCategory ? (
                     <>
-                      <div className="task-grid">
+                      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
                         {filteredTasks.slice(0, visibleGridCount).map((task) => (
                           <CtfTaskCard
                             key={task.id}
@@ -486,9 +521,10 @@ export const ParticipantCtfPage = () => {
                       </div>
 
                       {filteredTasks.length > visibleGridCount && (
-                        <div className="ctf-load-more">
+                        <div className="flex flex-col items-stretch justify-center gap-2 py-2 sm:flex-row sm:flex-wrap sm:items-center">
                           <Button
                             variant="secondary"
+                            className="w-full sm:w-auto"
                             onClick={() =>
                               setVisibleGridCount((prev) => prev + GRID_PAGE_SIZE)
                             }
@@ -497,6 +533,7 @@ export const ParticipantCtfPage = () => {
                           </Button>
                           <Button
                             variant="ghost"
+                            className="w-full sm:w-auto"
                             onClick={() => setVisibleGridCount(filteredTasks.length)}
                           >
                             Показать все ({filteredTasks.length})
@@ -505,7 +542,7 @@ export const ParticipantCtfPage = () => {
                       )}
                     </>
                   ) : (
-                    <div className="ctf-lanes-stack">
+                    <div className="grid min-w-0 gap-6">
                       {categoryGroups.map((group) => (
                         <CategoryFeedLane
                           key={group.key}
@@ -521,8 +558,10 @@ export const ParticipantCtfPage = () => {
             </div>
           ) : (
             <Card>
-              <div className="ctf-empty-state">
-                <p className="muted">По выбранным фильтрам задания не найдены.</p>
+              <div className="flex flex-col items-center gap-3 py-5 text-center">
+                <p className="text-sm text-muted-foreground">
+                  По выбранным фильтрам задания не найдены.
+                </p>
                 <Button variant="secondary" onClick={resetAllFilters}>
                   Показать все темы
                 </Button>
@@ -532,7 +571,9 @@ export const ParticipantCtfPage = () => {
         </>
       ) : (
         <Card>
-          <p className="muted">Нет активных соревнований или заданий в данный момент.</p>
+          <p className="text-sm text-muted-foreground">
+            Нет активных соревнований или заданий в данный момент.
+          </p>
         </Card>
       )}
     </div>

@@ -1,13 +1,17 @@
 import { useEffect, useState, useCallback, useRef } from "react";
+import { ArrowDown, ArrowUp, CheckCircle2, Clock, ListChecks } from "lucide-react";
 import { useNavigate, useParams } from "react-router-dom";
 import { useToastStore } from "@/entities/notification/model/toastStore";
 import { useAuthStore } from "@/features/auth/model/authStore";
 import { QUIZ_DRAFT_STORAGE_PREFIX } from "@/shared/api/client";
+import { cn } from "@/shared/lib/cn";
 import { stripMarkdown } from "@/shared/lib/markdown";
 import { testsApi, computeInitialRemainingMs } from "@/shared/api/services/tests";
 import type { QuizQuestion, QuizAttempt, CtfTest } from "@/shared/api/services/tests";
+import { Badge } from "@/shared/ui/Badge/Badge";
 import { Button } from "@/shared/ui/Button/Button";
 import { Card } from "@/shared/ui/Card/Card";
+import { Input } from "@/shared/ui/Input/Input";
 import { Loader } from "@/shared/ui/Loader/Loader";
 import { PageHeader } from "@/shared/ui/PageHeader/PageHeader";
 import "./pages.css";
@@ -443,6 +447,39 @@ export const ParticipantTestRunnerPage = () => {
     setAnswers((prev) => ({ ...prev, [questionId]: selectedIds }));
   };
 
+  const getSequenceOrder = (question: QuizQuestion, currentAnswer: string[] | undefined): string[] => {
+    const allIds = question.options.map((opt) => opt.id);
+    if (!currentAnswer || currentAnswer.length === 0) {
+      return allIds;
+    }
+    const existingSet = new Set(currentAnswer);
+    return [...currentAnswer.filter((id) => allIds.includes(id)), ...allIds.filter((id) => !existingSet.has(id))];
+  };
+
+  const applySequenceOrder = (question: QuizQuestion, orderedIds: string[]) => {
+    if (areInputsLocked) return;
+    setAnswers((prev) => ({ ...prev, [question.id]: orderedIds }));
+    const indices = orderedIds
+      .map((id) => {
+        const idx = question.options.findIndex((opt) => opt.id === id);
+        return idx !== -1 ? String(idx + 1) : "";
+      })
+      .filter(Boolean);
+    setSequenceInputs((prev) => ({ ...prev, [question.id]: indices.join(", ") }));
+  };
+
+  const handleSequenceMove = (question: QuizQuestion, fromIndex: number, toIndex: number) => {
+    if (areInputsLocked) return;
+    const currentOrder = getSequenceOrder(question, answers[question.id]);
+    if (toIndex < 0 || toIndex >= currentOrder.length || fromIndex === toIndex) {
+      return;
+    }
+    const nextOrder = [...currentOrder];
+    const [moved] = nextOrder.splice(fromIndex, 1);
+    nextOrder.splice(toIndex, 0, moved);
+    applySequenceOrder(question, nextOrder);
+  };
+
   const formatTime = (ms: number) => {
     const totalSeconds = Math.floor(ms / 1000);
     const m = Math.floor(totalSeconds / 60);
@@ -453,20 +490,30 @@ export const ParticipantTestRunnerPage = () => {
   if (isLoading) return <Loader label="Подготовка теста..." />;
   if (loadError) {
     return (
-      <div className="page-stack">
+      <div className="space-y-5">
         <PageHeader title={test?.title ?? "Не удалось открыть тест"} />
         <Card>
-          <div className="page-stack">
-            <p style={{ color: "var(--danger)", fontWeight: 600, margin: 0 }}>{loadError}</p>
-            <p className="muted" style={{ margin: 0 }}>
+          <div className="space-y-4">
+            <p className="text-sm font-semibold text-danger">{loadError}</p>
+            <p className="text-sm text-muted-foreground">
               Проверьте статус вашей учётной записи в профиле или выберите другой доступный тест.
             </p>
-            <div style={{ display: "flex", gap: "0.75rem", flexWrap: "wrap" }}>
-              <Button onClick={() => navigate("/participant/test")}>К списку тестов</Button>
-              <Button variant="secondary" onClick={() => navigate("/participant/competition")}>
+            <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+              <Button className="w-full sm:w-auto" onClick={() => navigate("/participant/test")}>
+                К списку тестов
+              </Button>
+              <Button
+                variant="secondary"
+                className="w-full sm:w-auto"
+                onClick={() => navigate("/participant/competition")}
+              >
                 К соревнованию
               </Button>
-              <Button variant="ghost" onClick={() => navigate("/participant/profile")}>
+              <Button
+                variant="ghost"
+                className="w-full sm:w-auto"
+                onClick={() => navigate("/participant/profile")}
+              >
                 Открыть профиль
               </Button>
             </div>
@@ -478,33 +525,31 @@ export const ParticipantTestRunnerPage = () => {
   if (!test) return null;
 
   const isTimerDanger = timeLeft !== null && timeLeft <= 60000;
+  const answeredCount = questions.filter((q) => (answers[q.id]?.length ?? 0) > 0).length;
+  const progressPct = questions.length > 0 ? Math.round((answeredCount / questions.length) * 100) : 0;
 
   return (
-    <div className="page-stack">
-      <div className="test-runner-header" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-        <PageHeader title={test.title} subtitle={test.description ? stripMarkdown(test.description) : undefined} />
-        {attempt?.status === "IN_PROGRESS" && timeLeft !== null && (
-          <div
-            className={`test-timer ${isTimerDanger ? "danger pulse" : ""}`}
-            style={{ fontSize: "1.5rem", fontWeight: "bold", color: isTimerDanger ? "red" : "inherit" }}
-          >
-            Осталось: {formatTime(timeLeft)}
-          </div>
-        )}
-      </div>
+    <div className="space-y-5">
+      <PageHeader title={test.title} subtitle={test.description ? stripMarkdown(test.description) : undefined} />
 
       {attempt?.status === "COMPLETED" ? (
         <Card>
-          <div className="page-stack">
-            <h2>Тест завершен</h2>
+          <div className="space-y-4">
+            <div className="flex items-center gap-2.5">
+              <CheckCircle2 className="h-6 w-6 shrink-0 text-success" aria-hidden="true" />
+              <h2 className="text-xl font-bold text-foreground">Тест завершен</h2>
+            </div>
             {attempt.autoClosedByTimeout && (
-              <p style={{ color: "var(--warning, #d97706)", fontWeight: 600, margin: 0 }}>
+              <div
+                role="alert"
+                className="rounded-sm border border-amber-500/30 bg-amber-500/[0.12] px-3.5 py-2.5 text-sm font-semibold text-warning"
+              >
                 Попытка была закрыта автоматически по истечении лимита времени.
-              </p>
+              </div>
             )}
-            <p>
+            <p className="text-base text-foreground">
               Ваш результат:{" "}
-              <strong>
+              <strong className="tabular-nums">
                 {attempt?.score}
                 {(() => {
                   const maxScore =
@@ -519,126 +564,270 @@ export const ParticipantTestRunnerPage = () => {
                 })()}
               </strong>
             </p>
-            <Button onClick={() => navigate("/participant/test")}>Вернуться к списку тестов</Button>
+            <div>
+              <Button className="w-full sm:w-auto" onClick={() => navigate("/participant/test")}>
+                Вернуться к списку тестов
+              </Button>
+            </div>
           </div>
         </Card>
       ) : (
-        <div className="page-stack">
+        <div className="space-y-5">
+          <div
+            data-testid="test-runner-sticky-bar"
+            className={cn(
+              "sticky top-14 z-20 rounded-md border bg-surface px-4 py-3 shadow-soft lg:top-0",
+              isTimerDanger ? "border-danger" : "border-border",
+            )}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2 text-sm font-medium text-foreground tabular-nums">
+                <ListChecks className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
+                <span>
+                  Отвечено:{" "}
+                  <strong>
+                    {answeredCount} / {questions.length}
+                  </strong>
+                </span>
+              </div>
+
+              {attempt?.status === "IN_PROGRESS" && timeLeft !== null && (
+                <div
+                  className={cn(
+                    "inline-flex items-center gap-1.5 rounded-sm border px-2.5 py-1 text-sm font-bold tabular-nums",
+                    isTimerDanger
+                      ? "animate-pulse border-red-500/30 bg-red-500/[0.12] text-danger"
+                      : "border-border bg-muted text-foreground",
+                  )}
+                >
+                  <Clock className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span>Осталось: {formatTime(timeLeft)}</span>
+                </div>
+              )}
+            </div>
+
+            {questions.length > 0 && (
+              <div
+                className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-muted"
+                role="progressbar"
+                aria-valuenow={answeredCount}
+                aria-valuemin={0}
+                aria-valuemax={questions.length}
+                aria-label="Прогресс ответов"
+              >
+                <div
+                  className="h-full rounded-full bg-primary transition-[width] duration-200"
+                  style={{ width: `${progressPct}%` }}
+                />
+              </div>
+            )}
+          </div>
+
           {isTimeExpired && (
-            <Card>
-              <p style={{ margin: 0, fontWeight: 600, color: "var(--danger)" }}>
-                {isRetryingAutoSubmit
-                  ? "Время вышло — редактирование ответов заблокировано. Сбой сети, повторяем автоматическую отправку..."
-                  : "Время вышло — редактирование ответов заблокировано, отправляем зафиксированные ответы..."}
-              </p>
-            </Card>
+            <div
+              role="alert"
+              className="rounded-md border border-red-500/30 bg-red-500/[0.12] px-4 py-3 text-sm font-semibold text-danger"
+            >
+              {isRetryingAutoSubmit
+                ? "Время вышло — редактирование ответов заблокировано. Сбой сети, повторяем автоматическую отправку..."
+                : "Время вышло — редактирование ответов заблокировано, отправляем зафиксированные ответы..."}
+            </div>
           )}
 
-          {questions.map((q, index) => (
-            <Card key={q.id}>
-              <div className="page-stack">
-                <h3>
-                  {index + 1}. {q.text}
-                </h3>
-                <span className="muted">{q.points} баллов</span>
+          {questions.map((q, index) => {
+            const isAnswered = (answers[q.id]?.length ?? 0) > 0;
+            const orderedIds = q.type === "SEQUENCE" ? getSequenceOrder(q, answers[q.id]) : [];
 
-                {q.type === "RADIO" && (
-                  <div className="test-options" style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
-                    {q.options.map((opt) => (
-                      <label
-                        key={opt.id}
-                        className="test-option-label"
-                        style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}
-                      >
-                        <input
-                          type="radio"
-                          name={`question-${q.id}`}
-                          value={opt.id}
-                          disabled={areInputsLocked}
-                          checked={(answers[q.id] || [])[0] === opt.id}
-                          onChange={() => handleAnswerChange(q.id, opt.id, "RADIO")}
-                        />
-                        {opt.text}
-                      </label>
-                    ))}
+            return (
+              <Card key={q.id}>
+                <div className="space-y-4">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <h3 className="min-w-0 flex-1 text-base font-semibold leading-snug text-foreground sm:text-lg">
+                      <span className="mr-1.5 tabular-nums text-primary">{index + 1}.</span>
+                      {q.text}
+                    </h3>
+                    <div className="flex shrink-0 items-center gap-2">
+                      {isAnswered && <Badge tone="success">Выбран ответ</Badge>}
+                      <Badge tone="neutral" className="tabular-nums">
+                        {q.points} баллов
+                      </Badge>
+                    </div>
                   </div>
-                )}
 
-                {q.type === "CHECKBOX" && (
-                  <div className="test-options" style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
-                    {q.options.map((opt) => (
-                      <label
-                        key={opt.id}
-                        className="test-option-label"
-                        style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}
-                      >
-                        <input
-                          type="checkbox"
-                          value={opt.id}
-                          disabled={areInputsLocked}
-                          checked={(answers[q.id] || []).includes(opt.id)}
-                          onChange={() => handleAnswerChange(q.id, opt.id, "CHECKBOX")}
-                        />
-                        {opt.text}
-                      </label>
-                    ))}
-                  </div>
-                )}
+                  {q.type === "RADIO" && (
+                    <div className="grid gap-2.5">
+                      {q.options.map((opt) => {
+                        const isChecked = (answers[q.id] || [])[0] === opt.id;
+                        return (
+                          <label
+                            key={opt.id}
+                            className={cn(
+                              "flex min-h-[48px] cursor-pointer items-center gap-3 rounded-sm border px-3.5 py-3 text-sm transition-colors select-none",
+                              isChecked
+                                ? "border-primary bg-muted font-medium text-foreground"
+                                : "border-border bg-bg text-foreground hover:bg-surface-hover",
+                              areInputsLocked && "cursor-not-allowed opacity-60",
+                            )}
+                          >
+                            <input
+                              type="radio"
+                              name={`question-${q.id}`}
+                              value={opt.id}
+                              disabled={areInputsLocked}
+                              checked={isChecked}
+                              onChange={() => handleAnswerChange(q.id, opt.id, "RADIO")}
+                              className="h-4 w-4 shrink-0 accent-primary"
+                            />
+                            <span className="min-w-0 flex-1 break-words leading-snug">{opt.text}</span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  )}
 
-                {q.type === "SEQUENCE" && (
-                  <div className="test-options">
-                    <p className="muted" style={{ fontSize: "0.85rem", marginBottom: "0.5rem" }}>
-                      Введите порядок элементов (номера через запятую или пробел, например: 1,3,2,4).
-                    </p>
-                    <input
-                      style={{
-                        padding: "0.5rem",
-                        width: "100%",
-                        borderRadius: "var(--radius-sm)",
-                        border: "1px solid var(--border)",
-                      }}
-                      placeholder="Например: 1, 3, 2, 4"
-                      disabled={areInputsLocked}
-                      value={sequenceInputs[q.id] || ""}
-                      onChange={(e) => handleSequenceInputChange(q.id, e.target.value, q.options)}
-                    />
-                    <ol
-                      style={{
-                        paddingLeft: "1.5rem",
-                        marginTop: "0.8rem",
-                        display: "flex",
-                        flexDirection: "column",
-                        gap: "0.4rem",
-                      }}
-                    >
-                      {q.options.map((opt) => (
-                        <li key={opt.id} style={{ color: "var(--text-secondary)" }}>
-                          {opt.text}
-                        </li>
-                      ))}
-                    </ol>
-                  </div>
-                )}
-              </div>
-            </Card>
-          ))}
+                  {q.type === "CHECKBOX" && (
+                    <div className="grid gap-2.5">
+                      {q.options.map((opt) => {
+                        const isChecked = (answers[q.id] || []).includes(opt.id);
+                        return (
+                          <label
+                            key={opt.id}
+                            className={cn(
+                              "flex min-h-[48px] cursor-pointer items-center gap-3 rounded-sm border px-3.5 py-3 text-sm transition-colors select-none",
+                              isChecked
+                                ? "border-primary bg-muted font-medium text-foreground"
+                                : "border-border bg-bg text-foreground hover:bg-surface-hover",
+                              areInputsLocked && "cursor-not-allowed opacity-60",
+                            )}
+                          >
+                            <input
+                              type="checkbox"
+                              value={opt.id}
+                              disabled={areInputsLocked}
+                              checked={isChecked}
+                              onChange={() => handleAnswerChange(q.id, opt.id, "CHECKBOX")}
+                              className="h-4 w-4 shrink-0 accent-primary"
+                            />
+                            <span className="min-w-0 flex-1 break-words leading-snug">{opt.text}</span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {q.type === "SEQUENCE" && (
+                    <div className="space-y-3">
+                      <p className="text-xs text-muted-foreground sm:text-sm">
+                        Установите нужный порядок с помощью кнопок ↑ / ↓ или введите номера через запятую.
+                      </p>
+
+                      <div className="grid gap-2">
+                        {orderedIds.map((optId, itemIndex) => {
+                          const optIndex = q.options.findIndex((o) => o.id === optId);
+                          const opt = optIndex !== -1 ? q.options[optIndex] : undefined;
+                          if (!opt) return null;
+
+                          return (
+                            <div
+                              key={opt.id}
+                              className={cn(
+                                "flex min-h-[48px] items-center justify-between gap-2.5 rounded-sm border px-3 py-2",
+                                isAnswered
+                                  ? "border-primary bg-muted"
+                                  : "border-border bg-bg",
+                              )}
+                            >
+                              <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                                <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-sm border border-border bg-surface text-xs font-bold text-foreground tabular-nums">
+                                  {itemIndex + 1}
+                                </span>
+                                <div className="min-w-0 flex-1">
+                                  <span className="block break-words text-sm font-medium text-foreground">
+                                    {opt.text}
+                                  </span>
+                                  <span className="text-xs text-muted-foreground tabular-nums">
+                                    Исходный №{optIndex + 1}
+                                  </span>
+                                </div>
+                              </div>
+
+                              <div className="flex shrink-0 items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  disabled={areInputsLocked || itemIndex === 0}
+                                  aria-label={`Переместить «${opt.text}» выше`}
+                                  onClick={() => handleSequenceMove(q, itemIndex, itemIndex - 1)}
+                                  className="inline-flex h-10 w-10 items-center justify-center rounded-sm border border-border bg-surface text-foreground transition-colors hover:border-primary hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-40"
+                                >
+                                  <ArrowUp className="h-4 w-4" aria-hidden="true" />
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={areInputsLocked || itemIndex === orderedIds.length - 1}
+                                  aria-label={`Переместить «${opt.text}» ниже`}
+                                  onClick={() => handleSequenceMove(q, itemIndex, itemIndex + 1)}
+                                  className="inline-flex h-10 w-10 items-center justify-center rounded-sm border border-border bg-surface text-foreground transition-colors hover:border-primary hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-40"
+                                >
+                                  <ArrowDown className="h-4 w-4" aria-hidden="true" />
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+
+                      {!isAnswered && q.options.length > 0 && (
+                        <div>
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            size="sm"
+                            disabled={areInputsLocked}
+                            onClick={() => applySequenceOrder(q, orderedIds)}
+                          >
+                            Зафиксировать текущий порядок
+                          </Button>
+                        </div>
+                      )}
+
+                      <Input
+                        label="Или введите порядок номерами (например: 1, 3, 2, 4)"
+                        placeholder="Например: 1, 3, 2, 4"
+                        disabled={areInputsLocked}
+                        value={sequenceInputs[q.id] || ""}
+                        onChange={(e) => handleSequenceInputChange(q.id, e.target.value, q.options)}
+                      />
+                    </div>
+                  )}
+                </div>
+              </Card>
+            );
+          })}
 
           {questions.length === 0 ? (
             <Card>
-              <div className="page-stack">
-                <p className="muted" style={{ margin: 0 }}>
+              <div className="space-y-4">
+                <p className="text-sm text-muted-foreground">
                   В этом тесте пока нет вопросов. Обратитесь к преподавателю или вернитесь к списку тестов.
                 </p>
                 <div>
-                  <Button variant="secondary" onClick={() => navigate("/participant/test")}>
+                  <Button
+                    variant="secondary"
+                    className="w-full sm:w-auto"
+                    onClick={() => navigate("/participant/test")}
+                  >
                     Вернуться к списку тестов
                   </Button>
                 </div>
               </div>
             </Card>
           ) : (
-            <div style={{ display: "flex", justifyContent: "flex-end", marginTop: "1rem" }}>
-              <Button onClick={() => void handleSubmit(false)} disabled={isSubmitting}>
+            <div className="flex justify-end pt-2">
+              <Button
+                className="w-full sm:w-auto"
+                onClick={() => void handleSubmit(false)}
+                disabled={isSubmitting}
+              >
                 {isSubmitting ? "Отправка..." : isTimeExpired ? "Повторить отправку" : "Завершить тест"}
               </Button>
             </div>

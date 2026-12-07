@@ -5,11 +5,14 @@ import {
   ClipboardCheck,
   Clock,
   Flag,
+  History,
   ListChecks,
+  Paperclip,
   Shield,
   Snowflake,
   Target,
   Ticket,
+  Upload,
 } from "lucide-react";
 import { Link, Navigate, useNavigate, useParams } from "react-router-dom";
 import { cn } from "@/shared/lib/cn";
@@ -722,12 +725,12 @@ export const ParticipantTaskPage = () => {
   const isFirstBloodLocked = Boolean(task.isFirstBloodOnly && task.firstBloodTaken && !isSolvedByMe);
 
   return (
-    <div className="page-stack">
+    <div className="min-w-0 space-y-5">
       <PageHeader
         title="Карточка задания"
         subtitle="Описание, метаданные, вложения, подсказки и отправка флага."
         actions={
-          <div style={{ display: "flex", gap: "0.4rem", flexWrap: "wrap", alignItems: "center" }}>
+          <div className="flex flex-wrap items-center gap-2">
             {isSolvedByMe && <Badge tone="success">✓ Решено</Badge>}
             {isFirstBloodLocked && <Badge tone="danger">🔒 First Blood занят</Badge>}
             {task.isFirstBloodOnly && !task.firstBloodTaken && !isSolvedByMe && (
@@ -744,79 +747,112 @@ export const ParticipantTaskPage = () => {
       {isFirstBloodLocked && (
         <div
           role="alert"
-          style={{
-            padding: "0.85rem 1.1rem",
-            borderRadius: "var(--radius-md, 10px)",
-            background: "rgba(239, 68, 68, 0.14)",
-            border: "1px solid rgba(239, 68, 68, 0.45)",
-            color: "#f87171",
-          }}
+          className="rounded-sm border border-red-500/30 bg-red-500/[0.12] px-4 py-3 text-sm leading-relaxed text-danger"
         >
           <strong>Задание «First Blood Only» уже решено другим участником.</strong> Отправка решений по этой задаче
           закрыта.
         </div>
       )}
 
-      <div className="grid task-detail-grid">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1.55fr)_minmax(300px,1fr)] lg:items-start">
         <Card>
-          <div className="page-stack">
-            <div className="task-card__head">
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <Badge tone="neutral">{task.category}</Badge>
-              <strong>{task.points} pts</strong>
+              <strong className="text-base font-bold text-foreground tabular-nums">
+                {task.points} pts
+              </strong>
             </div>
-            <div>
-              <h2>{task.title}</h2>
-              <div style={{ marginTop: "0.75rem" }}>
+
+            <div className="min-w-0 space-y-3">
+              {task.taskCode && (
+                <div className="text-xs font-bold uppercase tracking-wide text-muted-foreground">
+                  {task.taskCode}
+                </div>
+              )}
+              <h2 className="break-words text-xl font-bold tracking-tight text-foreground sm:text-2xl">
+                {task.title}
+              </h2>
+              <div className="min-w-0">
                 <MarkdownContent content={task.description} emptyText="Описание задания отсутствует." />
               </div>
             </div>
-            <div className="hint-box">
-              <strong>Материалы</strong>
+
+            <div className="grid gap-2.5 rounded-sm border border-dashed border-border bg-muted p-3.5 sm:p-4">
+              <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
+                <Paperclip className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
+                <span>Материалы</span>
+              </div>
               {task.attachments && task.attachments.length > 0 ? (
-                <ul className="page-list">
+                <ul className="grid gap-2 pl-4 text-sm">
                   {task.attachments.map((att, idx) => (
-                    <li key={idx}>
+                    <li key={idx} className="min-w-0 break-all">
                       {/^https?:\/\//i.test(att) || att.startsWith("/") ? (
-                        <a href={att} target="_blank" rel="noopener noreferrer">
+                        <a
+                          href={att}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="font-medium text-primary underline underline-offset-2 hover:text-primary-hover"
+                        >
                           {att}
                         </a>
                       ) : (
-                        <span>{att}</span>
+                        <span className="text-foreground">{att}</span>
                       )}
                     </li>
                   ))}
                 </ul>
               ) : (
-                <span>Дополнительные файлы не прикреплены.</span>
+                <span className="text-sm text-muted-foreground">
+                  Дополнительные файлы не прикреплены.
+                </span>
               )}
             </div>
           </div>
         </Card>
 
-        <Card>
-          <div className="page-stack">
+        <Card className="lg:sticky lg:top-6">
+          <div className="space-y-4">
             {!isFileUploadTask && (
-              <form className="page-stack" onSubmit={handleSubmit}>
+              <form
+                className="space-y-3 rounded-sm border border-border bg-muted p-3.5 sm:p-4"
+                onSubmit={handleSubmit}
+              >
+                <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
+                  <Flag className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
+                  <span>Отправка флага</span>
+                </div>
                 <Input
                   label="Флаг"
                   placeholder="CTF{...}"
+                  className="font-mono"
                   value={flag}
                   disabled={isFirstBloodLocked}
                   onChange={(event) => setFlag(event.target.value)}
                 />
-                <Button type="submit" disabled={isSubmitting || isFirstBloodLocked}>
+                <Button
+                  type="submit"
+                  className="w-full sm:w-auto"
+                  disabled={isSubmitting || isFirstBloodLocked}
+                >
                   {isSubmitting ? "Отправляем..." : "Отправить флаг"}
                 </Button>
               </form>
             )}
 
             <form
-              className="page-stack"
+              className={cn(
+                "space-y-3",
+                !isFileUploadTask && "border-t border-border pt-4",
+              )}
               onSubmit={handleFileUpload}
-              style={!isFileUploadTask ? { borderTop: "1px solid var(--border)", paddingTop: "1rem" } : undefined}
             >
+              <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
+                <Upload className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                <span>Загрузка файла решения</span>
+              </div>
               <label className="ui-field">
-                <span className="ui-field__label">Загрузить файл решения (.pdf, .zip, .txt)</span>
+                <span className="ui-field__label">Выберите файл (.pdf, .zip, .txt)</span>
                 <input
                   ref={fileInputRef}
                   type="file"
@@ -828,6 +864,7 @@ export const ParticipantTaskPage = () => {
               </label>
               <Button
                 type="submit"
+                className="w-full sm:w-auto"
                 variant={isFileUploadTask ? "primary" : "secondary"}
                 disabled={isUploadingFile || !selectedFile || isFirstBloodLocked}
               >
@@ -835,22 +872,37 @@ export const ParticipantTaskPage = () => {
               </Button>
             </form>
 
-            <div className="hint-box">
-              <strong>История попыток</strong>
+            <div className="grid gap-2.5 rounded-sm border border-dashed border-border bg-muted p-3.5 sm:p-4">
+              <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
+                <History className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                <span>История попыток</span>
+              </div>
               {history.length > 0 ? (
-                <ul className="page-list">
+                <ul className="grid gap-2 text-sm">
                   {history.map((item) => {
                     const isItemCorrect = Boolean(item.correct ?? (item as any).isCorrect);
                     return (
-                      <li key={item.attemptId}>
-                        {new Date(item.submittedAt).toLocaleString("ru-RU")} -{" "}
-                        {isItemCorrect ? `верно (+${item.earnedPoints ?? 0})` : "неверно"}
+                      <li
+                        key={item.attemptId}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-sm border border-border bg-surface px-3 py-2"
+                      >
+                        <span className="text-xs text-muted-foreground tabular-nums">
+                          {new Date(item.submittedAt).toLocaleString("ru-RU")}
+                        </span>
+                        <span
+                          className={cn(
+                            "text-xs font-semibold tabular-nums",
+                            isItemCorrect ? "text-success" : "text-danger",
+                          )}
+                        >
+                          {isItemCorrect ? `верно (+${item.earnedPoints ?? 0})` : "неверно"}
+                        </span>
                       </li>
                     );
                   })}
                 </ul>
               ) : (
-                <span>Попыток пока нет.</span>
+                <span className="text-sm text-muted-foreground">Попыток пока нет.</span>
               )}
             </div>
           </div>
