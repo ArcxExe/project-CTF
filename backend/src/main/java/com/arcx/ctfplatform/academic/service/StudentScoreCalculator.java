@@ -55,10 +55,16 @@ public final class StudentScoreCalculator {
 
     public record CompetitionTaskScope(
             Set<UUID> explicitActiveTaskIds,
-            Set<UUID> excludedTaskIds
+            Set<UUID> excludedTaskIds,
+            UUID activeCompetitionId,
+            Set<UUID> activeCompetitionIds
     ) {
         public static final CompetitionTaskScope UNRESTRICTED =
-                new CompetitionTaskScope(Collections.emptySet(), Collections.emptySet());
+                new CompetitionTaskScope(Collections.emptySet(), Collections.emptySet(), null, Collections.emptySet());
+
+        public CompetitionTaskScope(Set<UUID> explicitActiveTaskIds, Set<UUID> excludedTaskIds) {
+            this(explicitActiveTaskIds, excludedTaskIds, null, Collections.emptySet());
+        }
 
         public boolean isTaskIncluded(UUID taskId) {
             if (taskId == null) {
@@ -68,6 +74,22 @@ public final class StudentScoreCalculator {
                 return explicitActiveTaskIds.contains(taskId);
             }
             return !excludedTaskIds.contains(taskId);
+        }
+
+        public boolean isAttemptIncluded(Attempt attempt) {
+            if (attempt == null) {
+                return false;
+            }
+            if (attempt.getCompetitionId() != null) {
+                if (activeCompetitionId != null) {
+                    if (!activeCompetitionId.equals(attempt.getCompetitionId())) {
+                        return false;
+                    }
+                } else if (activeCompetitionIds == null || !activeCompetitionIds.contains(attempt.getCompetitionId())) {
+                    return false;
+                }
+            }
+            return isTaskIncluded(attempt.getTaskId());
         }
     }
 
@@ -129,6 +151,11 @@ public final class StudentScoreCalculator {
         Set<UUID> explicitActiveTaskIds = new HashSet<>();
         Set<UUID> activeRatedTaskIds = new HashSet<>();
         Set<UUID> nonActiveCompTaskIds = new HashSet<>();
+        UUID activeCompetitionId = activeComp != null ? activeComp.getId() : null;
+        Set<UUID> activeCompetitionIds = new HashSet<>();
+        if (activeCompetitionId != null) {
+            activeCompetitionIds.add(activeCompetitionId);
+        }
 
         if (activeComp != null) {
             for (CtfTask task : safeCompetitionTasks(activeComp)) {
@@ -149,6 +176,9 @@ public final class StudentScoreCalculator {
                         || (activeComp.getId() != null && activeComp.getId().equals(comp.getId())));
                 if (isSelectedActive) {
                     continue;
+                }
+                if (activeComp == null && comp.getStatus() == CompetitionStatus.ACTIVE && comp.getId() != null) {
+                    activeCompetitionIds.add(comp.getId());
                 }
                 for (CtfTask task : safeCompetitionTasks(comp)) {
                     if (task != null && task.getId() != null) {
@@ -181,7 +211,9 @@ public final class StudentScoreCalculator {
 
         return new CompetitionTaskScope(
                 Collections.unmodifiableSet(explicitActiveTaskIds),
-                Collections.unmodifiableSet(excludedTaskIds)
+                Collections.unmodifiableSet(excludedTaskIds),
+                activeCompetitionId,
+                Collections.unmodifiableSet(activeCompetitionIds)
         );
     }
 
@@ -213,7 +245,7 @@ public final class StudentScoreCalculator {
         CompetitionTaskScope scope = taskScope != null ? taskScope : CompetitionTaskScope.UNRESTRICTED;
         return attempts.stream()
                 .filter(Objects::nonNull)
-                .filter(a -> scope.isTaskIncluded(a.getTaskId()))
+                .filter(scope::isAttemptIncluded)
                 .toList();
     }
 

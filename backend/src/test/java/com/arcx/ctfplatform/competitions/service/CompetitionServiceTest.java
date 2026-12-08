@@ -3,18 +3,25 @@ package com.arcx.ctfplatform.competitions.service;
 import com.arcx.ctfplatform.academic.entity.Student;
 import com.arcx.ctfplatform.academic.entity.StudentStatus;
 import com.arcx.ctfplatform.academic.repository.StudentRepository;
+import com.arcx.ctfplatform.attempts.repository.AttemptRepository;
 import com.arcx.ctfplatform.challenges.entity.CtfTask;
 import com.arcx.ctfplatform.challenges.repository.CtfTaskRepository;
+import com.arcx.ctfplatform.common.storage.FileStorageService;
+import com.arcx.ctfplatform.competitions.dto.CompetitionRequest;
 import com.arcx.ctfplatform.competitions.dto.CompetitionResponse;
 import com.arcx.ctfplatform.competitions.entity.Competition;
 import com.arcx.ctfplatform.competitions.entity.CompetitionStatus;
 import com.arcx.ctfplatform.competitions.repository.CompetitionRepository;
+import com.arcx.ctfplatform.leaderboard.service.LeaderboardService;
+import com.arcx.ctfplatform.modifiers.repository.ScoreAdjustmentRepository;
+import com.arcx.ctfplatform.tests.repository.TestRepository;
 import com.arcx.ctfplatform.users.entity.Role;
 import com.arcx.ctfplatform.users.entity.User;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -29,6 +36,11 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -222,5 +234,148 @@ class CompetitionServiceTest {
 
         assertTrue(competitionService.getCompetitionsForUser(pendingUser).get(0).tasks().isEmpty());
         assertTrue(competitionService.getCompetitionByIdForUser(compId, disqualifiedUser).tasks().isEmpty());
+    }
+
+    @Test
+    @DisplayName("deleteCompetition deletes attempts, legacy exclusive-task attempts, score adjustments, files, and broadcasts update")
+    void testDeleteCompetitionCleansAttemptsAdjustmentsFilesAndBroadcasts() {
+        AttemptRepository attemptRepository = mock(AttemptRepository.class);
+        ScoreAdjustmentRepository scoreAdjustmentRepository = mock(ScoreAdjustmentRepository.class);
+        TestRepository testRepository = mock(TestRepository.class);
+        LeaderboardService leaderboardService = mock(LeaderboardService.class);
+        FileStorageService fileStorageService = mock(FileStorageService.class);
+
+        CompetitionService fullService = new CompetitionService(
+                competitionRepository,
+                ctfTaskRepository,
+                new CompetitionResponse.Mapper(),
+                scoreAdjustmentRepository,
+                attemptRepository,
+                studentRepository,
+                null,
+                testRepository,
+                leaderboardService,
+                fileStorageService
+        );
+
+        UUID compId = UUID.randomUUID();
+        UUID otherCompId = UUID.randomUUID();
+        CtfTask exclusiveTask = new CtfTask();
+        exclusiveTask.setId(UUID.randomUUID());
+        CtfTask sharedCompTask = new CtfTask();
+        sharedCompTask.setId(UUID.randomUUID());
+        CtfTask sharedTestTask = new CtfTask();
+        sharedTestTask.setId(UUID.randomUUID());
+
+        Competition target = Competition.builder()
+                .id(compId)
+                .title("Deleted CTF")
+                .status(CompetitionStatus.ACTIVE)
+                .tasks(new LinkedHashSet<>(List.of(exclusiveTask, sharedCompTask, sharedTestTask)))
+                .build();
+        Competition otherComp = Competition.builder()
+                .id(otherCompId)
+                .title("Other CTF")
+                .status(CompetitionStatus.ACTIVE)
+                .tasks(new LinkedHashSet<>(List.of(sharedCompTask)))
+                .build();
+        com.arcx.ctfplatform.tests.entity.Test linkedTest = com.arcx.ctfplatform.tests.entity.Test.builder()
+                .id(UUID.randomUUID())
+                .tasks(List.of(sharedTestTask))
+                .build();
+
+        when(competitionRepository.findById(compId)).thenReturn(Optional.of(target));
+        when(competitionRepository.findAll()).thenReturn(List.of(target, otherComp));
+        when(testRepository.findAll()).thenReturn(List.of(linkedTest));
+        when(attemptRepository.findFilePathsByCompetitionId(compId)).thenReturn(List.of("uploads/comp-file.zip"));
+        when(attemptRepository.findFilePathsByCompetitionIdIsNullAndTaskIdIn(Set.of(exclusiveTask.getId())))
+                .thenReturn(List.of("uploads/legacy-file.zip"));
+
+        fullService.deleteCompetition(compId);
+
+        InOrder order = inOrder(
+                competitionRepository,
+                attemptRepository,
+                scoreAdjustmentRepository,
+                fileStorageService,
+                leaderboardService
+        );
+        order.verify(competitionRepository).findById(compId);
+        order.verify(attemptRepository).deleteByCompetitionId(compId);
+        order.verify(attemptRepository).deleteByCompetitionIdIsNullAndTaskIdIn(Set.of(exclusiveTask.getId()));
+        order.verify(scoreAdjustmentRepository).deleteByCompetitionId(compId);
+        order.verify(competitionRepository).deleteById(compId);
+        order.verify(fileStorageService).deleteQuietly("uploads/comp-file.zip");
+        order.verify(fileStorageService).deleteQuietly("uploads/legacy-file.zip");
+        order.verify(leaderboardService).broadcastUpdate();
+
+        verify(scoreAdjustmentRepository, never()).unlinkByCompetitionId(any());
+    }
+
+    @Test
+    @DisplayName("deleteCompetition handles missing competition safely and broadcasts leaderboard update")
+    void testDeleteMissingCompetitionSafely() {
+        AttemptRepository attemptRepository = mock(AttemptRepository.class);
+        ScoreAdjustmentRepository scoreAdjustmentRepository = mock(ScoreAdjustmentRepository.class);
+        LeaderboardService leaderboardService = mock(LeaderboardService.class);
+
+        CompetitionService fullService = new CompetitionService(
+                competitionRepository,
+                ctfTaskRepository,
+                new CompetitionResponse.Mapper(),
+                scoreAdjustmentRepository,
+                attemptRepository,
+                studentRepository,
+                null,
+                null,
+                leaderboardService,
+                null
+        );
+
+        UUID missingId = UUID.randomUUID();
+        when(competitionRepository.findById(missingId)).thenReturn(Optional.empty());
+
+        fullService.deleteCompetition(missingId);
+
+        verify(attemptRepository).deleteByCompetitionId(missingId);
+        verify(attemptRepository, never()).deleteByCompetitionIdIsNullAndTaskIdIn(any());
+        verify(scoreAdjustmentRepository).deleteByCompetitionId(missingId);
+        verify(competitionRepository).deleteById(missingId);
+        verify(leaderboardService).broadcastUpdate();
+    }
+
+    @Test
+    @DisplayName("updateCompetition and linkTasksToCompetition broadcast leaderboard update")
+    void testUpdateAndLinkTasksBroadcastLeaderboardUpdate() {
+        LeaderboardService leaderboardService = mock(LeaderboardService.class);
+        competitionService.setLeaderboardService(leaderboardService);
+
+        UUID compId = UUID.randomUUID();
+        Competition existing = Competition.builder()
+                .id(compId)
+                .title("CTF")
+                .status(CompetitionStatus.DRAFT)
+                .build();
+        when(competitionRepository.findById(compId)).thenReturn(Optional.of(existing));
+        when(competitionRepository.save(any(Competition.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        CompetitionRequest request = new CompetitionRequest(
+                "CTF Updated",
+                "Desc",
+                Instant.now().minus(1, ChronoUnit.HOURS),
+                Instant.now().plus(2, ChronoUnit.HOURS),
+                CompetitionStatus.ACTIVE,
+                false,
+                false,
+                List.of()
+        );
+        competitionService.updateCompetition(compId, request);
+
+        CtfTask task = new CtfTask();
+        task.setId(UUID.randomUUID());
+        when(ctfTaskRepository.findAllById(List.of(task.getId()))).thenReturn(List.of(task));
+        competitionService.linkTasksToCompetition(compId, List.of(task.getId()));
+
+        verify(leaderboardService, org.mockito.Mockito.times(2)).broadcastUpdate();
     }
 }

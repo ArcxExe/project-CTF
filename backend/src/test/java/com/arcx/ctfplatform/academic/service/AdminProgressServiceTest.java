@@ -238,4 +238,56 @@ class AdminProgressServiceTest {
         assertThat(result.get(0).solvedCount()).isEqualTo(1);
         assertThat(result.get(0).attemptsCount()).isEqualTo(1);
     }
+
+    @Test
+    @DisplayName("Attempts linked to a deleted competition are excluded when no competitions exist or another competition reuses the task")
+    void testDeletedCompetitionAttemptsExcludedEvenWhenTaskReused() {
+        UUID sId = UUID.randomUUID();
+        Student student = Student.builder().id(sId).status(StudentStatus.ACTIVE).build();
+
+        UUID deletedCompId = UUID.randomUUID();
+        UUID reusedTaskId = UUID.randomUUID();
+        com.arcx.ctfplatform.challenges.entity.CtfTask reusedTask = new com.arcx.ctfplatform.challenges.entity.CtfTask();
+        reusedTask.setId(reusedTaskId);
+        reusedTask.setPool("MAIN");
+
+        Attempt deletedCompAttempt = Attempt.builder()
+                .studentId(sId)
+                .taskId(reusedTaskId)
+                .competitionId(deletedCompId)
+                .isCorrect(true)
+                .scoreAwarded(300)
+                .build();
+
+        when(studentRepository.findAll()).thenReturn(List.of(student));
+        when(userRepository.findAll()).thenReturn(List.of());
+        when(academicGroupRepository.findAll()).thenReturn(List.of());
+        when(testRepository.findAll()).thenReturn(List.of());
+        when(quizAttemptRepository.findAll()).thenReturn(List.of());
+        when(promoCodeClaimRepository.findAllWithPromoCode()).thenReturn(List.of());
+        when(scoreAdjustmentRepository.findAll()).thenReturn(List.of());
+        when(attemptRepository.findAll()).thenReturn(List.of(deletedCompAttempt));
+
+        // Case 1: Deleted competition is gone and no competitions remain
+        when(competitionRepository.findAll()).thenReturn(List.of());
+        List<AdminProgressResponse> afterDeleteResult = adminProgressService.getAdminProgress();
+        assertThat(afterDeleteResult).hasSize(1);
+        assertThat(afterDeleteResult.get(0).totalScore()).isZero();
+        assertThat(afterDeleteResult.get(0).solvedCount()).isZero();
+        assertThat(afterDeleteResult.get(0).attemptsCount()).isZero();
+
+        // Case 2: A different active competition C2 reuses the same taskId
+        UUID newCompId = UUID.randomUUID();
+        Competition newComp = Competition.builder()
+                .id(newCompId)
+                .status(CompetitionStatus.ACTIVE)
+                .tasks(java.util.Set.of(reusedTask))
+                .build();
+        when(competitionRepository.findAll()).thenReturn(List.of(newComp));
+        List<AdminProgressResponse> reusedTaskResult = adminProgressService.getAdminProgress();
+        assertThat(reusedTaskResult).hasSize(1);
+        assertThat(reusedTaskResult.get(0).totalScore()).isZero();
+        assertThat(reusedTaskResult.get(0).solvedCount()).isZero();
+        assertThat(reusedTaskResult.get(0).attemptsCount()).isZero();
+    }
 }

@@ -1,12 +1,15 @@
 package com.arcx.ctfplatform.competitions.service;
 
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 
 import org.springframework.beans.factory.annotation.Autowired;
@@ -15,6 +18,8 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import com.arcx.ctfplatform.academic.entity.StudentStatus;
 import com.arcx.ctfplatform.academic.repository.StudentRepository;
@@ -23,12 +28,16 @@ import com.arcx.ctfplatform.challenges.dto.CtfTaskResponse;
 import com.arcx.ctfplatform.challenges.entity.CtfTask;
 import com.arcx.ctfplatform.challenges.repository.CtfTaskRepository;
 import com.arcx.ctfplatform.common.config.IMapping;
+import com.arcx.ctfplatform.common.storage.FileStorageService;
 import com.arcx.ctfplatform.competitions.dto.CompetitionRequest;
 import com.arcx.ctfplatform.competitions.dto.CompetitionResponse;
 import com.arcx.ctfplatform.competitions.entity.Competition;
 import com.arcx.ctfplatform.competitions.entity.CompetitionStatus;
 import com.arcx.ctfplatform.competitions.repository.CompetitionRepository;
+import com.arcx.ctfplatform.leaderboard.service.LeaderboardService;
 import com.arcx.ctfplatform.modifiers.repository.ScoreAdjustmentRepository;
+import com.arcx.ctfplatform.tests.entity.Test;
+import com.arcx.ctfplatform.tests.repository.TestRepository;
 import com.arcx.ctfplatform.users.entity.Role;
 import com.arcx.ctfplatform.users.entity.User;
 import com.arcx.ctfplatform.users.repository.UserRepository;
@@ -44,6 +53,9 @@ public class CompetitionService {
     private AttemptRepository attemptRepository;
     private StudentRepository studentRepository;
     private UserRepository userRepository;
+    private TestRepository testRepository;
+    private LeaderboardService leaderboardService;
+    private FileStorageService fileStorageService;
 
     public void setAttemptRepository(AttemptRepository attemptRepository) {
         this.attemptRepository = attemptRepository;
@@ -57,12 +69,24 @@ public class CompetitionService {
         this.userRepository = userRepository;
     }
 
+    public void setTestRepository(TestRepository testRepository) {
+        this.testRepository = testRepository;
+    }
+
+    public void setLeaderboardService(LeaderboardService leaderboardService) {
+        this.leaderboardService = leaderboardService;
+    }
+
+    public void setFileStorageService(FileStorageService fileStorageService) {
+        this.fileStorageService = fileStorageService;
+    }
+
     public CompetitionService(
             CompetitionRepository competitionRepository,
             CtfTaskRepository ctfTaskRepository,
             IMapping<Competition, CompetitionResponse> competitionMapper
     ) {
-        this(competitionRepository, ctfTaskRepository, competitionMapper, null, null, null, null);
+        this(competitionRepository, ctfTaskRepository, competitionMapper, null, null, null, null, null, null, null);
     }
 
     public CompetitionService(
@@ -71,7 +95,20 @@ public class CompetitionService {
             IMapping<Competition, CompetitionResponse> competitionMapper,
             ScoreAdjustmentRepository scoreAdjustmentRepository
     ) {
-        this(competitionRepository, ctfTaskRepository, competitionMapper, scoreAdjustmentRepository, null, null, null);
+        this(competitionRepository, ctfTaskRepository, competitionMapper, scoreAdjustmentRepository, null, null, null, null, null, null);
+    }
+
+    public CompetitionService(
+            CompetitionRepository competitionRepository,
+            CtfTaskRepository ctfTaskRepository,
+            IMapping<Competition, CompetitionResponse> competitionMapper,
+            ScoreAdjustmentRepository scoreAdjustmentRepository,
+            AttemptRepository attemptRepository,
+            StudentRepository studentRepository,
+            UserRepository userRepository
+    ) {
+        this(competitionRepository, ctfTaskRepository, competitionMapper, scoreAdjustmentRepository,
+                attemptRepository, studentRepository, userRepository, null, null, null);
     }
 
     @Autowired
@@ -82,7 +119,10 @@ public class CompetitionService {
             @Autowired(required = false) ScoreAdjustmentRepository scoreAdjustmentRepository,
             @Autowired(required = false) AttemptRepository attemptRepository,
             @Autowired(required = false) StudentRepository studentRepository,
-            @Autowired(required = false) UserRepository userRepository
+            @Autowired(required = false) UserRepository userRepository,
+            @Autowired(required = false) TestRepository testRepository,
+            @Autowired(required = false) LeaderboardService leaderboardService,
+            @Autowired(required = false) FileStorageService fileStorageService
     ) {
         this.competitionRepository = competitionRepository;
         this.ctfTaskRepository = ctfTaskRepository;
@@ -91,6 +131,9 @@ public class CompetitionService {
         this.attemptRepository = attemptRepository;
         this.studentRepository = studentRepository;
         this.userRepository = userRepository;
+        this.testRepository = testRepository;
+        this.leaderboardService = leaderboardService;
+        this.fileStorageService = fileStorageService;
     }
 
     @Transactional(readOnly = true)
@@ -228,6 +271,7 @@ public class CompetitionService {
                 .build();
 
         Competition saved = competitionRepository.save(competition);
+        broadcastLeaderboard();
         return competitionMapper.mapping(saved);
     }
 
@@ -248,15 +292,38 @@ public class CompetitionService {
         competition.setHiddenStudentIds(request.hiddenStudentIds() != null ? request.hiddenStudentIds() : new java.util.ArrayList<>());
 
         Competition updated = competitionRepository.save(competition);
+        broadcastLeaderboard();
         return competitionMapper.mapping(updated);
     }
 
     @Transactional
     public void deleteCompetition(UUID id) {
+        Competition competition = competitionRepository.findById(id).orElse(null);
+        Set<UUID> exclusiveTaskIds = resolveExclusiveTaskIds(competition, id);
+
+        List<String> filesToDelete = new ArrayList<>();
+        if (attemptRepository != null) {
+            List<String> compFiles = attemptRepository.findFilePathsByCompetitionId(id);
+            if (compFiles != null) {
+                compFiles.stream().filter(Objects::nonNull).forEach(filesToDelete::add);
+            }
+            if (!exclusiveTaskIds.isEmpty()) {
+                List<String> legacyFiles = attemptRepository.findFilePathsByCompetitionIdIsNullAndTaskIdIn(exclusiveTaskIds);
+                if (legacyFiles != null) {
+                    legacyFiles.stream().filter(Objects::nonNull).forEach(filesToDelete::add);
+                }
+            }
+            attemptRepository.deleteByCompetitionId(id);
+            if (!exclusiveTaskIds.isEmpty()) {
+                attemptRepository.deleteByCompetitionIdIsNullAndTaskIdIn(exclusiveTaskIds);
+            }
+        }
         if (scoreAdjustmentRepository != null) {
-            scoreAdjustmentRepository.unlinkByCompetitionId(id);
+            scoreAdjustmentRepository.deleteByCompetitionId(id);
         }
         competitionRepository.deleteById(id);
+        deleteFilesAfterCommit(filesToDelete);
+        broadcastLeaderboard();
     }
 
     @Transactional
@@ -267,6 +334,75 @@ public class CompetitionService {
         List<CtfTask> tasks = ctfTaskRepository.findAllById(taskIds);
         competition.setTasks(new LinkedHashSet<>(tasks));
         competitionRepository.save(competition);
+        broadcastLeaderboard();
+    }
+
+    private Set<UUID> resolveExclusiveTaskIds(Competition competition, UUID competitionId) {
+        if (competition == null || competition.getTasks() == null || competition.getTasks().isEmpty()) {
+            return Collections.emptySet();
+        }
+        Set<UUID> candidateTaskIds = new HashSet<>();
+        for (CtfTask task : competition.getTasks()) {
+            if (task != null && task.getId() != null) {
+                candidateTaskIds.add(task.getId());
+            }
+        }
+        if (candidateTaskIds.isEmpty()) {
+            return Collections.emptySet();
+        }
+        List<Competition> allCompetitions = competitionRepository.findAll();
+        if (allCompetitions != null) {
+            for (Competition other : allCompetitions) {
+                if (other == null || Objects.equals(competitionId, other.getId()) || other.getTasks() == null) {
+                    continue;
+                }
+                for (CtfTask task : other.getTasks()) {
+                    if (task != null && task.getId() != null) {
+                        candidateTaskIds.remove(task.getId());
+                    }
+                }
+            }
+        }
+        if (testRepository != null && !candidateTaskIds.isEmpty()) {
+            List<Test> allTests = testRepository.findAll();
+            if (allTests != null) {
+                for (Test test : allTests) {
+                    if (test == null || test.getTasks() == null) {
+                        continue;
+                    }
+                    for (CtfTask task : test.getTasks()) {
+                        if (task != null && task.getId() != null) {
+                            candidateTaskIds.remove(task.getId());
+                        }
+                    }
+                }
+            }
+        }
+        return candidateTaskIds;
+    }
+
+    private void deleteFilesAfterCommit(List<String> paths) {
+        if (fileStorageService == null || paths == null || paths.isEmpty()) {
+            return;
+        }
+        List<String> snapshot = List.copyOf(paths);
+        Runnable cleanup = () -> snapshot.forEach(fileStorageService::deleteQuietly);
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    cleanup.run();
+                }
+            });
+        } else {
+            cleanup.run();
+        }
+    }
+
+    private void broadcastLeaderboard() {
+        if (leaderboardService != null) {
+            leaderboardService.broadcastUpdate();
+        }
     }
 
     private boolean isAdminOrInstructor(User user) {

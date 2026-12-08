@@ -33,6 +33,9 @@ public class Attempt {
     @Column(name = "task_id", nullable = false)
     private UUID taskId;
 
+    @Column(name = "competition_id")
+    private UUID competitionId;
+
     @Column(name = "student_id", nullable = false)
     private UUID studentId;
 

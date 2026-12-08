@@ -10,6 +10,8 @@ import com.arcx.ctfplatform.challenges.entity.CtfTask;
 import com.arcx.ctfplatform.challenges.entity.TaskType;
 import com.arcx.ctfplatform.challenges.repository.CtfTaskRepository;
 import com.arcx.ctfplatform.common.storage.FileStorageService;
+import com.arcx.ctfplatform.competitions.entity.Competition;
+import com.arcx.ctfplatform.competitions.entity.CompetitionStatus;
 import com.arcx.ctfplatform.competitions.repository.CompetitionRepository;
 import com.arcx.ctfplatform.leaderboard.service.LeaderboardService;
 import com.arcx.ctfplatform.tests.entity.QuizAttempt;
@@ -22,17 +24,21 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -233,6 +239,113 @@ class AttemptServiceTest {
         assertTrue(response.message().contains("100"));
         verify(attemptRepository).save(any(Attempt.class));
         verify(leaderboardService).broadcastFirstBlood(eq(taskId), eq("Student"), eq("Test Task"));
+    }
+
+    @Test
+    @DisplayName("submitFlag in active competition stores competitionId on saved Attempt")
+    void testSubmitFlagRecordsCompetitionId() {
+        Student student = activeStudent();
+        CtfTask task = flagTask("MAIN");
+        UUID compId = UUID.randomUUID();
+        Competition activeComp = Competition.builder()
+                .id(compId)
+                .title("Active CTF")
+                .status(CompetitionStatus.ACTIVE)
+                .startDate(Instant.now().minus(1, ChronoUnit.HOURS))
+                .endDate(Instant.now().plus(2, ChronoUnit.HOURS))
+                .tasks(new LinkedHashSet<>(Set.of(task)))
+                .build();
+
+        when(studentRepository.findByUserIdWithLock(userId)).thenReturn(Optional.of(student));
+        when(ctfTaskRepository.findByIdWithLock(taskId)).thenReturn(Optional.of(task));
+        when(competitionRepository.findAll()).thenReturn(List.of(activeComp));
+        when(attemptRepository.existsByTaskIdAndStudentIdAndIsCorrect(taskId, studentId, true)).thenReturn(false);
+        when(attemptRepository.countByTaskIdAndIsCorrect(taskId, true)).thenReturn(0L);
+        when(attemptRepository.existsByTaskIdAndIsCorrectTrue(taskId)).thenReturn(false);
+        when(attemptRepository.countByTaskIdAndStudentIdAndIsCorrectFalseAndSubmittedAtAfter(eq(taskId), eq(studentId), any()))
+                .thenReturn(0L);
+        when(userRepository.findById(userId)).thenReturn(Optional.empty());
+
+        ChallengeSubmitResponse response = attemptService.submitFlag(userId, taskId, "CTF{flag}");
+
+        assertTrue(response.isCorrect());
+        ArgumentCaptor<Attempt> captor = ArgumentCaptor.forClass(Attempt.class);
+        verify(attemptRepository).save(captor.capture());
+        assertEquals(compId, captor.getValue().getCompetitionId());
+    }
+
+    @Test
+    @DisplayName("submitFile in active competition stores competitionId on saved Attempt")
+    void testSubmitFileRecordsCompetitionId() {
+        Student student = activeStudent();
+        CtfTask fileTask = new CtfTask();
+        fileTask.setId(taskId);
+        fileTask.setTitle("Upload Task");
+        fileTask.setTaskType(TaskType.FILE_UPLOAD);
+        fileTask.setPool("MAIN");
+
+        UUID compId = UUID.randomUUID();
+        Competition activeComp = Competition.builder()
+                .id(compId)
+                .title("Active CTF")
+                .status(CompetitionStatus.ACTIVE)
+                .startDate(Instant.now().minus(1, ChronoUnit.HOURS))
+                .endDate(Instant.now().plus(2, ChronoUnit.HOURS))
+                .tasks(new LinkedHashSet<>(Set.of(fileTask)))
+                .build();
+
+        MultipartFile file = mock(MultipartFile.class);
+        when(studentRepository.findByUserIdWithLock(userId)).thenReturn(Optional.of(student));
+        when(ctfTaskRepository.findByIdWithLock(taskId)).thenReturn(Optional.of(fileTask));
+        when(competitionRepository.findAll()).thenReturn(List.of(activeComp));
+        when(attemptRepository.existsByTaskIdAndStudentIdAndIsCorrect(taskId, studentId, true)).thenReturn(false);
+        when(fileStorageService.storeFile(file)).thenReturn("uploads/solution.txt");
+
+        attemptService.submitFile(userId, taskId, file);
+
+        ArgumentCaptor<Attempt> captor = ArgumentCaptor.forClass(Attempt.class);
+        verify(attemptRepository).save(captor.capture());
+        assertEquals(compId, captor.getValue().getCompetitionId());
+    }
+
+    @Test
+    @DisplayName("submitFlag for task linked only to PUBLISHED test stores null competitionId")
+    void testSubmitFlagForTestTaskStoresNullCompetitionId() {
+        Student student = activeStudent();
+        CtfTask task = flagTask("MAIN");
+        UUID testId = UUID.randomUUID();
+        com.arcx.ctfplatform.tests.entity.Test publishedTest = com.arcx.ctfplatform.tests.entity.Test.builder()
+                .id(testId)
+                .title("KT1")
+                .status(TestStatus.PUBLISHED)
+                .timeLimitMinutes(30)
+                .tasks(List.of(task))
+                .build();
+        QuizAttempt activeAttempt = QuizAttempt.builder()
+                .id(UUID.randomUUID())
+                .quizId(testId)
+                .studentId(studentId)
+                .startedAt(Instant.now().minus(5, ChronoUnit.MINUTES))
+                .status(QuizAttemptStatus.IN_PROGRESS)
+                .build();
+
+        when(studentRepository.findByUserIdWithLock(userId)).thenReturn(Optional.of(student));
+        when(ctfTaskRepository.findByIdWithLock(taskId)).thenReturn(Optional.of(task));
+        when(competitionRepository.findAll()).thenReturn(List.of());
+        when(testRepository.findAllByStatus(TestStatus.PUBLISHED)).thenReturn(List.of(publishedTest));
+        when(quizAttemptRepository.findAllByQuizIdAndStudentId(testId, studentId)).thenReturn(List.of(activeAttempt));
+        when(attemptRepository.existsByTaskIdAndStudentIdAndIsCorrect(taskId, studentId, true)).thenReturn(false);
+        when(attemptRepository.countByTaskIdAndIsCorrect(taskId, true)).thenReturn(0L);
+        when(attemptRepository.existsByTaskIdAndIsCorrectTrue(taskId)).thenReturn(false);
+        when(attemptRepository.countByTaskIdAndStudentIdAndIsCorrectFalseAndSubmittedAtAfter(eq(taskId), eq(studentId), any()))
+                .thenReturn(0L);
+        when(userRepository.findById(userId)).thenReturn(Optional.empty());
+
+        attemptService.submitFlag(userId, taskId, "CTF{flag}");
+
+        ArgumentCaptor<Attempt> captor = ArgumentCaptor.forClass(Attempt.class);
+        verify(attemptRepository).save(captor.capture());
+        assertNull(captor.getValue().getCompetitionId());
     }
 
     private Student activeStudent() {

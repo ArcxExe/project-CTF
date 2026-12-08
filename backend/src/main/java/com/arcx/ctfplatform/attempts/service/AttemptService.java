@@ -7,6 +7,7 @@ import java.util.UUID;
 import com.arcx.ctfplatform.academic.entity.Student;
 import com.arcx.ctfplatform.academic.entity.StudentStatus;
 import com.arcx.ctfplatform.academic.repository.StudentRepository;
+import com.arcx.ctfplatform.academic.service.StudentScoreCalculator;
 import com.arcx.ctfplatform.attempts.dto.ChallengeSubmitResponse;
 import com.arcx.ctfplatform.attempts.entity.Attempt;
 import com.arcx.ctfplatform.attempts.repository.AttemptRepository;
@@ -109,7 +110,7 @@ public class AttemptService {
             throw new IllegalArgumentException("Invalid task type for this endpoint");
         }
 
-        checkCompetitionStatusForTask(task, student.getId());
+        UUID competitionId = resolveCompetitionForTaskSubmission(task, student.getId());
         checkIfAlreadySolved(taskId, student.getId());
 
         long solves = attemptRepository.countByTaskIdAndIsCorrect(task.getId(), true);
@@ -133,6 +134,7 @@ public class AttemptService {
 
         Attempt attempt = Attempt.builder()
                 .taskId(task.getId())
+                .competitionId(competitionId)
                 .studentId(student.getId())
                 .submittedFlag(submittedFlag != null ? submittedFlag : "")
                 .isCorrect(isCorrect)
@@ -173,7 +175,7 @@ public class AttemptService {
             throw new IllegalArgumentException("Invalid task type for file upload");
         }
 
-        checkCompetitionStatusForTask(task, student.getId());
+        UUID competitionId = resolveCompetitionForTaskSubmission(task, student.getId());
         checkIfAlreadySolved(taskId, student.getId());
 
         if (task.isFirstBloodOnly() && (attemptRepository.existsByTaskIdAndIsCorrectTrue(task.getId())
@@ -185,6 +187,7 @@ public class AttemptService {
 
         Attempt attempt = Attempt.builder()
                 .taskId(task.getId())
+                .competitionId(competitionId)
                 .studentId(student.getId())
                 .submittedFlag("[FILE] " + filePath)
                 .filePath(filePath)
@@ -283,27 +286,24 @@ public class AttemptService {
                 .orElseThrow(() -> new IllegalArgumentException("Task not found"));
     }
 
-    private void checkCompetitionStatusForTask(CtfTask task, UUID studentId) {
+    private UUID resolveCompetitionForTaskSubmission(CtfTask task, UUID studentId) {
         List<Competition> competitions = competitionRepository.findAll().stream()
                 .filter(c -> c.getTasks() != null && c.getTasks().contains(task))
                 .toList();
 
         Instant now = Instant.now();
-        boolean hasActive = false;
-        for (Competition comp : competitions) {
-            if (comp.getStatus() == CompetitionStatus.ACTIVE) {
-                boolean startsOk = comp.getStartDate() == null || !now.isBefore(comp.getStartDate());
-                boolean endsOk = comp.getEndDate() == null || !now.isAfter(comp.getEndDate());
-                if (startsOk && endsOk) {
-                    hasActive = true;
-                    break;
-                }
-            }
+        List<Competition> activeMatchingComps = competitions.stream()
+                .filter(c -> c.getStatus() == CompetitionStatus.ACTIVE)
+                .toList();
+        Competition activeComp = StudentScoreCalculator.selectActiveCompetition(activeMatchingComps, now);
+        if (activeComp != null) {
+            return activeComp.getId();
         }
 
+        boolean hasActive = false;
         List<Test> matchingPublishedTests = List.of();
         boolean hasExpiredQuizAttempt = false;
-        if (!hasActive && testRepository != null) {
+        if (testRepository != null) {
             List<Test> publishedTests = testRepository.findAllByStatus(TestStatus.PUBLISHED);
             matchingPublishedTests = publishedTests.stream()
                     .filter(t -> t.getTasks() != null && t.getTasks().contains(task))
@@ -343,6 +343,7 @@ public class AttemptService {
             }
             throw new IllegalArgumentException("Competition is not active");
         }
+        return null;
     }
 
     private boolean isQuizAttemptExpired(Test test, QuizAttempt attempt, Instant now) {

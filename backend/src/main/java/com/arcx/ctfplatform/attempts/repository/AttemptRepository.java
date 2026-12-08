@@ -63,4 +63,18 @@ public interface AttemptRepository extends JpaRepository<Attempt, UUID> {
 
     @org.springframework.data.jpa.repository.Query("SELECT a.filePath FROM Attempt a WHERE a.filePath IS NOT NULL AND a.studentId IN :studentIds")
     java.util.List<String> findFilePathsByStudentIdIn(@org.springframework.data.repository.query.Param("studentIds") java.util.Collection<UUID> studentIds);
+
+    @org.springframework.data.jpa.repository.Query("SELECT a.filePath FROM Attempt a WHERE a.filePath IS NOT NULL AND a.competitionId = :competitionId")
+    java.util.List<String> findFilePathsByCompetitionId(@org.springframework.data.repository.query.Param("competitionId") UUID competitionId);
+
+    @org.springframework.data.jpa.repository.Query("SELECT a.filePath FROM Attempt a WHERE a.filePath IS NOT NULL AND a.competitionId IS NULL AND a.taskId IN :taskIds")
+    java.util.List<String> findFilePathsByCompetitionIdIsNullAndTaskIdIn(@org.springframework.data.repository.query.Param("taskIds") java.util.Collection<UUID> taskIds);
+
+    @org.springframework.data.jpa.repository.Modifying(clearAutomatically = true, flushAutomatically = true)
+    @org.springframework.data.jpa.repository.Query("DELETE FROM Attempt a WHERE a.competitionId = :competitionId")
+    int deleteByCompetitionId(@org.springframework.data.repository.query.Param("competitionId") UUID competitionId);
+
+    @org.springframework.data.jpa.repository.Modifying(clearAutomatically = true, flushAutomatically = true)
+    @org.springframework.data.jpa.repository.Query("DELETE FROM Attempt a WHERE a.competitionId IS NULL AND a.taskId IN :taskIds")
+    int deleteByCompetitionIdIsNullAndTaskIdIn(@org.springframework.data.repository.query.Param("taskIds") java.util.Collection<UUID> taskIds);
 }
