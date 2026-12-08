@@ -1,0 +1,343 @@
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { analyticsApi } from "@/shared/api/services/analytics";
+import { gradebookApi } from "@/shared/api/services/gradebook";
+import { groupsApi } from "@/shared/api/services/groups";
+import { streamsApi } from "@/shared/api/services/streams";
+import { AdminAnalyticsPage } from "./AdminAnalyticsPage";
+
+const mockPush = vi.fn();
+
+vi.mock("@/entities/notification/model/toastStore", () => ({
+  useToastStore: () => ({ push: mockPush }),
+}));
+
+vi.mock("@/shared/api/services/analytics");
+vi.mock("@/shared/api/services/gradebook");
+vi.mock("@/shared/api/services/groups");
+vi.mock("@/shared/api/services/streams");
+
+describe("AdminAnalyticsPage", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+
+    vi.mocked(streamsApi.getAll).mockResolvedValue([]);
+    vi.mocked(groupsApi.getAll).mockResolvedValue([]);
+    vi.mocked(gradebookApi.getGradebook).mockResolvedValue([]);
+
+    vi.mocked(analyticsApi.getGroupAnalytics).mockResolvedValue({
+      metrics: {
+        maxLabScore: 143,
+        maxCtfScore: 300,
+        avgLabScore: 120,
+        avgCtfScore: 200,
+        admissionPercentage: 100,
+        blockedOrDisqualifiedCount: 0,
+        avgLabPercent: 84,
+        avgKtScore: 80,
+        avgKtPercent: 80,
+        avgCtfPercent: 100,
+        avgSScore: 88,
+        labAdmissionPercentage: 100,
+        avgAttendancePercent: 95,
+        grade5Count: 1,
+        grade4Count: 0,
+        grade3Count: 0,
+        grade2Count: 0,
+        maxKtScore: 100,
+        ctfNorm: 40,
+      },
+      students: [
+        {
+          id: "stu-1",
+          fullName: "Иван Иванов",
+          fio: "Иван Иванов",
+          pairNumber: 1,
+          groupName: "БИТ-21",
+          status: "ACTIVE",
+          labScore: 120,
+          exactLabScore: 120,
+          acceptedLabsCount: 8,
+          isEligible: true,
+          lPercent: 84,
+          ktScore: 80,
+          kPercent: 80,
+          totalPoints: 200,
+          ctfScore: 200,
+          ctfCoeff: 1,
+          cPercent: 100,
+          token: "TOK-1",
+          v1: 84,
+          v2: 100,
+          totalScore: 88,
+          totalScore100: 88,
+          sScore: 88,
+          recommendedGrade: "5",
+          numericGrade: 5,
+          attendancePercent: 95,
+        },
+      ],
+    });
+
+    vi.mocked(analyticsApi.getTaskAnalytics).mockResolvedValue([]);
+
+    vi.mocked(analyticsApi.getStudentTestAnalytics).mockResolvedValue([
+      {
+        studentId: "stu-1",
+        studentName: "Иван Иванов",
+        groupName: "БИТ-21",
+        testId: "test-1",
+        testTitle: "КТ 1",
+        status: "COMPLETED",
+        score: 40,
+        maxScore: 50,
+        percentage: 80,
+        passingScore: 50,
+        date: "2026-12-08T10:25:00Z",
+        startedAt: "2026-12-08T10:00:00Z",
+        completedAt: "2026-12-08T10:25:00Z",
+        durationSeconds: 1500,
+      },
+      {
+        studentId: "stu-1",
+        studentName: "Иван Иванов",
+        groupName: "БИТ-21",
+        testId: "test-2",
+        testTitle: "Тест 2",
+        status: "IN_PROGRESS",
+        score: 0,
+        maxScore: 20,
+        percentage: 0,
+        passingScore: 50,
+        date: "2026-12-08T11:00:00Z",
+        startedAt: "2026-12-08T11:00:00Z",
+        completedAt: "-",
+        durationSeconds: 180,
+      },
+    ]);
+
+    vi.mocked(analyticsApi.getStudentChallengeAnalytics).mockResolvedValue([
+      {
+        studentId: "stu-1",
+        studentName: "Иван Иванов",
+        groupName: "БИТ-21",
+        challengeId: "task-1",
+        challengeName: "SQLi Basics",
+        category: "WEB",
+        maxScore: 100,
+        solved: true,
+        scoreAwarded: 100,
+        attemptsCount: 2,
+        date: "2026-12-08T10:30:00Z",
+        competitionIds: ["comp-1"],
+        competitionTitles: ["Осенний CTF 2026"],
+        startedAt: "2026-12-08T10:00:00Z",
+        solvedAt: "2026-12-08T10:30:00Z",
+        durationSeconds: 1800,
+      },
+      {
+        studentId: "stu-1",
+        studentName: "Иван Иванов",
+        groupName: "БИТ-21",
+        challengeId: "task-2",
+        challengeName: "RSA Easy",
+        category: "CRYPTO",
+        maxScore: 200,
+        solved: false,
+        scoreAwarded: 0,
+        attemptsCount: 1,
+        date: "2026-12-08T11:00:00Z",
+        competitionIds: ["comp-2"],
+        competitionTitles: ["Зимний CTF 2026"],
+        startedAt: "2026-12-08T10:45:00Z",
+        solvedAt: "-",
+        durationSeconds: null,
+      },
+    ]);
+
+    vi.mocked(analyticsApi.getCtfCompetitionAnalytics).mockImplementation(async (competitionId) => {
+      const selectedId = competitionId || "comp-1";
+      const isSecond = selectedId === "comp-2";
+      return {
+        competitions: [
+          {
+            id: "comp-1",
+            title: "Осенний CTF 2026",
+            status: "ACTIVE",
+            startDate: "2026-12-08T09:00:00Z",
+            endDate: null,
+            totalTasksCount: 3,
+            maxScore: 300,
+            participatedStudentsCount: 1,
+            solvedStudentsCount: 1,
+            avgScore: 200,
+          },
+          {
+            id: "comp-2",
+            title: "Зимний CTF 2026",
+            status: "COMPLETED",
+            startDate: "2026-12-01T09:00:00Z",
+            endDate: "2026-12-02T18:00:00Z",
+            totalTasksCount: 1,
+            maxScore: 200,
+            participatedStudentsCount: 1,
+            solvedStudentsCount: 0,
+            avgScore: 0,
+          },
+        ],
+        selectedCompetitionId: selectedId,
+        selectedCompetition: {
+          id: selectedId,
+          title: isSecond ? "Зимний CTF 2026" : "Осенний CTF 2026",
+          status: isSecond ? "COMPLETED" : "ACTIVE",
+          startDate: "2026-12-08T09:00:00Z",
+          endDate: null,
+          totalTasksCount: isSecond ? 1 : 3,
+          maxScore: isSecond ? 200 : 300,
+          participatedStudentsCount: 1,
+          solvedStudentsCount: isSecond ? 0 : 1,
+          avgScore: isSecond ? 0 : 200,
+        },
+        students: isSecond
+          ? [
+              {
+                studentId: "stu-1",
+                studentName: "Иван Иванов",
+                groupName: "БИТ-21",
+                status: "IN_PROGRESS",
+                solvedTasksCount: 0,
+                totalTasksCount: 1,
+                scoreAwarded: 0,
+                maxScore: 200,
+                percentage: 0,
+                attemptsCount: 1,
+                incorrectAttempts: 1,
+                startedAt: "2026-12-08T10:45:00Z",
+                lastSolvedAt: "-",
+                durationSeconds: null,
+                tasks: [],
+              },
+            ]
+          : [
+              {
+                studentId: "stu-1",
+                studentName: "Иван Иванов",
+                groupName: "БИТ-21",
+                status: "PARTIAL",
+                solvedTasksCount: 2,
+                totalTasksCount: 3,
+                scoreAwarded: 200,
+                maxScore: 300,
+                percentage: 66.7,
+                attemptsCount: 3,
+                incorrectAttempts: 1,
+                startedAt: "2026-12-08T09:15:00Z",
+                lastSolvedAt: "2026-12-08T10:30:00Z",
+                durationSeconds: 4500,
+                tasks: [
+                  {
+                    challengeId: "task-1",
+                    challengeName: "SQLi Basics",
+                    category: "WEB",
+                    maxScore: 100,
+                    solved: true,
+                    scoreAwarded: 100,
+                    attemptsCount: 2,
+                    incorrectAttempts: 1,
+                    startedAt: "2026-12-08T09:15:00Z",
+                    solvedAt: "2026-12-08T09:45:00Z",
+                    durationSeconds: 1800,
+                  },
+                ],
+              },
+            ],
+        tasks: [
+          {
+            challengeId: "task-1",
+            challengeName: "SQLi Basics",
+            category: "WEB",
+            maxScore: 100,
+            solvedCount: 1,
+            totalStudentsCount: 1,
+            solvePercentage: 100,
+            firstBloodStudentName: "Иван Иванов",
+            firstBloodTime: "2026-12-08T09:45:00Z",
+            incorrectAttempts: 1,
+            avgSolveDurationSeconds: 1800,
+          },
+        ],
+      };
+    });
+  });
+
+  it("renders per-CTF competition analytics with solved counts, scores, and solving duration", async () => {
+    render(<AdminAnalyticsPage />);
+
+    await waitFor(() => {
+      expect(screen.getByText("Аналитика по CTF-соревнованиям")).toBeInTheDocument();
+    });
+
+    expect(screen.getAllByText("2 / 3").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("200 / 300 (66.7%)").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("1 ч 15 мин").length).toBeGreaterThan(0);
+
+    // Expand per-student tasks inside selected CTF
+    const detailsButtons = screen.getAllByRole("button", { name: /Задачи/i });
+    await userEvent.click(detailsButtons[0]);
+
+    await waitFor(() => {
+      expect(
+        screen.getByText(/Задачи студента «Иван Иванов» в CTF «Осенний CTF 2026»/),
+      ).toBeInTheDocument();
+    });
+    expect(screen.getAllByText("30 мин").length).toBeGreaterThan(0);
+  });
+
+  it("reloads per-CTF analytics when switching competition", async () => {
+    render(<AdminAnalyticsPage />);
+
+    const select = await screen.findByLabelText("Выбор CTF-соревнования");
+    await userEvent.selectOptions(select, "comp-2");
+
+    await waitFor(() => {
+      expect(analyticsApi.getCtfCompetitionAnalytics).toHaveBeenCalledWith(
+        "comp-2",
+        undefined,
+        undefined,
+      );
+    });
+    expect(screen.getAllByText("В процессе").length).toBeGreaterThan(0);
+  });
+
+  it("displays start, completion, and duration for tests and CTF filter in individual student card", async () => {
+    render(<AdminAnalyticsPage />);
+
+    await waitFor(() => {
+      expect(screen.getByText("Прохождение тестов и КТ студентами")).toBeInTheDocument();
+    });
+
+    // Bottom tests table shows formatted durations (25 мин for COMPLETED, 3 мин (идёт) for IN_PROGRESS)
+    expect(screen.getAllByText("25 мин").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("3 мин (идёт)").length).toBeGreaterThan(0);
+
+    // Switch individual student card to Тесты tab
+    const studentCard = document.getElementById("detailed-student-analytics");
+    expect(studentCard).not.toBeNull();
+
+    const testsTab = within(studentCard!).getByRole("tab", { name: /Тесты \(2\)/ });
+    await userEvent.click(testsTab);
+    expect(within(studentCard!).getAllByText("25 мин").length).toBeGreaterThan(0);
+    expect(within(studentCard!).getAllByText("3 мин (идёт)").length).toBeGreaterThan(0);
+
+    // Switch individual student card to Задания CTF tab and filter by comp-1
+    const ctfTab = within(studentCard!).getByRole("tab", { name: /Задания CTF \(2\)/ });
+    await userEvent.click(ctfTab);
+
+    const filterSelect = within(studentCard!).getByLabelText("Фильтр задач студента по CTF");
+    await userEvent.selectOptions(filterSelect, "comp-1");
+
+    expect(within(studentCard!).getAllByText("SQLi Basics").length).toBeGreaterThan(0);
+    expect(within(studentCard!).queryByText("RSA Easy")).not.toBeInTheDocument();
+  });
+});

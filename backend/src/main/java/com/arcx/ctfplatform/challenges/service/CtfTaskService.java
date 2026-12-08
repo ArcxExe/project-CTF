@@ -24,6 +24,7 @@ import com.arcx.ctfplatform.academic.entity.Student;
 import com.arcx.ctfplatform.academic.entity.StudentStatus;
 import com.arcx.ctfplatform.academic.repository.StudentRepository;
 import com.arcx.ctfplatform.attempts.repository.AttemptRepository;
+import com.arcx.ctfplatform.attempts.repository.StudentTaskOpenRepository;
 import com.arcx.ctfplatform.challenges.dto.CtfTaskRequest;
 import com.arcx.ctfplatform.challenges.dto.CtfTaskResponse;
 import com.arcx.ctfplatform.challenges.entity.CtfTask;
@@ -57,6 +58,9 @@ public class CtfTaskService {
     private QuizAttemptRepository quizAttemptRepository;
     private UserRepository userRepository;
 
+    @Autowired(required = false)
+    private StudentTaskOpenRepository studentTaskOpenRepository;
+
     public void setAttemptRepository(AttemptRepository attemptRepository) {
         this.attemptRepository = attemptRepository;
     }
@@ -71,6 +75,10 @@ public class CtfTaskService {
 
     public void setUserRepository(UserRepository userRepository) {
         this.userRepository = userRepository;
+    }
+
+    public void setStudentTaskOpenRepository(StudentTaskOpenRepository studentTaskOpenRepository) {
+        this.studentTaskOpenRepository = studentTaskOpenRepository;
     }
 
     public CtfTaskService(
@@ -129,7 +137,7 @@ public class CtfTaskService {
         return enrichWithSolveStats(ctfTaskMapper.mappingList(visible), true);
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public CtfTaskResponse getTaskById(UUID id) {
         CtfTask task = ctfTaskRepository.findById(id)
                 .orElseThrow(() -> new IllegalArgumentException("Task not found"));
@@ -137,17 +145,36 @@ public class CtfTaskService {
         if (forStudent && !getStudentAccessibleTaskIds().contains(task.getId())) {
             throw new AccessDeniedException("Task is not available");
         }
+        if (forStudent) {
+            recordStudentTaskOpen(task.getId());
+        }
         return enrichWithSolveStats(ctfTaskMapper.mapping(task), forStudent);
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public CtfTaskResponse getStudentVisibleTaskById(UUID id) {
         CtfTask task = ctfTaskRepository.findById(id)
                 .orElseThrow(() -> new IllegalArgumentException("Task not found"));
         if (!getStudentAccessibleTaskIds().contains(task.getId())) {
             throw new AccessDeniedException("Task is not available");
         }
+        recordStudentTaskOpen(task.getId());
         return enrichWithSolveStats(ctfTaskMapper.mapping(task), true);
+    }
+
+    private void recordStudentTaskOpen(UUID taskId) {
+        if (studentTaskOpenRepository == null || taskId == null) {
+            return;
+        }
+        Student student = resolveCurrentEligibleStudent();
+        if (student == null || student.getId() == null) {
+            return;
+        }
+        if (attemptRepository != null
+                && attemptRepository.existsByTaskIdAndStudentIdAndIsCorrect(taskId, student.getId(), true)) {
+            return;
+        }
+        studentTaskOpenRepository.recordFirstOpenIfAbsent(UUID.randomUUID(), student.getId(), taskId, Instant.now());
     }
 
     private CtfTaskResponse enrichWithSolveStats(CtfTaskResponse response, boolean forStudent) {

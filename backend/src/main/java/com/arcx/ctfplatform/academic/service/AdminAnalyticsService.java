@@ -8,9 +8,14 @@ import com.arcx.ctfplatform.academic.entity.StudentStatus;
 import com.arcx.ctfplatform.academic.repository.AcademicGroupRepository;
 import com.arcx.ctfplatform.academic.repository.StudentRepository;
 import com.arcx.ctfplatform.attempts.entity.Attempt;
+import com.arcx.ctfplatform.attempts.entity.StudentTaskOpen;
 import com.arcx.ctfplatform.attempts.repository.AttemptRepository;
+import com.arcx.ctfplatform.attempts.repository.StudentTaskOpenRepository;
 import com.arcx.ctfplatform.challenges.entity.CtfTask;
 import com.arcx.ctfplatform.challenges.repository.CtfTaskRepository;
+import com.arcx.ctfplatform.competitions.entity.Competition;
+import com.arcx.ctfplatform.competitions.entity.CompetitionStatus;
+import com.arcx.ctfplatform.competitions.repository.CompetitionRepository;
 import com.arcx.ctfplatform.leaderboard.service.LeaderboardService;
 import com.arcx.ctfplatform.leaderboard.service.LeaderboardService.LeaderboardEntry;
 import com.arcx.ctfplatform.students.entity.lab.LabScore;
@@ -26,6 +31,7 @@ import com.arcx.ctfplatform.tests.repository.TestRepository;
 import com.arcx.ctfplatform.tests.service.KtScoreCalculator;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -67,6 +73,20 @@ public class AdminAnalyticsService {
 
     @Autowired(required = false)
     private CourseSettingsService courseSettingsService;
+
+    @Autowired(required = false)
+    private CompetitionRepository competitionRepository;
+
+    @Autowired(required = false)
+    private StudentTaskOpenRepository studentTaskOpenRepository;
+
+    public void setCompetitionRepository(CompetitionRepository competitionRepository) {
+        this.competitionRepository = competitionRepository;
+    }
+
+    public void setStudentTaskOpenRepository(StudentTaskOpenRepository studentTaskOpenRepository) {
+        this.studentTaskOpenRepository = studentTaskOpenRepository;
+    }
 
     public void setQuizQuestionRepository(QuizQuestionRepository quizQuestionRepository) {
         this.quizQuestionRepository = quizQuestionRepository;
@@ -308,7 +328,10 @@ public class AdminAnalyticsService {
             int maxScore,
             double percentage,
             int passingScore,
-            String date
+            String date,
+            String startedAt,
+            String completedAt,
+            Long durationSeconds
     ) {}
 
     public record StudentChallengeAnalytics(
@@ -322,7 +345,79 @@ public class AdminAnalyticsService {
             boolean solved,
             int scoreAwarded,
             int attemptsCount,
-            String date
+            String date,
+            List<UUID> competitionIds,
+            List<String> competitionTitles,
+            String startedAt,
+            String solvedAt,
+            Long durationSeconds
+    ) {}
+
+    public record CtfCompetitionSummary(
+            UUID id,
+            String title,
+            String status,
+            String startDate,
+            String endDate,
+            int totalTasksCount,
+            int maxScore,
+            int participatedStudentsCount,
+            int solvedStudentsCount,
+            double avgScore
+    ) {}
+
+    public record CtfCompetitionStudentTaskAnalytics(
+            UUID challengeId,
+            String challengeName,
+            String category,
+            int maxScore,
+            boolean solved,
+            int scoreAwarded,
+            int attemptsCount,
+            int incorrectAttempts,
+            String startedAt,
+            String solvedAt,
+            Long durationSeconds
+    ) {}
+
+    public record CtfCompetitionStudentAnalytics(
+            UUID studentId,
+            String studentName,
+            String groupName,
+            String status,
+            int solvedTasksCount,
+            int totalTasksCount,
+            int scoreAwarded,
+            int maxScore,
+            double percentage,
+            int attemptsCount,
+            int incorrectAttempts,
+            String startedAt,
+            String lastSolvedAt,
+            Long durationSeconds,
+            List<CtfCompetitionStudentTaskAnalytics> tasks
+    ) {}
+
+    public record CtfCompetitionTaskAnalytics(
+            UUID challengeId,
+            String challengeName,
+            String category,
+            int maxScore,
+            int solvedCount,
+            int totalStudentsCount,
+            double solvePercentage,
+            String firstBloodStudentName,
+            String firstBloodTime,
+            int incorrectAttempts,
+            Long avgSolveDurationSeconds
+    ) {}
+
+    public record CtfCompetitionAnalyticsResponse(
+            List<CtfCompetitionSummary> competitions,
+            UUID selectedCompetitionId,
+            CtfCompetitionSummary selectedCompetition,
+            List<CtfCompetitionStudentAnalytics> students,
+            List<CtfCompetitionTaskAnalytics> tasks
     ) {}
 
     @Transactional(readOnly = true)
@@ -747,6 +842,8 @@ public class AdminAnalyticsService {
     @Transactional(readOnly = true)
     public List<StudentTestAnalytics> getStudentTestAnalytics(UUID groupId, UUID flowId) {
         List<Student> students = filterStudents(studentRepository.findAll(), groupId, flowId);
+        Map<UUID, AcademicGroup> groupMap = academicGroupRepository.findAll().stream()
+                .collect(Collectors.toMap(AcademicGroup::getId, g -> g, (a, b) -> a));
 
         List<Test> tests = testRepository.findAll();
         List<Test> publishedTests = tests.stream()
@@ -762,6 +859,7 @@ public class AdminAnalyticsService {
         Map<UUID, List<QuizAttempt>> attemptsByStudent = allAttempts.stream()
                 .collect(Collectors.groupingBy(QuizAttempt::getStudentId));
 
+        Instant now = Instant.now();
         List<StudentTestAnalytics> result = new ArrayList<>();
 
         for (Student s : students) {
@@ -773,11 +871,8 @@ public class AdminAnalyticsService {
                             AdminAnalyticsService::selectPreferredAttempt
                     ));
 
-            String studentName = s.getFullName();
-            if (studentName.isBlank()) {
-                studentName = s.getFirstName() + " " + s.getLastName();
-            }
-            String groupName = s.getAcademicGroup() != null ? s.getAcademicGroup().getName() : "Без группы";
+            String studentName = resolveStudentName(s);
+            String groupName = resolveGroupName(s, groupMap);
 
             for (Test t : publishedTests) {
                 QuizAttempt attempt = attemptByQuiz.get(t.getId());
@@ -786,6 +881,9 @@ public class AdminAnalyticsService {
                 int maxScore = questionPointsByTestId.getOrDefault(t.getId(), 0);
                 double percentage = 0.0;
                 String date = "-";
+                String startedAt = "-";
+                String completedAt = "-";
+                Long durationSeconds = null;
 
                 if (attempt != null) {
                     status = attempt.getStatus().name();
@@ -793,9 +891,24 @@ public class AdminAnalyticsService {
                     if (maxScore > 0) {
                         percentage = roundStatic(Math.max(0.0, Math.min((score / (double) maxScore) * 100.0, 100.0)));
                     }
-                    Instant time = attempt.getCompletedAt() != null ? attempt.getCompletedAt() : attempt.getStartedAt();
+                    Instant started = attempt.getStartedAt();
+                    Instant completed = attempt.getCompletedAt();
+                    if (started != null) {
+                        startedAt = started.toString();
+                    }
+                    if (completed != null) {
+                        completedAt = completed.toString();
+                    }
+                    Instant time = completed != null ? completed : started;
                     if (time != null) {
                         date = time.toString();
+                    }
+                    if (attempt.getStatus() == com.arcx.ctfplatform.tests.entity.QuizAttemptStatus.COMPLETED
+                            && started != null && completed != null) {
+                        durationSeconds = Math.max(0L, Duration.between(started, completed).getSeconds());
+                    } else if (attempt.getStatus() == com.arcx.ctfplatform.tests.entity.QuizAttemptStatus.IN_PROGRESS
+                            && started != null) {
+                        durationSeconds = Math.max(0L, Duration.between(started, now).getSeconds());
                     }
                 }
 
@@ -810,7 +923,10 @@ public class AdminAnalyticsService {
                         maxScore,
                         percentage,
                         t.getPassingScore(),
-                        date
+                        date,
+                        startedAt,
+                        completedAt,
+                        durationSeconds
                 ));
             }
         }
@@ -821,6 +937,8 @@ public class AdminAnalyticsService {
     @Transactional(readOnly = true)
     public List<StudentChallengeAnalytics> getStudentChallengeAnalytics(UUID groupId, UUID flowId) {
         List<Student> students = filterStudents(studentRepository.findAll(), groupId, flowId);
+        Map<UUID, AcademicGroup> groupMap = academicGroupRepository.findAll().stream()
+                .collect(Collectors.toMap(AcademicGroup::getId, g -> g, (a, b) -> a));
 
         List<CtfTask> tasks = ctfTaskRepository.findAll();
         List<Attempt> allAttempts = attemptRepository.findAll();
@@ -828,18 +946,33 @@ public class AdminAnalyticsService {
         Map<UUID, List<Attempt>> attemptsByStudent = allAttempts.stream()
                 .collect(Collectors.groupingBy(Attempt::getStudentId));
 
+        List<Competition> competitions = sortCompetitions(
+                competitionRepository != null ? competitionRepository.findAll() : Collections.emptyList()
+        );
+        Map<UUID, List<Competition>> competitionsByTaskId = new HashMap<>();
+        for (Competition comp : competitions) {
+            if (comp == null || comp.getTasks() == null) {
+                continue;
+            }
+            for (CtfTask t : comp.getTasks()) {
+                if (t != null && t.getId() != null) {
+                    competitionsByTaskId.computeIfAbsent(t.getId(), k -> new ArrayList<>()).add(comp);
+                }
+            }
+        }
+
+        Map<UUID, Map<UUID, Instant>> taskOpensByStudent = loadTaskOpensByStudent(students);
+
         List<StudentChallengeAnalytics> result = new ArrayList<>();
 
         for (Student s : students) {
-            String studentName = s.getFullName();
-            if (studentName.isBlank()) {
-                studentName = s.getFirstName() + " " + s.getLastName();
-            }
-            String groupName = s.getAcademicGroup() != null ? s.getAcademicGroup().getName() : "Без группы";
+            String studentName = resolveStudentName(s);
+            String groupName = resolveGroupName(s, groupMap);
 
             List<Attempt> studentAttempts = attemptsByStudent.getOrDefault(s.getId(), Collections.emptyList());
             Map<UUID, List<Attempt>> attemptsByTask = studentAttempts.stream()
                     .collect(Collectors.groupingBy(Attempt::getTaskId));
+            Map<UUID, Instant> studentOpens = taskOpensByStudent.getOrDefault(s.getId(), Collections.emptyMap());
 
             for (CtfTask task : tasks) {
                 List<Attempt> taskAttempts = attemptsByTask.getOrDefault(task.getId(), Collections.emptyList());
@@ -848,23 +981,63 @@ public class AdminAnalyticsService {
                 int scoreAwarded = 0;
                 int attemptsCount = taskAttempts.size();
                 String date = "-";
+                Instant solvedAtInstant = null;
+
+                Instant firstAttemptAt = taskAttempts.stream()
+                        .map(Attempt::getSubmittedAt)
+                        .filter(java.util.Objects::nonNull)
+                        .min(Comparator.naturalOrder())
+                        .orElse(null);
+                Instant latestAttemptAt = taskAttempts.stream()
+                        .map(Attempt::getSubmittedAt)
+                        .filter(java.util.Objects::nonNull)
+                        .max(Comparator.naturalOrder())
+                        .orElse(null);
 
                 Optional<Attempt> correctAttemptOpt = taskAttempts.stream()
                         .filter(Attempt::isCorrect)
+                        .filter(a -> a.getSubmittedAt() != null)
                         .min(Comparator.comparing(Attempt::getSubmittedAt));
 
                 if (correctAttemptOpt.isPresent()) {
                     solved = true;
                     Attempt correct = correctAttemptOpt.get();
                     scoreAwarded = correct.getScoreAwarded() != null ? correct.getScoreAwarded() : 0;
-                    date = correct.getSubmittedAt().toString();
-                } else if (!taskAttempts.isEmpty()) {
-                    Optional<Attempt> latestAttemptOpt = taskAttempts.stream()
-                            .max(Comparator.comparing(Attempt::getSubmittedAt));
-                    if (latestAttemptOpt.isPresent()) {
-                        date = latestAttemptOpt.get().getSubmittedAt().toString();
+                    solvedAtInstant = correct.getSubmittedAt();
+                    date = solvedAtInstant.toString();
+                } else {
+                    Optional<Attempt> anyCorrectWithoutTime = taskAttempts.stream()
+                            .filter(Attempt::isCorrect)
+                            .findFirst();
+                    if (anyCorrectWithoutTime.isPresent()) {
+                        solved = true;
+                        scoreAwarded = anyCorrectWithoutTime.get().getScoreAwarded() != null
+                                ? anyCorrectWithoutTime.get().getScoreAwarded()
+                                : 0;
+                    } else if (latestAttemptAt != null) {
+                        date = latestAttemptAt.toString();
                     }
                 }
+
+                List<Competition> taskComps = competitionsByTaskId.getOrDefault(task.getId(), Collections.emptyList());
+                List<UUID> compIds = taskComps.stream().map(Competition::getId).toList();
+                List<String> compTitles = taskComps.stream().map(Competition::getTitle).toList();
+
+                Instant endRef = solvedAtInstant != null ? solvedAtInstant : latestAttemptAt;
+                Instant earliestCompStartDate = taskComps.stream()
+                        .map(Competition::getStartDate)
+                        .filter(java.util.Objects::nonNull)
+                        .filter(sd -> endRef == null || !sd.isAfter(endRef))
+                        .min(Comparator.naturalOrder())
+                        .orElse(null);
+
+                Instant openAt = studentOpens.get(task.getId());
+                Instant startedAtInstant = resolveTaskStartTime(openAt, firstAttemptAt, endRef, earliestCompStartDate);
+                String startedAt = startedAtInstant != null ? startedAtInstant.toString() : "-";
+                String solvedAt = solvedAtInstant != null ? solvedAtInstant.toString() : "-";
+                Long durationSeconds = (solved && startedAtInstant != null && solvedAtInstant != null)
+                        ? Math.max(0L, Duration.between(startedAtInstant, solvedAtInstant).getSeconds())
+                        : null;
 
                 result.add(new StudentChallengeAnalytics(
                         s.getId(),
@@ -873,16 +1046,422 @@ public class AdminAnalyticsService {
                         task.getId(),
                         task.getTitle(),
                         task.getCategory(),
-                        task.getMaxScore(),
+                        resolveTaskMaxScore(task),
                         solved,
                         scoreAwarded,
                         attemptsCount,
-                        date
+                        date,
+                        compIds,
+                        compTitles,
+                        startedAt,
+                        solvedAt,
+                        durationSeconds
                 ));
             }
         }
 
         return result;
+    }
+
+    @Transactional(readOnly = true)
+    public CtfCompetitionAnalyticsResponse getCtfCompetitionAnalytics(UUID competitionId, UUID groupId, UUID flowId) {
+        List<Student> students = filterStudents(studentRepository.findAll(), groupId, flowId);
+        Map<UUID, AcademicGroup> groupMap = academicGroupRepository.findAll().stream()
+                .collect(Collectors.toMap(AcademicGroup::getId, g -> g, (a, b) -> a));
+
+        List<Competition> competitions = sortCompetitions(
+                competitionRepository != null ? competitionRepository.findAll() : Collections.emptyList()
+        );
+        if (competitions.isEmpty()) {
+            return new CtfCompetitionAnalyticsResponse(List.of(), null, null, List.of(), List.of());
+        }
+
+        List<Attempt> allAttempts = attemptRepository.findAll();
+        Map<UUID, List<Attempt>> attemptsByStudent = allAttempts.stream()
+                .collect(Collectors.groupingBy(Attempt::getStudentId));
+        Map<UUID, Map<UUID, Instant>> taskOpensByStudent = loadTaskOpensByStudent(students);
+
+        Competition selectedComp = null;
+        if (competitionId != null) {
+            selectedComp = competitions.stream()
+                    .filter(c -> competitionId.equals(c.getId()))
+                    .findFirst()
+                    .orElse(null);
+        }
+        if (selectedComp == null) {
+            selectedComp = competitions.get(0);
+        }
+
+        List<CtfCompetitionSummary> summaries = new ArrayList<>();
+        CtfCompetitionSummary selectedSummary = null;
+        List<CtfCompetitionStudentAnalytics> selectedStudents = List.of();
+        List<CtfCompetitionTaskAnalytics> selectedTasks = List.of();
+
+        for (Competition comp : competitions) {
+            List<CtfTask> compTasks = getActiveCompetitionTasks(comp);
+            int maxScore = compTasks.stream().mapToInt(AdminAnalyticsService::resolveTaskMaxScore).sum();
+            boolean isSelected = comp.getId() != null && comp.getId().equals(selectedComp.getId());
+
+            int participatedCount = 0;
+            int solvedStudentsCount = 0;
+            double scoreSum = 0.0;
+
+            List<CtfCompetitionStudentAnalytics> compStudentRows = isSelected ? new ArrayList<>() : null;
+            Map<UUID, List<Long>> solveDurationsByTask = isSelected ? new HashMap<>() : null;
+
+            for (Student s : students) {
+                Map<UUID, List<Attempt>> attemptsByTask = attemptsByStudent
+                        .getOrDefault(s.getId(), Collections.emptyList())
+                        .stream()
+                        .collect(Collectors.groupingBy(Attempt::getTaskId));
+                Map<UUID, Instant> studentOpens = taskOpensByStudent.getOrDefault(s.getId(), Collections.emptyMap());
+
+                int solvedTasksCount = 0;
+                int studentScoreAwarded = 0;
+                int studentAttemptsCount = 0;
+                int studentIncorrectCount = 0;
+                Instant earliestValidOpen = null;
+                Instant earliestAttemptAt = null;
+                Instant lastSolvedAt = null;
+                Instant latestAttemptAt = null;
+
+                List<CtfCompetitionStudentTaskAnalytics> taskBreakdown = isSelected ? new ArrayList<>() : null;
+
+                for (CtfTask task : compTasks) {
+                    List<Attempt> taskAttempts = attemptsByTask.getOrDefault(task.getId(), Collections.emptyList());
+                    int taskAttemptsCount = taskAttempts.size();
+                    int taskIncorrect = (int) taskAttempts.stream().filter(a -> !a.isCorrect()).count();
+                    studentAttemptsCount += taskAttemptsCount;
+                    studentIncorrectCount += taskIncorrect;
+
+                    Instant firstTaskAttempt = taskAttempts.stream()
+                            .map(Attempt::getSubmittedAt)
+                            .filter(java.util.Objects::nonNull)
+                            .min(Comparator.naturalOrder())
+                            .orElse(null);
+                    Instant lastTaskAttempt = taskAttempts.stream()
+                            .map(Attempt::getSubmittedAt)
+                            .filter(java.util.Objects::nonNull)
+                            .max(Comparator.naturalOrder())
+                            .orElse(null);
+
+                    if (firstTaskAttempt != null && (earliestAttemptAt == null || firstTaskAttempt.isBefore(earliestAttemptAt))) {
+                        earliestAttemptAt = firstTaskAttempt;
+                    }
+                    if (lastTaskAttempt != null && (latestAttemptAt == null || lastTaskAttempt.isAfter(latestAttemptAt))) {
+                        latestAttemptAt = lastTaskAttempt;
+                    }
+
+                    Optional<Attempt> correctOpt = taskAttempts.stream()
+                            .filter(Attempt::isCorrect)
+                            .filter(a -> a.getSubmittedAt() != null)
+                            .min(Comparator.comparing(Attempt::getSubmittedAt));
+
+                    boolean solved = false;
+                    int taskScoreAwarded = 0;
+                    Instant taskSolvedAt = null;
+                    if (correctOpt.isPresent()) {
+                        solved = true;
+                        Attempt correct = correctOpt.get();
+                        taskScoreAwarded = correct.getScoreAwarded() != null ? correct.getScoreAwarded() : 0;
+                        taskSolvedAt = correct.getSubmittedAt();
+                    } else {
+                        Optional<Attempt> correctNoTime = taskAttempts.stream().filter(Attempt::isCorrect).findFirst();
+                        if (correctNoTime.isPresent()) {
+                            solved = true;
+                            taskScoreAwarded = correctNoTime.get().getScoreAwarded() != null
+                                    ? correctNoTime.get().getScoreAwarded()
+                                    : 0;
+                        }
+                    }
+
+                    if (solved) {
+                        solvedTasksCount++;
+                        studentScoreAwarded += taskScoreAwarded;
+                        if (taskSolvedAt != null && (lastSolvedAt == null || taskSolvedAt.isAfter(lastSolvedAt))) {
+                            lastSolvedAt = taskSolvedAt;
+                        }
+                    }
+
+                    Instant openAt = studentOpens.get(task.getId());
+                    Instant taskEndRef = taskSolvedAt != null ? taskSolvedAt : lastTaskAttempt;
+                    if (openAt != null
+                            && (firstTaskAttempt == null || !openAt.isAfter(firstTaskAttempt))
+                            && (taskEndRef == null || !openAt.isAfter(taskEndRef))) {
+                        if (earliestValidOpen == null || openAt.isBefore(earliestValidOpen)) {
+                            earliestValidOpen = openAt;
+                        }
+                    }
+
+                    if (isSelected) {
+                        Instant taskStartedAt = resolveTaskStartTime(
+                                openAt,
+                                firstTaskAttempt,
+                                taskEndRef,
+                                comp.getStartDate()
+                        );
+                        Long taskDuration = (solved && taskStartedAt != null && taskSolvedAt != null)
+                                ? Math.max(0L, Duration.between(taskStartedAt, taskSolvedAt).getSeconds())
+                                : null;
+                        if (taskDuration != null) {
+                            solveDurationsByTask.computeIfAbsent(task.getId(), k -> new ArrayList<>()).add(taskDuration);
+                        }
+                        taskBreakdown.add(new CtfCompetitionStudentTaskAnalytics(
+                                task.getId(),
+                                task.getTitle(),
+                                task.getCategory(),
+                                resolveTaskMaxScore(task),
+                                solved,
+                                taskScoreAwarded,
+                                taskAttemptsCount,
+                                taskIncorrect,
+                                taskStartedAt != null ? taskStartedAt.toString() : "-",
+                                taskSolvedAt != null ? taskSolvedAt.toString() : "-",
+                                taskDuration
+                        ));
+                    }
+                }
+
+                if (studentAttemptsCount > 0 || earliestValidOpen != null) {
+                    participatedCount++;
+                }
+                if (solvedTasksCount > 0) {
+                    solvedStudentsCount++;
+                }
+                scoreSum += studentScoreAwarded;
+
+                if (isSelected) {
+                    Instant lastActivity = lastSolvedAt != null ? lastSolvedAt : latestAttemptAt;
+                    Instant compStartedAt = null;
+                    if (earliestValidOpen != null) {
+                        compStartedAt = earliestValidOpen;
+                    } else if (comp.getStartDate() != null
+                            && lastActivity != null
+                            && !comp.getStartDate().isAfter(lastActivity)) {
+                        compStartedAt = comp.getStartDate();
+                    } else if (earliestAttemptAt != null) {
+                        compStartedAt = earliestAttemptAt;
+                    }
+
+                    Long compDuration = (solvedTasksCount > 0 && compStartedAt != null && lastSolvedAt != null)
+                            ? Math.max(0L, Duration.between(compStartedAt, lastSolvedAt).getSeconds())
+                            : null;
+
+                    String compStatus;
+                    if (!compTasks.isEmpty() && solvedTasksCount >= compTasks.size()) {
+                        compStatus = "COMPLETED";
+                    } else if (solvedTasksCount > 0) {
+                        compStatus = "PARTIAL";
+                    } else if (studentAttemptsCount > 0 || compStartedAt != null) {
+                        compStatus = "IN_PROGRESS";
+                    } else {
+                        compStatus = "NOT_STARTED";
+                    }
+
+                    double pct = maxScore > 0
+                            ? roundStatic(Math.min(100.0, (studentScoreAwarded * 100.0) / maxScore))
+                            : 0.0;
+
+                    compStudentRows.add(new CtfCompetitionStudentAnalytics(
+                            s.getId(),
+                            resolveStudentName(s),
+                            resolveGroupName(s, groupMap),
+                            compStatus,
+                            solvedTasksCount,
+                            compTasks.size(),
+                            studentScoreAwarded,
+                            maxScore,
+                            pct,
+                            studentAttemptsCount,
+                            studentIncorrectCount,
+                            compStartedAt != null ? compStartedAt.toString() : "-",
+                            lastSolvedAt != null ? lastSolvedAt.toString() : "-",
+                            compDuration,
+                            taskBreakdown
+                    ));
+                }
+            }
+
+            double avgScore = students.isEmpty() ? 0.0 : roundStatic(scoreSum / students.size());
+            CtfCompetitionSummary summary = new CtfCompetitionSummary(
+                    comp.getId(),
+                    comp.getTitle(),
+                    comp.getStatus() != null ? comp.getStatus().name() : CompetitionStatus.DRAFT.name(),
+                    comp.getStartDate() != null ? comp.getStartDate().toString() : null,
+                    comp.getEndDate() != null ? comp.getEndDate().toString() : null,
+                    compTasks.size(),
+                    maxScore,
+                    participatedCount,
+                    solvedStudentsCount,
+                    avgScore
+            );
+            summaries.add(summary);
+
+            if (isSelected) {
+                selectedSummary = summary;
+                compStudentRows.sort(
+                        Comparator.comparingInt(CtfCompetitionStudentAnalytics::scoreAwarded).reversed()
+                                .thenComparing(Comparator.comparingInt(CtfCompetitionStudentAnalytics::solvedTasksCount).reversed())
+                                .thenComparing(CtfCompetitionStudentAnalytics::durationSeconds, Comparator.nullsLast(Comparator.naturalOrder()))
+                                .thenComparing(CtfCompetitionStudentAnalytics::studentName)
+                );
+                selectedStudents = compStudentRows;
+
+                Map<UUID, Student> studentMap = students.stream()
+                        .collect(Collectors.toMap(Student::getId, st -> st, (a, b) -> a));
+                Set<UUID> studentIdSet = studentMap.keySet();
+                Map<UUID, List<Attempt>> attemptsByTask = allAttempts.stream()
+                        .filter(a -> studentIdSet.contains(a.getStudentId()))
+                        .collect(Collectors.groupingBy(Attempt::getTaskId));
+
+                List<CtfCompetitionTaskAnalytics> taskRows = new ArrayList<>();
+                for (CtfTask task : compTasks) {
+                    List<Attempt> filtered = attemptsByTask.getOrDefault(task.getId(), Collections.emptyList());
+                    List<Attempt> correctAttempts = filtered.stream()
+                            .filter(Attempt::isCorrect)
+                            .sorted(Comparator.comparing(Attempt::getSubmittedAt, Comparator.nullsLast(Comparator.naturalOrder())))
+                            .toList();
+
+                    int solvedCount = (int) correctAttempts.stream().map(Attempt::getStudentId).distinct().count();
+                    double solvePct = students.isEmpty() ? 0.0 : roundStatic(((double) solvedCount / students.size()) * 100.0);
+                    String fbStudent = "-";
+                    String fbTime = "-";
+                    if (!correctAttempts.isEmpty()) {
+                        Attempt fb = correctAttempts.get(0);
+                        Student fbStu = studentMap.get(fb.getStudentId());
+                        if (fbStu != null) {
+                            fbStudent = resolveStudentName(fbStu);
+                            if (fb.getSubmittedAt() != null) {
+                                fbTime = fb.getSubmittedAt().toString();
+                            }
+                        }
+                    }
+                    int incorrect = (int) filtered.stream().filter(a -> !a.isCorrect()).count();
+                    List<Long> durations = solveDurationsByTask.getOrDefault(task.getId(), Collections.emptyList());
+                    Long avgDuration = durations.isEmpty()
+                            ? null
+                            : Math.round(durations.stream().mapToLong(Long::longValue).average().orElse(0.0));
+
+                    taskRows.add(new CtfCompetitionTaskAnalytics(
+                            task.getId(),
+                            task.getTitle(),
+                            task.getCategory(),
+                            resolveTaskMaxScore(task),
+                            solvedCount,
+                            students.size(),
+                            solvePct,
+                            fbStudent,
+                            fbTime,
+                            incorrect,
+                            avgDuration
+                    ));
+                }
+                selectedTasks = taskRows;
+            }
+        }
+
+        return new CtfCompetitionAnalyticsResponse(
+                summaries,
+                selectedComp.getId(),
+                selectedSummary,
+                selectedStudents,
+                selectedTasks
+        );
+    }
+
+    private Map<UUID, Map<UUID, Instant>> loadTaskOpensByStudent(List<Student> students) {
+        if (studentTaskOpenRepository == null || students.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        List<UUID> studentIds = students.stream()
+                .map(Student::getId)
+                .filter(java.util.Objects::nonNull)
+                .toList();
+        if (studentIds.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        List<StudentTaskOpen> opens = studentTaskOpenRepository.findAllByStudentIdIn(studentIds);
+        if (opens == null || opens.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        Map<UUID, Map<UUID, Instant>> result = new HashMap<>();
+        for (StudentTaskOpen open : opens) {
+            if (open != null && open.getStudentId() != null && open.getTaskId() != null && open.getFirstOpenedAt() != null) {
+                result.computeIfAbsent(open.getStudentId(), k -> new HashMap<>())
+                        .merge(open.getTaskId(), open.getFirstOpenedAt(), (a, b) -> a.isBefore(b) ? a : b);
+            }
+        }
+        return result;
+    }
+
+    private static List<Competition> sortCompetitions(List<Competition> competitions) {
+        if (competitions == null || competitions.isEmpty()) {
+            return Collections.emptyList();
+        }
+        return competitions.stream()
+                .filter(java.util.Objects::nonNull)
+                .sorted(Comparator
+                        .comparing((Competition c) -> c.getStatus() == CompetitionStatus.ACTIVE ? 0 : 1)
+                        .thenComparing(Competition::getStartDate, Comparator.nullsLast(Comparator.reverseOrder()))
+                        .thenComparing(Competition::getCreatedAt, Comparator.nullsLast(Comparator.reverseOrder()))
+                        .thenComparing(Competition::getTitle, Comparator.nullsLast(Comparator.naturalOrder())))
+                .toList();
+    }
+
+    private static List<CtfTask> getActiveCompetitionTasks(Competition competition) {
+        if (competition == null || competition.getTasks() == null) {
+            return Collections.emptyList();
+        }
+        return competition.getTasks().stream()
+                .filter(t -> t != null && t.getId() != null && !"RESERVE".equalsIgnoreCase(t.getPool()))
+                .toList();
+    }
+
+    private static int resolveTaskMaxScore(CtfTask task) {
+        if (task == null) {
+            return 0;
+        }
+        if (task.getMaxScore() != null && task.getMaxScore() > 0) {
+            return task.getMaxScore();
+        }
+        return task.getBaseScore() != null ? task.getBaseScore() : 0;
+    }
+
+    private static Instant resolveTaskStartTime(
+            Instant firstOpenedAt,
+            Instant firstAttemptAt,
+            Instant endTime,
+            Instant competitionStartDate
+    ) {
+        if (firstOpenedAt != null
+                && (firstAttemptAt == null || !firstOpenedAt.isAfter(firstAttemptAt))
+                && (endTime == null || !firstOpenedAt.isAfter(endTime))) {
+            return firstOpenedAt;
+        }
+        if (competitionStartDate != null && endTime != null && !competitionStartDate.isAfter(endTime)) {
+            return competitionStartDate;
+        }
+        if (firstAttemptAt != null && endTime != null && firstAttemptAt.isBefore(endTime)) {
+            return firstAttemptAt;
+        }
+        return null;
+    }
+
+    private static String resolveStudentName(Student s) {
+        String name = s.getFullName();
+        if (name == null || name.isBlank()) {
+            String first = s.getFirstName() != null ? s.getFirstName() : "";
+            String last = s.getLastName() != null ? s.getLastName() : "";
+            name = (first + " " + last).trim();
+        }
+        return name.isEmpty() ? "—" : name;
+    }
+
+    private static String resolveGroupName(Student s, Map<UUID, AcademicGroup> groupMap) {
+        if (s.getGroupId() != null && groupMap != null && groupMap.containsKey(s.getGroupId())) {
+            return groupMap.get(s.getGroupId()).getName();
+        }
+        return s.getAcademicGroup() != null ? s.getAcademicGroup().getName() : "Без группы";
     }
 
     private List<Student> filterStudents(List<Student> students, UUID groupId, UUID flowId) {

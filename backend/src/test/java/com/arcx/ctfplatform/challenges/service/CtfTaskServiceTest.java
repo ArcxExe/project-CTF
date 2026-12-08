@@ -11,6 +11,7 @@ import com.arcx.ctfplatform.academic.entity.Student;
 import com.arcx.ctfplatform.academic.entity.StudentStatus;
 import com.arcx.ctfplatform.academic.repository.StudentRepository;
 import com.arcx.ctfplatform.attempts.repository.AttemptRepository;
+import com.arcx.ctfplatform.attempts.repository.StudentTaskOpenRepository;
 import com.arcx.ctfplatform.challenges.dto.CtfTaskResponse;
 import com.arcx.ctfplatform.challenges.entity.CtfTask;
 import com.arcx.ctfplatform.challenges.repository.CtfTaskRepository;
@@ -57,6 +58,8 @@ class CtfTaskServiceTest {
     private StudentRepository studentRepository;
     @Mock
     private QuizAttemptRepository quizAttemptRepository;
+    @Mock
+    private StudentTaskOpenRepository studentTaskOpenRepository;
 
     private CtfTaskService ctfTaskService;
 
@@ -72,6 +75,7 @@ class CtfTaskServiceTest {
                 quizAttemptRepository,
                 null
         );
+        ctfTaskService.setStudentTaskOpenRepository(studentTaskOpenRepository);
     }
 
     @AfterEach
@@ -205,5 +209,111 @@ class CtfTaskServiceTest {
         assertThat(visible.get(0).id()).isEqualTo(testTaskId);
         assertThat(visible.get(0).solvedCount()).isZero();
         verify(ctfTaskRepository, never()).findAll();
+    }
+
+    @Test
+    @DisplayName("getStudentVisibleTaskById records first open for unsolved accessible task")
+    void recordsFirstOpenWhenStudentViewsUnsolvedTask() {
+        UUID userId = UUID.randomUUID();
+        UUID studentId = UUID.randomUUID();
+        UUID taskId = UUID.randomUUID();
+
+        User studentUser = User.builder().id(userId).username("stud1").role(Role.STUDENT).build();
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken(studentUser, null, studentUser.getAuthorities()));
+
+        Student student = Student.builder()
+                .id(studentId)
+                .userId(userId)
+                .status(StudentStatus.ACTIVE)
+                .build();
+        CtfTask task = new CtfTask();
+        task.setId(taskId);
+        task.setTitle("Task 1");
+        task.setPool("MAIN");
+
+        Competition activeComp = Competition.builder()
+                .id(UUID.randomUUID())
+                .title("CTF 1")
+                .status(CompetitionStatus.ACTIVE)
+                .tasks(new LinkedHashSet<>(Set.of(task)))
+                .build();
+
+        when(ctfTaskRepository.findById(taskId)).thenReturn(Optional.of(task));
+        when(studentRepository.findByUserId(userId)).thenReturn(Optional.of(student));
+        when(competitionRepository.findAllByStatus(CompetitionStatus.ACTIVE)).thenReturn(List.of(activeComp));
+        when(attemptRepository.existsByTaskIdAndStudentIdAndIsCorrect(taskId, studentId, true)).thenReturn(false);
+
+        CtfTaskResponse response = ctfTaskService.getStudentVisibleTaskById(taskId);
+
+        assertThat(response.id()).isEqualTo(taskId);
+        verify(studentTaskOpenRepository).recordFirstOpenIfAbsent(any(UUID.class), org.mockito.ArgumentMatchers.eq(studentId), org.mockito.ArgumentMatchers.eq(taskId), any(Instant.class));
+    }
+
+    @Test
+    @DisplayName("getStudentVisibleTaskById does not record first open when task is already solved")
+    void doesNotRecordOpenForAlreadySolvedTask() {
+        UUID userId = UUID.randomUUID();
+        UUID studentId = UUID.randomUUID();
+        UUID taskId = UUID.randomUUID();
+
+        User studentUser = User.builder().id(userId).username("stud1").role(Role.STUDENT).build();
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken(studentUser, null, studentUser.getAuthorities()));
+
+        Student student = Student.builder()
+                .id(studentId)
+                .userId(userId)
+                .status(StudentStatus.ACTIVE)
+                .build();
+        CtfTask task = new CtfTask();
+        task.setId(taskId);
+        task.setTitle("Task 1");
+        task.setPool("MAIN");
+
+        Competition activeComp = Competition.builder()
+                .id(UUID.randomUUID())
+                .title("CTF 1")
+                .status(CompetitionStatus.ACTIVE)
+                .tasks(new LinkedHashSet<>(Set.of(task)))
+                .build();
+
+        when(ctfTaskRepository.findById(taskId)).thenReturn(Optional.of(task));
+        when(studentRepository.findByUserId(userId)).thenReturn(Optional.of(student));
+        when(competitionRepository.findAllByStatus(CompetitionStatus.ACTIVE)).thenReturn(List.of(activeComp));
+        when(attemptRepository.existsByTaskIdAndStudentIdAndIsCorrect(taskId, studentId, true)).thenReturn(true);
+
+        ctfTaskService.getStudentVisibleTaskById(taskId);
+
+        verify(studentTaskOpenRepository, never()).recordFirstOpenIfAbsent(any(), any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("getStudentVisibleTaskById does not record first open when access is denied")
+    void doesNotRecordOpenWhenAccessDenied() {
+        UUID userId = UUID.randomUUID();
+        UUID studentId = UUID.randomUUID();
+        UUID taskId = UUID.randomUUID();
+
+        User studentUser = User.builder().id(userId).username("stud1").role(Role.STUDENT).build();
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken(studentUser, null, studentUser.getAuthorities()));
+
+        Student pending = Student.builder()
+                .id(studentId)
+                .userId(userId)
+                .status(StudentStatus.PENDING_BINDING_VERIFICATION)
+                .build();
+        CtfTask task = new CtfTask();
+        task.setId(taskId);
+        task.setTitle("Task 1");
+        task.setPool("MAIN");
+
+        when(ctfTaskRepository.findById(taskId)).thenReturn(Optional.of(task));
+        when(studentRepository.findByUserId(userId)).thenReturn(Optional.of(pending));
+
+        assertThatThrownBy(() -> ctfTaskService.getStudentVisibleTaskById(taskId))
+                .isInstanceOf(AccessDeniedException.class);
+        verify(studentTaskOpenRepository, never()).recordFirstOpenIfAbsent(any(), any(), any(), any());
     }
 }

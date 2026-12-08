@@ -80,6 +80,9 @@ export interface StudentTestAnalytics {
   percentage?: number;
   passingScore?: number;
   date: string;
+  startedAt?: string;
+  completedAt?: string;
+  durationSeconds?: number | null;
 }
 
 export interface StudentChallengeAnalytics {
@@ -94,6 +97,78 @@ export interface StudentChallengeAnalytics {
   scoreAwarded: number;
   attemptsCount: number;
   date: string;
+  competitionIds?: string[];
+  competitionTitles?: string[];
+  startedAt?: string;
+  solvedAt?: string;
+  durationSeconds?: number | null;
+}
+
+export interface CtfCompetitionSummary {
+  id: string;
+  title: string;
+  status: string;
+  startDate: string | null;
+  endDate: string | null;
+  totalTasksCount: number;
+  maxScore: number;
+  participatedStudentsCount: number;
+  solvedStudentsCount: number;
+  avgScore: number;
+}
+
+export interface CtfCompetitionStudentTaskAnalytics {
+  challengeId: string;
+  challengeName: string;
+  category: string;
+  maxScore: number;
+  solved: boolean;
+  scoreAwarded: number;
+  attemptsCount: number;
+  incorrectAttempts: number;
+  startedAt: string;
+  solvedAt: string;
+  durationSeconds: number | null;
+}
+
+export interface CtfCompetitionStudentAnalytics {
+  studentId: string;
+  studentName: string;
+  groupName: string;
+  status: "COMPLETED" | "PARTIAL" | "IN_PROGRESS" | "NOT_STARTED";
+  solvedTasksCount: number;
+  totalTasksCount: number;
+  scoreAwarded: number;
+  maxScore: number;
+  percentage: number;
+  attemptsCount: number;
+  incorrectAttempts: number;
+  startedAt: string;
+  lastSolvedAt: string;
+  durationSeconds: number | null;
+  tasks: CtfCompetitionStudentTaskAnalytics[];
+}
+
+export interface CtfCompetitionTaskAnalytics {
+  challengeId: string;
+  challengeName: string;
+  category: string;
+  maxScore: number;
+  solvedCount: number;
+  totalStudentsCount: number;
+  solvePercentage: number;
+  firstBloodStudentName: string;
+  firstBloodTime: string;
+  incorrectAttempts: number;
+  avgSolveDurationSeconds: number | null;
+}
+
+export interface CtfCompetitionAnalyticsResponse {
+  competitions: CtfCompetitionSummary[];
+  selectedCompetitionId: string | null;
+  selectedCompetition: CtfCompetitionSummary | null;
+  students: CtfCompetitionStudentAnalytics[];
+  tasks: CtfCompetitionTaskAnalytics[];
 }
 
 export const analyticsApi = {
@@ -139,5 +214,21 @@ export const analyticsApi = {
     const url = `/api/admin/analytics/student-challenges${queryString ? "?" + queryString : ""}`;
 
     return apiRequest<StudentChallengeAnalytics[]>(url);
+  },
+
+  async getCtfCompetitionAnalytics(
+    competitionId?: string,
+    groupId?: string,
+    flowId?: string,
+  ): Promise<CtfCompetitionAnalyticsResponse> {
+    const params = new URLSearchParams();
+    if (competitionId) params.append("competitionId", competitionId);
+    if (groupId) params.append("groupId", groupId);
+    if (flowId) params.append("flowId", flowId);
+
+    const queryString = params.toString();
+    const url = `/api/admin/analytics/ctf-competitions${queryString ? "?" + queryString : ""}`;
+
+    return apiRequest<CtfCompetitionAnalyticsResponse>(url);
   },
 };

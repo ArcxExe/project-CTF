@@ -28,6 +28,7 @@ import com.arcx.ctfplatform.academic.repository.AcademicFlowRepository;
 import com.arcx.ctfplatform.academic.repository.AcademicGroupRepository;
 import com.arcx.ctfplatform.academic.repository.StudentRepository;
 import com.arcx.ctfplatform.attempts.repository.AttemptRepository;
+import com.arcx.ctfplatform.attempts.repository.StudentTaskOpenRepository;
 import com.arcx.ctfplatform.audit.service.AuditService;
 import com.arcx.ctfplatform.common.storage.FileStorageService;
 import com.arcx.ctfplatform.leaderboard.service.LeaderboardService;
@@ -73,6 +74,13 @@ public class AcademicResetService {
 
     @Autowired(required = false)
     private CourseMaterialRepository courseMaterialRepository;
+
+    @Autowired(required = false)
+    private StudentTaskOpenRepository studentTaskOpenRepository;
+
+    public void setStudentTaskOpenRepository(StudentTaskOpenRepository studentTaskOpenRepository) {
+        this.studentTaskOpenRepository = studentTaskOpenRepository;
+    }
 
     public AcademicResetService(
             StudentRepository studentRepository,
@@ -221,6 +229,9 @@ public class AcademicResetService {
 
         if (isPlatformWide) {
             deletedAttempts = attemptRepository.deleteAllAttempts();
+            if (studentTaskOpenRepository != null) {
+                studentTaskOpenRepository.deleteAllTaskOpens();
+            }
             deletedQuizAttempts = quizAttemptRepository.deleteAllQuizAttempts();
             promoCodeClaimRepository.deleteAllClaims();
             promoCodeRepository.resetAllUsedCounts();
@@ -238,6 +249,9 @@ public class AcademicResetService {
         } else if (!studentIds.isEmpty()) {
             for (List<UUID> batch : partition(studentIds, 500)) {
                 deletedAttempts += attemptRepository.deleteByStudentIdIn(batch);
+                if (studentTaskOpenRepository != null) {
+                    studentTaskOpenRepository.deleteByStudentIdIn(batch);
+                }
                 deletedQuizAttempts += quizAttemptRepository.deleteByStudentIdIn(batch);
                 promoCodeClaimRepository.deleteByStudentIdIn(batch);
                 scoreAdjustmentRepository.deleteByStudentIdIn(batch);

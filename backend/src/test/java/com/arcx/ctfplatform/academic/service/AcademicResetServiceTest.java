@@ -32,6 +32,7 @@ import com.arcx.ctfplatform.academic.repository.AcademicFlowRepository;
 import com.arcx.ctfplatform.academic.repository.AcademicGroupRepository;
 import com.arcx.ctfplatform.academic.repository.StudentRepository;
 import com.arcx.ctfplatform.attempts.repository.AttemptRepository;
+import com.arcx.ctfplatform.attempts.repository.StudentTaskOpenRepository;
 import com.arcx.ctfplatform.audit.service.AuditService;
 import com.arcx.ctfplatform.challenges.repository.CtfTaskRepository;
 import com.arcx.ctfplatform.common.storage.FileStorageService;
@@ -485,5 +486,36 @@ class AcademicResetServiceTest {
         verify(fileStorageService).deleteMaterialQuietly("materials/scoped-1.pdf");
         verify(fileStorageService).deleteMaterialQuietly("materials/scoped-2.zip");
         verify(courseMaterialRepository, never()).deleteAll();
+    }
+
+    @Test
+    @DisplayName("10. Очистка сбрасывает записи student_task_opens (глобально и по студентам)")
+    void testResetClearsStudentTaskOpens() {
+        StudentTaskOpenRepository taskOpenRepo = org.mockito.Mockito.mock(StudentTaskOpenRepository.class);
+        resetService.setStudentTaskOpenRepository(taskOpenRepo);
+
+        when(studentRepository.findAll()).thenReturn(List.of());
+
+        ResetRequestDto globalRequest = ResetRequestDto.builder()
+                .mode(ResetMode.PROGRESS_ONLY)
+                .confirmationPhrase("RESET")
+                .build();
+        resetService.resetSemester(globalRequest, adminUser);
+        verify(taskOpenRepo).deleteAllTaskOpens();
+
+        UUID groupId = UUID.randomUUID();
+        UUID s1 = UUID.randomUUID();
+        AcademicGroup group = AcademicGroup.builder().id(groupId).name("ГР-1").build();
+        when(groupRepository.findById(groupId)).thenReturn(Optional.of(group));
+        when(studentRepository.findByAcademicGroupId(groupId))
+                .thenReturn(List.of(Student.builder().id(s1).build()));
+
+        ResetRequestDto groupRequest = ResetRequestDto.builder()
+                .mode(ResetMode.PROGRESS_ONLY)
+                .groupId(groupId)
+                .confirmationPhrase("RESET")
+                .build();
+        resetService.resetSemester(groupRequest, adminUser);
+        verify(taskOpenRepo).deleteByStudentIdIn(List.of(s1));
     }
 }

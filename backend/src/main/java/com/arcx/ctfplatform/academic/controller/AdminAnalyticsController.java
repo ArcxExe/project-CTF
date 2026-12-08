@@ -12,6 +12,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.arcx.ctfplatform.academic.service.AdminAnalyticsService;
 import com.arcx.ctfplatform.academic.service.AdminAnalyticsService.AnalyticsSummary;
+import com.arcx.ctfplatform.academic.service.AdminAnalyticsService.CtfCompetitionAnalyticsResponse;
 import com.arcx.ctfplatform.academic.service.AdminAnalyticsService.TaskAnalytics;
 import com.arcx.ctfplatform.academic.service.AdminAnalyticsService.StudentTestAnalytics;
 import com.arcx.ctfplatform.academic.service.AdminAnalyticsService.StudentChallengeAnalytics;
@@ -52,5 +53,13 @@ public class AdminAnalyticsController {
             @RequestParam(required = false) UUID groupId,
             @RequestParam(required = false) UUID flowId) {
         return ResponseEntity.ok(adminAnalyticsService.getStudentChallengeAnalytics(groupId, flowId));
+    }
+
+    @GetMapping("/ctf-competitions")
+    public ResponseEntity<CtfCompetitionAnalyticsResponse> getCtfCompetitionAnalytics(
+            @RequestParam(required = false) UUID competitionId,
+            @RequestParam(required = false) UUID groupId,
+            @RequestParam(required = false) UUID flowId) {
+        return ResponseEntity.ok(adminAnalyticsService.getCtfCompetitionAnalytics(competitionId, groupId, flowId));
     }
 }

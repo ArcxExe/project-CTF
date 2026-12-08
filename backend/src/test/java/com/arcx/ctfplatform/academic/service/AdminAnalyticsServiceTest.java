@@ -4,8 +4,15 @@ import com.arcx.ctfplatform.academic.entity.Student;
 import com.arcx.ctfplatform.academic.entity.StudentStatus;
 import com.arcx.ctfplatform.academic.repository.AcademicGroupRepository;
 import com.arcx.ctfplatform.academic.repository.StudentRepository;
+import com.arcx.ctfplatform.attempts.entity.Attempt;
+import com.arcx.ctfplatform.attempts.entity.StudentTaskOpen;
 import com.arcx.ctfplatform.attempts.repository.AttemptRepository;
+import com.arcx.ctfplatform.attempts.repository.StudentTaskOpenRepository;
+import com.arcx.ctfplatform.challenges.entity.CtfTask;
 import com.arcx.ctfplatform.challenges.repository.CtfTaskRepository;
+import com.arcx.ctfplatform.competitions.entity.Competition;
+import com.arcx.ctfplatform.competitions.entity.CompetitionStatus;
+import com.arcx.ctfplatform.competitions.repository.CompetitionRepository;
 import com.arcx.ctfplatform.leaderboard.service.LeaderboardService;
 import com.arcx.ctfplatform.students.repository.lab.LabScoreRepository;
 import com.arcx.ctfplatform.tests.entity.QuizAttempt;
@@ -397,5 +404,237 @@ class AdminAnalyticsServiceTest {
         assertThat(summary.metrics().blockedOrDisqualifiedCount()).isEqualTo(1); // only BLOCKED, not OUT_OF_RATING
         assertThat(summary.metrics().grade4Count()).isEqualTo(1);
         assertThat(summary.metrics().grade2Count()).isZero();
+    }
+
+    @Test
+    @DisplayName("StudentTestAnalytics returns startedAt, completedAt, and durationSeconds for COMPLETED, IN_PROGRESS, and NOT_STARTED")
+    void testStudentTestAnalyticsDurations() {
+        adminAnalyticsService.setQuizQuestionRepository(quizQuestionRepository);
+
+        UUID sId = UUID.randomUUID();
+        Student student = Student.builder()
+                .id(sId)
+                .firstName("Иван")
+                .lastName("Временов")
+                .status(StudentStatus.ACTIVE)
+                .build();
+
+        UUID testCompletedId = UUID.randomUUID();
+        var testCompleted = com.arcx.ctfplatform.tests.entity.Test.builder()
+                .id(testCompletedId).title("Тест 1").status(TestStatus.PUBLISHED).build();
+        UUID testInProgressId = UUID.randomUUID();
+        var testInProgress = com.arcx.ctfplatform.tests.entity.Test.builder()
+                .id(testInProgressId).title("Тест 2").status(TestStatus.PUBLISHED).build();
+        UUID testNotStartedId = UUID.randomUUID();
+        var testNotStarted = com.arcx.ctfplatform.tests.entity.Test.builder()
+                .id(testNotStartedId).title("Тест 3").status(TestStatus.PUBLISHED).build();
+
+        QuizAttempt completedAttempt = QuizAttempt.builder()
+                .studentId(sId)
+                .quizId(testCompletedId)
+                .status(QuizAttemptStatus.COMPLETED)
+                .score(20.0)
+                .startedAt(java.time.Instant.parse("2026-12-08T10:00:00Z"))
+                .completedAt(java.time.Instant.parse("2026-12-08T10:15:30Z"))
+                .build();
+        QuizAttempt inProgressAttempt = QuizAttempt.builder()
+                .studentId(sId)
+                .quizId(testInProgressId)
+                .status(QuizAttemptStatus.IN_PROGRESS)
+                .score(0.0)
+                .startedAt(java.time.Instant.now().minusSeconds(120))
+                .build();
+
+        when(studentRepository.findAll()).thenReturn(List.of(student));
+        when(testRepository.findAll()).thenReturn(List.of(testCompleted, testInProgress, testNotStarted));
+        when(quizQuestionRepository.findAll()).thenReturn(List.of());
+        when(quizAttemptRepository.findAll()).thenReturn(List.of(completedAttempt, inProgressAttempt));
+
+        List<AdminAnalyticsService.StudentTestAnalytics> rows = adminAnalyticsService.getStudentTestAnalytics(null, null);
+        assertThat(rows).hasSize(3);
+
+        AdminAnalyticsService.StudentTestAnalytics r1 = rows.stream().filter(r -> r.testId().equals(testCompletedId)).findFirst().orElseThrow();
+        assertThat(r1.startedAt()).isEqualTo("2026-12-08T10:00:00Z");
+        assertThat(r1.completedAt()).isEqualTo("2026-12-08T10:15:30Z");
+        assertThat(r1.durationSeconds()).isEqualTo(930L);
+
+        AdminAnalyticsService.StudentTestAnalytics r2 = rows.stream().filter(r -> r.testId().equals(testInProgressId)).findFirst().orElseThrow();
+        assertThat(r2.completedAt()).isEqualTo("-");
+        assertThat(r2.durationSeconds()).isGreaterThanOrEqualTo(115L);
+
+        AdminAnalyticsService.StudentTestAnalytics r3 = rows.stream().filter(r -> r.testId().equals(testNotStartedId)).findFirst().orElseThrow();
+        assertThat(r3.startedAt()).isEqualTo("-");
+        assertThat(r3.completedAt()).isEqualTo("-");
+        assertThat(r3.durationSeconds()).isNull();
+    }
+
+    @Test
+    @DisplayName("StudentChallengeAnalytics computes duration from student_task_opens, falls back to competition.startDate, and ignores post-solve opens")
+    void testStudentChallengeAnalyticsDurationAndCompetitions() {
+        CompetitionRepository compRepo = mock(CompetitionRepository.class);
+        StudentTaskOpenRepository openRepo = mock(StudentTaskOpenRepository.class);
+        adminAnalyticsService.setCompetitionRepository(compRepo);
+        adminAnalyticsService.setStudentTaskOpenRepository(openRepo);
+
+        UUID sId = UUID.randomUUID();
+        Student student = Student.builder()
+                .id(sId).firstName("Анна").lastName("Петрова").status(StudentStatus.ACTIVE).build();
+
+        UUID t1Id = UUID.randomUUID();
+        CtfTask t1 = new CtfTask();
+        t1.setId(t1Id);
+        t1.setTitle("Web 1");
+        t1.setCategory("WEB");
+        t1.setMaxScore(100);
+
+        UUID t2Id = UUID.randomUUID();
+        CtfTask t2 = new CtfTask();
+        t2.setId(t2Id);
+        t2.setTitle("Crypto 1");
+        t2.setCategory("CRYPTO");
+        t2.setMaxScore(150);
+
+        UUID compId = UUID.randomUUID();
+        Competition comp = Competition.builder()
+                .id(compId)
+                .title("Осенний CTF")
+                .status(CompetitionStatus.ACTIVE)
+                .startDate(java.time.Instant.parse("2026-12-08T09:00:00Z"))
+                .tasks(new LinkedHashSet<>(Set.of(t1, t2)))
+                .build();
+
+        Attempt solve1 = Attempt.builder()
+                .id(UUID.randomUUID())
+                .studentId(sId)
+                .taskId(t1Id)
+                .isCorrect(true)
+                .scoreAwarded(100)
+                .submittedAt(java.time.Instant.parse("2026-12-08T10:30:00Z"))
+                .build();
+        Attempt solve2 = Attempt.builder()
+                .id(UUID.randomUUID())
+                .studentId(sId)
+                .taskId(t2Id)
+                .isCorrect(true)
+                .scoreAwarded(150)
+                .submittedAt(java.time.Instant.parse("2026-12-08T09:45:00Z"))
+                .build();
+
+        StudentTaskOpen validOpen = StudentTaskOpen.builder()
+                .id(UUID.randomUUID())
+                .studentId(sId)
+                .taskId(t1Id)
+                .firstOpenedAt(java.time.Instant.parse("2026-12-08T10:00:00Z"))
+                .build();
+        StudentTaskOpen postSolveOpen = StudentTaskOpen.builder()
+                .id(UUID.randomUUID())
+                .studentId(sId)
+                .taskId(t2Id)
+                .firstOpenedAt(java.time.Instant.parse("2026-12-08T11:00:00Z"))
+                .build();
+
+        when(studentRepository.findAll()).thenReturn(List.of(student));
+        when(ctfTaskRepository.findAll()).thenReturn(List.of(t1, t2));
+        when(attemptRepository.findAll()).thenReturn(List.of(solve1, solve2));
+        when(compRepo.findAll()).thenReturn(List.of(comp));
+        when(openRepo.findAllByStudentIdIn(List.of(sId))).thenReturn(List.of(validOpen, postSolveOpen));
+
+        List<AdminAnalyticsService.StudentChallengeAnalytics> rows = adminAnalyticsService.getStudentChallengeAnalytics(null, null);
+        assertThat(rows).hasSize(2);
+
+        AdminAnalyticsService.StudentChallengeAnalytics r1 = rows.stream().filter(r -> r.challengeId().equals(t1Id)).findFirst().orElseThrow();
+        assertThat(r1.competitionIds()).containsExactly(compId);
+        assertThat(r1.competitionTitles()).containsExactly("Осенний CTF");
+        assertThat(r1.startedAt()).isEqualTo("2026-12-08T10:00:00Z");
+        assertThat(r1.solvedAt()).isEqualTo("2026-12-08T10:30:00Z");
+        assertThat(r1.durationSeconds()).isEqualTo(1800L);
+
+        // t2 had post-solve open (11:00 > 09:45), so it falls back to competition.startDate (09:00) -> 45 min = 2700s
+        AdminAnalyticsService.StudentChallengeAnalytics r2 = rows.stream().filter(r -> r.challengeId().equals(t2Id)).findFirst().orElseThrow();
+        assertThat(r2.startedAt()).isEqualTo("2026-12-08T09:00:00Z");
+        assertThat(r2.solvedAt()).isEqualTo("2026-12-08T09:45:00Z");
+        assertThat(r2.durationSeconds()).isEqualTo(2700L);
+    }
+
+    @Test
+    @DisplayName("getCtfCompetitionAnalytics scopes to selected competition, excludes RESERVE tasks, computes student and task stats")
+    void testGetCtfCompetitionAnalytics() {
+        CompetitionRepository compRepo = mock(CompetitionRepository.class);
+        StudentTaskOpenRepository openRepo = mock(StudentTaskOpenRepository.class);
+        adminAnalyticsService.setCompetitionRepository(compRepo);
+        adminAnalyticsService.setStudentTaskOpenRepository(openRepo);
+
+        UUID s1Id = UUID.randomUUID();
+        Student s1 = Student.builder().id(s1Id).firstName("Иван").lastName("Иванов").status(StudentStatus.ACTIVE).build();
+        UUID s2Id = UUID.randomUUID();
+        Student s2 = Student.builder().id(s2Id).firstName("Пётр").lastName("Петров").status(StudentStatus.ACTIVE).build();
+
+        UUID mainTaskId = UUID.randomUUID();
+        CtfTask mainTask = new CtfTask();
+        mainTask.setId(mainTaskId);
+        mainTask.setTitle("Main Task");
+        mainTask.setCategory("PWN");
+        mainTask.setMaxScore(200);
+        mainTask.setPool("MAIN");
+
+        UUID reserveTaskId = UUID.randomUUID();
+        CtfTask reserveTask = new CtfTask();
+        reserveTask.setId(reserveTaskId);
+        reserveTask.setTitle("Reserve Task");
+        reserveTask.setCategory("PWN");
+        reserveTask.setMaxScore(300);
+        reserveTask.setPool("RESERVE");
+
+        UUID compId = UUID.randomUUID();
+        Competition comp = Competition.builder()
+                .id(compId)
+                .title("CTF Финал")
+                .status(CompetitionStatus.ACTIVE)
+                .tasks(new LinkedHashSet<>(Set.of(mainTask, reserveTask)))
+                .build();
+
+        Attempt s1Wrong = Attempt.builder()
+                .id(UUID.randomUUID()).studentId(s1Id).taskId(mainTaskId).isCorrect(false).scoreAwarded(0)
+                .submittedAt(java.time.Instant.parse("2026-12-08T10:10:00Z")).build();
+        Attempt s1Solve = Attempt.builder()
+                .id(UUID.randomUUID()).studentId(s1Id).taskId(mainTaskId).isCorrect(true).scoreAwarded(200)
+                .submittedAt(java.time.Instant.parse("2026-12-08T10:20:00Z")).build();
+        StudentTaskOpen s1Open = StudentTaskOpen.builder()
+                .id(UUID.randomUUID()).studentId(s1Id).taskId(mainTaskId)
+                .firstOpenedAt(java.time.Instant.parse("2026-12-08T10:00:00Z")).build();
+
+        when(studentRepository.findAll()).thenReturn(List.of(s1, s2));
+        when(compRepo.findAll()).thenReturn(List.of(comp));
+        when(attemptRepository.findAll()).thenReturn(List.of(s1Wrong, s1Solve));
+        when(openRepo.findAllByStudentIdIn(any())).thenReturn(List.of(s1Open));
+
+        AdminAnalyticsService.CtfCompetitionAnalyticsResponse res =
+                adminAnalyticsService.getCtfCompetitionAnalytics(compId, null, null);
+
+        assertThat(res.selectedCompetitionId()).isEqualTo(compId);
+        assertThat(res.selectedCompetition().totalTasksCount()).isEqualTo(1);
+        assertThat(res.selectedCompetition().maxScore()).isEqualTo(200);
+        assertThat(res.selectedCompetition().solvedStudentsCount()).isEqualTo(1);
+
+        assertThat(res.students()).hasSize(2);
+        AdminAnalyticsService.CtfCompetitionStudentAnalytics first = res.students().get(0);
+        assertThat(first.studentId()).isEqualTo(s1Id);
+        assertThat(first.status()).isEqualTo("COMPLETED");
+        assertThat(first.solvedTasksCount()).isEqualTo(1);
+        assertThat(first.scoreAwarded()).isEqualTo(200);
+        assertThat(first.percentage()).isEqualTo(100.0);
+        assertThat(first.incorrectAttempts()).isEqualTo(1);
+        assertThat(first.durationSeconds()).isEqualTo(1200L);
+        assertThat(first.tasks()).hasSize(1);
+
+        AdminAnalyticsService.CtfCompetitionStudentAnalytics second = res.students().get(1);
+        assertThat(second.studentId()).isEqualTo(s2Id);
+        assertThat(second.status()).isEqualTo("NOT_STARTED");
+        assertThat(second.durationSeconds()).isNull();
+
+        assertThat(res.tasks()).hasSize(1);
+        assertThat(res.tasks().get(0).solvedCount()).isEqualTo(1);
+        assertThat(res.tasks().get(0).avgSolveDurationSeconds()).isEqualTo(1200L);
+        assertThat(res.tasks().get(0).incorrectAttempts()).isEqualTo(1);
     }
 }

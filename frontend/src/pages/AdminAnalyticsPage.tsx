@@ -11,10 +11,13 @@ import { useToastStore } from "@/entities/notification/model/toastStore";
 import {
   analyticsApi,
   AnalyticsSummary,
+  CtfCompetitionAnalyticsResponse,
   TaskAnalytics,
   StudentTestAnalytics,
   StudentChallengeAnalytics,
 } from "@/shared/api/services/analytics";
+import { CtfCompetitionAnalyticsCard } from "@/features/analytics/ui/CtfCompetitionAnalyticsCard";
+import { formatDateTime, formatDuration } from "@/shared/lib/formatDuration";
 import { gradebookApi, type GradebookRowDto } from "@/shared/api/services/gradebook";
 import { DEFAULT_CTF_NORM } from "@/shared/api/services/gradingSettings";
 import { groupsApi } from "@/shared/api/services/groups";
@@ -33,9 +36,13 @@ export const AdminAnalyticsPage = () => {
   const [tasks, setTasks] = useState<TaskAnalytics[]>([]);
   const [studentTests, setStudentTests] = useState<StudentTestAnalytics[]>([]);
   const [studentChallenges, setStudentChallenges] = useState<StudentChallengeAnalytics[]>([]);
+  const [ctfAnalytics, setCtfAnalytics] = useState<CtfCompetitionAnalyticsResponse | null>(null);
+  const [selectedCompetitionId, setSelectedCompetitionId] = useState<string>("");
+  const [isCtfLoading, setIsCtfLoading] = useState(false);
 
   const [selectedStudentId, setSelectedStudentId] = useState<string>("");
   const [activeSubTab, setActiveSubTab] = useState<"gradebook" | "tests" | "challenges">("gradebook");
+  const [studentCtfFilterId, setStudentCtfFilterId] = useState<string>("");
 
   const [testSearch, setTestSearch] = useState("");
   const [isLoading, setIsLoading] = useState(true);
@@ -61,18 +68,31 @@ export const AdminAnalyticsPage = () => {
   const loadData = async () => {
     setIsLoading(true);
     try {
-      const [aData, tData, stData, scData, gbData] = await Promise.all([
+      const [aData, tData, stData, scData, gbData, ctfData] = await Promise.all([
         analyticsApi.getGroupAnalytics(selectedGroupId || undefined, selectedFlowId || undefined),
         analyticsApi.getTaskAnalytics(selectedGroupId || undefined, selectedFlowId || undefined),
         analyticsApi.getStudentTestAnalytics(selectedGroupId || undefined, selectedFlowId || undefined),
         analyticsApi.getStudentChallengeAnalytics(selectedGroupId || undefined, selectedFlowId || undefined),
         gradebookApi.getGradebook(selectedGroupId || undefined, selectedFlowId || undefined).catch(() => [] as GradebookRowDto[]),
+        analyticsApi
+          .getCtfCompetitionAnalytics(
+            selectedCompetitionId || undefined,
+            selectedGroupId || undefined,
+            selectedFlowId || undefined,
+          )
+          .catch(() => null),
       ]);
       setAnalytics(aData);
       setTasks(tData);
       setStudentTests(stData);
       setStudentChallenges(scData);
       setGradebookRows(gbData);
+      setCtfAnalytics(ctfData);
+      if (ctfData?.selectedCompetitionId) {
+        setSelectedCompetitionId(ctfData.selectedCompetitionId);
+      } else if (!ctfData?.competitions?.length) {
+        setSelectedCompetitionId("");
+      }
 
       if (aData.students.length > 0) {
         setSelectedStudentId((prev) => {
@@ -113,9 +133,68 @@ export const AdminAnalyticsPage = () => {
     return studentTests.filter((t) => t.studentId === selectedStudentId);
   }, [studentTests, selectedStudentId]);
 
+  const handleSelectCompetition = async (competitionId: string) => {
+    setSelectedCompetitionId(competitionId);
+    setIsCtfLoading(true);
+    try {
+      const ctfData = await analyticsApi.getCtfCompetitionAnalytics(
+        competitionId || undefined,
+        selectedGroupId || undefined,
+        selectedFlowId || undefined,
+      );
+      setCtfAnalytics(ctfData);
+      if (ctfData.selectedCompetitionId) {
+        setSelectedCompetitionId(ctfData.selectedCompetitionId);
+      }
+    } catch {
+      push({ title: "Ошибка загрузки аналитики CTF", variant: "error" });
+    } finally {
+      setIsCtfLoading(false);
+    }
+  };
+
   const selectedStudentChallenges = useMemo(() => {
-    return studentChallenges.filter((c) => c.studentId === selectedStudentId);
-  }, [studentChallenges, selectedStudentId]);
+    const byStudent = studentChallenges.filter((c) => c.studentId === selectedStudentId);
+    if (!studentCtfFilterId) {
+      return byStudent;
+    }
+    return byStudent.filter((c) => c.competitionIds?.includes(studentCtfFilterId));
+  }, [studentChallenges, selectedStudentId, studentCtfFilterId]);
+
+  const studentCtfSummaries = useMemo(() => {
+    const comps = ctfAnalytics?.competitions ?? [];
+    if (comps.length === 0 || !selectedStudentId) return [];
+    const byStudent = studentChallenges.filter((c) => c.studentId === selectedStudentId);
+    return comps.map((comp) => {
+      const compTasks = byStudent.filter((c) => c.competitionIds?.includes(comp.id));
+      const solvedCount = compTasks.filter((c) => c.solved).length;
+      const scoreAwarded = compTasks.reduce((sum, c) => sum + (c.solved ? c.scoreAwarded : 0), 0);
+      const maxScore = compTasks.reduce((sum, c) => sum + (c.maxScore || 0), 0) || comp.maxScore;
+      const startTimes = compTasks
+        .map((c) => (c.startedAt && c.startedAt !== "-" ? new Date(c.startedAt).getTime() : NaN))
+        .filter((t) => !Number.isNaN(t));
+      const solveTimes = compTasks
+        .filter((c) => c.solved && c.solvedAt && c.solvedAt !== "-")
+        .map((c) => new Date(c.solvedAt!).getTime())
+        .filter((t) => !Number.isNaN(t));
+      const earliestStart = startTimes.length > 0 ? Math.min(...startTimes) : null;
+      const latestSolve = solveTimes.length > 0 ? Math.max(...solveTimes) : null;
+      const durationSeconds =
+        solvedCount > 0 && earliestStart != null && latestSolve != null
+          ? Math.max(0, Math.floor((latestSolve - earliestStart) / 1000))
+          : null;
+      return {
+        id: comp.id,
+        title: comp.title,
+        solvedCount,
+        totalCount: compTasks.length || comp.totalTasksCount,
+        scoreAwarded,
+        maxScore,
+        startedAt: earliestStart != null ? new Date(earliestStart).toISOString() : null,
+        durationSeconds,
+      };
+    });
+  }, [ctfAnalytics?.competitions, studentChallenges, selectedStudentId]);
 
   const maxKtScore = analytics?.metrics?.maxKtScore ?? 100;
   const maxTotalPoints = 143 + maxKtScore;
@@ -500,6 +579,20 @@ export const AdminAnalyticsPage = () => {
               rows={analytics.students}
             />
           </Card>
+
+          <CtfCompetitionAnalyticsCard
+            data={ctfAnalytics}
+            selectedCompetitionId={selectedCompetitionId}
+            onSelectCompetition={(compId) => void handleSelectCompetition(compId)}
+            onSelectStudent={(studentId) => {
+              setSelectedStudentId(studentId);
+              setActiveSubTab("challenges");
+              document
+                .getElementById("detailed-student-analytics")
+                ?.scrollIntoView({ behavior: "smooth" });
+            }}
+            isLoading={isCtfLoading}
+          />
 
           <Card>
             <div className="space-y-5" id="detailed-student-analytics">
@@ -888,11 +981,31 @@ export const AdminAnalyticsPage = () => {
                             },
                           },
                           {
-                            key: "date",
-                            title: "Время сдачи/активности",
+                            key: "startedAt",
+                            title: "Начало",
                             render: (r: any) => (
                               <span className="tabular-nums">
-                                {r.date !== "-" ? new Date(r.date).toLocaleString("ru") : "—"}
+                                {formatDateTime(r.startedAt)}
+                              </span>
+                            ),
+                          },
+                          {
+                            key: "completedAt",
+                            title: "Завершение",
+                            render: (r: any) => (
+                              <span className="tabular-nums">
+                                {formatDateTime(r.completedAt)}
+                              </span>
+                            ),
+                          },
+                          {
+                            key: "durationSeconds",
+                            title: "Потрачено времени",
+                            render: (r: any) => (
+                              <span className="font-medium tabular-nums">
+                                {r.status === "IN_PROGRESS" && r.durationSeconds != null
+                                  ? `${formatDuration(r.durationSeconds)} (идёт)`
+                                  : formatDuration(r.durationSeconds)}
                               </span>
                             ),
                           },
@@ -900,64 +1013,167 @@ export const AdminAnalyticsPage = () => {
                         rows={selectedStudentTests}
                       />
                     ) : (
-                      <DataTable
-                        columns={[
-                          { key: "challengeName", title: "Задание" },
-                          { key: "category", title: "Категория" },
-                          {
-                            key: "maxScore",
-                            title: "Макс. балл",
-                            render: (r: any) => <span className="tabular-nums">{r.maxScore}</span>,
-                          },
-                          {
-                            key: "solved",
-                            title: "Статус",
-                            render: (r: any) => (
-                              <Badge
-                                tone={
-                                  r.solved
-                                    ? "success"
+                      <div className="space-y-4">
+                        {studentCtfSummaries.length > 0 && (
+                          <div className="space-y-3">
+                            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                              {studentCtfSummaries.map((comp) => {
+                                const isActiveFilter = studentCtfFilterId === comp.id;
+                                return (
+                                  <button
+                                    key={comp.id}
+                                    type="button"
+                                    onClick={() =>
+                                      setStudentCtfFilterId((prev) =>
+                                        prev === comp.id ? "" : comp.id,
+                                      )
+                                    }
+                                    className={cn(
+                                      "rounded-sm border p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                                      isActiveFilter
+                                        ? "border-primary bg-primary/5"
+                                        : "border-border bg-muted hover:border-primary/60",
+                                    )}
+                                  >
+                                    <div className="flex items-start justify-between gap-2">
+                                      <span className="text-sm font-semibold text-foreground">
+                                        {comp.title}
+                                      </span>
+                                      <Badge
+                                        tone={
+                                          comp.solvedCount > 0 && comp.solvedCount >= comp.totalCount
+                                            ? "success"
+                                            : comp.solvedCount > 0
+                                              ? "info"
+                                              : "neutral"
+                                        }
+                                        className="tabular-nums"
+                                      >
+                                        {comp.solvedCount}/{comp.totalCount}
+                                      </Badge>
+                                    </div>
+                                    <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground tabular-nums">
+                                      <span>
+                                        Баллы: {comp.scoreAwarded} / {comp.maxScore}
+                                      </span>
+                                      <span>Потрачено: {formatDuration(comp.durationSeconds)}</span>
+                                    </div>
+                                    {comp.startedAt && (
+                                      <div className="mt-1 text-[11px] text-muted-foreground tabular-nums">
+                                        Начало: {formatDateTime(comp.startedAt)}
+                                      </div>
+                                    )}
+                                  </button>
+                                );
+                              })}
+                            </div>
+
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <label className="ui-field min-w-0 max-w-xs">
+                                <span className="ui-field__label">Фильтр по CTF</span>
+                                <select
+                                  aria-label="Фильтр задач студента по CTF"
+                                  className="ui-input"
+                                  value={studentCtfFilterId}
+                                  onChange={(e) => setStudentCtfFilterId(e.target.value)}
+                                >
+                                  <option value="">Все соревнования CTF</option>
+                                  {studentCtfSummaries.map((c) => (
+                                    <option key={c.id} value={c.id}>
+                                      {c.title}
+                                    </option>
+                                  ))}
+                                </select>
+                              </label>
+                            </div>
+                          </div>
+                        )}
+
+                        <DataTable
+                          columns={[
+                            { key: "challengeName", title: "Задание" },
+                            {
+                              key: "competitionTitles",
+                              title: "CTF",
+                              render: (r: any) =>
+                                r.competitionTitles?.length
+                                  ? r.competitionTitles.join(", ")
+                                  : "—",
+                            },
+                            { key: "category", title: "Категория" },
+                            {
+                              key: "maxScore",
+                              title: "Макс. балл",
+                              render: (r: any) => <span className="tabular-nums">{r.maxScore}</span>,
+                            },
+                            {
+                              key: "solved",
+                              title: "Статус",
+                              render: (r: any) => (
+                                <Badge
+                                  tone={
+                                    r.solved
+                                      ? "success"
+                                      : r.attemptsCount > 0
+                                        ? "info"
+                                        : "neutral"
+                                  }
+                                >
+                                  {r.solved
+                                    ? "Решено"
                                     : r.attemptsCount > 0
-                                      ? "info"
-                                      : "neutral"
-                                }
-                              >
-                                {r.solved
-                                  ? "Решено"
-                                  : r.attemptsCount > 0
-                                    ? "Есть попытки"
-                                    : "Не приступал"}
-                              </Badge>
-                            ),
-                          },
-                          {
-                            key: "scoreAwarded",
-                            title: "Получено баллов",
-                            render: (r: any) => (
-                              <span className="tabular-nums">
-                                {r.solved ? r.scoreAwarded : "—"}
-                              </span>
-                            ),
-                          },
-                          {
-                            key: "attemptsCount",
-                            title: "Всего попыток",
-                            render: (r: any) => (
-                              <span className="tabular-nums">{r.attemptsCount}</span>
-                            ),
-                          },
-                          {
-                            key: "date",
-                            title: "Время последнего действия",
-                            render: (r: any) => (
-                              <span className="tabular-nums">
-                                {r.date !== "-" ? new Date(r.date).toLocaleString("ru") : "—"}
-                              </span>
-                            ),
-                          },
-                        ]}
-                        rows={selectedStudentChallenges}
-                      />
+                                      ? "Есть попытки"
+                                      : "Не приступал"}
+                                </Badge>
+                              ),
+                            },
+                            {
+                              key: "scoreAwarded",
+                              title: "Получено баллов",
+                              render: (r: any) => (
+                                <span className="tabular-nums">
+                                  {r.solved ? r.scoreAwarded : "—"}
+                                </span>
+                              ),
+                            },
+                            {
+                              key: "attemptsCount",
+                              title: "Попыток",
+                              render: (r: any) => (
+                                <span className="tabular-nums">{r.attemptsCount}</span>
+                              ),
+                            },
+                            {
+                              key: "startedAt",
+                              title: "Начало",
+                              render: (r: any) => (
+                                <span className="tabular-nums">
+                                  {formatDateTime(r.startedAt)}
+                                </span>
+                              ),
+                            },
+                            {
+                              key: "solvedAt",
+                              title: "Решение",
+                              render: (r: any) => (
+                                <span className="tabular-nums">
+                                  {formatDateTime(r.solvedAt)}
+                                </span>
+                              ),
+                            },
+                            {
+                              key: "durationSeconds",
+                              title: "Потрачено времени",
+                              render: (r: any) => (
+                                <span className="font-medium tabular-nums">
+                                  {formatDuration(r.durationSeconds)}
+                                </span>
+                              ),
+                            },
+                          ]}
+                          rows={selectedStudentChallenges}
+                        />
+                      </div>
                     )}
                   </div>
                 </div>
@@ -1067,11 +1283,27 @@ export const AdminAnalyticsPage = () => {
                   },
                 },
                 {
-                  key: "date",
-                  title: "Время сдачи",
+                  key: "startedAt",
+                  title: "Начало",
                   render: (r: any) => (
-                    <span className="tabular-nums">
-                      {r.date !== "-" ? new Date(r.date).toLocaleString("ru") : "-"}
+                    <span className="tabular-nums">{formatDateTime(r.startedAt)}</span>
+                  ),
+                },
+                {
+                  key: "completedAt",
+                  title: "Завершение",
+                  render: (r: any) => (
+                    <span className="tabular-nums">{formatDateTime(r.completedAt)}</span>
+                  ),
+                },
+                {
+                  key: "durationSeconds",
+                  title: "Потрачено времени",
+                  render: (r: any) => (
+                    <span className="font-medium tabular-nums">
+                      {r.status === "IN_PROGRESS" && r.durationSeconds != null
+                        ? `${formatDuration(r.durationSeconds)} (идёт)`
+                        : formatDuration(r.durationSeconds)}
                     </span>
                   ),
                 },
