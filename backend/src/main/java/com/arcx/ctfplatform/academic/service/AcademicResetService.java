@@ -31,6 +31,7 @@ import com.arcx.ctfplatform.attempts.repository.AttemptRepository;
 import com.arcx.ctfplatform.audit.service.AuditService;
 import com.arcx.ctfplatform.common.storage.FileStorageService;
 import com.arcx.ctfplatform.leaderboard.service.LeaderboardService;
+import com.arcx.ctfplatform.materials.repository.CourseMaterialRepository;
 import com.arcx.ctfplatform.tests.repository.QuizAttemptRepository;
 import com.arcx.ctfplatform.modifiers.repository.PromoCodeClaimRepository;
 import com.arcx.ctfplatform.modifiers.repository.PromoCodeRepository;
@@ -69,6 +70,9 @@ public class AcademicResetService {
 
     @Autowired(required = false)
     private FileStorageService fileStorageService;
+
+    @Autowired(required = false)
+    private CourseMaterialRepository courseMaterialRepository;
 
     public AcademicResetService(
             StudentRepository studentRepository,
@@ -124,6 +128,46 @@ public class AcademicResetService {
             }
         }
         return paths;
+    }
+
+    private List<String> collectScopedMaterialFiles(boolean platformWide, UUID streamId) {
+        if (fileStorageService == null || courseMaterialRepository == null) {
+            return List.of();
+        }
+        if (platformWide) {
+            List<String> allScoped = courseMaterialRepository.findAllScopedStoredPaths();
+            return allScoped != null ? allScoped : List.of();
+        }
+        if (streamId == null) {
+            return List.of();
+        }
+        java.util.LinkedHashSet<String> paths = new java.util.LinkedHashSet<>();
+        List<String> flowPaths = courseMaterialRepository.findStoredPathsByFlowId(streamId);
+        if (flowPaths != null) {
+            paths.addAll(flowPaths);
+        }
+        List<String> groupFlowPaths = courseMaterialRepository.findStoredPathsByGroupFlowId(streamId);
+        if (groupFlowPaths != null) {
+            paths.addAll(groupFlowPaths);
+        }
+        return new java.util.ArrayList<>(paths);
+    }
+
+    private void deleteMaterialFilesAfterCommit(List<String> paths) {
+        if (fileStorageService == null || paths == null || paths.isEmpty()) {
+            return;
+        }
+        Runnable cleanup = () -> paths.forEach(fileStorageService::deleteMaterialQuietly);
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    cleanup.run();
+                }
+            });
+        } else {
+            cleanup.run();
+        }
     }
 
     private void deleteFilesAfterCommit(List<String> paths) {
@@ -216,6 +260,7 @@ public class AcademicResetService {
         int deletedUsers = 0;
         int deletedGroups = 0;
 
+        List<String> scopedMaterialFiles = List.of();
         if (request.getMode() == ResetMode.FULL_SEMESTER_WIPE) {
             Set<UUID> userIdsToDelete = targetedStudents.stream()
                     .map(Student::getUserId)
@@ -247,6 +292,7 @@ public class AcademicResetService {
             }
 
             if (groupId == null) {
+                scopedMaterialFiles = collectScopedMaterialFiles(isPlatformWide, streamId);
                 if (isPlatformWide) {
                     deletedGroups = groupRepository.deleteAllGroups();
                     flowRepository.deleteAllFlows();
@@ -262,6 +308,7 @@ public class AcademicResetService {
         }
 
         deleteFilesAfterCommit(uploadedFiles);
+        deleteMaterialFilesAfterCommit(scopedMaterialFiles);
 
         // 3. Audit logging
         UUID adminId = null;

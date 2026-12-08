@@ -34,7 +34,9 @@ import com.arcx.ctfplatform.academic.repository.StudentRepository;
 import com.arcx.ctfplatform.attempts.repository.AttemptRepository;
 import com.arcx.ctfplatform.audit.service.AuditService;
 import com.arcx.ctfplatform.challenges.repository.CtfTaskRepository;
+import com.arcx.ctfplatform.common.storage.FileStorageService;
 import com.arcx.ctfplatform.leaderboard.service.LeaderboardService;
+import com.arcx.ctfplatform.materials.repository.CourseMaterialRepository;
 import com.arcx.ctfplatform.modifiers.repository.PromoCodeClaimRepository;
 import com.arcx.ctfplatform.modifiers.repository.PromoCodeRepository;
 import com.arcx.ctfplatform.modifiers.repository.ScoreAdjustmentRepository;
@@ -83,6 +85,10 @@ class AcademicResetServiceTest {
     private EntityManager entityManager;
     @Mock
     private CtfTaskRepository ctfTaskRepository;
+    @Mock
+    private CourseMaterialRepository courseMaterialRepository;
+    @Mock
+    private FileStorageService fileStorageService;
 
     private AcademicResetService resetService;
 
@@ -456,5 +462,28 @@ class AcademicResetServiceTest {
         // 1100 students partitioned into chunks of 500 -> 3 batches (500, 500, 100)
         verify(attemptRepository, org.mockito.Mockito.times(3)).deleteByStudentIdIn(any());
         verify(attendanceRepository, org.mockito.Mockito.times(3)).deleteByStudentIdIn(any());
+    }
+
+    @Test
+    @DisplayName("9. FULL_SEMESTER_WIPE очищает файлы привязанных материалов и не трогает общие (ALL)")
+    void testFullSemesterWipeDeletesOnlyScopedMaterialFiles() {
+        org.springframework.test.util.ReflectionTestUtils.setField(resetService, "courseMaterialRepository", courseMaterialRepository);
+        org.springframework.test.util.ReflectionTestUtils.setField(resetService, "fileStorageService", fileStorageService);
+
+        when(studentRepository.findAll()).thenReturn(List.of());
+        when(courseMaterialRepository.findAllScopedStoredPaths())
+                .thenReturn(List.of("materials/scoped-1.pdf", "materials/scoped-2.zip"));
+
+        ResetRequestDto request = ResetRequestDto.builder()
+                .mode(ResetMode.FULL_SEMESTER_WIPE)
+                .confirmationPhrase("RESET")
+                .build();
+
+        resetService.resetSemester(request, adminUser);
+
+        verify(courseMaterialRepository).findAllScopedStoredPaths();
+        verify(fileStorageService).deleteMaterialQuietly("materials/scoped-1.pdf");
+        verify(fileStorageService).deleteMaterialQuietly("materials/scoped-2.zip");
+        verify(courseMaterialRepository, never()).deleteAll();
     }
 }

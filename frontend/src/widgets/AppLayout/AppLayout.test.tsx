@@ -48,7 +48,7 @@ describe("AppLayout", () => {
     expect(screen.getByText("CTF экран")).toBeInTheDocument();
   });
 
-  it("renders grouped admin navigation with all 4 sections and 14 links", () => {
+  it("renders grouped admin navigation with all 4 sections and 15 links", () => {
     useAuthStore.setState({
       currentUser: {
         id: "a1",
@@ -75,7 +75,8 @@ describe("AppLayout", () => {
     expect(screen.getByText("Оценки и аналитика")).toBeInTheDocument();
 
     const nav = screen.getByRole("navigation", { name: "Администрирование" });
-    expect(nav.querySelectorAll("a")).toHaveLength(14);
+    expect(nav.querySelectorAll("a")).toHaveLength(15);
+    expect(screen.getByRole("link", { name: /Материалы/i })).toBeInTheDocument();
   });
 
   it("opens password modal and calls logout from user dropdown menu", async () => {

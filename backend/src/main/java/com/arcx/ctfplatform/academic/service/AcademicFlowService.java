@@ -4,8 +4,11 @@ import java.util.List;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import com.arcx.ctfplatform.academic.dto.AcademicFlowRequestDTO;
 import com.arcx.ctfplatform.academic.dto.AcademicFlowResponseDTO;
@@ -14,6 +17,8 @@ import com.arcx.ctfplatform.academic.repository.AcademicFlowRepository;
 import com.arcx.ctfplatform.academic.repository.AcademicGroupRepository;
 import com.arcx.ctfplatform.academic.repository.StudentRepository;
 import com.arcx.ctfplatform.academic.util.AcademicYearUtil;
+import com.arcx.ctfplatform.common.storage.FileStorageService;
+import com.arcx.ctfplatform.materials.repository.CourseMaterialRepository;
 
 import lombok.RequiredArgsConstructor;
 
@@ -24,6 +29,12 @@ public class AcademicFlowService {
     private final AcademicFlowRepository flowRepository;
     private final AcademicGroupRepository groupRepository;
     private final StudentRepository studentRepository;
+
+    @Autowired(required = false)
+    private CourseMaterialRepository courseMaterialRepository;
+
+    @Autowired(required = false)
+    private FileStorageService fileStorageService;
 
     @Transactional(readOnly = true)
     public List<AcademicFlowResponseDTO> getAllFlows() {
@@ -58,6 +69,9 @@ public class AcademicFlowService {
         if (!flowRepository.existsById(id)) {
             throw new IllegalArgumentException("Academic flow not found");
         }
+        List<String> materialPaths = (courseMaterialRepository != null && fileStorageService != null)
+                ? courseMaterialRepository.findStoredPathsByFlowId(id)
+                : List.of();
         List<com.arcx.ctfplatform.academic.entity.AcademicGroup> groups = groupRepository.findAllByAcademicFlowId(id);
         if (groups != null && !groups.isEmpty()) {
             for (com.arcx.ctfplatform.academic.entity.AcademicGroup group : groups) {
@@ -67,6 +81,24 @@ public class AcademicFlowService {
         }
         groupRepository.unlinkGroupsFromFlow(id);
         flowRepository.deleteById(id);
+        deleteMaterialsAfterCommit(materialPaths);
+    }
+
+    private void deleteMaterialsAfterCommit(List<String> paths) {
+        if (fileStorageService == null || paths == null || paths.isEmpty()) {
+            return;
+        }
+        Runnable cleanup = () -> paths.forEach(fileStorageService::deleteMaterialQuietly);
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    cleanup.run();
+                }
+            });
+        } else {
+            cleanup.run();
+        }
     }
 
     private AcademicFlowResponseDTO toResponseDTO(AcademicFlow flow) {

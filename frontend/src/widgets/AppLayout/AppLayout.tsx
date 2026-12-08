@@ -10,6 +10,7 @@ import {
   ClipboardList,
   Flag,
   FlaskConical,
+  FolderOpen,
   KeyRound,
   Layers,
   LayoutDashboard,
@@ -72,6 +73,7 @@ const adminGroups: NavGroup[] = [
       { to: "/admin/tests", label: "Тесты", icon: ClipboardList },
       { to: "/admin/tasks", label: "Задания", icon: Flag },
       { to: "/admin/labs", label: "Лабораторные", icon: FlaskConical },
+      { to: "/admin/materials", label: "Материалы", icon: FolderOpen },
     ],
   },
   {
@@ -95,6 +97,7 @@ const participantGroups: NavGroup[] = [
       { to: "/participant/ctf", label: "CTF", icon: Flag },
       { to: "/participant/rating", label: "Рейтинг", icon: Award },
       { to: "/participant/labs", label: "Лабораторные", icon: FlaskConical },
+      { to: "/participant/materials", label: "Материалы", icon: FolderOpen },
       { to: "/participant/promo-code", label: "Промокод", icon: Ticket },
     ],
   },

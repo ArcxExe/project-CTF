@@ -28,6 +28,8 @@ import {
 } from "@/pages/ParticipantPages";
 import { ParticipantTestRunnerPage } from "@/pages/ParticipantTestRunnerPage";
 import { ParticipantProfilePage } from "@/pages/ParticipantProfilePage";
+import { AdminMaterialsPage } from "@/pages/AdminMaterialsPage";
+import { ParticipantMaterialsPage } from "@/pages/ParticipantMaterialsPage";
 import { StudentsPage } from "@/pages/StudentsPage";
 import { RoleGuard, RoleRedirect } from "@/features/auth/ui/RoleGuard";
 import { AdminLayout, ParticipantLayout } from "@/widgets/AppLayout/AppLayout";
@@ -66,6 +68,7 @@ export const router = createBrowserRouter([
       { path: "rating", element: <AdminRatingPage /> },
       { path: "promo-codes", element: <AdminPromoCodesPage /> },
       { path: "labs", element: <AdminLabsPage /> },
+      { path: "materials", element: <AdminMaterialsPage /> },
       { path: "grading-scales", element: <AdminGradingScalePage /> },
       { path: "analytics", element: <AdminAnalyticsPage /> },
     ],
@@ -88,6 +91,7 @@ export const router = createBrowserRouter([
       { path: "tasks/:taskId", element: <ParticipantTaskPage /> },
       { path: "rating", element: <ParticipantRatingPage /> },
       { path: "labs", element: <ParticipantLabsPage /> },
+      { path: "materials", element: <ParticipantMaterialsPage /> },
       { path: "promo-code", element: <PromoCodePage /> },
     ],
   },

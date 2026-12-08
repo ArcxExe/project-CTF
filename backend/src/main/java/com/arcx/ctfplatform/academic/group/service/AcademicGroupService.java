@@ -3,8 +3,11 @@ package com.arcx.ctfplatform.academic.group.service;
 import java.util.List;
 import java.util.UUID;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import com.arcx.ctfplatform.academic.entity.AcademicFlow;
 import com.arcx.ctfplatform.academic.group.dto.AcademicGroupRequestDTO;
@@ -13,6 +16,8 @@ import com.arcx.ctfplatform.academic.entity.AcademicGroup;
 import com.arcx.ctfplatform.academic.repository.AcademicFlowRepository;
 import com.arcx.ctfplatform.academic.repository.AcademicGroupRepository;
 import com.arcx.ctfplatform.common.config.IMapping;
+import com.arcx.ctfplatform.common.storage.FileStorageService;
+import com.arcx.ctfplatform.materials.repository.CourseMaterialRepository;
 
 import lombok.RequiredArgsConstructor;
 
@@ -23,6 +28,12 @@ public class AcademicGroupService {
     private final AcademicGroupRepository repository;
     private final AcademicFlowRepository academicFlowRepository;
     private final IMapping<AcademicGroup, AcademicGroupResponseDTO> acMappingDTO;
+
+    @Autowired(required = false)
+    private CourseMaterialRepository courseMaterialRepository;
+
+    @Autowired(required = false)
+    private FileStorageService fileStorageService;
 
     @Transactional(readOnly = true)
     public List<AcademicGroupResponseDTO> getAllGroup() {
@@ -99,6 +110,27 @@ public class AcademicGroupService {
 
     @Transactional
     public void deleteGroupById(UUID id) {
+        List<String> materialPaths = (courseMaterialRepository != null && fileStorageService != null)
+                ? courseMaterialRepository.findStoredPathsByGroupId(id)
+                : List.of();
         repository.deleteById(id);
+        deleteMaterialsAfterCommit(materialPaths);
+    }
+
+    private void deleteMaterialsAfterCommit(List<String> paths) {
+        if (fileStorageService == null || paths == null || paths.isEmpty()) {
+            return;
+        }
+        Runnable cleanup = () -> paths.forEach(fileStorageService::deleteMaterialQuietly);
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    cleanup.run();
+                }
+            });
+        } else {
+            cleanup.run();
+        }
     }
 }

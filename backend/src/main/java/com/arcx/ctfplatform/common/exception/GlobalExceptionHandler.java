@@ -322,6 +322,20 @@ public class GlobalExceptionHandler {
             case "Unsupported file extension. Allowed extensions: .pdf, .zip, .txt" ->
                     "Недопустимое расширение файла. Разрешены: .pdf, .zip, .txt";
             case "Invalid file path" -> "Некорректный путь к файлу";
+            case "Material not found" -> "Материал не найден";
+            case "Material file not found on disk" -> "Файл материала не найден на сервере";
+            case "Unsupported material file extension" -> "Недопустимый формат файла материала";
+            case "Material file exceeds maximum size of 50 MB" ->
+                    "Размер файла превышает допустимый лимит (50 МБ)";
+            case "Title cannot be blank" -> "Необходимо указать название материала";
+            case "Title must not exceed 200 characters" ->
+                    "Название материала не должно превышать 200 символов";
+            case "Description must not exceed 2000 characters" ->
+                    "Описание материала не должно превышать 2000 символов";
+            case "Stream is required for STREAM visibility" ->
+                    "Выберите поток для выбранного уровня доступа";
+            case "Group is required for GROUP visibility" ->
+                    "Выберите группу для выбранного уровня доступа";
             case "Session type is required" -> "Необходимо указать тип занятия";
             case "Invalid CSV row: expected studentCode and score" ->
                     "Некорректная строка CSV: ожидаются шифр студента и баллы";

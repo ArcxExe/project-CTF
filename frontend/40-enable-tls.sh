@@ -33,7 +33,7 @@ server {
     root /usr/share/nginx/html;
     index index.html;
 
-    client_max_body_size 25M;
+    client_max_body_size 50M;
 
     add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
     add_header X-Content-Type-Options "nosniff" always;
