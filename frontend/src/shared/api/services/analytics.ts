@@ -19,6 +19,7 @@ export interface GroupMetrics {
   grade3Count?: number;
   grade2Count?: number;
   maxKtScore?: number;
+  ctfNorm?: number;
 }
 
 export interface StudentAnalytics {
@@ -50,6 +51,7 @@ export interface StudentAnalytics {
   attendancePercent?: number;
   maxKtScore?: number;
   maxTotalPoints?: number;
+  ctfNorm?: number;
 }
 
 export interface AnalyticsSummary {

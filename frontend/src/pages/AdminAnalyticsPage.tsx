@@ -16,6 +16,7 @@ import {
   StudentChallengeAnalytics,
 } from "@/shared/api/services/analytics";
 import { gradebookApi, type GradebookRowDto } from "@/shared/api/services/gradebook";
+import { DEFAULT_CTF_NORM } from "@/shared/api/services/gradingSettings";
 import { groupsApi } from "@/shared/api/services/groups";
 import { streamsApi } from "@/shared/api/services/streams";
 
@@ -118,6 +119,7 @@ export const AdminAnalyticsPage = () => {
 
   const maxKtScore = analytics?.metrics?.maxKtScore ?? 100;
   const maxTotalPoints = 143 + maxKtScore;
+  const ctfNorm = analytics?.metrics?.ctfNorm ?? DEFAULT_CTF_NORM;
 
   const escapeCSV = (str: string | number | null | undefined) =>
     `"${String(str ?? "").replace(/"/g, '""')}"`;
@@ -136,7 +138,7 @@ export const AdminAnalyticsPage = () => {
       `Общее КТ (из ${maxKtScore})`,
       "K%",
       `Итог баллов (из ${maxTotalPoints})`,
-      "Балл CTF (из 800)",
+      `Балл CTF (из ${ctfNorm})`,
       "Коэфф. CTF",
       "C%",
       "Токен",
@@ -156,7 +158,7 @@ export const AdminAnalyticsPage = () => {
       (s.kPercent ?? 0).toFixed(2),
       (s.totalPoints ?? s.labScore ?? 0).toFixed(2),
       s.ctfScore,
-      (s.ctfCoeff ?? Math.min(s.ctfScore / 800, 1)).toFixed(2),
+      (s.ctfCoeff ?? Math.min(s.ctfScore / (s.ctfNorm ?? ctfNorm), 1)).toFixed(2),
       (s.cPercent ?? s.v2 ?? 0).toFixed(2),
       escapeCSV(s.token || ""),
       (s.attendancePercent ?? 0).toFixed(1),
@@ -194,7 +196,7 @@ export const AdminAnalyticsPage = () => {
     <div className="space-y-5">
       <PageHeader
         title="Аналитика с учётом лабораторных и успеваемости"
-        subtitle="Комплексная аналитика по регламенту курса: лабораторные работы (143 б., допуск 8/8), контрольные точки (КТ 1–4), практикум CTF (800 б.), посещаемость и итоговые оценки."
+        subtitle={`Комплексная аналитика по регламенту курса: лабораторные работы (143 б., допуск 8/8), контрольные точки (КТ 1–4), практикум CTF (${ctfNorm} б.), посещаемость и итоговые оценки.`}
         actions={
           <div className="flex flex-wrap gap-2">
             <Button variant="secondary" onClick={handleExportCsv}>
@@ -311,10 +313,10 @@ export const AdminAnalyticsPage = () => {
             <Card>
               <div className="flex flex-col gap-2">
                 <span className="text-sm font-medium text-muted-foreground">
-                  Практикум CTF (норма 800)
+                  Практикум CTF (норма {ctfNorm})
                 </span>
                 <strong className="text-2xl font-bold leading-tight tracking-tight text-foreground tabular-nums sm:text-[28px]">
-                  {analytics.metrics.avgCtfScore.toFixed(1)} / 800
+                  {analytics.metrics.avgCtfScore.toFixed(1)} / {ctfNorm}
                 </strong>
                 <Badge
                   tone="info"
@@ -442,7 +444,7 @@ export const AdminAnalyticsPage = () => {
                   render: (r: any) => (
                     <div>
                       <strong className="tabular-nums">
-                        {(r.ctfCoeff ?? Math.min(r.ctfScore / 800, 1)).toFixed(2)}
+                        {(r.ctfCoeff ?? Math.min(r.ctfScore / (r.ctfNorm ?? ctfNorm), 1)).toFixed(2)}
                       </strong>
                       <div className="text-xs text-muted-foreground tabular-nums">
                         {r.ctfScore} б. ({(r.cPercent ?? r.v2 ?? 0).toFixed(1)}%)
@@ -573,7 +575,9 @@ export const AdminAnalyticsPage = () => {
                         </strong>
                       </div>
                       <div className="rounded-sm border border-border bg-muted px-3 py-2 lg:border-0 lg:bg-transparent lg:p-0 lg:text-right">
-                        <span className="block text-xs text-muted-foreground">CTF (800)</span>
+                        <span className="block text-xs text-muted-foreground">
+                          CTF ({selectedStudent.ctfNorm ?? ctfNorm})
+                        </span>
                         <strong className="text-base font-bold text-foreground tabular-nums sm:text-lg">
                           {selectedStudent.ctfScore}
                         </strong>

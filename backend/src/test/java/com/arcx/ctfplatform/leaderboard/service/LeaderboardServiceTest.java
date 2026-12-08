@@ -117,13 +117,13 @@ class LeaderboardServiceTest {
         when(userRepository.findAll()).thenReturn(List.of(user));
         when(academicGroupRepository.findAll()).thenReturn(Collections.emptyList());
 
-        // CTF score: 560
+        // CTF score: 28 (out of default norm 40 -> 70.00%)
         UUID taskId = UUID.randomUUID();
         Attempt attempt = Attempt.builder()
                 .studentId(studentId)
                 .taskId(taskId)
                 .isCorrect(true)
-                .scoreAwarded(560)
+                .scoreAwarded(28)
                 .submittedAt(Instant.now())
                 .build();
         when(attemptRepository.findAll()).thenReturn(List.of(attempt));
@@ -151,7 +151,7 @@ class LeaderboardServiceTest {
 
         assertThat(leaderboard).hasSize(1);
         LeaderboardService.LeaderboardEntry entry = leaderboard.get(0);
-        assertThat(entry.ctfScore()).isEqualTo(560);
+        assertThat(entry.ctfScore()).isEqualTo(28);
         assertThat(entry.lPercent()).isEqualTo(76.92);
         assertThat(entry.kPercent()).isEqualTo(72.00);
         assertThat(entry.cPercent()).isEqualTo(70.00);
@@ -250,8 +250,8 @@ class LeaderboardServiceTest {
         when(userRepository.findAll()).thenReturn(List.of(u1, u2));
         when(academicGroupRepository.findAll()).thenReturn(Collections.emptyList());
 
-        // s1 has 400 points, s2 has 10,000 points (huge score difference)
-        Attempt a1 = Attempt.builder().studentId(s1Id).taskId(UUID.randomUUID()).isCorrect(true).scoreAwarded(400).build();
+        // s1 has 20 points (20 / 40 = 50.00%), s2 has 10,000 points (huge score difference)
+        Attempt a1 = Attempt.builder().studentId(s1Id).taskId(UUID.randomUUID()).isCorrect(true).scoreAwarded(20).build();
         Attempt a2 = Attempt.builder().studentId(s2Id).taskId(UUID.randomUUID()).isCorrect(true).scoreAwarded(10000).build();
         when(attemptRepository.findAll()).thenReturn(List.of(a1, a2));
 
@@ -271,7 +271,7 @@ class LeaderboardServiceTest {
         assertThat(leaderboard).hasSize(2);
         LeaderboardService.LeaderboardEntry s1Entry = leaderboard.stream().filter(e -> e.studentId().equals(s1Id)).findFirst().orElseThrow();
 
-        // 400 / 800 * 100 = 50.00% regardless of s2's 10,000 points!
+        // 20 / 40 * 100 = 50.00% regardless of s2's 10,000 points!
         assertThat(s1Entry.cPercent()).isEqualTo(50.00);
         assertThat(s1Entry.lPercent()).isEqualTo(76.92);
     }
@@ -575,8 +575,8 @@ class LeaderboardServiceTest {
         when(userRepository.findAll()).thenReturn(List.of(u1, u2));
         when(academicGroupRepository.findAll()).thenReturn(Collections.emptyList());
 
-        Attempt a1 = Attempt.builder().studentId(s1Id).taskId(UUID.randomUUID()).isCorrect(true).scoreAwarded(560).build();
-        Attempt a2 = Attempt.builder().studentId(s2Id).taskId(UUID.randomUUID()).isCorrect(true).scoreAwarded(800).build();
+        Attempt a1 = Attempt.builder().studentId(s1Id).taskId(UUID.randomUUID()).isCorrect(true).scoreAwarded(28).build();
+        Attempt a2 = Attempt.builder().studentId(s2Id).taskId(UUID.randomUUID()).isCorrect(true).scoreAwarded(40).build();
         when(attemptRepository.findAll()).thenReturn(List.of(a1, a2));
 
         // Control points
@@ -821,8 +821,8 @@ class LeaderboardServiceTest {
         when(studentRepository.findByUserId(u1Id)).thenReturn(Optional.of(s1));
         when(academicGroupRepository.findAll()).thenReturn(Collections.emptyList());
         when(attemptRepository.findAll()).thenReturn(List.of(
-                Attempt.builder().studentId(s1Id).taskId(UUID.randomUUID()).isCorrect(true).scoreAwarded(400).build(),
-                Attempt.builder().studentId(s2Id).taskId(UUID.randomUUID()).isCorrect(true).scoreAwarded(600).build()
+                Attempt.builder().studentId(s1Id).taskId(UUID.randomUUID()).isCorrect(true).scoreAwarded(20).build(),
+                Attempt.builder().studentId(s2Id).taskId(UUID.randomUUID()).isCorrect(true).scoreAwarded(30).build()
         ));
         when(quizAttemptRepository.findAll()).thenReturn(Collections.emptyList());
         when(testRepository.findAll()).thenReturn(Collections.emptyList());
@@ -846,7 +846,7 @@ class LeaderboardServiceTest {
                 .filter(e -> "other_student".equals(e.username()))
                 .findFirst().orElseThrow();
         assertThat(otherRow.studentId()).isNull();
-        assertThat(otherRow.ctfScore()).isEqualTo(600);
+        assertThat(otherRow.ctfScore()).isEqualTo(30);
         assertThat(otherRow.solvedCount()).isEqualTo(1);
         assertThat(otherRow.cPercent()).isEqualTo(75.0);
         assertThat(otherRow.lPercent()).isZero();
@@ -970,5 +970,38 @@ class LeaderboardServiceTest {
 
         leaderboardService.executeBroadcastSync();
         assertThat(leaderboardService.getActiveSubscriberCount()).isZero();
+    }
+
+    @org.junit.jupiter.api.Test
+    @DisplayName("Leaderboard uses dynamic ctfNorm from CourseSettingsService when configured")
+    void testDynamicCtfNormFromCourseSettings() {
+        com.arcx.ctfplatform.academic.service.CourseSettingsService courseSettingsService =
+                org.mockito.Mockito.mock(com.arcx.ctfplatform.academic.service.CourseSettingsService.class);
+        when(courseSettingsService.getCtfNorm()).thenReturn(100);
+        leaderboardService.setCourseSettingsService(courseSettingsService);
+
+        UUID studentId = UUID.randomUUID();
+        UUID userId = UUID.randomUUID();
+        Student student = Student.builder().id(studentId).userId(userId).studentCode("S-NORM").build();
+        User user = User.builder().id(userId).username("norm_student").build();
+
+        when(studentRepository.findAll()).thenReturn(List.of(student));
+        when(userRepository.findAll()).thenReturn(List.of(user));
+        when(academicGroupRepository.findAll()).thenReturn(Collections.emptyList());
+        when(attemptRepository.findAll()).thenReturn(List.of(
+                Attempt.builder().studentId(studentId).taskId(UUID.randomUUID()).isCorrect(true).scoreAwarded(60).build()
+        ));
+        when(testRepository.findAll()).thenReturn(Collections.emptyList());
+        when(quizAttemptRepository.findAll()).thenReturn(Collections.emptyList());
+        when(labScoreService.getFinalLabScore(studentId)).thenReturn(0.0);
+        when(labScoreService.isEligible(studentId)).thenReturn(true);
+        when(gradingService.calculateGrade(anyDouble(), anyDouble(), anyDouble())).thenReturn(2);
+
+        List<LeaderboardService.LeaderboardEntry> leaderboard = leaderboardService.getLeaderboardSnapshot(null, null);
+
+        assertThat(leaderboard).hasSize(1);
+        assertThat(leaderboard.get(0).ctfScore()).isEqualTo(60);
+        assertThat(leaderboard.get(0).cPercent()).isEqualTo(60.00);
+        assertThat(leaderboard.get(0).sScore()).isEqualTo(15.00);
     }
 }

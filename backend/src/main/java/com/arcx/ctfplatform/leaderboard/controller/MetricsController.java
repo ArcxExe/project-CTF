@@ -1,9 +1,12 @@
 package com.arcx.ctfplatform.leaderboard.controller;
 
-import com.arcx.ctfplatform.leaderboard.service.LeaderboardService;
 import com.arcx.ctfplatform.academic.entity.Student;
 import com.arcx.ctfplatform.academic.repository.StudentRepository;
+import com.arcx.ctfplatform.academic.service.CourseSettingsService;
+import com.arcx.ctfplatform.academic.service.StudentScoreCalculator;
+import com.arcx.ctfplatform.leaderboard.service.LeaderboardService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -26,6 +29,13 @@ public class MetricsController {
     private final LeaderboardService leaderboardService;
     private final StudentRepository studentRepository;
 
+    @Autowired(required = false)
+    private CourseSettingsService courseSettingsService;
+
+    public void setCourseSettingsService(CourseSettingsService courseSettingsService) {
+        this.courseSettingsService = courseSettingsService;
+    }
+
     @GetMapping("/v2")
     @PreAuthorize("hasRole('INSTRUCTOR') or hasRole('ADMIN')")
     public ResponseEntity<String> exportV2Metrics() {
@@ -42,6 +52,10 @@ public class MetricsController {
                         java.util.LinkedHashMap::new,
                         Collectors.toList()
                 ));
+
+        double ctfNorm = courseSettingsService != null
+                ? StudentScoreCalculator.sanitizeCtfNorm(courseSettingsService.getCtfNorm())
+                : StudentScoreCalculator.MAX_CTF_SCORE;
 
         StringBuilder csv = new StringBuilder("\uFEFFStudent_ID,Username,FullName,Group_ID,Group_Name,CTF_Score,Max_Group_Score,V2_Metric,L_Percent,K_Percent,C_Percent,S_Score,Grade\n");
 
@@ -66,7 +80,7 @@ public class MetricsController {
                 String groupIdStr = groupId != null ? groupId.toString() : "NONE";
                 String groupName = escapeCsv(le.groupName() != null ? le.groupName().replace(",", " ") : "Free Listeners");
                 double v2 = Math.max(0.0, Math.min(
-                        le.ctfScore() / com.arcx.ctfplatform.academic.service.StudentScoreCalculator.MAX_CTF_SCORE,
+                        le.ctfScore() / ctfNorm,
                         1.0
                 ));
                 int numericGrade = (le.isEligible() && le.recommendedGrade() != null) ? le.recommendedGrade() : 2;

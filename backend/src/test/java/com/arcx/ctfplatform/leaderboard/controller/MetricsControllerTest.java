@@ -4,6 +4,7 @@ import com.arcx.ctfplatform.academic.entity.AcademicGroup;
 import com.arcx.ctfplatform.academic.entity.Student;
 import com.arcx.ctfplatform.academic.entity.StudentStatus;
 import com.arcx.ctfplatform.academic.repository.StudentRepository;
+import com.arcx.ctfplatform.academic.service.CourseSettingsService;
 import com.arcx.ctfplatform.leaderboard.service.LeaderboardService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -27,8 +28,11 @@ class MetricsControllerTest {
     @Mock
     private StudentRepository studentRepository;
 
+    @Mock
+    private CourseSettingsService courseSettingsService;
+
     @Test
-    @DisplayName("Issue #58: Max_Group_Score excludes OUT_OF_RATING/BLOCKED/DISQUALIFIED and V2_Metric aligns with MAX_CTF_SCORE=800")
+    @DisplayName("Issue #58: Max_Group_Score excludes OUT_OF_RATING/BLOCKED/DISQUALIFIED and V2_Metric aligns with MAX_CTF_SCORE=40")
     void testExportV2MetricsExcludesNonRatedFromMaxAndAlignsV2() {
         MetricsController controller = new MetricsController(leaderboardService, studentRepository);
 
@@ -47,14 +51,40 @@ class MetricsControllerTest {
 
         when(studentRepository.findAll()).thenReturn(List.of(active, outOfRating));
         when(leaderboardService.getLeaderboardSnapshot(null, null)).thenReturn(List.of(
-                new LeaderboardService.LeaderboardEntry(oorId, "oor", "БИСТ-22-1", 600, 6, 0.0, 0.0, 75.0, 18.75, null, false),
-                new LeaderboardService.LeaderboardEntry(activeId, "ivan", "БИСТ-22-1", 250, 3, 80.0, 80.0, 31.25, 67.81, 3, true)
+                new LeaderboardService.LeaderboardEntry(oorId, "oor", "БИСТ-22-1", 60, 6, 0.0, 0.0, 100.0, 25.0, null, false),
+                new LeaderboardService.LeaderboardEntry(activeId, "ivan", "БИСТ-22-1", 25, 3, 80.0, 80.0, 62.5, 75.63, 4, true)
         ));
 
         ResponseEntity<String> resp = controller.exportV2Metrics();
         String csv = resp.getBody();
         assertThat(csv).isNotNull();
-        // Max_Group_Score must be 250 (from ACTIVE student), NOT 600 (from OUT_OF_RATING), and V2_Metric = 250 / 800 = 0.3125
-        assertThat(csv).contains(activeId + ",ivan,Активный Иван," + groupId + ",БИСТ-22-1,250,250,0.3125,80.00,80.00,31.25,67.81,3");
+        // Max_Group_Score must be 25 (from ACTIVE student), NOT 60 (from OUT_OF_RATING), and V2_Metric = 25 / 40 = 0.6250
+        assertThat(csv).contains(activeId + ",ivan,Активный Иван," + groupId + ",БИСТ-22-1,25,25,0.6250,80.00,80.00,62.50,75.63,4");
+    }
+
+    @Test
+    @DisplayName("exportV2Metrics uses dynamic ctfNorm from CourseSettingsService when configured")
+    void testExportV2MetricsUsesDynamicCtfNorm() {
+        MetricsController controller = new MetricsController(leaderboardService, studentRepository);
+        controller.setCourseSettingsService(courseSettingsService);
+        when(courseSettingsService.getCtfNorm()).thenReturn(100);
+
+        UUID groupId = UUID.randomUUID();
+        AcademicGroup group = AcademicGroup.builder().id(groupId).name("БИСТ-22-1").build();
+
+        UUID activeId = UUID.randomUUID();
+        Student active = Student.builder()
+                .id(activeId).firstName("Иван").lastName("Активный")
+                .academicGroup(group).status(StudentStatus.ACTIVE).build();
+
+        when(studentRepository.findAll()).thenReturn(List.of(active));
+        when(leaderboardService.getLeaderboardSnapshot(null, null)).thenReturn(List.of(
+                new LeaderboardService.LeaderboardEntry(activeId, "ivan", "БИСТ-22-1", 50, 3, 80.0, 80.0, 50.0, 72.5, 4, true)
+        ));
+
+        ResponseEntity<String> resp = controller.exportV2Metrics();
+        String csv = resp.getBody();
+        assertThat(csv).isNotNull();
+        assertThat(csv).contains(activeId + ",ivan,Активный Иван," + groupId + ",БИСТ-22-1,50,50,0.5000,80.00,80.00,50.00,72.50,4");
     }
 }

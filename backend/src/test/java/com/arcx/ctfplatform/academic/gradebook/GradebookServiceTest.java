@@ -144,7 +144,7 @@ class GradebookServiceTest {
         Attempt ctfAttempt = Attempt.builder()
                 .studentId(student.getId())
                 .isCorrect(true)
-                .scoreAwarded(600)
+                .scoreAwarded(30)
                 .build();
 
         when(studentRepository.findAll()).thenReturn(List.of(student));
@@ -176,9 +176,10 @@ class GradebookServiceTest {
         assertThat(row.kPercent()).isEqualTo(90.0);
         assertThat(row.totalPoints()).isEqualTo(233.0); // 143 + 90
 
-        assertThat(row.ctfScore()).isEqualTo(600);
-        assertThat(row.ctfCoeff()).isEqualTo(0.75); // 600 / 800
+        assertThat(row.ctfScore()).isEqualTo(30);
+        assertThat(row.ctfCoeff()).isEqualTo(0.75); // 30 / 40
         assertThat(row.cPercent()).isEqualTo(75.0);
+        assertThat(row.ctfNorm()).isEqualTo(40);
         assertThat(row.token()).isEqualTo("Сдал");
 
         // S = 0.50 * 100 + 0.25 * 90 + 0.25 * 75 = 50 + 22.5 + 18.75 = 91.25
@@ -504,12 +505,12 @@ class GradebookServiceTest {
                 .studentId(student.getId())
                 .quizId(lectureTestId)
                 .status(QuizAttemptStatus.COMPLETED)
-                .score(120.0)
+                .score(12.0)
                 .build();
         Attempt attempt = Attempt.builder()
                 .studentId(student.getId())
                 .isCorrect(true)
-                .scoreAwarded(280)
+                .scoreAwarded(8)
                 .build();
 
         when(studentRepository.findAll()).thenReturn(List.of(student));
@@ -523,10 +524,43 @@ class GradebookServiceTest {
 
         List<GradebookRowDto> rows = gradebookService.getGradebook(groupId, null);
         assertThat(rows).hasSize(1);
-        // 280 task + 120 quiz = 400 -> 400 / 800 = 0.50 (50.0%)
-        assertThat(rows.get(0).ctfScore()).isEqualTo(400);
+        // 8 task + 12 quiz = 20 -> 20 / 40 = 0.50 (50.0%)
+        assertThat(rows.get(0).ctfScore()).isEqualTo(20);
         assertThat(rows.get(0).ctfCoeff()).isEqualTo(0.50);
         assertThat(rows.get(0).cPercent()).isEqualTo(50.0);
+    }
+
+    @Test
+    @DisplayName("Gradebook uses dynamic ctfNorm from CourseSettingsService")
+    void testGradebookUsesDynamicCtfNorm() {
+        com.arcx.ctfplatform.academic.service.CourseSettingsService courseSettingsService =
+                org.mockito.Mockito.mock(com.arcx.ctfplatform.academic.service.CourseSettingsService.class);
+        when(courseSettingsService.getCtfNorm()).thenReturn(100);
+        gradebookService.setCourseSettingsService(courseSettingsService);
+
+        Attempt ctfAttempt = Attempt.builder()
+                .studentId(student.getId())
+                .isCorrect(true)
+                .scoreAwarded(50)
+                .build();
+
+        when(studentRepository.findAll()).thenReturn(List.of(student));
+        when(academicGroupRepository.findAll()).thenReturn(List.of(group));
+        when(studentLabRepository.findAllByStudentIdIn(List.of(student.getId()))).thenReturn(List.of());
+        when(attemptRepository.findAll()).thenReturn(List.of(ctfAttempt));
+        when(quizAttemptRepository.findAll()).thenReturn(List.of());
+        when(testRepository.findAll()).thenReturn(List.of());
+        when(promoCodeClaimRepository.findAllWithPromoCode()).thenReturn(List.of());
+        when(scoreAdjustmentRepository.findAll()).thenReturn(List.of());
+
+        List<GradebookRowDto> rows = gradebookService.getGradebook(groupId, null);
+        assertThat(rows).hasSize(1);
+        assertThat(rows.get(0).ctfScore()).isEqualTo(50);
+        assertThat(rows.get(0).ctfCoeff()).isEqualTo(0.50);
+        assertThat(rows.get(0).cPercent()).isEqualTo(50.0);
+        assertThat(rows.get(0).ctfNorm()).isEqualTo(100);
+        // kPercent = 90.0 (25+20+25+20), cPercent = 50.0 -> S = 0.25 * 90 + 0.25 * 50 = 35.00
+        assertThat(rows.get(0).sScore()).isEqualTo(35.00);
     }
 
     @Test

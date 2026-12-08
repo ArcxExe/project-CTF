@@ -20,6 +20,7 @@ import {
   type GradebookRowDto,
   type LabCellDto,
 } from "@/shared/api/services/gradebook";
+import { DEFAULT_CTF_NORM, gradingSettingsApi } from "@/shared/api/services/gradingSettings";
 import { groupsApi } from "@/shared/api/services/groups";
 import { streamsApi } from "@/shared/api/services/streams";
 import { studentsApi } from "@/shared/api/services/students";
@@ -81,6 +82,7 @@ export const GradebookView = ({
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [savingStudentId, setSavingStudentId] = useState<string | null>(null);
+  const [fallbackCtfNorm, setFallbackCtfNorm] = useState<number>(DEFAULT_CTF_NORM);
 
   const [viewMode, setViewMode] = useState<ViewMode>(() =>
     getIsMobileViewport() ? "cards" : "table",
@@ -144,12 +146,16 @@ export const GradebookView = ({
 
   const loadFilters = async () => {
     try {
-      const [gList, sList] = await Promise.all([
+      const [gList, sList, settings] = await Promise.all([
         groupsApi.getAll().catch(() => []),
         streamsApi.getAll().catch(() => []),
+        gradingSettingsApi.get().catch(() => null),
       ]);
       setGroups(gList);
       setStreams(sList);
+      if (settings) {
+        setFallbackCtfNorm(settings.ctfNorm);
+      }
       if (gList.length > 0 && !importGroupId) {
         setImportGroupId(gList[0].id);
       }
@@ -157,6 +163,8 @@ export const GradebookView = ({
       // Ignore filter load errors for non-admin users
     }
   };
+
+  const headerCtfNorm = rows[0]?.ctfNorm ?? fallbackCtfNorm;
 
   const buildRowDraft = (r: GradebookRowDto): RowDraft => {
     const labMap: Record<number, string> = {};
@@ -675,7 +683,7 @@ export const GradebookView = ({
                   </th>
                   <th
                     className={TABLE_CELL_CLASS}
-                    title="Коэффициент CTF = min(B_CTF / 800, 1,00)"
+                    title={`Коэффициент CTF = min(B_CTF / ${headerCtfNorm}, 1,00)`}
                   >
                     CTF
                   </th>
@@ -904,7 +912,7 @@ export const GradebookView = ({
 
                         <td
                           className={cn(TABLE_CELL_CLASS, "tabular-nums")}
-                          title={`Баллы CTF: ${row.ctfScore} / 800 (${formatCommaDecimal(row.cPercent)}%)`}
+                          title={`Баллы CTF: ${row.ctfScore} / ${row.ctfNorm ?? headerCtfNorm} (${formatCommaDecimal(row.cPercent)}%)`}
                         >
                           <div>{formatCommaDecimal(row.ctfCoeff)}</div>
                           <div className="text-[11px] text-muted-foreground">{row.ctfScore} б.</div>

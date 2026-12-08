@@ -16,6 +16,11 @@ import { useAuthStore } from "@/features/auth/model/authStore";
 import { leaderboardApi, type LeaderboardRow } from "@/shared/api/services/leaderboard";
 import { attemptsApi, type AttemptHistoryEntry } from "@/shared/api/services/attempts";
 import { gradebookApi, type GradebookRowDto } from "@/shared/api/services/gradebook";
+import {
+  DEFAULT_CTF_NORM,
+  gradingSettingsApi,
+  type CourseSettings,
+} from "@/shared/api/services/gradingSettings";
 import { attendanceApi } from "@/shared/api/services/attendance";
 import type { StudentAttendanceRow, AttendanceStatus } from "@/shared/types/attendance";
 import { Loader } from "@/shared/ui/Loader/Loader";
@@ -97,6 +102,7 @@ export const ParticipantProfilePage = () => {
   const [leaderboard, setLeaderboard] = useState<LeaderboardRow[]>([]);
   const [myGradebook, setMyGradebook] = useState<GradebookRowDto | null>(null);
   const [myAttendance, setMyAttendance] = useState<StudentAttendanceRow | null>(null);
+  const [courseSettings, setCourseSettings] = useState<CourseSettings | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
@@ -105,12 +111,14 @@ export const ParticipantProfilePage = () => {
       leaderboardApi.getAll().catch(() => [] as LeaderboardRow[]),
       gradebookApi.getMyGradebookRow().catch(() => null),
       attendanceApi.getMyAttendance().catch(() => null),
+      gradingSettingsApi.get().catch(() => null),
     ])
-      .then(([hist, lb, gb, att]) => {
+      .then(([hist, lb, gb, att, settings]) => {
         setHistory(hist);
         setLeaderboard(lb);
         setMyGradebook(gb);
         setMyAttendance(att);
+        setCourseSettings(settings);
       })
       .catch(() => {
         push({
@@ -142,7 +150,8 @@ export const ParticipantProfilePage = () => {
   const maxTotalKt = myGradebook?.maxTotalKt ?? 100;
   const kPercent = myGradebook?.kPercent ?? myLbEntry?.kPercent ?? 0;
   const cPercent = myGradebook?.cPercent ?? myLbEntry?.cPercent ?? 0;
-  const ctfCoeff = myGradebook?.ctfCoeff ?? Math.min(ctfScore / 800, 1);
+  const ctfNorm = myGradebook?.ctfNorm ?? courseSettings?.ctfNorm ?? DEFAULT_CTF_NORM;
+  const ctfCoeff = myGradebook?.ctfCoeff ?? Math.min(ctfScore / ctfNorm, 1);
   const totalPoints = myGradebook?.totalPoints ?? totalLab + totalKt;
   const maxTotalPoints = myGradebook?.maxTotalPoints ?? 143 + maxTotalKt;
   const sScore = myGradebook?.sScore ?? myLbEntry?.sScore ?? 0;
@@ -173,7 +182,7 @@ export const ParticipantProfilePage = () => {
     <div className="space-y-5">
       <PageHeader
         title="Профиль студента и успеваемость"
-        subtitle="Сводка баллов по регламенту курса: Лабораторные (143 б.), Контрольные точки (КТ 1–4), CTF (800 б.), Успеваемость S% и Посещаемость."
+        subtitle={`Сводка баллов по регламенту курса: Лабораторные (143 б.), Контрольные точки (КТ 1–4), CTF (${ctfNorm} б.), Успеваемость S% и Посещаемость.`}
         actions={<Badge tone={statusMeta.tone}>{statusMeta.label}</Badge>}
       />
 
@@ -289,7 +298,7 @@ export const ParticipantProfilePage = () => {
                 <span className="text-3xl font-bold tracking-tight text-foreground">
                   {ctfScore}
                 </span>
-                <span className="text-sm text-muted-foreground">/ 800</span>
+                <span className="text-sm text-muted-foreground">/ {ctfNorm}</span>
               </div>
               <p className="text-xs text-muted-foreground tabular-nums">
                 коэфф. {ctfCoeff.toFixed(2)} · {cPercent.toFixed(2)}%
@@ -379,7 +388,7 @@ export const ParticipantProfilePage = () => {
               <div className="flex flex-col gap-1 py-2.5 first:pt-0 last:pb-0 sm:flex-row sm:items-baseline sm:justify-between sm:gap-4">
                 <dt className="shrink-0 text-sm text-muted-foreground">Практикум CTF</dt>
                 <dd className="min-w-0 text-sm font-semibold text-foreground tabular-nums sm:text-right">
-                  {ctfScore} / 800 (коэфф. {ctfCoeff.toFixed(2)}, {cPercent.toFixed(2)}%)
+                  {ctfScore} / {ctfNorm} (коэфф. {ctfCoeff.toFixed(2)}, {cPercent.toFixed(2)}%)
                 </dd>
               </div>
               <div className="flex flex-col gap-1 py-2.5 first:pt-0 last:pb-0 sm:flex-row sm:items-baseline sm:justify-between sm:gap-4">

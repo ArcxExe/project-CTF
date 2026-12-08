@@ -38,7 +38,12 @@ import com.arcx.ctfplatform.challenges.entity.CtfTask;
 public final class StudentScoreCalculator {
 
     public static final double MAX_LAB_SCORE = 143.0;
-    public static final double MAX_CTF_SCORE = 800.0;
+    public static final int DEFAULT_CTF_NORM = 40;
+    public static final double MAX_CTF_SCORE = DEFAULT_CTF_NORM;
+
+    public static double sanitizeCtfNorm(double ctfNorm) {
+        return (Double.isFinite(ctfNorm) && ctfNorm > 0.0) ? ctfNorm : MAX_CTF_SCORE;
+    }
 
     private static final Comparator<Competition> COMPETITION_PRIORITY = Comparator
             .comparing(Competition::getStartDate, Comparator.nullsLast(Comparator.reverseOrder()))
@@ -254,6 +259,30 @@ public final class StudentScoreCalculator {
             List<PromoCodeClaim> claims,
             List<ScoreAdjustment> adjustments
     ) {
+        return calculateCtfScore(
+                student,
+                attempts,
+                quizzes,
+                testMap,
+                activeComp,
+                taskScope,
+                claims,
+                adjustments,
+                MAX_CTF_SCORE
+        );
+    }
+
+    public static CtfScoreResult calculateCtfScore(
+            Student student,
+            List<Attempt> attempts,
+            List<QuizAttempt> quizzes,
+            Map<UUID, Test> testMap,
+            Competition activeComp,
+            CompetitionTaskScope taskScope,
+            List<PromoCodeClaim> claims,
+            List<ScoreAdjustment> adjustments,
+            double ctfNorm
+    ) {
         if (student != null && student.getStatus() == StudentStatus.DISQUALIFIED) {
             return CtfScoreResult.ZERO;
         }
@@ -339,8 +368,9 @@ public final class StudentScoreCalculator {
             }
         }
 
-        double ctfCoeff = roundToTwoDecimals(Math.max(0.0, Math.min(ctfScore / MAX_CTF_SCORE, 1.0)));
-        double cPercent = roundToTwoDecimals(Math.max(0.0, Math.min((ctfScore / MAX_CTF_SCORE) * 100.0, 100.0)));
+        double effectiveNorm = sanitizeCtfNorm(ctfNorm);
+        double ctfCoeff = roundToTwoDecimals(Math.max(0.0, Math.min(ctfScore / effectiveNorm, 1.0)));
+        double cPercent = roundToTwoDecimals(Math.max(0.0, Math.min((ctfScore / effectiveNorm) * 100.0, 100.0)));
         return new CtfScoreResult(ctfScore, solvedCount, ctfCoeff, cPercent);
     }
 
@@ -398,6 +428,42 @@ public final class StudentScoreCalculator {
             GradingService gradingService,
             Optional<List<GradingScale>> preloadedScales
     ) {
+        return calculateMetrics(
+                student,
+                rawLabScore,
+                labEligible,
+                attempts,
+                quizzes,
+                testMap,
+                ktMaxProfile,
+                activeComp,
+                taskScope,
+                claims,
+                adjustments,
+                studentFlowId,
+                gradingService,
+                preloadedScales,
+                MAX_CTF_SCORE
+        );
+    }
+
+    public static StudentMetrics calculateMetrics(
+            Student student,
+            double rawLabScore,
+            boolean labEligible,
+            List<Attempt> attempts,
+            List<QuizAttempt> quizzes,
+            Map<UUID, Test> testMap,
+            KtScoreCalculator.KtMaxProfile ktMaxProfile,
+            Competition activeComp,
+            CompetitionTaskScope taskScope,
+            List<PromoCodeClaim> claims,
+            List<ScoreAdjustment> adjustments,
+            UUID studentFlowId,
+            GradingService gradingService,
+            Optional<List<GradingScale>> preloadedScales,
+            double ctfNorm
+    ) {
         if (student != null && student.getStatus() == StudentStatus.DISQUALIFIED) {
             return new StudentMetrics(
                     0.0,
@@ -424,7 +490,7 @@ public final class StudentScoreCalculator {
         double totalPoints = roundToTwoDecimals(totalLab + ktResult.totalKt());
 
         CtfScoreResult ctfResult = calculateCtfScore(
-                student, attempts, quizzes, testMap, activeComp, taskScope, claims, adjustments
+                student, attempts, quizzes, testMap, activeComp, taskScope, claims, adjustments, ctfNorm
         );
 
         double sScore = roundToTwoDecimals(

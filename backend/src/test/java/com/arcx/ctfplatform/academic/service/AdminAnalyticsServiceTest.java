@@ -141,9 +141,41 @@ class AdminAnalyticsServiceTest {
         assertThat(sa.recommendedGrade()).isEqualTo("5");
         assertThat(sa.isEligible()).isTrue();
         assertThat(sa.ctfCoeff()).isEqualTo(1.0);
+        assertThat(sa.ctfNorm()).isEqualTo(40);
+        assertThat(summary.metrics().ctfNorm()).isEqualTo(40);
         assertThat(summary.metrics().labAdmissionPercentage()).isEqualTo(100.0);
         assertThat(summary.metrics().grade5Count()).isEqualTo(1);
         assertThat(summary.metrics().grade2Count()).isZero();
+    }
+
+    @Test
+    @DisplayName("AdminAnalyticsService uses dynamic ctfNorm from CourseSettingsService")
+    void testDynamicCtfNormAppliedInAnalytics() {
+        CourseSettingsService courseSettingsService = org.mockito.Mockito.mock(CourseSettingsService.class);
+        when(courseSettingsService.getCtfNorm()).thenReturn(100);
+        adminAnalyticsService.setCourseSettingsService(courseSettingsService);
+
+        UUID sId = UUID.randomUUID();
+        Student student = Student.builder()
+                .id(sId)
+                .firstName("Иван")
+                .lastName("Норматив")
+                .status(StudentStatus.ACTIVE)
+                .build();
+        when(studentRepository.findAll()).thenReturn(List.of(student));
+        LeaderboardService.LeaderboardEntry entry = new LeaderboardService.LeaderboardEntry(
+                sId, "ivan", "Группа 1", 50, 2, 100.0, 100.0, 50.0, 87.50, 5, true
+        );
+        when(leaderboardService.getLeaderboardSnapshot("GLOBAL", null)).thenReturn(List.of(entry));
+        when(labScoreRepository.findByStudentId(sId)).thenReturn(Optional.empty());
+
+        AdminAnalyticsService.AnalyticsSummary summary = adminAnalyticsService.getGroupAnalytics(null, null);
+
+        assertThat(summary.metrics().ctfNorm()).isEqualTo(100);
+        assertThat(summary.students()).hasSize(1);
+        AdminAnalyticsService.StudentAnalytics sa = summary.students().get(0);
+        assertThat(sa.ctfCoeff()).isEqualTo(0.50);
+        assertThat(sa.ctfNorm()).isEqualTo(100);
     }
 
     @Test

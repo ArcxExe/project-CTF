@@ -47,6 +47,7 @@ export interface GradebookRowDto {
   maxKt4?: number;
   maxTotalKt?: number;
   maxTotalPoints?: number;
+  ctfNorm?: number;
 }
 
 export interface GradebookUpdateRequest {

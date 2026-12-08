@@ -2,11 +2,13 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { gradebookApi, type GradebookRowDto } from "@/shared/api/services/gradebook";
+import { gradingSettingsApi } from "@/shared/api/services/gradingSettings";
 import { groupsApi } from "@/shared/api/services/groups";
 import { streamsApi } from "@/shared/api/services/streams";
 import { GradebookView } from "./GradebookView";
 
 vi.mock("@/shared/api/services/gradebook");
+vi.mock("@/shared/api/services/gradingSettings");
 vi.mock("@/shared/api/services/groups");
 vi.mock("@/shared/api/services/streams");
 
@@ -51,6 +53,7 @@ const sampleRow: GradebookRowDto = {
   examScore: null,
   recommendedGrade: 4,
   grade: 4,
+  ctfNorm: 40,
 };
 
 describe("GradebookView", () => {
@@ -65,6 +68,7 @@ describe("GradebookView", () => {
     });
     vi.mocked(groupsApi.getAll).mockResolvedValue([{ id: "g1", name: "ИБ-101" } as never]);
     vi.mocked(streamsApi.getAll).mockResolvedValue([]);
+    vi.mocked(gradingSettingsApi.get).mockResolvedValue({ ctfNorm: 40, updatedAt: null });
     vi.mocked(gradebookApi.getGradebook).mockResolvedValue([sampleRow]);
     vi.mocked(gradebookApi.updateStudentRow).mockResolvedValue({
       ...sampleRow,
@@ -89,6 +93,8 @@ describe("GradebookView", () => {
     expect(container.innerHTML).not.toContain("rgba(30, 41, 59, 0.85)");
     expect(container.innerHTML).not.toContain("rgba(30, 41, 59, 0.95)");
     expect(container.innerHTML).not.toContain("rgba(15, 23, 42, 0.6)");
+    expect(container.innerHTML).toContain("B_CTF / 40");
+    expect(container.innerHTML).not.toContain("B_CTF / 800");
 
     await userEvent.click(screen.getByRole("button", { name: "Карточки" }));
     expect(screen.getByTestId("gradebook-mobile-cards")).toBeInTheDocument();

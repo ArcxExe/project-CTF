@@ -65,12 +65,19 @@ public class AdminAnalyticsService {
     @Autowired(required = false)
     private com.arcx.ctfplatform.students.service.lab.LabScoreService labScoreService;
 
+    @Autowired(required = false)
+    private CourseSettingsService courseSettingsService;
+
     public void setQuizQuestionRepository(QuizQuestionRepository quizQuestionRepository) {
         this.quizQuestionRepository = quizQuestionRepository;
     }
 
     public void setLabScoreService(com.arcx.ctfplatform.students.service.lab.LabScoreService labScoreService) {
         this.labScoreService = labScoreService;
+    }
+
+    public void setCourseSettingsService(CourseSettingsService courseSettingsService) {
+        this.courseSettingsService = courseSettingsService;
     }
 
     @Autowired
@@ -112,8 +119,52 @@ public class AdminAnalyticsService {
             int grade4Count,
             int grade3Count,
             int grade2Count,
-            double maxKtScore
+            double maxKtScore,
+            int ctfNorm
     ) {
+        public GroupMetrics(
+                int maxLabScore,
+                int maxCtfScore,
+                double avgLabScore,
+                double avgCtfScore,
+                double admissionPercentage,
+                int blockedOrDisqualifiedCount,
+                double avgLabPercent,
+                double avgKtScore,
+                double avgKtPercent,
+                double avgCtfPercent,
+                double avgSScore,
+                double labAdmissionPercentage,
+                double avgAttendancePercent,
+                int grade5Count,
+                int grade4Count,
+                int grade3Count,
+                int grade2Count,
+                double maxKtScore
+        ) {
+            this(
+                    maxLabScore,
+                    maxCtfScore,
+                    avgLabScore,
+                    avgCtfScore,
+                    admissionPercentage,
+                    blockedOrDisqualifiedCount,
+                    avgLabPercent,
+                    avgKtScore,
+                    avgKtPercent,
+                    avgCtfPercent,
+                    avgSScore,
+                    labAdmissionPercentage,
+                    avgAttendancePercent,
+                    grade5Count,
+                    grade4Count,
+                    grade3Count,
+                    grade2Count,
+                    maxKtScore,
+                    StudentScoreCalculator.DEFAULT_CTF_NORM
+            );
+        }
+
         public GroupMetrics(
                 int maxLabScore,
                 int maxCtfScore,
@@ -140,7 +191,8 @@ public class AdminAnalyticsService {
                     0,
                     0,
                     0,
-                    100.0
+                    100.0,
+                    StudentScoreCalculator.DEFAULT_CTF_NORM
             );
         }
     }
@@ -173,7 +225,8 @@ public class AdminAnalyticsService {
             int numericGrade,
             double attendancePercent,
             double maxKtScore,
-            double maxTotalPoints
+            double maxTotalPoints,
+            int ctfNorm
     ) {
         public StudentAnalytics(
                 UUID id,
@@ -203,7 +256,7 @@ public class AdminAnalyticsService {
                     0.0,
                     labScore,
                     ctfScore,
-                    roundStatic(Math.min(ctfScore / 800.0, 1.0)),
+                    roundStatic(Math.min(ctfScore / StudentScoreCalculator.MAX_CTF_SCORE, 1.0)),
                     v2,
                     null,
                     v1,
@@ -215,7 +268,8 @@ public class AdminAnalyticsService {
                     parseNumericGrade(recommendedGrade),
                     0.0,
                     100.0,
-                    243.0
+                    243.0,
+                    StudentScoreCalculator.DEFAULT_CTF_NORM
             );
         }
 
@@ -382,6 +436,11 @@ public class AdminAnalyticsService {
             }
         }
 
+        int ctfNorm = courseSettingsService != null
+                ? courseSettingsService.getCtfNorm()
+                : StudentScoreCalculator.DEFAULT_CTF_NORM;
+        double effectiveCtfNorm = StudentScoreCalculator.sanitizeCtfNorm(ctfNorm);
+
         List<StudentAnalytics> studentAnalyticsList = new ArrayList<>();
 
         for (Student s : students) {
@@ -509,7 +568,7 @@ public class AdminAnalyticsService {
                     kPercent = 0.0;
                 }
                 cPercent = entry != null ? entry.cPercent() : 0.0;
-                ctfCoeff = roundStatic(Math.min(ctfScore / 800.0, 1.0));
+                ctfCoeff = roundStatic(Math.min(ctfScore / effectiveCtfNorm, 1.0));
                 sCoeff = entry != null ? entry.sScore() : 0.0;
                 totalPoints = roundStatic(exactLabScore + ktScore);
                 if (studentLabRepository == null && isEligible && acceptedLabsCount == 0) {
@@ -583,7 +642,8 @@ public class AdminAnalyticsService {
                     numericGrade,
                     attPct,
                     studentMaxKt,
-                    studentMaxTotalPoints
+                    studentMaxTotalPoints,
+                    ctfNorm
             ));
         }
 
@@ -617,7 +677,8 @@ public class AdminAnalyticsService {
                 grade4,
                 grade3,
                 grade2,
-                maxKtScore
+                maxKtScore,
+                ctfNorm
         );
 
         return new AnalyticsSummary(metrics, studentAnalyticsList);
