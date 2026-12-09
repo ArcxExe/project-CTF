@@ -4,10 +4,12 @@ import com.arcx.ctfplatform.auth.dto.AuthResponse;
 import com.arcx.ctfplatform.auth.dto.LoginRequest;
 import com.arcx.ctfplatform.auth.dto.RegisterRequest;
 import com.arcx.ctfplatform.auth.service.AuthService;
+import com.arcx.ctfplatform.users.entity.User;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -28,5 +30,14 @@ public class AuthController {
   @PostMapping("/login")
   public ResponseEntity<AuthResponse> login(@Valid @RequestBody LoginRequest request) {
     return ResponseEntity.ok(authService.login(request));
+  }
+
+  /**
+   * Logout: инкрементирует tokenVersion пользователя, после чего все ранее выданные JWT становятся невалидными.
+   */
+  @PostMapping("/logout")
+  public ResponseEntity<Void> logout(@AuthenticationPrincipal User principal) {
+    authService.logout(principal);
+    return ResponseEntity.noContent().build();
   }
 }
