@@ -55,6 +55,14 @@ public class User implements UserDetails {
     @Column(nullable = false, length = 30)
     private UserStatus status;
 
+    /**
+     * Версия токена. Инкрементируется при logout, смене пароля или админском сбросе.
+     * JWT содержит claim "tv". При валидации сравнивается с этим полем — если не совпадает, токен отзывается.
+     */
+    @Column(name = "token_version", nullable = false)
+    @Builder.Default
+    private int tokenVersion = 0;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
