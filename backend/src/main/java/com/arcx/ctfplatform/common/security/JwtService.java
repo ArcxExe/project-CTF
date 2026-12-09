@@ -69,6 +69,8 @@ public class JwtService {
         if (user.getUsername() != null) {
             claims.put("username", user.getUsername());
         }
+        // Кладём текущую версию токена. При проверке она должна совпадать с tokenVersion в базе.
+        claims.put("tv", user.getTokenVersion());
         String subject = user.getId() != null ? user.getId().toString() : user.getUsername();
         return generateToken(claims, subject, accessTokenTtl);
     }
@@ -101,6 +103,19 @@ public class JwtService {
         if (expiration == null || expiration.before(new Date())) {
             return false;
         }
+
+        // Проверяем версию токена. Если в токене нет claim "tv" или она не совпадает с текущей — токен отзывается.
+        if (userDetails instanceof User user) {
+            Object tvClaim = claims.get("tv");
+            int tokenVersion = 0;
+            if (tvClaim instanceof Number n) {
+                tokenVersion = n.intValue();
+            }
+            if (tokenVersion != user.getTokenVersion()) {
+                return false;
+            }
+        }
+
         if (userDetails instanceof User user && user.getId() != null) {
             UUID tokenUserId = null;
             Object uidClaim = claims.get("uid");
