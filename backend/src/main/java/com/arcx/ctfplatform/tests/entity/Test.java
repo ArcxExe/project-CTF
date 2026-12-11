@@ -24,6 +24,7 @@ import lombok.EqualsAndHashCode;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import org.hibernate.annotations.BatchSize;
 
 import com.arcx.ctfplatform.challenges.entity.CtfTask;
 
@@ -106,6 +107,7 @@ public class Test {
     private Instant updatedAt;
 
     @ManyToMany
+    @BatchSize(size = 64)
     @JoinTable(
         name = "test_tasks",
         joinColumns = @JoinColumn(name = "test_id"),

@@ -816,8 +816,10 @@ public class LeaderboardService {
         List<Competition> competitions = competitionRepository.findAll();
         Instant now = Instant.now();
         Competition activeComp = StudentScoreCalculator.selectActiveCompetition(competitions, now);
+        List<Object[]> competitionTaskPoolRows = competitionRepository.findAllCompetitionTaskPools();
+        List<Object[]> testTaskIdRows = testRepository.findAllTestTaskIds();
         StudentScoreCalculator.CompetitionTaskScope taskScope =
-                StudentScoreCalculator.buildTaskScope(activeComp, competitions, allTests);
+                StudentScoreCalculator.buildTaskScope(activeComp, competitions, allTests, competitionTaskPoolRows, testTaskIdRows);
         boolean leaderboardHiddenGlobally = activeComp != null && activeComp.isLeaderboardHidden();
 
         List<Attempt> allAttempts = attemptRepository.findAll();

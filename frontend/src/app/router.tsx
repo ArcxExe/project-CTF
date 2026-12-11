@@ -1,38 +1,107 @@
+import { Suspense, lazy, type ReactNode } from "react";
 import { createBrowserRouter } from "react-router-dom";
-import {
-  AdminAnalyticsPage,
-  AdminGroupsPage,
-  AdminPromoCodesPage,
-  AdminRatingPage,
-  AdminStreamsPage,
-  AdminTasksPage,
-  AdminTestsPage,
-  AdminLabsPage,
-} from "@/pages/AdminPages";
-import { AdminGradingScalePage } from "@/pages/AdminGradingScalePage";
-import { CompetitionsPage } from "@/pages/CompetitionsPage";
-import { DashboardPage } from "@/pages/DashboardPage";
-import { AdminProgressPage } from "@/pages/AdminProgressPage";
-import { AdminAttendancePage } from "@/pages/AttendancePage";
-import { LoginPage } from "@/pages/LoginPage";
-import { NotFoundPage } from "@/pages/NotFoundPage";
-import {
-  ParticipantCompetitionPage,
-  ParticipantCtfPage,
-  ParticipantRatingPage,
-  ParticipantTaskPage,
-  ParticipantTestPage,
-  PromoCodePage,
-  RegisterPage,
-  ParticipantLabsPage,
-} from "@/pages/ParticipantPages";
-import { ParticipantTestRunnerPage } from "@/pages/ParticipantTestRunnerPage";
-import { ParticipantProfilePage } from "@/pages/ParticipantProfilePage";
-import { AdminMaterialsPage } from "@/pages/AdminMaterialsPage";
-import { ParticipantMaterialsPage } from "@/pages/ParticipantMaterialsPage";
-import { StudentsPage } from "@/pages/StudentsPage";
 import { RoleGuard, RoleRedirect } from "@/features/auth/ui/RoleGuard";
-import { AdminLayout, ParticipantLayout } from "@/widgets/AppLayout/AppLayout";
+import { LoginPage } from "@/pages/LoginPage";
+import { Loader } from "@/shared/ui/Loader/Loader";
+
+const AdminLayout = lazy(() =>
+  import("@/widgets/AppLayout/AppLayout").then((m) => ({ default: m.AdminLayout })),
+);
+const ParticipantLayout = lazy(() =>
+  import("@/widgets/AppLayout/AppLayout").then((m) => ({ default: m.ParticipantLayout })),
+);
+
+const RegisterPage = lazy(() =>
+  import("@/pages/ParticipantPages").then((m) => ({ default: m.RegisterPage })),
+);
+const NotFoundPage = lazy(() =>
+  import("@/pages/NotFoundPage").then((m) => ({ default: m.NotFoundPage })),
+);
+
+const DashboardPage = lazy(() =>
+  import("@/pages/DashboardPage").then((m) => ({ default: m.DashboardPage })),
+);
+const AdminProgressPage = lazy(() =>
+  import("@/pages/AdminProgressPage").then((m) => ({ default: m.AdminProgressPage })),
+);
+const StudentsPage = lazy(() =>
+  import("@/pages/StudentsPage").then((m) => ({ default: m.StudentsPage })),
+);
+const AdminAttendancePage = lazy(() =>
+  import("@/pages/AttendancePage").then((m) => ({ default: m.AdminAttendancePage })),
+);
+const CompetitionsPage = lazy(() =>
+  import("@/pages/CompetitionsPage").then((m) => ({ default: m.CompetitionsPage })),
+);
+const AdminGradingScalePage = lazy(() =>
+  import("@/pages/AdminGradingScalePage").then((m) => ({ default: m.AdminGradingScalePage })),
+);
+const AdminAnalyticsPage = lazy(() =>
+  import("@/pages/AdminAnalyticsPage").then((m) => ({ default: m.AdminAnalyticsPage })),
+);
+const AdminMaterialsPage = lazy(() =>
+  import("@/pages/AdminMaterialsPage").then((m) => ({ default: m.AdminMaterialsPage })),
+);
+const AdminGroupsPage = lazy(() =>
+  import("@/pages/AdminPages").then((m) => ({ default: m.AdminGroupsPage })),
+);
+const AdminStreamsPage = lazy(() =>
+  import("@/pages/AdminPages").then((m) => ({ default: m.AdminStreamsPage })),
+);
+const AdminTestsPage = lazy(() =>
+  import("@/pages/AdminPages").then((m) => ({ default: m.AdminTestsPage })),
+);
+const AdminTasksPage = lazy(() =>
+  import("@/pages/AdminPages").then((m) => ({ default: m.AdminTasksPage })),
+);
+const AdminRatingPage = lazy(() =>
+  import("@/pages/AdminPages").then((m) => ({ default: m.AdminRatingPage })),
+);
+const AdminPromoCodesPage = lazy(() =>
+  import("@/pages/AdminPages").then((m) => ({ default: m.AdminPromoCodesPage })),
+);
+const AdminLabsPage = lazy(() =>
+  import("@/pages/AdminPages").then((m) => ({ default: m.AdminLabsPage })),
+);
+
+const ParticipantProfilePage = lazy(() =>
+  import("@/pages/ParticipantProfilePage").then((m) => ({ default: m.ParticipantProfilePage })),
+);
+const ParticipantCtfPage = lazy(() =>
+  import("@/pages/ParticipantCtfPage").then((m) => ({ default: m.ParticipantCtfPage })),
+);
+const ParticipantTestRunnerPage = lazy(() =>
+  import("@/pages/ParticipantTestRunnerPage").then((m) => ({
+    default: m.ParticipantTestRunnerPage,
+  })),
+);
+const ParticipantMaterialsPage = lazy(() =>
+  import("@/pages/ParticipantMaterialsPage").then((m) => ({
+    default: m.ParticipantMaterialsPage,
+  })),
+);
+const ParticipantCompetitionPage = lazy(() =>
+  import("@/pages/ParticipantPages").then((m) => ({ default: m.ParticipantCompetitionPage })),
+);
+const ParticipantRatingPage = lazy(() =>
+  import("@/pages/ParticipantPages").then((m) => ({ default: m.ParticipantRatingPage })),
+);
+const ParticipantTaskPage = lazy(() =>
+  import("@/pages/ParticipantPages").then((m) => ({ default: m.ParticipantTaskPage })),
+);
+const ParticipantTestPage = lazy(() =>
+  import("@/pages/ParticipantPages").then((m) => ({ default: m.ParticipantTestPage })),
+);
+const ParticipantLabsPage = lazy(() =>
+  import("@/pages/ParticipantPages").then((m) => ({ default: m.ParticipantLabsPage })),
+);
+const PromoCodePage = lazy(() =>
+  import("@/pages/ParticipantPages").then((m) => ({ default: m.PromoCodePage })),
+);
+
+const withSuspense = (element: ReactNode) => (
+  <Suspense fallback={<Loader label="Загрузка..." />}>{element}</Suspense>
+);
 
 export const router = createBrowserRouter([
   {
@@ -45,58 +114,58 @@ export const router = createBrowserRouter([
   },
   {
     path: "/register",
-    element: <RegisterPage />,
+    element: withSuspense(<RegisterPage />),
   },
   {
     path: "/admin",
     element: (
       <RoleGuard allowedRoles={["admin"]}>
-        <AdminLayout />
+        {withSuspense(<AdminLayout />)}
       </RoleGuard>
     ),
     children: [
-      { index: true, element: <DashboardPage /> },
-      { path: "dashboard", element: <DashboardPage /> },
-      { path: "progress", element: <AdminProgressPage /> },
-      { path: "students", element: <StudentsPage /> },
-      { path: "attendance", element: <AdminAttendancePage /> },
-      { path: "groups", element: <AdminGroupsPage /> },
-      { path: "streams", element: <AdminStreamsPage /> },
-      { path: "competitions", element: <CompetitionsPage /> },
-      { path: "tests", element: <AdminTestsPage /> },
-      { path: "tasks", element: <AdminTasksPage /> },
-      { path: "rating", element: <AdminRatingPage /> },
-      { path: "promo-codes", element: <AdminPromoCodesPage /> },
-      { path: "labs", element: <AdminLabsPage /> },
-      { path: "materials", element: <AdminMaterialsPage /> },
-      { path: "grading-scales", element: <AdminGradingScalePage /> },
-      { path: "analytics", element: <AdminAnalyticsPage /> },
+      { index: true, element: withSuspense(<DashboardPage />) },
+      { path: "dashboard", element: withSuspense(<DashboardPage />) },
+      { path: "progress", element: withSuspense(<AdminProgressPage />) },
+      { path: "students", element: withSuspense(<StudentsPage />) },
+      { path: "attendance", element: withSuspense(<AdminAttendancePage />) },
+      { path: "groups", element: withSuspense(<AdminGroupsPage />) },
+      { path: "streams", element: withSuspense(<AdminStreamsPage />) },
+      { path: "competitions", element: withSuspense(<CompetitionsPage />) },
+      { path: "tests", element: withSuspense(<AdminTestsPage />) },
+      { path: "tasks", element: withSuspense(<AdminTasksPage />) },
+      { path: "rating", element: withSuspense(<AdminRatingPage />) },
+      { path: "promo-codes", element: withSuspense(<AdminPromoCodesPage />) },
+      { path: "labs", element: withSuspense(<AdminLabsPage />) },
+      { path: "materials", element: withSuspense(<AdminMaterialsPage />) },
+      { path: "grading-scales", element: withSuspense(<AdminGradingScalePage />) },
+      { path: "analytics", element: withSuspense(<AdminAnalyticsPage />) },
     ],
   },
   {
     path: "/participant",
     element: (
       <RoleGuard allowedRoles={["participant"]}>
-        <ParticipantLayout />
+        {withSuspense(<ParticipantLayout />)}
       </RoleGuard>
     ),
     children: [
-      { index: true, element: <ParticipantProfilePage /> },
-      { path: "profile", element: <ParticipantProfilePage /> },
-      { path: "competition", element: <ParticipantCompetitionPage /> },
-      { path: "competitions/:competitionId", element: <ParticipantCompetitionPage /> },
-      { path: "test", element: <ParticipantTestPage /> },
-      { path: "test/:testId", element: <ParticipantTestRunnerPage /> },
-      { path: "ctf", element: <ParticipantCtfPage /> },
-      { path: "tasks/:taskId", element: <ParticipantTaskPage /> },
-      { path: "rating", element: <ParticipantRatingPage /> },
-      { path: "labs", element: <ParticipantLabsPage /> },
-      { path: "materials", element: <ParticipantMaterialsPage /> },
-      { path: "promo-code", element: <PromoCodePage /> },
+      { index: true, element: withSuspense(<ParticipantProfilePage />) },
+      { path: "profile", element: withSuspense(<ParticipantProfilePage />) },
+      { path: "competition", element: withSuspense(<ParticipantCompetitionPage />) },
+      { path: "competitions/:competitionId", element: withSuspense(<ParticipantCompetitionPage />) },
+      { path: "test", element: withSuspense(<ParticipantTestPage />) },
+      { path: "test/:testId", element: withSuspense(<ParticipantTestRunnerPage />) },
+      { path: "ctf", element: withSuspense(<ParticipantCtfPage />) },
+      { path: "tasks/:taskId", element: withSuspense(<ParticipantTaskPage />) },
+      { path: "rating", element: withSuspense(<ParticipantRatingPage />) },
+      { path: "labs", element: withSuspense(<ParticipantLabsPage />) },
+      { path: "materials", element: withSuspense(<ParticipantMaterialsPage />) },
+      { path: "promo-code", element: withSuspense(<PromoCodePage />) },
     ],
   },
   {
     path: "*",
-    element: <NotFoundPage />,
+    element: withSuspense(<NotFoundPage />),
   },
 ]);

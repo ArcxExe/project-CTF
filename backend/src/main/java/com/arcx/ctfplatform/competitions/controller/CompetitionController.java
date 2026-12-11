@@ -8,6 +8,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.arcx.ctfplatform.competitions.dto.CompetitionResponse;
@@ -24,8 +25,14 @@ public class CompetitionController {
     private final CompetitionService competitionService;
 
     @GetMapping
-    public ResponseEntity<List<CompetitionResponse>> getAllCompetitions(@AuthenticationPrincipal User user) {
-        return ResponseEntity.ok(competitionService.getCompetitionsForUser(user));
+    public ResponseEntity<List<CompetitionResponse>> getAllCompetitions(
+            @AuthenticationPrincipal User user,
+            @RequestParam(name = "includeTasks", defaultValue = "true") boolean includeTasks) {
+        return ResponseEntity.ok(competitionService.getCompetitionsForUser(user, includeTasks));
+    }
+
+    public ResponseEntity<List<CompetitionResponse>> getAllCompetitions(User user) {
+        return getAllCompetitions(user, true);
     }
 
     @GetMapping("/{id}")

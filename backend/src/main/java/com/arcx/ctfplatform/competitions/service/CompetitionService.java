@@ -12,6 +12,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 
+import org.hibernate.Hibernate;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
@@ -138,8 +139,13 @@ public class CompetitionService {
 
     @Transactional(readOnly = true)
     public List<CompetitionResponse> getCompetitionsForUser(User user) {
+        return getCompetitionsForUser(user, true);
+    }
+
+    @Transactional(readOnly = true)
+    public List<CompetitionResponse> getCompetitionsForUser(User user, boolean includeTasks) {
         if (isAdminOrInstructor(user)) {
-            return enrichCompetitionsWithSolveStats(competitionMapper.mappingList(competitionRepository.findAll()), false);
+            return getAllCompetitionsForAdmin(includeTasks);
         }
         List<Competition> comps = competitionRepository.findAllByStatus(CompetitionStatus.ACTIVE);
         if (comps.isEmpty()) {
@@ -151,6 +157,26 @@ public class CompetitionService {
                     .filter(c -> c.getStatus() != CompetitionStatus.DRAFT)
                     .toList();
         }
+        if (!includeTasks) {
+            return comps.stream()
+                    .filter(Objects::nonNull)
+                    .map(c -> new CompetitionResponse(
+                            c.getId(),
+                            c.getTitle(),
+                            c.getDescription(),
+                            c.getStartDate(),
+                            c.getEndDate(),
+                            c.getStatus(),
+                            c.getCreatedAt(),
+                            c.isSumTestPoints(),
+                            c.isLeaderboardHidden(),
+                            Collections.emptyList(),
+                            Collections.emptyList(),
+                            Collections.emptyList(),
+                            0
+                    ))
+                    .toList();
+        }
         boolean allowTasks = canStudentViewTasks(user);
         List<CompetitionResponse> sanitized = competitionMapper.mappingList(comps).stream()
                 .map(resp -> sanitizeForStudent(resp, allowTasks))
@@ -160,7 +186,72 @@ public class CompetitionService {
 
     @Transactional(readOnly = true)
     public List<CompetitionResponse> getAllCompetitionsForAdmin() {
-        return enrichCompetitionsWithSolveStats(competitionMapper.mappingList(competitionRepository.findAll()), false);
+        return getAllCompetitionsForAdmin(true);
+    }
+
+    @Transactional(readOnly = true)
+    public List<CompetitionResponse> getAllCompetitionsForAdmin(boolean includeTasks) {
+        List<Competition> comps = competitionRepository.findAll();
+        if (includeTasks) {
+            return enrichCompetitionsWithSolveStats(competitionMapper.mappingList(comps), false);
+        }
+        List<Object[]> rows = competitionRepository.findAllCompetitionTaskIds();
+        Map<UUID, List<UUID>> taskIdsByComp = new HashMap<>();
+        if (rows != null) {
+            for (Object[] row : rows) {
+                if (row == null || row.length < 2) {
+                    continue;
+                }
+                UUID compId = toUuid(row[0]);
+                UUID taskId = toUuid(row[1]);
+                if (compId != null && taskId != null) {
+                    taskIdsByComp.computeIfAbsent(compId, k -> new ArrayList<>()).add(taskId);
+                }
+            }
+        }
+        boolean rowsEmpty = rows == null || rows.isEmpty();
+        return comps.stream()
+                .filter(Objects::nonNull)
+                .map(c -> {
+                    List<UUID> linkedIds = taskIdsByComp.getOrDefault(c.getId(), Collections.emptyList());
+                    if (linkedIds.isEmpty() && rowsEmpty && Hibernate.isInitialized(c.getTasks()) && c.getTasks() != null) {
+                        linkedIds = c.getTasks().stream()
+                                .filter(Objects::nonNull)
+                                .map(CtfTask::getId)
+                                .filter(Objects::nonNull)
+                                .toList();
+                    }
+                    return new CompetitionResponse(
+                            c.getId(),
+                            c.getTitle(),
+                            c.getDescription(),
+                            c.getStartDate(),
+                            c.getEndDate(),
+                            c.getStatus(),
+                            c.getCreatedAt(),
+                            c.isSumTestPoints(),
+                            c.isLeaderboardHidden(),
+                            c.getHiddenStudentIds(),
+                            Collections.emptyList(),
+                            linkedIds,
+                            linkedIds.size()
+                    );
+                })
+                .toList();
+    }
+
+    private static UUID toUuid(Object value) {
+        if (value instanceof UUID uuid) {
+            return uuid;
+        }
+        if (value instanceof String str && !str.isBlank()) {
+            try {
+                return UUID.fromString(str.trim());
+            } catch (IllegalArgumentException ignored) {
+                return null;
+            }
+        }
+        return null;
     }
 
     @Transactional(readOnly = true)

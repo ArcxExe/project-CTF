@@ -145,6 +145,22 @@ const AdminTasksManagerPage = () => {
     [tasks],
   );
 
+  const competitionTitlesByTaskId = useMemo(() => {
+    const map = new Map<string, string[]>();
+    for (const comp of competitions) {
+      const taskIds = comp.taskIds ?? comp.tasks?.map((t) => t.id) ?? [];
+      for (const taskId of taskIds) {
+        const list = map.get(taskId);
+        if (list) {
+          list.push(comp.title);
+        } else {
+          map.set(taskId, [comp.title]);
+        }
+      }
+    }
+    return map;
+  }, [competitions]);
+
   const filteredTasks = useMemo(
     () =>
       tasks.filter((task) => {
@@ -539,8 +555,8 @@ const AdminTasksManagerPage = () => {
             key: "competitionId",
             title: "Соревнования",
             render: (task) => {
-              const linkedComps = competitions.filter((comp) => comp.tasks?.some((t) => t.id === task.id));
-              return linkedComps.length > 0 ? linkedComps.map((c) => c.title).join(", ") : "—";
+              const linkedTitles = competitionTitlesByTaskId.get(task.id);
+              return linkedTitles && linkedTitles.length > 0 ? linkedTitles.join(", ") : "—";
             },
           },
           {
@@ -2612,10 +2628,16 @@ export const AdminRatingPage = () => {
     }
   };
 
+  const ctfMetaLoadedRef = useRef(false);
+
   useEffect(() => {
+    if (activeTab !== "ctf" || ctfMetaLoadedRef.current) {
+      return;
+    }
+    ctfMetaLoadedRef.current = true;
     void loadData();
     void loadAdjustments();
-  }, []);
+  }, [activeTab]);
 
   useEffect(() => {
     if (activeTab !== "ctf") {
@@ -2966,8 +2988,6 @@ export const AdminRatingPage = () => {
   );
 };
 export const AdminPromoCodesPage = () => <AdminPromoCodesManagerPage />;
-export { AdminAnalyticsPage } from "./AdminAnalyticsPage";
-export { AdminGradingScalePage } from "./AdminGradingScalePage";
 
 const AdminLabsManagerPage = () => {
   const { push } = useToastStore();

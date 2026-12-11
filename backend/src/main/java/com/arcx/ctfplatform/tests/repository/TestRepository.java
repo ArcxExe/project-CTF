@@ -22,5 +22,8 @@ public interface TestRepository extends JpaRepository<Test, UUID> {
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query(value = "DELETE FROM quiz_attempts WHERE quiz_id = :testId", nativeQuery = true)
     void deleteQuizAttemptsByTestId(@org.springframework.data.repository.query.Param("testId") UUID testId);
+
+    @Query(value = "SELECT test_id, task_id FROM test_tasks", nativeQuery = true)
+    List<Object[]> findAllTestTaskIds();
 }
 

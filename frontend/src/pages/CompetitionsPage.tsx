@@ -128,7 +128,7 @@ export const CompetitionsPage = () => {
 
   const handleEditClick = (competition: Competition) => {
     setEditingId(competition.id);
-    setSelectedTaskIds(competition.tasks?.map((t) => t.id) || []);
+    setSelectedTaskIds(competition.taskIds ?? competition.tasks?.map((t) => t.id) ?? []);
     setTaskSearch("");
     setTaskPoolFilter("");
     setTaskBankFilter("");
@@ -356,7 +356,13 @@ export const CompetitionsPage = () => {
                       </div>
                       <div className="flex items-center gap-2 tabular-nums">
                         <Flag className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                        <span>Заданий CTF: {competition.tasks?.length || 0}</span>
+                        <span>
+                          Заданий CTF:{" "}
+                          {competition.tasksCount ??
+                            competition.taskIds?.length ??
+                            competition.tasks?.length ??
+                            0}
+                        </span>
                       </div>
                     </div>
 

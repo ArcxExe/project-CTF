@@ -24,6 +24,7 @@ import lombok.EqualsAndHashCode;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import org.hibernate.annotations.BatchSize;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
@@ -76,6 +77,7 @@ public class Competition {
     private List<UUID> hiddenStudentIds = new ArrayList<>();
 
     @ManyToMany
+    @BatchSize(size = 64)
     @JoinTable(
         name = "competition_tasks",
         joinColumns = @JoinColumn(name = "competition_id"),

@@ -17,6 +17,7 @@ import com.arcx.ctfplatform.tests.service.KtScoreCalculator;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
@@ -29,6 +30,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import com.arcx.ctfplatform.challenges.entity.CtfTask;
+import org.hibernate.Hibernate;
 
 /**
  * Unified student scoring calculator shared across LeaderboardService, GradebookService,
@@ -215,6 +217,163 @@ public final class StudentScoreCalculator {
                 activeCompetitionId,
                 Collections.unmodifiableSet(activeCompetitionIds)
         );
+    }
+
+    public static CompetitionTaskScope buildTaskScope(
+            Competition activeComp,
+            Collection<Competition> allCompetitions,
+            Collection<Test> allTests,
+            List<Object[]> competitionTaskPoolRows,
+            List<Object[]> testTaskIdRows
+    ) {
+        boolean hasEmptyCompRows = competitionTaskPoolRows == null || competitionTaskPoolRows.isEmpty();
+        boolean hasEmptyTestRows = testTaskIdRows == null || testTaskIdRows.isEmpty();
+
+        if (hasEmptyCompRows && hasInitializedCompetitionTasks(activeComp, allCompetitions)) {
+            return buildTaskScope(activeComp, allCompetitions, allTests);
+        }
+        if (hasEmptyTestRows && hasInitializedTestTasks(allTests)) {
+            return buildTaskScope(activeComp, allCompetitions, allTests);
+        }
+
+        record TaskPoolEntry(UUID taskId, String pool) {}
+
+        Map<UUID, List<TaskPoolEntry>> tasksByCompetitionId = new HashMap<>();
+        if (competitionTaskPoolRows != null) {
+            for (Object[] row : competitionTaskPoolRows) {
+                if (row == null || row.length < 2) {
+                    continue;
+                }
+                UUID compId = toUuid(row[0]);
+                UUID taskId = toUuid(row[1]);
+                if (compId == null || taskId == null) {
+                    continue;
+                }
+                String pool = row.length >= 3 && row[2] != null ? row[2].toString() : "MAIN";
+                tasksByCompetitionId.computeIfAbsent(compId, k -> new ArrayList<>())
+                        .add(new TaskPoolEntry(taskId, pool));
+            }
+        }
+
+        Map<UUID, List<UUID>> taskIdsByTestId = new HashMap<>();
+        if (testTaskIdRows != null) {
+            for (Object[] row : testTaskIdRows) {
+                if (row == null || row.length < 2) {
+                    continue;
+                }
+                UUID testId = toUuid(row[0]);
+                UUID taskId = toUuid(row[1]);
+                if (testId == null || taskId == null) {
+                    continue;
+                }
+                taskIdsByTestId.computeIfAbsent(testId, k -> new ArrayList<>()).add(taskId);
+            }
+        }
+
+        Set<UUID> explicitActiveTaskIds = new HashSet<>();
+        Set<UUID> activeRatedTaskIds = new HashSet<>();
+        Set<UUID> nonActiveCompTaskIds = new HashSet<>();
+        UUID activeCompetitionId = activeComp != null ? activeComp.getId() : null;
+        Set<UUID> activeCompetitionIds = new HashSet<>();
+        if (activeCompetitionId != null) {
+            activeCompetitionIds.add(activeCompetitionId);
+            for (TaskPoolEntry entry : tasksByCompetitionId.getOrDefault(activeCompetitionId, Collections.emptyList())) {
+                if (!"RESERVE".equalsIgnoreCase(entry.pool())) {
+                    explicitActiveTaskIds.add(entry.taskId());
+                    activeRatedTaskIds.add(entry.taskId());
+                }
+            }
+        }
+
+        if (allCompetitions != null) {
+            for (Competition comp : allCompetitions) {
+                if (comp == null) {
+                    continue;
+                }
+                boolean isSelectedActive = activeComp != null
+                        && (comp == activeComp
+                        || (activeComp.getId() != null && activeComp.getId().equals(comp.getId())));
+                if (isSelectedActive || comp.getId() == null) {
+                    continue;
+                }
+                if (activeComp == null && comp.getStatus() == CompetitionStatus.ACTIVE) {
+                    activeCompetitionIds.add(comp.getId());
+                }
+                for (TaskPoolEntry entry : tasksByCompetitionId.getOrDefault(comp.getId(), Collections.emptyList())) {
+                    if (activeComp == null && comp.getStatus() == CompetitionStatus.ACTIVE
+                            && !"RESERVE".equalsIgnoreCase(entry.pool())) {
+                        activeRatedTaskIds.add(entry.taskId());
+                    } else {
+                        nonActiveCompTaskIds.add(entry.taskId());
+                    }
+                }
+            }
+        }
+
+        Set<UUID> excludedTaskIds = new HashSet<>(nonActiveCompTaskIds);
+        excludedTaskIds.removeAll(activeRatedTaskIds);
+
+        if (allTests != null) {
+            for (Test test : allTests) {
+                if (test == null || test.getId() == null) {
+                    continue;
+                }
+                for (UUID taskId : taskIdsByTestId.getOrDefault(test.getId(), Collections.emptyList())) {
+                    if (!activeRatedTaskIds.contains(taskId)) {
+                        excludedTaskIds.add(taskId);
+                    }
+                }
+            }
+        }
+
+        return new CompetitionTaskScope(
+                Collections.unmodifiableSet(explicitActiveTaskIds),
+                Collections.unmodifiableSet(excludedTaskIds),
+                activeCompetitionId,
+                Collections.unmodifiableSet(activeCompetitionIds)
+        );
+    }
+
+    private static boolean hasInitializedCompetitionTasks(Competition activeComp, Collection<Competition> allCompetitions) {
+        if (activeComp != null && Hibernate.isInitialized(activeComp.getTasks())
+                && activeComp.getTasks() != null && !activeComp.getTasks().isEmpty()) {
+            return true;
+        }
+        if (allCompetitions != null) {
+            for (Competition comp : allCompetitions) {
+                if (comp != null && Hibernate.isInitialized(comp.getTasks())
+                        && comp.getTasks() != null && !comp.getTasks().isEmpty()) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean hasInitializedTestTasks(Collection<Test> allTests) {
+        if (allTests != null) {
+            for (Test test : allTests) {
+                if (test != null && Hibernate.isInitialized(test.getTasks())
+                        && test.getTasks() != null && !test.getTasks().isEmpty()) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static UUID toUuid(Object value) {
+        if (value instanceof UUID uuid) {
+            return uuid;
+        }
+        if (value instanceof String str && !str.isBlank()) {
+            try {
+                return UUID.fromString(str.trim());
+            } catch (IllegalArgumentException ignored) {
+                return null;
+            }
+        }
+        return null;
     }
 
     private static Collection<CtfTask> safeCompetitionTasks(Competition competition) {

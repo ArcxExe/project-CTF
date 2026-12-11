@@ -69,8 +69,10 @@ public class AdminProgressService {
         List<Test> allTests = testRepository.findAll();
         Map<UUID, Test> testMap = allTests.stream()
                 .collect(Collectors.toMap(Test::getId, t -> t, (a, b) -> a));
+        List<Object[]> competitionTaskPoolRows = competitionRepository.findAllCompetitionTaskPools();
+        List<Object[]> testTaskIdRows = testRepository.findAllTestTaskIds();
         StudentScoreCalculator.CompetitionTaskScope taskScope =
-                StudentScoreCalculator.buildTaskScope(activeComp, competitions, allTests);
+                StudentScoreCalculator.buildTaskScope(activeComp, competitions, allTests, competitionTaskPoolRows, testTaskIdRows);
 
         List<PromoCodeClaim> allClaims = promoCodeClaimRepository.findAllWithPromoCode();
         Map<UUID, List<PromoCodeClaim>> claimsByStudent = allClaims.stream()

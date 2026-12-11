@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.arcx.ctfplatform.competitions.dto.CompetitionRequest;
@@ -33,8 +34,13 @@ public class AdminCompetitionController {
     private final CompetitionService competitionService;
 
     @GetMapping
+    public ResponseEntity<List<CompetitionResponse>> getAllCompetitions(
+            @RequestParam(name = "includeTasks", defaultValue = "false") boolean includeTasks) {
+        return ResponseEntity.ok(competitionService.getAllCompetitionsForAdmin(includeTasks));
+    }
+
     public ResponseEntity<List<CompetitionResponse>> getAllCompetitions() {
-        return ResponseEntity.ok(competitionService.getAllCompetitionsForAdmin());
+        return getAllCompetitions(false);
     }
 
     @GetMapping("/{id}")

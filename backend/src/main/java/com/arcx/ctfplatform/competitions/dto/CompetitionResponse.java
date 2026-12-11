@@ -3,6 +3,7 @@ package com.arcx.ctfplatform.competitions.dto;
 import java.time.Instant;
 import java.util.Collections;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -24,8 +25,42 @@ public record CompetitionResponse(
         boolean sumTestPoints,
         boolean leaderboardHidden,
         List<UUID> hiddenStudentIds,
-        List<CtfTaskResponse> tasks
+        List<CtfTaskResponse> tasks,
+        List<UUID> taskIds,
+        int tasksCount
 ) {
+    public CompetitionResponse(
+            UUID id,
+            String title,
+            String description,
+            Instant startDate,
+            Instant endDate,
+            CompetitionStatus status,
+            Instant createdAt,
+            boolean sumTestPoints,
+            boolean leaderboardHidden,
+            List<UUID> hiddenStudentIds,
+            List<CtfTaskResponse> tasks
+    ) {
+        this(
+                id,
+                title,
+                description,
+                startDate,
+                endDate,
+                status,
+                createdAt,
+                sumTestPoints,
+                leaderboardHidden,
+                hiddenStudentIds,
+                tasks,
+                tasks != null
+                        ? tasks.stream().filter(Objects::nonNull).map(CtfTaskResponse::id).filter(Objects::nonNull).toList()
+                        : Collections.emptyList(),
+                tasks != null ? tasks.size() : 0
+        );
+    }
+
     @Component
     public static class Mapper implements IMapping<Competition, CompetitionResponse> {
         

@@ -210,7 +210,7 @@ export const ParticipantCompetitionPage = () => {
 
   useEffect(() => {
     void Promise.all([
-      competitionsApi.getAll(),
+      competitionsApi.getAll({ includeTasks: false }),
       testsApi.getPublished()
     ])
       .then(([comps, testRows]) => {
@@ -520,8 +520,6 @@ export const ParticipantTestPage = () => {
     </div>
   );
 };
-
-export { ParticipantCtfPage } from "@/pages/ParticipantCtfPage";
 
 export const ParticipantTaskPage = () => {
   const { taskId } = useParams();
@@ -922,8 +920,15 @@ export const ParticipantRatingPage = () => {
   const [leaderboardHidden, setLeaderboardHidden] = useState(false);
   const [competitionChecked, setCompetitionChecked] = useState(false);
 
+  const ctfMetaLoadedRef = useRef(false);
+
   useEffect(() => {
-    void competitionsApi.getAll()
+    if (activeTab !== "ctf" || ctfMetaLoadedRef.current) {
+      return;
+    }
+    ctfMetaLoadedRef.current = true;
+
+    void competitionsApi.getAll({ includeTasks: false })
       .then((comps) => {
         const now = new Date();
         const active = comps.find((comp) => getCompetitionWindowState(comp, now).isWindowOpen) || comps[0];
@@ -942,7 +947,7 @@ export const ParticipantRatingPage = () => {
     void scoreAdjustmentsApi.getAll()
       .then(setAdjustments)
       .catch((err) => console.error("Failed to load score adjustments", err));
-  }, []);
+  }, [activeTab]);
 
   useEffect(() => {
     if (activeTab !== "ctf" || !competitionChecked || leaderboardHidden) {

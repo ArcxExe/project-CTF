@@ -16,7 +16,8 @@ spring:
     open-in-view: false
     properties:
       hibernate:
-        format_sql: true
+        format_sql: false
+        default_batch_fetch_size: 64
   flyway:
     enabled: true
     locations: classpath:db/migration

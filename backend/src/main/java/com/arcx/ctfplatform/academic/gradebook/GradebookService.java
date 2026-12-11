@@ -184,8 +184,14 @@ public class GradebookService {
                 ? competitionRepository.findAll()
                 : Collections.emptyList();
         Competition activeComp = StudentScoreCalculator.selectActiveCompetition(competitions, Instant.now());
+        List<Object[]> competitionTaskPoolRows = competitionRepository != null
+                ? competitionRepository.findAllCompetitionTaskPools()
+                : Collections.emptyList();
+        List<Object[]> testTaskIdRows = testRepository != null
+                ? testRepository.findAllTestTaskIds()
+                : Collections.emptyList();
         StudentScoreCalculator.CompetitionTaskScope taskScope =
-                StudentScoreCalculator.buildTaskScope(activeComp, competitions, allTests);
+                StudentScoreCalculator.buildTaskScope(activeComp, competitions, allTests, competitionTaskPoolRows, testTaskIdRows);
 
         Map<UUID, List<PromoCodeClaim>> claimsByStudent = promoCodeClaimRepository.findAllWithPromoCode().stream()
                 .filter(c -> c.getStudentId() != null)
@@ -798,8 +804,14 @@ public class GradebookService {
                 ? competitionRepository.findAll()
                 : Collections.emptyList();
         Competition activeComp = StudentScoreCalculator.selectActiveCompetition(competitions, Instant.now());
+        List<Object[]> competitionTaskPoolRows = competitionRepository != null
+                ? competitionRepository.findAllCompetitionTaskPools()
+                : Collections.emptyList();
+        List<Object[]> testTaskIdRows = testRepository != null
+                ? testRepository.findAllTestTaskIds()
+                : Collections.emptyList();
         StudentScoreCalculator.CompetitionTaskScope taskScope =
-                StudentScoreCalculator.buildTaskScope(activeComp, competitions, allTests);
+                StudentScoreCalculator.buildTaskScope(activeComp, competitions, allTests, competitionTaskPoolRows, testTaskIdRows);
 
         int ctfNorm = resolveCtfNorm();
         return buildRowForStudent(

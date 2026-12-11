@@ -19,6 +19,8 @@ interface BackendCompetitionResponse {
   leaderboardHidden: boolean;
   hiddenStudentIds: string[];
   tasks: BackendChallengeResponse[];
+  taskIds?: string[];
+  tasksCount?: number;
 }
 
 /**
@@ -68,21 +70,31 @@ const backendStatusMap: Record<Competition["status"], BackendCompetitionResponse
   completed: "COMPLETED",
 };
 
-export const toCompetition = (response: BackendCompetitionResponse): Competition => ({
-  id: response.id,
-  title: response.title,
-  description: response.description ?? "",
-  status: statusMap[response.status],
-  startsAt: response.startDate ?? null,
-  endsAt: response.endDate ?? null,
-  ratingVisible: true,
-  promoCodesEnabled: false,
-  createdAt: response.createdAt ?? undefined,
-  sumTestPoints: response.sumTestPoints,
-  leaderboardHidden: response.leaderboardHidden,
-  hiddenStudentIds: response.hiddenStudentIds || [],
-  tasks: response.tasks ? response.tasks.map(toChallenge) : [],
-});
+export const toCompetition = (response: BackendCompetitionResponse): Competition => {
+  const tasks = response.tasks ? response.tasks.map(toChallenge) : [];
+  const taskIds =
+    response.taskIds && response.taskIds.length > 0
+      ? response.taskIds
+      : tasks.map((t) => t.id);
+
+  return {
+    id: response.id,
+    title: response.title,
+    description: response.description ?? "",
+    status: statusMap[response.status],
+    startsAt: response.startDate ?? null,
+    endsAt: response.endDate ?? null,
+    ratingVisible: true,
+    promoCodesEnabled: false,
+    createdAt: response.createdAt ?? undefined,
+    sumTestPoints: response.sumTestPoints,
+    leaderboardHidden: response.leaderboardHidden,
+    hiddenStudentIds: response.hiddenStudentIds || [],
+    tasks,
+    taskIds,
+    tasksCount: response.tasksCount ?? taskIds.length,
+  };
+};
 
 export const toBackendPayload = (payload: CompetitionPayload) => ({
   title: payload.title,
@@ -95,12 +107,18 @@ export const toBackendPayload = (payload: CompetitionPayload) => ({
   hiddenStudentIds: payload.hiddenStudentIds,
 });
 
+const inFlightAdminCompetitions = new Map<string, Promise<Competition[]>>();
+
 /**
  * Public Competitions API — GET endpoints available to all authenticated users.
  */
 export const competitionsApi = {
-  async getAll(): Promise<Competition[]> {
-    const response = await apiRequest<BackendCompetitionResponse[]>("/api/competitions");
+  async getAll(options?: { includeTasks?: boolean }): Promise<Competition[]> {
+    const path =
+      options?.includeTasks === false
+        ? "/api/competitions?includeTasks=false"
+        : "/api/competitions";
+    const response = await apiRequest<BackendCompetitionResponse[]>(path);
     return response.map(toCompetition);
   },
 
@@ -115,9 +133,22 @@ export const competitionsApi = {
  * Admin actions are routed to /api/admin/competitions.
  */
 export const adminCompetitionsApi = {
-  async getAll(): Promise<Competition[]> {
-    const response = await apiRequest<BackendCompetitionResponse[]>("/api/admin/competitions");
-    return response.map(toCompetition);
+  async getAll(options?: { includeTasks?: boolean }): Promise<Competition[]> {
+    const path =
+      options?.includeTasks === true
+        ? "/api/admin/competitions?includeTasks=true"
+        : "/api/admin/competitions";
+    const existing = inFlightAdminCompetitions.get(path);
+    if (existing) {
+      return existing;
+    }
+    const requestPromise = apiRequest<BackendCompetitionResponse[]>(path)
+      .then((response) => response.map(toCompetition))
+      .finally(() => {
+        inFlightAdminCompetitions.delete(path);
+      });
+    inFlightAdminCompetitions.set(path, requestPromise);
+    return requestPromise;
   },
 
   async create(payload: CompetitionPayload): Promise<Competition> {

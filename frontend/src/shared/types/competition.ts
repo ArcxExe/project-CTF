@@ -17,4 +17,6 @@ export interface Competition {
   leaderboardHidden: boolean;
   hiddenStudentIds: string[];
   tasks?: Challenge[];
+  taskIds?: Identifier[];
+  tasksCount?: number;
 }

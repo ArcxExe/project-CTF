@@ -3,6 +3,7 @@ package com.arcx.ctfplatform.competitions.service;
 import com.arcx.ctfplatform.academic.entity.Student;
 import com.arcx.ctfplatform.academic.entity.StudentStatus;
 import com.arcx.ctfplatform.academic.repository.StudentRepository;
+import com.arcx.ctfplatform.academic.service.StudentScoreCalculator;
 import com.arcx.ctfplatform.attempts.repository.AttemptRepository;
 import com.arcx.ctfplatform.challenges.entity.CtfTask;
 import com.arcx.ctfplatform.challenges.repository.CtfTaskRepository;
@@ -41,6 +42,7 @@ import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -377,5 +379,104 @@ class CompetitionServiceTest {
         competitionService.linkTasksToCompetition(compId, List.of(task.getId()));
 
         verify(leaderboardService, org.mockito.Mockito.times(2)).broadcastUpdate();
+    }
+
+    @Test
+    @DisplayName("getAllCompetitionsForAdmin(false) returns taskIds and tasksCount without loading tasks or solve stats")
+    void testGetAllCompetitionsForAdminSummaryMode() {
+        AttemptRepository attemptRepository = mock(AttemptRepository.class);
+        competitionService.setAttemptRepository(attemptRepository);
+
+        UUID compId = UUID.randomUUID();
+        UUID task1 = UUID.randomUUID();
+        UUID task2 = UUID.randomUUID();
+        Competition comp = Competition.builder()
+                .id(compId)
+                .title("Summary CTF")
+                .status(CompetitionStatus.ACTIVE)
+                .hiddenStudentIds(List.of())
+                .build();
+
+        when(competitionRepository.findAll()).thenReturn(List.of(comp));
+        when(competitionRepository.findAllCompetitionTaskIds()).thenReturn(List.of(
+                new Object[] { compId, task1 },
+                new Object[] { compId, task2 }
+        ));
+
+        List<CompetitionResponse> result = competitionService.getAllCompetitionsForAdmin(false);
+        assertEquals(1, result.size());
+        assertTrue(result.get(0).tasks().isEmpty());
+        assertEquals(List.of(task1, task2), result.get(0).taskIds());
+        assertEquals(2, result.get(0).tasksCount());
+        verifyNoInteractions(attemptRepository);
+    }
+
+    @Test
+    @DisplayName("getCompetitionsForUser(student, false) returns metadata only without exposing taskIds or hiddenStudentIds")
+    void testGetCompetitionsForStudentSummaryMode() {
+        UUID compId = UUID.randomUUID();
+        UUID hiddenStudentId = UUID.randomUUID();
+        Competition comp = Competition.builder()
+                .id(compId)
+                .title("Live CTF")
+                .status(CompetitionStatus.ACTIVE)
+                .hiddenStudentIds(List.of(hiddenStudentId))
+                .build();
+        User student = User.builder().id(UUID.randomUUID()).role(Role.STUDENT).build();
+
+        when(competitionRepository.findAllByStatus(CompetitionStatus.ACTIVE)).thenReturn(List.of(comp));
+
+        List<CompetitionResponse> result = competitionService.getCompetitionsForUser(student, false);
+        assertEquals(1, result.size());
+        assertTrue(result.get(0).tasks().isEmpty());
+        assertTrue(result.get(0).taskIds().isEmpty());
+        assertEquals(0, result.get(0).tasksCount());
+        assertTrue(result.get(0).hiddenStudentIds().isEmpty());
+        verify(competitionRepository, never()).findAllCompetitionTaskIds();
+    }
+
+    @Test
+    @DisplayName("StudentScoreCalculator.buildTaskScope with projection rows excludes RESERVE and test tasks")
+    void testBuildTaskScopeFromProjectionRows() {
+        UUID activeCompId = UUID.randomUUID();
+        UUID otherCompId = UUID.randomUUID();
+        UUID testId = UUID.randomUUID();
+        UUID mainTaskId = UUID.randomUUID();
+        UUID reserveTaskId = UUID.randomUUID();
+        UUID otherTaskId = UUID.randomUUID();
+        UUID testTaskId = UUID.randomUUID();
+
+        Competition activeComp = Competition.builder()
+                .id(activeCompId)
+                .title("Active")
+                .status(CompetitionStatus.ACTIVE)
+                .build();
+        Competition otherComp = Competition.builder()
+                .id(otherCompId)
+                .title("Other")
+                .status(CompetitionStatus.COMPLETED)
+                .build();
+        com.arcx.ctfplatform.tests.entity.Test testEntity = com.arcx.ctfplatform.tests.entity.Test.builder()
+                .id(testId)
+                .title("KT 1")
+                .build();
+
+        StudentScoreCalculator.CompetitionTaskScope scope = StudentScoreCalculator.buildTaskScope(
+                activeComp,
+                List.of(activeComp, otherComp),
+                List.of(testEntity),
+                List.of(
+                        new Object[] { activeCompId, mainTaskId, "MAIN" },
+                        new Object[] { activeCompId, reserveTaskId, "RESERVE" },
+                        new Object[] { otherCompId, otherTaskId, "MAIN" }
+                ),
+                List.<Object[]>of(new Object[] { testId, testTaskId })
+        );
+
+        assertEquals(activeCompId, scope.activeCompetitionId());
+        assertTrue(scope.isTaskIncluded(mainTaskId));
+        assertFalse(scope.isTaskIncluded(reserveTaskId));
+        assertFalse(scope.isTaskIncluded(otherTaskId));
+        assertFalse(scope.isTaskIncluded(testTaskId));
     }
 }
