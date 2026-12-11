@@ -142,4 +142,73 @@ describe("GradebookView", () => {
     await userEvent.click(screen.getByRole("button", { name: "Таблица" }));
     expect(container.querySelector("table")).toBeInTheDocument();
   });
+
+  it("hides token and scope filters in student read-only mode while showing classmates", async () => {
+    const classmateRow: GradebookRowDto = {
+      ...sampleRow,
+      studentId: "s2",
+      rowNumber: 2,
+      pairNumber: 2,
+      fullName: "Алиса Смирнова",
+      studentCode: null,
+      token: null,
+      examScore: 88,
+      grade: 5,
+    };
+    const viewerRow: GradebookRowDto = {
+      ...sampleRow,
+      studentCode: null,
+      token: null,
+    };
+    vi.mocked(gradebookApi.getGradebook).mockResolvedValue([viewerRow, classmateRow]);
+
+    const { container } = render(<GradebookView editable={false} />);
+    await waitFor(() => expect(screen.getByText("Борис Волков")).toBeInTheDocument());
+    expect(screen.getByText("Алиса Смирнова")).toBeInTheDocument();
+
+    // Token column and values are hidden; stream/group filters are hidden and not fetched
+    expect(screen.queryByRole("columnheader", { name: "Токен" })).not.toBeInTheDocument();
+    expect(screen.queryByText("TOK-42")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Поток")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Учебная группа")).not.toBeInTheDocument();
+    expect(groupsApi.getAll).not.toHaveBeenCalled();
+    expect(streamsApi.getAll).not.toHaveBeenCalled();
+    expect(screen.getByText("Группа: ИБ-101")).toBeInTheDocument();
+
+    // Table header and footer column counts stay aligned (22 columns without Token and Actions)
+    const headerCells = container.querySelectorAll("thead th");
+    const footerCells = container.querySelectorAll("tfoot td");
+    expect(headerCells.length).toBe(22);
+    expect(footerCells.length).toBe(22);
+
+    // Searching by student name filters rows, searching by hidden token yields no matches
+    const searchInput = screen.getByLabelText("Поиск по ФИО");
+    await userEvent.type(searchInput, "Алиса");
+    expect(screen.getByText("Алиса Смирнова")).toBeInTheDocument();
+    expect(screen.queryByText("Борис Волков")).not.toBeInTheDocument();
+
+    await userEvent.clear(searchInput);
+    await userEvent.type(searchInput, "TOK-42");
+    expect(screen.queryByText("Борис Волков")).not.toBeInTheDocument();
+    expect(screen.queryByText("Алиса Смирнова")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Очистить поиск" }));
+
+    // Detail modal in read-only mode also omits token
+    await userEvent.click(screen.getByRole("button", { name: "Карточки" }));
+    expect(screen.getByTestId("gradebook-mobile-cards")).toBeInTheDocument();
+    expect(screen.queryByText(/Токен:/i)).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Подробнее — Борис Волков" }));
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(screen.queryByText(/Токен:/i)).not.toBeInTheDocument();
+  });
+
+  it("keeps token column and group filter visible in admin editable mode", async () => {
+    render(<GradebookView editable />);
+    await waitFor(() => expect(screen.getAllByText("Борис Волков").length).toBeGreaterThan(0));
+
+    expect(screen.getByRole("columnheader", { name: "Токен" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Учебная группа")).toBeInTheDocument();
+    expect(groupsApi.getAll).toHaveBeenCalled();
+  });
 });

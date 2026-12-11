@@ -54,6 +54,7 @@ export const GradeBadge = ({
 export interface GradebookMobileCardsProps {
   rows: GradebookRowDto[];
   editable: boolean;
+  showToken?: boolean;
   dirtyRows: Record<string, boolean>;
   hasActiveFilters: boolean;
   hasGroupOrStreamFilter: boolean;
@@ -64,6 +65,7 @@ export interface GradebookMobileCardsProps {
 export const GradebookMobileCards = ({
   rows,
   editable,
+  showToken = true,
   dirtyRows,
   hasActiveFilters,
   hasGroupOrStreamFilter,
@@ -184,9 +186,11 @@ export const GradebookMobileCards = ({
                 CTF: {formatCommaDecimal(row.ctfCoeff)} ({row.ctfScore ?? 0} б.)
               </span>
               <span>Экзамен: {row.examScore != null ? row.examScore : "—"}</span>
-              <span className="break-all">
-                Токен: {row.token ? <code className="font-mono text-foreground">{row.token}</code> : "—"}
-              </span>
+              {showToken && (
+                <span className="break-all">
+                  Токен: {row.token ? <code className="font-mono text-foreground">{row.token}</code> : "—"}
+                </span>
+              )}
             </div>
 
             <Button

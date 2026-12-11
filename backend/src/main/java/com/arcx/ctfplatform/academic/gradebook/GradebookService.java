@@ -246,8 +246,7 @@ public class GradebookService {
         return rows;
     }
 
-    @Transactional(readOnly = true)
-    public Optional<GradebookRowDto> getMyGradebookRow(String usernameOrEmail) {
+    private Optional<Student> findAuthorizedStudent(String usernameOrEmail) {
         if (usernameOrEmail == null || usernameOrEmail.isBlank()) {
             return Optional.empty();
         }
@@ -258,10 +257,30 @@ public class GradebookService {
         if (userOpt.isEmpty()) {
             return Optional.empty();
         }
-        Optional<Student> studentOpt = studentRepository.findByUserId(userOpt.get().getId())
+        return studentRepository.findByUserId(userOpt.get().getId())
                 .filter(s -> s.getStatus() != StudentStatus.PENDING_BINDING_VERIFICATION
                         && s.getStatus() != StudentStatus.BLOCKED);
-        return studentOpt.map(this::buildSingleStudentRow);
+    }
+
+    @Transactional(readOnly = true)
+    public Optional<GradebookRowDto> getMyGradebookRow(String usernameOrEmail) {
+        return findAuthorizedStudent(usernameOrEmail).map(this::buildSingleStudentRow);
+    }
+
+    @Transactional(readOnly = true)
+    public List<GradebookRowDto> getMyGroupGradebook(String usernameOrEmail) {
+        Optional<Student> studentOpt = findAuthorizedStudent(usernameOrEmail);
+        if (studentOpt.isEmpty()) {
+            return List.of();
+        }
+        Student viewer = studentOpt.get();
+        UUID viewerGroupId = viewer.getGroupId();
+        if (viewerGroupId != null) {
+            return getGradebook(viewerGroupId, null).stream()
+                    .map(GradebookRowDto::withoutSensitiveIdentifiers)
+                    .toList();
+        }
+        return List.of(buildSingleStudentRow(viewer).withoutSensitiveIdentifiers());
     }
 
     @Transactional

@@ -39,11 +39,7 @@ public class GradebookController {
             return ResponseEntity.ok(gradebookService.getGradebook(groupId, flowId));
         }
         if (hasRole(auth, "STUDENT")) {
-            return ResponseEntity.ok(
-                    gradebookService.getMyGradebookRow(auth.getName())
-                            .map(List::of)
-                            .orElseGet(List::of)
-            );
+            return ResponseEntity.ok(gradebookService.getMyGroupGradebook(auth.getName()));
         }
         throw new AccessDeniedException("Access Denied");
     }

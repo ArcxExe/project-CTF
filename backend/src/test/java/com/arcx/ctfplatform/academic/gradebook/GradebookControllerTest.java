@@ -20,6 +20,7 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -62,8 +63,8 @@ class GradebookControllerTest {
     }
 
     @Test
-    @DisplayName("getGradebook returns only own row for ROLE_STUDENT")
-    void testGetGradebookReturnsOwnRowForStudent() {
+    @DisplayName("getGradebook returns own bound group rows without sensitive fields for ROLE_STUDENT and ignores query filters")
+    void testGetGradebookReturnsOwnGroupForStudent() {
         SecurityContextHolder.getContext().setAuthentication(
                 new UsernamePasswordAuthenticationToken(
                         "student1",
@@ -71,14 +72,20 @@ class GradebookControllerTest {
                         List.of(new SimpleGrantedAuthority("ROLE_STUDENT"))
                 )
         );
-        GradebookRowDto row = sampleRow();
-        when(gradebookService.getMyGradebookRow("student1")).thenReturn(Optional.of(row));
+        GradebookRowDto viewerRow = sampleRow();
+        GradebookRowDto classmateRow = sampleRow();
+        when(gradebookService.getMyGroupGradebook("student1"))
+                .thenReturn(List.of(viewerRow, classmateRow));
 
-        ResponseEntity<List<GradebookRowDto>> response = controller.getGradebook(null, null);
+        ResponseEntity<List<GradebookRowDto>> response =
+                controller.getGradebook(UUID.randomUUID(), UUID.randomUUID());
 
-        assertEquals(1, response.getBody().size());
-        assertEquals(row.studentId(), response.getBody().get(0).studentId());
-        verify(gradebookService, never()).getGradebook(null, null);
+        assertEquals(2, response.getBody().size());
+        assertEquals(viewerRow.studentId(), response.getBody().get(0).studentId());
+        assertEquals(classmateRow.studentId(), response.getBody().get(1).studentId());
+        verify(gradebookService).getMyGroupGradebook("student1");
+        verify(gradebookService, never()).getGradebook(any(), any());
+        verify(gradebookService, never()).getMyGradebookRow(any());
     }
 
     @Test

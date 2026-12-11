@@ -126,6 +126,46 @@ public record GradebookRowDto(
         );
     }
 
+    public GradebookRowDto withoutSensitiveIdentifiers() {
+        return new GradebookRowDto(
+                studentId,
+                rowNumber,
+                pairNumber,
+                fullName,
+                null,
+                groupId,
+                groupName,
+                status,
+                labs,
+                totalLab,
+                acceptedLabsCount,
+                isEligible,
+                lPercent,
+                kt1,
+                kt2,
+                kt3,
+                kt4,
+                totalKt,
+                kPercent,
+                totalPoints,
+                ctfScore,
+                ctfCoeff,
+                cPercent,
+                null,
+                sScore,
+                examScore,
+                recommendedGrade,
+                grade,
+                maxKt1,
+                maxKt2,
+                maxKt3,
+                maxKt4,
+                maxTotalKt,
+                maxTotalPoints,
+                ctfNorm
+        );
+    }
+
     public record LabCellDto(
             int labNumber,
             double score,

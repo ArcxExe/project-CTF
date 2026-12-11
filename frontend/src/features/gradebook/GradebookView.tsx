@@ -38,6 +38,8 @@ type ViewMode = "cards" | "table";
 
 interface GradebookViewProps {
   editable?: boolean;
+  hideToken?: boolean;
+  hideScopeFilters?: boolean;
   title?: string;
   subtitle?: string;
 }
@@ -69,10 +71,19 @@ const TABLE_CELL_CLASS =
 
 export const GradebookView = ({
   editable = false,
+  hideToken,
+  hideScopeFilters,
   title = "Электронная ведомость (Рейтинг)",
-  subtitle = "Сводная ведомость успеваемости по регламенту курса: ЛР 1–8 (макс. 143), КТ 1–4, Итог баллов, CTF, Токен, Успеваемость S% и Оценка",
+  subtitle,
 }: GradebookViewProps) => {
   const { push } = useToastStore();
+  const showToken = !(hideToken ?? !editable);
+  const showScopeFilters = !(hideScopeFilters ?? !editable);
+  const resolvedSubtitle =
+    subtitle ??
+    (showToken
+      ? "Сводная ведомость успеваемости по регламенту курса: ЛР 1–8 (макс. 143), КТ 1–4, Итог баллов, CTF, Токен, Успеваемость S% и Оценка"
+      : "Сводная ведомость успеваемости вашей группы по регламенту курса: ЛР 1–8 (макс. 143), КТ 1–4, Итог баллов, CTF, Успеваемость S% и Оценка");
 
   const [rows, setRows] = useState<GradebookRowDto[]>([]);
   const [groups, setGroups] = useState<Group[]>([]);
@@ -146,6 +157,13 @@ export const GradebookView = ({
 
   const loadFilters = async () => {
     try {
+      if (!showScopeFilters) {
+        const settings = await gradingSettingsApi.get().catch(() => null);
+        if (settings) {
+          setFallbackCtfNorm(settings.ctfNorm);
+        }
+        return;
+      }
       const [gList, sList, settings] = await Promise.all([
         groupsApi.getAll().catch(() => []),
         streamsApi.getAll().catch(() => []),
@@ -449,9 +467,9 @@ export const GradebookView = ({
       (r) =>
         r.fullName.toLowerCase().includes(q) ||
         (r.groupName && r.groupName.toLowerCase().includes(q)) ||
-        (r.token && r.token.toLowerCase().includes(q)),
+        (showToken && r.token && r.token.toLowerCase().includes(q)),
     );
-  }, [rows, searchQuery]);
+  }, [rows, searchQuery, showToken]);
 
   const detailRow = useMemo(
     () => rows.find((r) => r.studentId === detailStudentId) ?? null,
@@ -476,7 +494,7 @@ export const GradebookView = ({
     <div className="min-w-0 space-y-5">
       <PageHeader
         title={title}
-        subtitle={subtitle}
+        subtitle={resolvedSubtitle}
         actions={
           editable ? (
             <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap">
@@ -504,13 +522,15 @@ export const GradebookView = ({
                 <span>Экспорт Excel (.xlsx)</span>
               </Button>
             </div>
+          ) : !showScopeFilters && rows[0]?.groupName ? (
+            <Badge tone="info">Группа: {rows[0].groupName}</Badge>
           ) : undefined
         }
       />
 
       <Card className="space-y-4">
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:flex lg:flex-wrap lg:items-end">
-          {streams.length > 0 && (
+          {showScopeFilters && streams.length > 0 && (
             <label className="ui-field min-w-0 lg:min-w-[190px]">
               <span className="ui-field__label">Поток</span>
               <select
@@ -531,7 +551,7 @@ export const GradebookView = ({
             </label>
           )}
 
-          {groups.length > 0 && (
+          {showScopeFilters && groups.length > 0 && (
             <label className="ui-field min-w-0 lg:min-w-[200px]">
               <span className="ui-field__label">Учебная группа</span>
               <select
@@ -551,7 +571,7 @@ export const GradebookView = ({
 
           <div className="min-w-0 sm:col-span-2 lg:flex-1 lg:min-w-[240px]">
             <Input
-              label="Поиск по ФИО, группе или токену"
+              label={showToken ? "Поиск по ФИО, группе или токену" : "Поиск по ФИО"}
               placeholder="Например: Абитов Дамир Рамилевич..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
@@ -621,6 +641,7 @@ export const GradebookView = ({
         <GradebookMobileCards
           rows={filteredRows}
           editable={editable}
+          showToken={showToken}
           dirtyRows={dirtyRows}
           hasActiveFilters={hasActiveFilters}
           hasGroupOrStreamFilter={Boolean(selectedGroupId || selectedStreamId)}
@@ -687,7 +708,7 @@ export const GradebookView = ({
                   >
                     CTF
                   </th>
-                  <th className={TABLE_CELL_CLASS}>Токен</th>
+                  {showToken && <th className={TABLE_CELL_CLASS}>Токен</th>}
                   <th
                     className={cn(TABLE_CELL_CLASS, "bg-emerald-500/[0.12] font-bold")}
                     title="S = 0.50*L + 0.25*K + 0.25*C"
@@ -709,7 +730,7 @@ export const GradebookView = ({
                 {filteredRows.length === 0 ? (
                   <tr>
                     <td
-                      colSpan={editable ? 24 : 23}
+                      colSpan={22 + (showToken ? 1 : 0) + (editable ? 1 : 0)}
                       className="px-4 py-8 text-center text-sm text-muted-foreground"
                     >
                       {hasActiveFilters ? (
@@ -918,26 +939,28 @@ export const GradebookView = ({
                           <div className="text-[11px] text-muted-foreground">{row.ctfScore} б.</div>
                         </td>
 
-                        <td className={TABLE_CELL_CLASS}>
-                          {editable && draft ? (
-                            <input
-                              type="text"
-                              maxLength={64}
-                              className={cn(COMPACT_INPUT_CLASS, "w-[80px] font-mono")}
-                              value={draft.token}
-                              placeholder="Токен"
-                              aria-label={`Токен — ${row.fullName}`}
-                              onChange={(e) =>
-                                updateDraftField(row.studentId, (prev) => ({
-                                  ...prev,
-                                  token: e.target.value,
-                                }))
-                              }
-                            />
-                          ) : (
-                            row.token || ""
-                          )}
-                        </td>
+                        {showToken && (
+                          <td className={TABLE_CELL_CLASS}>
+                            {editable && draft ? (
+                              <input
+                                type="text"
+                                maxLength={64}
+                                className={cn(COMPACT_INPUT_CLASS, "w-[80px] font-mono")}
+                                value={draft.token}
+                                placeholder="Токен"
+                                aria-label={`Токен — ${row.fullName}`}
+                                onChange={(e) =>
+                                  updateDraftField(row.studentId, (prev) => ({
+                                    ...prev,
+                                    token: e.target.value,
+                                  }))
+                                }
+                              />
+                            ) : (
+                              row.token || ""
+                            )}
+                          </td>
+                        )}
 
                         <td
                           className={cn(
@@ -1040,7 +1063,7 @@ export const GradebookView = ({
                     {formatCommaDecimal(rows[0]?.maxTotalPoints ?? 243)}
                   </td>
                   <td className={TABLE_CELL_CLASS}>1,00</td>
-                  <td className={TABLE_CELL_CLASS}></td>
+                  {showToken && <td className={TABLE_CELL_CLASS}></td>}
                   <td className={cn(TABLE_CELL_CLASS, "bg-emerald-500/[0.14]")}>100,00</td>
                   <td className={TABLE_CELL_CLASS}>100</td>
                   <td className={TABLE_CELL_CLASS}>5</td>
@@ -1325,7 +1348,9 @@ export const GradebookView = ({
                     CTF: {formatCommaDecimal(detailRow.ctfCoeff)} ({detailRow.ctfScore ?? 0} б.)
                   </span>
                   <span>Экзамен: {detailRow.examScore != null ? detailRow.examScore : "—"}</span>
-                  <span className="break-all">Токен: {detailRow.token || "—"}</span>
+                  {showToken && (
+                    <span className="break-all">Токен: {detailRow.token || "—"}</span>
+                  )}
                 </div>
 
                 <div className="flex justify-end pt-2">

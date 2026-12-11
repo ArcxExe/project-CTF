@@ -17,7 +17,7 @@ export interface GradebookRowDto {
   rowNumber: number;
   pairNumber: number | null;
   fullName: string;
-  studentCode: string;
+  studentCode: string | null;
   groupId: string | null;
   groupName: string;
   status: string;

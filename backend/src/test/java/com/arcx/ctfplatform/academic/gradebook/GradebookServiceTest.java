@@ -838,4 +838,123 @@ class GradebookServiceTest {
                 () -> gradebookService.updateStudentGradebook(s.getId(), overflowReq)
         );
     }
+
+    @Test
+    @DisplayName("getMyGroupGradebook returns all students in viewer's group with token and studentCode stripped")
+    void getMyGroupGradebookReturnsBoundGroupWithoutTokenOrStudentCode() {
+        UUID userId = UUID.randomUUID();
+        student.setUserId(userId);
+        student.setExamScore(95);
+
+        Student classmate = Student.builder()
+                .id(UUID.randomUUID())
+                .lastName("Борисов")
+                .firstName("Иван")
+                .studentCode("STU-02")
+                .academicGroup(group)
+                .pairNumber(2)
+                .kt1(20.0)
+                .tokenInfo("SECRET-TOKEN-2")
+                .examScore(80)
+                .status(StudentStatus.ACTIVE)
+                .build();
+
+        AcademicGroup otherGroup = AcademicGroup.builder()
+                .id(UUID.randomUUID())
+                .name("БИСТ-22-2")
+                .build();
+        Student outsider = Student.builder()
+                .id(UUID.randomUUID())
+                .lastName("Чужой")
+                .firstName("Студент")
+                .studentCode("STU-99")
+                .academicGroup(otherGroup)
+                .tokenInfo("OUTSIDER-TOK")
+                .status(StudentStatus.ACTIVE)
+                .build();
+
+        com.arcx.ctfplatform.users.entity.User user = com.arcx.ctfplatform.users.entity.User.builder()
+                .id(userId)
+                .username("damir")
+                .build();
+
+        when(userRepository.findByUsername("damir")).thenReturn(Optional.of(user));
+        when(studentRepository.findByUserId(userId)).thenReturn(Optional.of(student));
+        when(studentRepository.findAll()).thenReturn(List.of(student, classmate, outsider));
+        when(academicGroupRepository.findAll()).thenReturn(List.of(group, otherGroup));
+        when(studentLabRepository.findAllByStudentIdIn(any())).thenReturn(List.of());
+        when(attemptRepository.findAll()).thenReturn(List.of());
+        when(quizAttemptRepository.findAll()).thenReturn(List.of());
+        when(testRepository.findAll()).thenReturn(List.of());
+        when(promoCodeClaimRepository.findAllWithPromoCode()).thenReturn(List.of());
+        when(scoreAdjustmentRepository.findAll()).thenReturn(List.of());
+
+        List<GradebookRowDto> rows = gradebookService.getMyGroupGradebook("damir");
+
+        assertThat(rows).hasSize(2);
+        assertThat(rows).extracting(GradebookRowDto::studentId)
+                .containsExactlyInAnyOrder(student.getId(), classmate.getId());
+        assertThat(rows).allSatisfy(row -> {
+            assertThat(row.token()).isNull();
+            assertThat(row.studentCode()).isNull();
+            assertThat(row.groupName()).isEqualTo("БИСТ-22-1");
+        });
+        GradebookRowDto viewerRow = rows.stream()
+                .filter(r -> r.studentId().equals(student.getId()))
+                .findFirst()
+                .orElseThrow();
+        assertThat(viewerRow.fullName()).isEqualTo("Абитов Дамир Рамилевич");
+        assertThat(viewerRow.pairNumber()).isEqualTo(1);
+        assertThat(viewerRow.totalKt()).isEqualTo(90.0);
+        assertThat(viewerRow.examScore()).isEqualTo(95);
+    }
+
+    @Test
+    @DisplayName("getMyGroupGradebook returns empty list for unknown user or blocked/pending student")
+    void getMyGroupGradebookReturnsEmptyForUnauthorizedOrBlockedStudent() {
+        when(userRepository.findByUsername("unknown")).thenReturn(Optional.empty());
+        assertThat(gradebookService.getMyGroupGradebook("unknown")).isEmpty();
+
+        UUID blockedUserId = UUID.randomUUID();
+        com.arcx.ctfplatform.users.entity.User blockedUser = com.arcx.ctfplatform.users.entity.User.builder()
+                .id(blockedUserId)
+                .username("blocked")
+                .build();
+        student.setUserId(blockedUserId);
+        student.setStatus(StudentStatus.BLOCKED);
+        when(userRepository.findByUsername("blocked")).thenReturn(Optional.of(blockedUser));
+        when(studentRepository.findByUserId(blockedUserId)).thenReturn(Optional.of(student));
+
+        assertThat(gradebookService.getMyGroupGradebook("blocked")).isEmpty();
+
+        student.setStatus(StudentStatus.PENDING_BINDING_VERIFICATION);
+        assertThat(gradebookService.getMyGroupGradebook("blocked")).isEmpty();
+    }
+
+    @Test
+    @DisplayName("getMyGroupGradebook falls back to single sanitized row when student has no bound group")
+    void getMyGroupGradebookFallsBackToSingleRowWithoutGroup() {
+        UUID userId = UUID.randomUUID();
+        student.setUserId(userId);
+        student.setAcademicGroup(null);
+        com.arcx.ctfplatform.users.entity.User user = com.arcx.ctfplatform.users.entity.User.builder()
+                .id(userId)
+                .username("damir")
+                .build();
+
+        when(userRepository.findByUsername("damir")).thenReturn(Optional.of(user));
+        when(studentRepository.findByUserId(userId)).thenReturn(Optional.of(student));
+        when(attemptRepository.findAllByStudentId(student.getId())).thenReturn(List.of());
+        when(quizAttemptRepository.findAllByStudentId(student.getId())).thenReturn(List.of());
+        when(promoCodeClaimRepository.findAllByStudentIdWithPromoCode(student.getId())).thenReturn(List.of());
+        when(scoreAdjustmentRepository.findAllByStudentId(student.getId())).thenReturn(List.of());
+        when(studentLabRepository.findAllByStudentId(student.getId())).thenReturn(List.of());
+
+        List<GradebookRowDto> rows = gradebookService.getMyGroupGradebook("damir");
+
+        assertThat(rows).hasSize(1);
+        assertThat(rows.get(0).studentId()).isEqualTo(student.getId());
+        assertThat(rows.get(0).token()).isNull();
+        assertThat(rows.get(0).studentCode()).isNull();
+    }
 }
