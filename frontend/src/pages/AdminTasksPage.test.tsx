@@ -1,0 +1,182 @@
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { adminChallengesApi, type Challenge } from "@/shared/api/services/challenges";
+import { adminCompetitionsApi } from "@/shared/api/services/competitions";
+import { AdminTasksPage } from "./AdminPages";
+
+const mockPush = vi.fn();
+
+vi.mock("@/entities/notification/model/toastStore", () => ({
+  useToastStore: () => ({ push: mockPush }),
+}));
+
+vi.mock("@/shared/api/services/challenges", () => ({
+  adminChallengesApi: {
+    getAll: vi.fn(),
+    create: vi.fn(),
+    update: vi.fn(),
+    getFlag: vi.fn(),
+  },
+}));
+
+vi.mock("@/shared/api/services/competitions", () => ({
+  adminCompetitionsApi: {
+    getAll: vi.fn(),
+  },
+}));
+
+const makeTask = (overrides: Partial<Challenge> = {}): Challenge => ({
+  id: "task-1",
+  title: "Существующее задание",
+  description: "Описание",
+  category: "OSINT",
+  difficulty: "easy",
+  baseScore: 100,
+  points: 100,
+  createdAt: "2026-01-01T00:00:00Z",
+  bankId: "G4",
+  pool: "MAIN",
+  wave: 7,
+  ...overrides,
+});
+
+describe("AdminTasksPage", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(adminCompetitionsApi.getAll).mockResolvedValue([]);
+    vi.mocked(adminChallengesApi.getAll).mockResolvedValue([makeTask()]);
+    vi.mocked(adminChallengesApi.getFlag).mockResolvedValue({
+      flag: "CTF{existing}",
+      solutionInternal: "",
+    });
+  });
+
+  it("renders select dropdowns for category, bank, and wave with preset and dynamic options", async () => {
+    const user = userEvent.setup();
+    render(<AdminTasksPage />);
+
+    const createButton = await screen.findByRole("button", { name: "Создать задание" });
+    await user.click(createButton);
+
+    const dialog = await screen.findByRole("dialog", { name: "Новое задание" });
+
+    const categorySelect = within(dialog).getByLabelText("Категория");
+    const bankSelect = within(dialog).getByLabelText("Банк (bank_id)");
+    const waveSelect = within(dialog).getByLabelText("Волна (wave)");
+
+    expect(categorySelect.tagName).toBe("SELECT");
+    expect(bankSelect.tagName).toBe("SELECT");
+    expect(waveSelect.tagName).toBe("SELECT");
+
+    for (const preset of ["Linux", "Recon", "Auth", "Network", "Web", "Crypto", "Containers", "Forensics", "OSINT"]) {
+      expect(within(categorySelect).getByRole("option", { name: preset })).toBeInTheDocument();
+    }
+    for (const bank of ["GLOBAL", "G1", "G2", "G3", "G4"]) {
+      expect(within(bankSelect).getByRole("option", { name: bank })).toBeInTheDocument();
+    }
+    for (const wave of ["Волна 1", "Волна 2", "Волна 3", "Волна 4", "Волна 5", "Волна 7"]) {
+      expect(within(waveSelect).getByRole("option", { name: wave })).toBeInTheDocument();
+    }
+  });
+
+  it("submits selected category, bank, and wave values when creating a task", async () => {
+    const user = userEvent.setup();
+    vi.mocked(adminChallengesApi.create).mockResolvedValue(
+      makeTask({ id: "task-2", title: "Web задача", category: "Web", bankId: "G2", wave: 2 }),
+    );
+
+    render(<AdminTasksPage />);
+    await user.click(await screen.findByRole("button", { name: "Создать задание" }));
+
+    const dialog = await screen.findByRole("dialog", { name: "Новое задание" });
+    await user.type(within(dialog).getByLabelText("Название"), "Web задача");
+    await user.selectOptions(within(dialog).getByLabelText("Категория"), "Web");
+    await user.selectOptions(within(dialog).getByLabelText("Банк (bank_id)"), "G2");
+    await user.selectOptions(within(dialog).getByLabelText("Волна (wave)"), "2");
+    await user.type(
+      within(dialog).getByLabelText("Флаг (рекомендуемый шаблон CTF{...}, произвольный формат также допускается)"),
+      "CTF{{web_ok}",
+    );
+
+    await user.click(within(dialog).getByRole("button", { name: "Создать" }));
+
+    await waitFor(() => {
+      expect(adminChallengesApi.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title: "Web задача",
+          category: "Web",
+          bankId: "G2",
+          wave: 2,
+          flag: "CTF{web_ok}",
+        }),
+      );
+    });
+  });
+
+  it("allows entering custom category, bank, and wave values and normalizes them on submit", async () => {
+    const user = userEvent.setup();
+    vi.mocked(adminChallengesApi.create).mockResolvedValue(
+      makeTask({ id: "task-3", title: "Custom задача", category: "Reverse", bankId: "G5", wave: 9 }),
+    );
+
+    render(<AdminTasksPage />);
+    await user.click(await screen.findByRole("button", { name: "Создать задание" }));
+
+    const dialog = await screen.findByRole("dialog", { name: "Новое задание" });
+    await user.type(within(dialog).getByLabelText("Название"), "Custom задача");
+
+    await user.selectOptions(within(dialog).getByLabelText("Категория"), "__custom__");
+    await user.type(within(dialog).getByLabelText("Своя категория"), "  Reverse  ");
+
+    await user.selectOptions(within(dialog).getByLabelText("Банк (bank_id)"), "__custom__");
+    await user.type(within(dialog).getByLabelText("Свой банк (bank_id)"), " g5 ");
+
+    await user.selectOptions(within(dialog).getByLabelText("Волна (wave)"), "__custom__");
+    await user.type(within(dialog).getByLabelText("Свой номер волны"), "9");
+
+    await user.type(
+      within(dialog).getByLabelText("Флаг (рекомендуемый шаблон CTF{...}, произвольный формат также допускается)"),
+      "CTF{{custom_ok}",
+    );
+
+    await user.click(within(dialog).getByRole("button", { name: "Создать" }));
+
+    await waitFor(() => {
+      expect(adminChallengesApi.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title: "Custom задача",
+          category: "Reverse",
+          bankId: "G5",
+          wave: 9,
+          flag: "CTF{custom_ok}",
+        }),
+      );
+    });
+  });
+
+  it("pre-selects existing values on edit and resets dropdowns when reopening create modal", async () => {
+    const user = userEvent.setup();
+    render(<AdminTasksPage />);
+
+    const editButtons = await screen.findAllByRole("button", { name: "Редактировать" });
+    await user.click(editButtons[0]);
+    const editDialog = await screen.findByRole("dialog", { name: "Редактировать задание" });
+
+    expect(within(editDialog).getByLabelText("Категория")).toHaveValue("OSINT");
+    expect(within(editDialog).getByLabelText("Банк (bank_id)")).toHaveValue("G4");
+    expect(within(editDialog).getByLabelText("Волна (wave)")).toHaveValue("7");
+
+    await user.click(within(editDialog).getByRole("button", { name: "Отмена" }));
+
+    await user.click(screen.getByRole("button", { name: "Создать задание" }));
+    const createDialog = await screen.findByRole("dialog", { name: "Новое задание" });
+
+    expect(within(createDialog).getByLabelText("Категория")).toHaveValue("");
+    expect(within(createDialog).getByLabelText("Банк (bank_id)")).toHaveValue("GLOBAL");
+    expect(within(createDialog).getByLabelText("Волна (wave)")).toHaveValue("");
+    expect(within(createDialog).queryByLabelText("Своя категория")).not.toBeInTheDocument();
+    expect(within(createDialog).queryByLabelText("Свой банк (bank_id)")).not.toBeInTheDocument();
+    expect(within(createDialog).queryByLabelText("Свой номер волны")).not.toBeInTheDocument();
+  });
+});

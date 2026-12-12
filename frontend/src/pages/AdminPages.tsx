@@ -72,6 +72,20 @@ export const testStatusLabels: Record<CtfTest["status"], string> = {
 
 const formatDateTime = (value?: string) => (value ? new Date(value).toLocaleString("ru-RU") : "—");
 
+const CUSTOM_TASK_OPTION = "__custom__";
+const DEFAULT_TASK_CATEGORIES = [
+  "Linux",
+  "Recon",
+  "Auth",
+  "Network",
+  "Web",
+  "Crypto",
+  "Containers",
+  "Forensics",
+] as const;
+const DEFAULT_TASK_BANKS = ["GLOBAL", "G1", "G2", "G3"] as const;
+const DEFAULT_TASK_WAVES = [1, 2, 3, 4, 5] as const;
+
 const emptyTaskForm = {
   taskCode: "",
   title: "",
@@ -105,6 +119,9 @@ const AdminTasksManagerPage = () => {
   // Monotonic id of the latest getFlag() request; stale responses are ignored (issue #128).
   const secretsRequestRef = useRef(0);
   const [form, setForm] = useState(emptyTaskForm);
+  const [isCustomCategory, setIsCustomCategory] = useState(false);
+  const [isCustomBank, setIsCustomBank] = useState(false);
+  const [isCustomWave, setIsCustomWave] = useState(false);
 
   // Bulk Import Modal state
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
@@ -134,17 +151,42 @@ const AdminTasksManagerPage = () => {
   }, [push]);
 
   const categories = useMemo(
-    () => Array.from(new Set(tasks.map((t) => t.category).filter((c): c is string => Boolean(c)))).sort(),
+    () => Array.from(new Set(tasks.map((t) => t.category?.trim()).filter((c): c is string => Boolean(c)))).sort(),
     [tasks],
   );
+
+  const taskCategoryOptions = useMemo(() => {
+    const existing = tasks
+      .map((t) => t.category?.trim())
+      .filter((c): c is string => Boolean(c));
+    return Array.from(new Set([...DEFAULT_TASK_CATEGORIES, ...existing]));
+  }, [tasks]);
 
   const banks = useMemo(
     () =>
       Array.from(
-        new Set(["GLOBAL", "G1", "G2", "G3", ...tasks.map((t) => t.bankId).filter((b): b is string => Boolean(b))]),
+        new Set([
+          ...DEFAULT_TASK_BANKS,
+          ...tasks
+            .map((t) => t.bankId?.trim().toUpperCase())
+            .filter((b): b is string => Boolean(b)),
+        ]),
       ),
     [tasks],
   );
+
+  const waveOptions = useMemo(() => {
+    const existing = tasks
+      .map((t) => t.wave)
+      .filter((w): w is number => typeof w === "number" && Number.isInteger(w) && w > 0);
+    return Array.from(new Set([...DEFAULT_TASK_WAVES, ...existing])).sort((a, b) => a - b);
+  }, [tasks]);
+
+  const resetCustomFieldModes = () => {
+    setIsCustomCategory(false);
+    setIsCustomBank(false);
+    setIsCustomWave(false);
+  };
 
   const competitionTitlesByTaskId = useMemo(() => {
     const map = new Map<string, string[]>();
@@ -200,14 +242,14 @@ const AdminTasksManagerPage = () => {
         taskCode: form.taskCode.trim() || undefined,
         title: form.title,
         description: form.description || undefined,
-        category: form.category || undefined,
+        category: form.category.trim() || undefined,
         difficulty: form.difficulty,
         baseScore: Number(form.baseScore),
         flag: form.flag,
         isFirstBloodOnly: form.isFirstBloodOnly,
-        bankId: form.bankId.trim() || "GLOBAL",
+        bankId: form.bankId.trim().toUpperCase() || "GLOBAL",
         pool: form.pool || "MAIN",
-        wave: parsedWave && Number.isFinite(parsedWave) ? parsedWave : undefined,
+        wave: parsedWave != null && Number.isInteger(parsedWave) && parsedWave >= 1 ? parsedWave : undefined,
         attachments,
         solutionInternal: form.solutionInternal || undefined,
       };
@@ -223,6 +265,7 @@ const AdminTasksManagerPage = () => {
       }
 
       setForm(emptyTaskForm);
+      resetCustomFieldModes();
       setEditingTask(null);
       setPreviousFlag("");
       setIsModalOpen(false);
@@ -237,6 +280,10 @@ const AdminTasksManagerPage = () => {
   };
 
   const handleEditClick = async (task: Challenge) => {
+    const categoryVal = task.category?.trim() || "";
+    const bankVal = (task.bankId || "GLOBAL").trim().toUpperCase();
+    const waveVal = task.wave != null ? String(task.wave) : "";
+
     setEditingTask(task);
     setForm({
       taskCode: task.taskCode || "",
@@ -244,15 +291,18 @@ const AdminTasksManagerPage = () => {
       description: task.description || "",
       baseScore: String(task.baseScore),
       flag: "",
-      category: task.category || "",
+      category: categoryVal,
       difficulty: task.difficulty || "easy",
       isFirstBloodOnly: Boolean(task.isFirstBloodOnly),
-      bankId: task.bankId || "GLOBAL",
+      bankId: bankVal,
       pool: task.pool || "MAIN",
-      wave: task.wave != null ? String(task.wave) : "",
+      wave: waveVal,
       artifactUrl: (task.attachments || []).join("; "),
       solutionInternal: "",
     });
+    setIsCustomCategory(Boolean(categoryVal) && !taskCategoryOptions.includes(categoryVal));
+    setIsCustomBank(Boolean(bankVal) && !banks.includes(bankVal));
+    setIsCustomWave(Boolean(waveVal) && !waveOptions.includes(Number(waveVal)));
     setPreviousFlag("");
     setIsModalOpen(true);
 
@@ -401,6 +451,7 @@ const AdminTasksManagerPage = () => {
                 setEditingTask(null);
                 setPreviousFlag("");
                 setForm(emptyTaskForm);
+                resetCustomFieldModes();
                 setIsModalOpen(true);
               }}
             >
@@ -728,6 +779,7 @@ const AdminTasksManagerPage = () => {
           setEditingTask(null);
           setPreviousFlag("");
           setForm(emptyTaskForm);
+          resetCustomFieldModes();
         }}
       >
         <form className="space-y-4" onSubmit={handleCreate}>
@@ -754,13 +806,45 @@ const AdminTasksManagerPage = () => {
             placeholder="Опишите условие задания. Для логов, конфигов и кода используйте блоки ```...```"
           />
 
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-            <Input
-              label="Категория"
-              placeholder="Linux, Recon, Auth, Network, Web, Crypto, Containers, Forensics"
-              value={form.category}
-              onChange={(event) => setForm((current) => ({ ...current, category: event.target.value }))}
-            />
+          <div className="grid grid-cols-1 items-start gap-4 md:grid-cols-2">
+            <div className="ui-field min-w-0">
+              <label htmlFor="task-form-category" className="ui-field__label">
+                Категория
+              </label>
+              <select
+                id="task-form-category"
+                className="ui-input"
+                value={isCustomCategory ? CUSTOM_TASK_OPTION : form.category}
+                onChange={(event) => {
+                  const nextValue = event.target.value;
+                  if (nextValue === CUSTOM_TASK_OPTION) {
+                    setIsCustomCategory(true);
+                    setForm((current) => ({ ...current, category: "" }));
+                  } else {
+                    setIsCustomCategory(false);
+                    setForm((current) => ({ ...current, category: nextValue }));
+                  }
+                }}
+              >
+                <option value="">Без категории</option>
+                {taskCategoryOptions.map((cat) => (
+                  <option key={cat} value={cat}>
+                    {cat}
+                  </option>
+                ))}
+                <option value={CUSTOM_TASK_OPTION}>Другая категория...</option>
+              </select>
+              {isCustomCategory && (
+                <input
+                  type="text"
+                  className="ui-input"
+                  aria-label="Своя категория"
+                  placeholder="Введите название категории"
+                  value={form.category}
+                  onChange={(event) => setForm((current) => ({ ...current, category: event.target.value }))}
+                />
+              )}
+            </div>
 
             <label className="ui-field min-w-0">
               <span className="ui-field__label">Сложность</span>
@@ -796,13 +880,44 @@ const AdminTasksManagerPage = () => {
             </label>
           </div>
 
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-            <Input
-              label="Банк (bank_id)"
-              placeholder="GLOBAL"
-              value={form.bankId}
-              onChange={(event) => setForm((current) => ({ ...current, bankId: event.target.value }))}
-            />
+          <div className="grid grid-cols-1 items-start gap-4 md:grid-cols-3">
+            <div className="ui-field min-w-0">
+              <label htmlFor="task-form-bank" className="ui-field__label">
+                Банк (bank_id)
+              </label>
+              <select
+                id="task-form-bank"
+                className="ui-input"
+                value={isCustomBank ? CUSTOM_TASK_OPTION : form.bankId}
+                onChange={(event) => {
+                  const nextValue = event.target.value;
+                  if (nextValue === CUSTOM_TASK_OPTION) {
+                    setIsCustomBank(true);
+                    setForm((current) => ({ ...current, bankId: "" }));
+                  } else {
+                    setIsCustomBank(false);
+                    setForm((current) => ({ ...current, bankId: nextValue }));
+                  }
+                }}
+              >
+                {banks.map((bank) => (
+                  <option key={bank} value={bank}>
+                    {bank}
+                  </option>
+                ))}
+                <option value={CUSTOM_TASK_OPTION}>Другой банк...</option>
+              </select>
+              {isCustomBank && (
+                <input
+                  type="text"
+                  className="ui-input"
+                  aria-label="Свой банк (bank_id)"
+                  placeholder="Например, G4"
+                  value={form.bankId}
+                  onChange={(event) => setForm((current) => ({ ...current, bankId: event.target.value }))}
+                />
+              )}
+            </div>
             <label className="ui-field min-w-0">
               <span className="ui-field__label">Пул (pool)</span>
               <select
@@ -814,13 +929,46 @@ const AdminTasksManagerPage = () => {
                 <option value="RESERVE">RESERVE (Резерв, скрыт от студентов)</option>
               </select>
             </label>
-            <Input
-              label="Волна (wave)"
-              type="number"
-              min={1}
-              value={form.wave}
-              onChange={(event) => setForm((current) => ({ ...current, wave: event.target.value }))}
-            />
+            <div className="ui-field min-w-0">
+              <label htmlFor="task-form-wave" className="ui-field__label">
+                Волна (wave)
+              </label>
+              <select
+                id="task-form-wave"
+                className="ui-input"
+                value={isCustomWave ? CUSTOM_TASK_OPTION : form.wave}
+                onChange={(event) => {
+                  const nextValue = event.target.value;
+                  if (nextValue === CUSTOM_TASK_OPTION) {
+                    setIsCustomWave(true);
+                    setForm((current) => ({ ...current, wave: "" }));
+                  } else {
+                    setIsCustomWave(false);
+                    setForm((current) => ({ ...current, wave: nextValue }));
+                  }
+                }}
+              >
+                <option value="">Без волны</option>
+                {waveOptions.map((wave) => (
+                  <option key={wave} value={String(wave)}>
+                    Волна {wave}
+                  </option>
+                ))}
+                <option value={CUSTOM_TASK_OPTION}>Другая волна...</option>
+              </select>
+              {isCustomWave && (
+                <input
+                  type="number"
+                  min={1}
+                  step={1}
+                  className="ui-input"
+                  aria-label="Свой номер волны"
+                  placeholder="Например, 6"
+                  value={form.wave}
+                  onChange={(event) => setForm((current) => ({ ...current, wave: event.target.value }))}
+                />
+              )}
+            </div>
           </div>
 
           <Input
@@ -873,6 +1021,7 @@ const AdminTasksManagerPage = () => {
                 setEditingTask(null);
                 setPreviousFlag("");
                 setForm(emptyTaskForm);
+                resetCustomFieldModes();
               }}
             >
               Отмена
