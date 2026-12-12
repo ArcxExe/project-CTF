@@ -118,6 +118,24 @@ class BlackjackPostgresTest {
         State result = game.move(auth, new Move(r.id(), r.version(), STAND));
         assertThat(result.dealerAlwaysWins()).isFalse();
         assertThat(result.history().getFirst().delta()).isEqualByComparingTo("-2");
+        em.flush();
+        em.clear();
+        assertThat(game.admin().history().getFirst().predetermined()).isTrue();
+    }
+
+    @Test
+    void oldBoardWithoutModeRemainsPlayableAndIsNotCountedAsRandom() {
+        Student student = createStudent();
+        User user = users.findById(student.getUserId()).orElseThrow();
+        UsernamePasswordAuthenticationToken auth = new UsernamePasswordAuthenticationToken(user, null, user.getAuthorities());
+        game.configure(null, new Settings(true, 100, game.admin().settings().limits()));
+        Round r = game.deal(auth, new Deal(LotteryStakeSource.KT, 1, BigDecimal.TWO, null, true)).current();
+        em.createNativeQuery("update blackjack_rounds set board = board - 'predetermined' where id = :id")
+                .setParameter("id", r.id()).executeUpdate();
+        em.clear();
+        assertThat(game.admin().history().getFirst().predetermined()).isNull();
+        game.move(auth, new Move(r.id(), r.version(), STAND));
+        assertThat(game.admin().history().getFirst().predetermined()).isNull();
     }
 
     @Test
@@ -146,7 +164,7 @@ class BlackjackPostgresTest {
         game.configure(null, new Settings(false, 0, settings.limits()));
         State resumed = game.state(auth);
         assertThat(resumed.current().dealer()).containsExactly(9);
-        assertThat(mapper.writeValueAsString(resumed)).doesNotContain("deck", "dealerEdge");
+        assertThat(mapper.writeValueAsString(resumed)).doesNotContain("deck", "dealerEdge", "predetermined");
         assertThat(rounds.findById(id).orElseThrow().getDealerEdge()).isEqualTo(70);
         Move hit = new Move(id, resumed.current().version(), HIT);
         State next = game.move(auth, hit);

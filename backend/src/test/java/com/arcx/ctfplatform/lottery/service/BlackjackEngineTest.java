@@ -51,25 +51,38 @@ class BlackjackEngineTest {
     }
 
     @Test
-    void biasChangesDealerFrequencyWithoutDuplicatingCardsOrChangingPlayerPair() {
-        Random plain = new Random(42);
-        Random biased = new Random(42);
-        int wins = 0;
-        int biasedWins = 0;
-        for (int i = 0; i < 5000; i++) {
-            long seed = plain.nextLong();
-            Board a = deal(new Random(seed), 0);
-            biased.setSeed(seed);
-            Board b = deal(biased, 98);
-            assertThat(b.hands()).isEqualTo(a.hands());
-            HashSet<Integer> all = new HashSet<>(b.deck());
-            all.addAll(b.dealer());
-            all.addAll(b.hands().getFirst().cards());
-            assertThat(all).hasSize(52);
-            if (playToSeventeen(a).signum() < 0) wins++;
-            if (playToSeventeen(b).signum() < 0) biasedWins++;
+    void everySettingSelectsTheCorrectNumberOfPredeterminedRolls() {
+        for (int edge = 0; edge <= 100; edge++) {
+            int predetermined = 0;
+            for (int roll = 0; roll < 100; roll++) {
+                Board board = deal(new ModeRoll(roll), edge);
+                assertThat(board.predetermined()).isEqualTo(roll < edge);
+                if (board.predetermined()) {
+                    predetermined++;
+                    assertThat(finished(board)).isFalse();
+                    checkAllPaths(board);
+                } else {
+                    assertThat(board).isEqualTo(deal(new ModeRoll(roll), 0));
+                }
+            }
+            assertThat(predetermined).isEqualTo(edge);
         }
-        assertThat(biasedWins).isGreaterThan(wins + 150);
+    }
+
+    // Exercise each possible mode roll without controlling the subsequent deck shuffle.
+    private static final class ModeRoll extends Random {
+        private final int roll;
+
+        ModeRoll(int roll) {
+            super(roll);
+            this.roll = roll;
+        }
+
+        @Override
+        public int nextInt(int bound) {
+            if (bound == 100) return roll;
+            return super.nextInt(bound);
+        }
     }
 
     @Test
@@ -79,12 +92,10 @@ class BlackjackEngineTest {
         int wins = 0;
         for (int i = 0; i < 10000; i++) {
             long seed = seeds.nextLong();
-            Random reference = new Random(seed);
-            int roll = reference.nextInt(100);
             Board board = deal(new Random(seed), 99);
-            if (roll == 99) {
+            if (!board.predetermined()) {
                 ordinary++;
-                assertThat(board).isEqualTo(deal(reference, 0));
+                assertThat(board).isEqualTo(deal(new Random(seed), 0));
                 if (playToSeventeen(board).signum() > 0) wins++;
             } else {
                 checkAllPaths(board);
@@ -112,6 +123,7 @@ class BlackjackEngineTest {
     }
 
     private void checkAllPaths(Board board) {
+        assertThat(board.predetermined()).isTrue();
         if (finished(board)) {
             assertThat(net(board, BET)).isEqualByComparingTo(BET.multiply(BigDecimal.valueOf(-units(board))));
             return;

@@ -63,10 +63,12 @@ export function BlackjackAdmin() {
                 <span>0% · Случайная раздача</span>
                 <Button type="button" size="sm" variant="secondary" onClick={() => change({ dealerEdge: 0 })}>Сбросить</Button>
               </div>
-              <p className={settings.dealerEdge >= 99 ? "text-sm font-medium text-danger" : "text-sm text-muted-foreground"}>
-                При 0–98% ползунок задаёт долю раздач, в которых дилер получает более сильную из двух пар.
-                При 99% дилер получает гарантированную победу с вероятностью 99%. В оставшемся 1% случаев раздача случайная.
-                При 100% дилер выигрывает каждую руку при любом ходе. Порядок карт фиксируется до первого хода.
+              <p className="text-sm font-medium tabular-nums">
+                Победа дилера предрешена — {settings.dealerEdge}% · Случайная раздача — {100 - settings.dealerEdge}%
+              </p>
+              <p className="text-sm text-muted-foreground">
+                Сервер независимо выбирает тип каждой новой раздачи. В предрешённой раздаче дилер выигрывает
+                при любом ходе. В случайной раздаче он тоже может выиграть. Порядок карт фиксируется до первого хода.
               </p>
             </div>
           </Card>

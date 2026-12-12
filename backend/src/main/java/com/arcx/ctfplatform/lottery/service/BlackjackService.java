@@ -59,7 +59,8 @@ public class BlackjackService {
                 .stream().collect(Collectors.toMap(Student::getId, s -> s.getLastName() + " " + s.getFirstName()
                         + " (" + s.getStudentCode() + ")"));
         return new AdminState(new Settings(c.isEnabled(), c.getDealerEdge(), c.getLimits()),
-                history.stream().map(r -> new Entry(names.get(r.getStudentId()), r.getDealerEdge(), view(r, false))).toList());
+                history.stream().map(r -> new Entry(names.get(r.getStudentId()), r.getDealerEdge(),
+                        r.getBoard().predetermined(), view(r, false))).toList());
     }
 
     public AdminState configure(User actor, Settings settings) {

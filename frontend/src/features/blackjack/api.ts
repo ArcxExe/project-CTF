@@ -38,6 +38,7 @@ export interface Settings {
 export interface Entry {
   student?: string;
   dealerEdge?: number;
+  predetermined?: boolean | null;
   round: Round;
 }
 export interface AdminState {

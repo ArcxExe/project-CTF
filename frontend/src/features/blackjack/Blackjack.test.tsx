@@ -123,12 +123,18 @@ describe("Блэкджек", () => {
 
   it("saves dealer selection frequency independently of wheel settings", async () => {
     const settings = { enabled: true, dealerEdge: 0, limits: base.limits };
-    vi.mocked(blackjackApi.admin).mockResolvedValue({ settings, history: [] });
+    vi.mocked(blackjackApi.admin).mockResolvedValue({ settings, history: [
+      { round, dealerEdge: 40, predetermined: false },
+      { round: { ...round, id: "fixed" }, dealerEdge: 40, predetermined: true },
+      { round: { ...round, id: "old" }, dealerEdge: 40, predetermined: null },
+    ] });
     vi.mocked(blackjackApi.configure).mockResolvedValue({ settings: { ...settings, dealerEdge: 55 }, history: [] });
     const user = userEvent.setup();
     render(<GameTabs admin>Колесо</GameTabs>);
     await user.click(screen.getByText("Блэкджек"));
     fireEvent.change(await screen.findByRole("slider"), { target: { value: "55" } });
+    expect(screen.getByText(/Победа дилера предрешена/)).toHaveTextContent("55% · Случайная раздача — 45%");
+    expect(screen.getByText(/Предрешённых —/)).toHaveTextContent("Предрешённых — 1 · Случайных — 1 · Тип не записан — 1");
     await user.click(screen.getByText("Сохранить настройки"));
     await waitFor(() => expect(blackjackApi.configure).toHaveBeenCalledWith({ ...settings, dealerEdge: 55 }));
     expect(await screen.findByText("Настройки сохранены")).toBeInTheDocument();

@@ -27,6 +27,6 @@ public final class BlackjackDto {
                         List<Action> actions, Instant createdAt, Instant deadline, BigDecimal delta) {}
     public record State(boolean enabled, Map<LotteryStakeSource, Limit> limits, StudentLotteryBalancesDto balances,
                         boolean pendingSpin, boolean dealerAlwaysWins, Round current, List<Round> history) {}
-    public record Entry(String student, int dealerEdge, Round round) {}
+    public record Entry(String student, int dealerEdge, Boolean predetermined, Round round) {}
     public record AdminState(Settings settings, List<Entry> history) {}
 }

@@ -31,13 +31,12 @@ public final class BlackjackEngine {
     }
 
     static Board deal(Random random, int edge) {
-        if (edge < 99) return shuffle(random, edge);
-        // At 99%, the remaining 1% are ordinary deals, not guaranteed player wins.
-        if (edge == 99 && random.nextInt(100) == 99) return shuffle(random, 0);
+        // Choose the mode exactly once per round, including when the hand is later split.
+        if (random.nextInt(100) >= edge) return shuffle(random, false);
 
         // Check every legal continuation before dealing. Never replace a card in play.
         for (int attempt = 0; attempt < 128; attempt++) {
-            Board candidate = shuffle(random, 100);
+            Board candidate = shuffle(random, true);
             if (!finished(candidate) && dealerWinsEveryHand(candidate)) return candidate;
         }
         throw new IllegalStateException("Не удалось подготовить раздачу. Ставка не списана");
@@ -54,34 +53,21 @@ public final class BlackjackEngine {
         return true;
     }
 
-    private static Board shuffle(Random random, int edge) {
+    private static Board shuffle(Random random, boolean predetermined) {
         List<Integer> deck = new ArrayList<>(IntStream.range(0, 52).boxed().toList());
         Collections.shuffle(deck, random);
         List<Integer> player = List.of(deck.removeLast(), deck.removeLast());
         List<Integer> dealer = List.of(deck.removeLast(), deck.removeLast());
-        if (random.nextInt(100) < edge) {
-            // Compare two candidate pairs, then return the unused pair before fixing the deck.
-            List<Integer> other = List.of(deck.removeLast(), deck.removeLast());
-            if (strength(other) > strength(dealer)) {
-                deck.addAll(dealer);
-                dealer = other;
-            } else {
-                deck.addAll(other);
-            }
-            Collections.shuffle(deck, random);
-        }
-        return initial(deck, dealer, player);
-    }
-
-    private static int strength(List<Integer> pair) {
-        int n = total(pair);
-        if (n >= 17) return n;
-        return n <= 11 || pair.stream().anyMatch(c -> c % 13 == 0) ? 2 : 1;
+        return initial(deck, dealer, player, predetermined);
     }
 
     static Board initial(List<Integer> deck, List<Integer> dealer, List<Integer> player) {
+        return initial(deck, dealer, player, false);
+    }
+
+    private static Board initial(List<Integer> deck, List<Integer> dealer, List<Integer> player, boolean predetermined) {
         int turn = total(player) == 21 || total(dealer) == 21 ? 1 : 0;
-        return new Board(deck, dealer, List.of(new Hand(player, 1)), turn);
+        return new Board(deck, dealer, List.of(new Hand(player, 1)), turn, predetermined);
     }
 
     static boolean finished(Board board) {
@@ -128,7 +114,7 @@ public final class BlackjackEngine {
         if (turn == hands.size() && hands.stream().anyMatch(h -> total(h.cards()) <= 21)) {
             while (total(dealer) < 17) dealer.add(deck.removeLast());
         }
-        return new Board(deck, dealer, hands, turn);
+        return new Board(deck, dealer, hands, turn, board.predetermined());
     }
 
     static Outcome outcome(Board board, Hand hand) {

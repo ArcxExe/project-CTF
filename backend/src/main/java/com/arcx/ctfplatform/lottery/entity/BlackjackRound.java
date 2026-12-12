@@ -35,6 +35,8 @@ public class BlackjackRound {
     private Board board;
 
     // Only the server stores the undealt cards and the dealer's hole card.
-    public record Board(List<Integer> deck, List<Integer> dealer, List<Hand> hands, int turn) {}
+    // Older JSON snapshots do not contain the deal mode. A loss alone cannot identify it.
+    public record Board(List<Integer> deck, List<Integer> dealer, List<Hand> hands, int turn,
+                        Boolean predetermined) {}
     public record Hand(List<Integer> cards, int multiplier) {}
 }
