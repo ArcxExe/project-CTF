@@ -104,10 +104,20 @@ class GradingServiceTest {
     }
 
     @Test
-    @DisplayName("Regulation 8.1: calculateFinalGradeWithExam handles eligibility and direct 2-5 exam grade")
+    @DisplayName("Regulation 8.1: calculateFinalGradeWithExam computes max(cumulative, exam) even when cumulative is 2")
     void testCalculateFinalGradeWithExam() {
-        // Ineligible -> null
-        assertThat(gradingService.calculateFinalGradeWithExam(86.0, 80.0, 80.0, false, 5)).isNull();
+        // Ineligible without exam -> null
+        assertThat(gradingService.calculateFinalGradeWithExam(86.0, 80.0, 80.0, false, null)).isNull();
+
+        // Ineligible (cumulative 2) with exam -> exam grade raises final grade
+        assertThat(gradingService.calculateFinalGradeWithExam(86.0, 80.0, 80.0, false, 5)).isEqualTo(5);
+        assertThat(gradingService.calculateFinalGradeWithExam(30.0, 20.0, 20.0, false, 4)).isEqualTo(4);
+
+        // Eligible cumulative 2 with exam 5 -> 5
+        assertThat(gradingService.calculateFinalGradeWithExam(30.0, 60.0, 60.0, true, 5)).isEqualTo(5);
+
+        // Eligible cumulative 5 with exam 2 -> 5
+        assertThat(gradingService.calculateFinalGradeWithExam(90.0, 80.0, 80.0, true, 2)).isEqualTo(5);
 
         // Exam grade improves cumulative grade: cumulative 3, exam 4 -> 4; exam 5 -> 5
         assertThat(gradingService.calculateFinalGradeWithExam(65.0, 60.0, 60.0, true, 4)).isEqualTo(4);

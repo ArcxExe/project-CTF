@@ -236,7 +236,7 @@ class GradebookServiceTest {
         String csv = new String(csvBytes, StandardCharsets.UTF_8);
         assertThat(csv).startsWith("\uFEFF№ п/п,Пара,ФИО студента,ЛР 1,ЛР 2,ЛР 3,ЛР 4,ЛР 5,ЛР 6,ЛР 7,ЛР 8,Общее ЛР,КТ 1,КТ 2,КТ 3,КТ 4,Общее КТ,Итог баллов,CTF,Токен,Успеваемость,Оценка,Экзамен,Итоговая оценка");
         assertThat(csv).contains("Абитов Дамир Рамилевич");
-        assertThat(csv).contains(",2,4,2\n");
+        assertThat(csv).contains(",2,4,4\n");
         assertThat(csv).contains(",,MAX,10.00,12.00,12.00,15.00,24.00,28.00,20.00,22.00,143.00,25,25,25,25,100.00,243.00,1.00,,100.00,5,5,5");
 
         byte[] xlsxBytes = gradebookService.exportXlsx(groupId, null);
@@ -247,7 +247,7 @@ class GradebookServiceTest {
         assertThat(parsedSheet.get(1).get(2)).isEqualTo("Абитов Дамир Рамилевич");
         assertThat(parsedSheet.get(1).get(21)).isEqualTo("2");
         assertThat(parsedSheet.get(1).get(22)).isEqualTo("4");
-        assertThat(parsedSheet.get(1).get(23)).isEqualTo("2");
+        assertThat(parsedSheet.get(1).get(23)).isEqualTo("4");
         assertThat(parsedSheet.get(2).get(2)).isEqualTo("MAX");
         assertThat(parsedSheet.get(2).get(11)).isEqualTo("143.0");
         assertThat(parsedSheet.get(2).get(17)).isEqualTo("243.0");
@@ -703,14 +703,28 @@ class GradebookServiceTest {
         assertThat(preservedRow.examScore()).isEqualTo(3);
         assertThat(preservedRow.grade()).isEqualTo(4);
 
-        // Ineligible student with exam 5 -> cumulative 2, final 2
+        // Ineligible student (cumulative 2) with exam 5 -> cumulative 2, final 5
         when(studentLabRepository.findAllByStudentIdIn(List.of(student.getId()))).thenReturn(List.of());
         student.setExamScore(5);
         GradebookRowDto ineligibleRow = gradebookService.getGradebook(groupId, null).get(0);
         assertThat(ineligibleRow.isEligible()).isFalse();
         assertThat(ineligibleRow.cumulativeGrade()).isEqualTo(2);
         assertThat(ineligibleRow.examScore()).isEqualTo(5);
-        assertThat(ineligibleRow.grade()).isEqualTo(2);
+        assertThat(ineligibleRow.grade()).isEqualTo(5);
+        assertThat(ineligibleRow.recommendedGrade()).isEqualTo(5);
+
+        // Eligible student with cumulative 5 and exam 2 -> cumulative 5, final 5
+        for (int i = 0; i < 8; i++) {
+            fullLabs.get(i).setScore(maxScores[i]); // L=100%, K=100%, S=75% -> raise or check honors
+        }
+        when(studentLabRepository.findAllByStudentIdIn(List.of(student.getId()))).thenReturn(fullLabs);
+        Attempt ctfAttempt = Attempt.builder().studentId(student.getId()).isCorrect(true).scoreAwarded(40).build();
+        when(attemptRepository.findAll()).thenReturn(List.of(ctfAttempt));
+        student.setExamScore(2);
+        GradebookRowDto fiveWithTwoExam = gradebookService.getGradebook(groupId, null).get(0);
+        assertThat(fiveWithTwoExam.cumulativeGrade()).isEqualTo(5);
+        assertThat(fiveWithTwoExam.examScore()).isEqualTo(2);
+        assertThat(fiveWithTwoExam.grade()).isEqualTo(5);
     }
 
     @Test

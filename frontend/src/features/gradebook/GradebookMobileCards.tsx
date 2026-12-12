@@ -43,7 +43,9 @@ export const GradeBadge = ({
       title={
         isEligible
           ? `Допущен (8/8 ЛР). ${label}: ${grade}`
-          : "Не зачтены все 8 обязательных ЛР — оценка 2 (недопуск)"
+          : grade > 2
+            ? `${label}: ${grade} (по экзамену)`
+            : "Не зачтены все 8 обязательных ЛР — оценка 2 (недопуск)"
       }
     >
       <Badge tone={tone} className="min-w-[32px] justify-center font-bold tabular-nums">

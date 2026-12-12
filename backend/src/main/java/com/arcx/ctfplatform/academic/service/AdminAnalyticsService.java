@@ -673,7 +673,7 @@ public class AdminAnalyticsService {
                 recGrade = entry != null && entry.recommendedGrade() != null
                         ? String.valueOf(entry.recommendedGrade())
                         : "Н/Д";
-                numericGrade = (isEligible && entry != null && entry.recommendedGrade() != null)
+                numericGrade = (entry != null && entry.recommendedGrade() != null)
                         ? entry.recommendedGrade()
                         : 2;
             }

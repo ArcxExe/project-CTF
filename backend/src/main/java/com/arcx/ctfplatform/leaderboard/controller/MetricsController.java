@@ -83,7 +83,7 @@ public class MetricsController {
                         le.ctfScore() / ctfNorm,
                         1.0
                 ));
-                int numericGrade = (le.isEligible() && le.recommendedGrade() != null) ? le.recommendedGrade() : 2;
+                int numericGrade = le.recommendedGrade() != null ? le.recommendedGrade() : 2;
                 csv.append(String.format(Locale.ROOT, "%s,%s,%s,%s,%s,%d,%d,%.4f,%.2f,%.2f,%.2f,%.2f,%d\n",
                         le.studentId(), username, fio, groupIdStr, groupName, le.ctfScore(), maxScore, v2,
                         le.lPercent(), le.kPercent(), le.cPercent(), le.sScore(), numericGrade));

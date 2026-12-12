@@ -157,9 +157,7 @@ export const ParticipantProfilePage = () => {
   const sScore = myGradebook?.sScore ?? myLbEntry?.sScore ?? 0;
   const isEligible = myGradebook?.isEligible ?? myLbEntry?.isEligible ?? false;
   const acceptedLabs = myGradebook?.acceptedLabsCount ?? 0;
-  const grade =
-    myGradebook?.grade ??
-    (isEligible && myLbEntry?.recommendedGrade ? myLbEntry.recommendedGrade : 2);
+  const grade = myGradebook?.grade ?? myLbEntry?.recommendedGrade ?? 2;
   const rawStatus = (
     myGradebook?.status ??
     (currentUser?.status === "pending_verification"

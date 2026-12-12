@@ -205,15 +205,15 @@ public class GradingService {
             UUID flowId,
             List<GradingScale> preloadedScales
     ) {
-        if (!isEligible) {
-            return null;
-        }
-        int courseGrade = calculateGrade(s, l, k, flowId, preloadedScales);
         if (examScore != null) {
+            int courseGrade = isEligible ? calculateGrade(s, l, k, flowId, preloadedScales) : 2;
             int examGrade = mapExamScoreToGrade(examScore);
             return Math.max(courseGrade, examGrade);
         }
-        return courseGrade;
+        if (!isEligible) {
+            return null;
+        }
+        return calculateGrade(s, l, k, flowId, preloadedScales);
     }
 
     public Integer getRecommendedGrade(double s, double l, double k) {

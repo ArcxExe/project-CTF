@@ -277,6 +277,48 @@ describe("GradebookView", () => {
     });
   });
 
+  it("updates Итоговая оценка live as max(cumulative, exam) even when cumulative is 2 or 5", async () => {
+    const lowCumulativeRow: GradebookRowDto = {
+      ...sampleRow,
+      isEligible: false,
+      cumulativeGrade: 2,
+      examScore: null,
+      recommendedGrade: null,
+      grade: 2,
+    };
+    const highCumulativeRow: GradebookRowDto = {
+      ...sampleRow,
+      studentId: "s2",
+      rowNumber: 2,
+      fullName: "Елена Соколова",
+      isEligible: true,
+      cumulativeGrade: 5,
+      examScore: null,
+      recommendedGrade: 5,
+      grade: 5,
+    };
+    vi.mocked(gradebookApi.getGradebook).mockResolvedValue([lowCumulativeRow, highCumulativeRow]);
+
+    const { container } = render(<GradebookView editable />);
+    await waitFor(() => expect(screen.getAllByText("Борис Волков").length).toBeGreaterThan(0));
+
+    // Select exam 5 for student with cumulative 2 -> final becomes 5 immediately
+    const examSelectLow = screen.getByLabelText("Экзамен — Борис Волков") as HTMLSelectElement;
+    await userEvent.selectOptions(examSelectLow, "5");
+    const firstRowFinalCell = container.querySelector(
+      "tbody tr:nth-child(1) td:nth-last-child(2)",
+    );
+    expect(firstRowFinalCell?.textContent?.trim()).toBe("5");
+
+    // Select exam 2 for student with cumulative 5 -> final stays 5
+    const examSelectHigh = screen.getByLabelText("Экзамен — Елена Соколова") as HTMLSelectElement;
+    await userEvent.selectOptions(examSelectHigh, "2");
+    const secondRowFinalCell = container.querySelector(
+      "tbody tr:nth-child(2) td:nth-last-child(2)",
+    );
+    expect(secondRowFinalCell?.textContent?.trim()).toBe("5");
+  });
+
   it("sorts students alphabetically in Russian (including Е/Ё/Ж) in both table and cards views", async () => {
     const names = ["Яковлев Иван", "Жуков Пётр", "Ёлкин Сергей", "Егоров Андрей", "Абрамов Дмитрий"];
     const unsortedRows: GradebookRowDto[] = names.map((fullName, i) => ({

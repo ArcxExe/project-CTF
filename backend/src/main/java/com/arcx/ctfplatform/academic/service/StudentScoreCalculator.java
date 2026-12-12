@@ -711,7 +711,6 @@ public final class StudentScoreCalculator {
         );
 
         Integer baseGrade = null;
-        Integer recommendedGrade = null;
         if (labEligible && gradingService != null) {
             if (preloadedScales != null && preloadedScales.isPresent()) {
                 baseGrade = gradingService.calculateGrade(
@@ -722,19 +721,25 @@ public final class StudentScoreCalculator {
                         ? gradingService.calculateGrade(sScore, lPercent, ktResult.kPercent(), studentFlowId)
                         : gradingService.calculateGrade(sScore, lPercent, ktResult.kPercent());
             }
-
-            if (student != null && student.getExamScore() != null && baseGrade != null) {
-                Integer mappedExam = gradingService.mapExamScoreToGrade(student.getExamScore());
-                int examGrade = (mappedExam != null && mappedExam >= 2 && mappedExam <= 5)
-                        ? mappedExam
-                        : mapExamScoreFallback(student.getExamScore());
-                recommendedGrade = Math.max(baseGrade, examGrade);
-            } else {
-                recommendedGrade = baseGrade;
-            }
         }
         int cumulativeGrade = baseGrade != null ? baseGrade : 2;
-        int numericGrade = recommendedGrade != null ? recommendedGrade : 2;
+
+        Integer recommendedGrade;
+        int numericGrade;
+        if (student != null && student.getExamScore() != null) {
+            Integer mappedExam = gradingService != null
+                    ? gradingService.mapExamScoreToGrade(student.getExamScore())
+                    : null;
+            int examGrade = (mappedExam != null && mappedExam >= 2 && mappedExam <= 5)
+                    ? mappedExam
+                    : mapExamScoreFallback(student.getExamScore());
+            int finalGrade = Math.max(cumulativeGrade, examGrade);
+            recommendedGrade = finalGrade;
+            numericGrade = finalGrade;
+        } else {
+            recommendedGrade = baseGrade;
+            numericGrade = cumulativeGrade;
+        }
 
         return new StudentMetrics(
                 totalLab,
