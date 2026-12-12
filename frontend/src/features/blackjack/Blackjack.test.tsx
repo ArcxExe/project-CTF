@@ -43,7 +43,7 @@ describe("Блэкджек", () => {
     render(<GameTabs>Колесо</GameTabs>);
     expect(blackjackApi.state).not.toHaveBeenCalled();
     await user.click(screen.getByText("Блэкджек"));
-    expect(await screen.findByText(/Преподаватель может настраивать вероятность/)).toBeInTheDocument();
+    expect(await screen.findByText(/Вероятность выигрыша настраивается преподавателем/)).toBeInTheDocument();
     expect(screen.queryByRole("slider")).toBeNull();
     const amount = screen.getByLabelText("Размер ставки");
     fireEvent.change(amount, { target: { value: "11" } });
@@ -100,7 +100,9 @@ describe("Блэкджек", () => {
     const deal = await screen.findByText("Раздать карты");
     expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.queryByRole("checkbox")).toBeNull();
-    expect(screen.getByText(/Шанс победы или ничьей — 0%/)).toBeInTheDocument();
+    expect(screen.getByText(/Вероятность выигрыша настраивается преподавателем/))
+      .toHaveTextContent("может быть близка к нулю или равна нулю");
+    expect(screen.queryByText(/Шанс победы или ничьей/)).toBeNull();
     expect(deal).toBeEnabled();
     fireEvent.change(screen.getByLabelText("Размер ставки"), { target: { value: "11" } });
     expect(deal).toBeDisabled();

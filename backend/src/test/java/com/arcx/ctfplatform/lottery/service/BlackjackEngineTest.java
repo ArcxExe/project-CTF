@@ -60,16 +60,38 @@ class BlackjackEngineTest {
             long seed = plain.nextLong();
             Board a = deal(new Random(seed), 0);
             biased.setSeed(seed);
-            Board b = deal(biased, 99);
+            Board b = deal(biased, 98);
             assertThat(b.hands()).isEqualTo(a.hands());
             HashSet<Integer> all = new HashSet<>(b.deck());
             all.addAll(b.dealer());
             all.addAll(b.hands().getFirst().cards());
             assertThat(all).hasSize(52);
-            if (dealerWins(a)) wins++;
-            if (dealerWins(b)) biasedWins++;
+            if (playToSeventeen(a).signum() < 0) wins++;
+            if (playToSeventeen(b).signum() < 0) biasedWins++;
         }
         assertThat(biasedWins).isGreaterThan(wins + 150);
+    }
+
+    @Test
+    void nearMaximumLeavesOnePercentOfDealsUnbiased() {
+        Random seeds = new Random(99);
+        int ordinary = 0;
+        int wins = 0;
+        for (int i = 0; i < 10000; i++) {
+            long seed = seeds.nextLong();
+            Random reference = new Random(seed);
+            int roll = reference.nextInt(100);
+            Board board = deal(new Random(seed), 99);
+            if (roll == 99) {
+                ordinary++;
+                assertThat(board).isEqualTo(deal(reference, 0));
+                if (playToSeventeen(board).signum() > 0) wins++;
+            } else {
+                checkAllPaths(board);
+            }
+        }
+        assertThat(ordinary).isBetween(60, 140);
+        assertThat(wins).isBetween(1, 99);
     }
 
     @Test
@@ -97,10 +119,10 @@ class BlackjackEngineTest {
         for (Action action : actions(board, true)) checkAllPaths(play(board, action, true));
     }
 
-    private boolean dealerWins(Board board) {
+    private BigDecimal playToSeventeen(Board board) {
         while (!finished(board)) {
             board = play(board, total(board.hands().getFirst().cards()) < 17 ? HIT : STAND, false);
         }
-        return net(board, BET).signum() < 0;
+        return net(board, BET);
     }
 }

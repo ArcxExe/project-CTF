@@ -139,8 +139,7 @@ export function BlackjackTable() {
         <Card className="space-y-4">
           <h2 className="font-semibold">{current ? "Правила раздачи" : "Ставка в баллах"}</h2>
           <p className="text-sm text-muted-foreground">
-            Преподаватель может настраивать вероятность раздачи в пользу дилера.
-            {state.dealerAlwaysWins && <span className="block font-medium text-foreground">Шанс победы или ничьей — 0%.</span>}
+            Вероятность выигрыша настраивается преподавателем и может быть близка к нулю или равна нулю.
           </p>
           {!current && (blocked ? <p className="text-sm text-warning">
             {!state.enabled ? "Блэкджек отключён преподавателем." : state.pendingSpin

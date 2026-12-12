@@ -31,10 +31,11 @@ public final class BlackjackEngine {
     }
 
     static Board deal(Random random, int edge) {
-        if (edge < 100) return shuffle(random, edge);
+        if (edge < 99) return shuffle(random, edge);
+        // At 99%, the remaining 1% are ordinary deals, not guaranteed player wins.
+        if (edge == 99 && random.nextInt(100) == 99) return shuffle(random, 0);
 
-        // At the explicitly announced maximum, check every legal continuation
-        // before dealing. Never replace a card in a game already in progress.
+        // Check every legal continuation before dealing. Never replace a card in play.
         for (int attempt = 0; attempt < 128; attempt++) {
             Board candidate = shuffle(random, 100);
             if (!finished(candidate) && dealerWinsEveryHand(candidate)) return candidate;
