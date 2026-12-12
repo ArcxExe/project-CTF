@@ -1,7 +1,18 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { AlertTriangle, Clock, Dices, Sparkles } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AlertTriangle, Clock, Dices, Sparkles, Volume2, VolumeX } from "lucide-react";
 import { useToastStore } from "@/entities/notification/model/toastStore";
+import {
+  classifySpinOutcome,
+  getSoundMuted,
+  playLoseSound,
+  playWinFanfare,
+  setSoundMuted,
+  startWheelTickSequence,
+  type SpinOutcome,
+} from "@/features/lottery/lib/casinoAudio";
+import { LotteryEffectsOverlay } from "@/features/lottery/ui/LotteryEffectsOverlay";
 import { LotteryWheel } from "@/features/lottery/ui/LotteryWheel";
+import "@/features/lottery/ui/casinoWheel.css";
 import { lotteryApi } from "@/shared/api/services/lottery";
 import {
   REWARD_TYPE_LABELS,
@@ -76,6 +87,11 @@ export const ParticipantLotteryPage = () => {
   const [isTargetModalOpen, setIsTargetModalOpen] = useState(false);
   const [isApplyingTarget, setIsApplyingTarget] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [soundMuted, setSoundMutedState] = useState(() => getSoundMuted());
+  const [activeEffect, setActiveEffect] = useState<SpinOutcome | null>(null);
+  const [effectKey, setEffectKey] = useState(0);
+  const [lastOutcome, setLastOutcome] = useState<SpinOutcome | null>(null);
+  const stopTicksRef = useRef<(() => void) | null>(null);
 
   const loadState = useCallback(async () => {
     setIsLoading(true);
@@ -97,6 +113,22 @@ export const ParticipantLotteryPage = () => {
   useEffect(() => {
     void loadState();
   }, [loadState]);
+
+  useEffect(() => {
+    return () => {
+      stopTicksRef.current?.();
+    };
+  }, []);
+
+  const handleToggleSound = () => {
+    const next = !soundMuted;
+    setSoundMutedState(next);
+    setSoundMuted(next);
+    if (next) {
+      stopTicksRef.current?.();
+      stopTicksRef.current = null;
+    }
+  };
 
   useEffect(() => {
     if (!state?.pendingSpin?.targetDeadlineAt) return;
@@ -188,6 +220,8 @@ export const ParticipantLotteryPage = () => {
     if (!selectedOption || !canSpin) return;
     setIsSpinning(true);
     setLastSpin(null);
+    setLastOutcome(null);
+    setActiveEffect(null);
     try {
       const result = await lotteryApi.spin({
         stakeSource: selectedOption.source,
@@ -198,7 +232,18 @@ export const ParticipantLotteryPage = () => {
       setSpinKey((k) => k + 1);
       setPendingRevealState(result.state);
       setLastSpin(result.spin);
+
+      const prefersReducedMotion =
+        typeof window !== "undefined" &&
+        typeof window.matchMedia === "function" &&
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      stopTicksRef.current?.();
+      stopTicksRef.current = soundMuted
+        ? null
+        : startWheelTickSequence(prefersReducedMotion ? 150 : 4000);
     } catch (error) {
+      stopTicksRef.current?.();
+      stopTicksRef.current = null;
       setIsSpinning(false);
       push({
         title: error instanceof Error ? error.message : "Не удалось прокрутить колесо",
@@ -208,10 +253,26 @@ export const ParticipantLotteryPage = () => {
   };
 
   const handleWheelAnimationEnd = useCallback(() => {
+    stopTicksRef.current?.();
+    stopTicksRef.current = null;
     setIsSpinning(false);
     if (pendingRevealState) {
       setState(pendingRevealState);
       setPendingRevealState(null);
+      if (lastSpin) {
+        const outcome = classifySpinOutcome(lastSpin);
+        setLastOutcome(outcome);
+        setActiveEffect(outcome);
+        setEffectKey((k) => k + 1);
+
+        if (!soundMuted) {
+          if (outcome === "lose") {
+            playLoseSound();
+          } else {
+            playWinFanfare(outcome === "jackpot");
+          }
+        }
+      }
       if (pendingRevealState.pendingSpin) {
         setIsTargetModalOpen(true);
       } else if (lastSpin) {
@@ -221,7 +282,7 @@ export const ParticipantLotteryPage = () => {
         });
       }
     }
-  }, [pendingRevealState, lastSpin, push]);
+  }, [pendingRevealState, lastSpin, soundMuted, push]);
 
   const handleApplyTarget = async (targetSlot: number) => {
     if (!state?.pendingSpin) return;
@@ -272,11 +333,32 @@ export const ParticipantLotteryPage = () => {
 
   return (
     <div className="space-y-6">
+      <LotteryEffectsOverlay
+        effect={activeEffect}
+        effectKey={effectKey}
+        onComplete={() => setActiveEffect(null)}
+      />
       <PageHeader
         title={state.config.title || "Додеп"}
         subtitle={
           state.config.description ||
           "Выберите, какие баллы поставить, крутите колесо и получайте награду."
+        }
+        actions={
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            aria-label="Переключить звук"
+            onClick={handleToggleSound}
+          >
+            {soundMuted ? (
+              <VolumeX className="h-4 w-4" aria-hidden="true" />
+            ) : (
+              <Volume2 className="h-4 w-4 text-primary" aria-hidden="true" />
+            )}
+            <span>{soundMuted ? "Звук выкл" : "Звук вкл"}</span>
+          </Button>
         }
       />
 
@@ -311,9 +393,29 @@ export const ParticipantLotteryPage = () => {
       )}
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)]">
-        <Card>
-          <h2 className="mb-3 text-base font-semibold text-foreground">Колесо удачи</h2>
-          <div className="flex flex-col items-center gap-5 py-2">
+        <div
+          className={cn(
+            "casino-stage p-5 sm:p-6",
+            !isSpinning && lastOutcome === "lose" && "casino-stage--lose",
+            !isSpinning && (lastOutcome === "win" || lastOutcome === "jackpot") && "casino-stage--win",
+          )}
+        >
+          <div className="casino-stage__rays" aria-hidden="true" />
+          <Sparkles className="casino-sparkle left-5 top-5 h-5 w-5" style={{ animationDelay: "0s" }} aria-hidden="true" />
+          <Sparkles className="casino-sparkle right-6 top-8 h-4 w-4" style={{ animationDelay: "0.8s" }} aria-hidden="true" />
+          <Sparkles className="casino-sparkle bottom-14 left-7 h-4 w-4" style={{ animationDelay: "1.4s" }} aria-hidden="true" />
+          <Sparkles className="casino-sparkle bottom-10 right-7 h-5 w-5" style={{ animationDelay: "0.4s" }} aria-hidden="true" />
+
+          <div className="relative z-10 flex flex-col items-center gap-5">
+            <div className="text-center">
+              <div className="text-[11px] font-bold uppercase tracking-[0.22em] text-amber-300">
+                ★ Испытай удачу ★
+              </div>
+              <h2 className="mt-0.5 text-lg font-extrabold tracking-tight text-white">
+                Колесо фортуны
+              </h2>
+            </div>
+
             <LotteryWheel
               sectors={state.rewards.map((r) => ({
                 id: r.id,
@@ -327,25 +429,35 @@ export const ParticipantLotteryPage = () => {
               onSpinEnd={handleWheelAnimationEnd}
             />
 
-            <Button
+            <button
               type="button"
-              size="md"
               disabled={!canSpin}
               onClick={handleSpin}
-              className="w-full max-w-xs py-2.5 text-base"
+              className="casino-spin-btn inline-flex min-h-[46px] w-full max-w-xs items-center justify-center gap-2 rounded-sm px-6 py-2.5 text-base disabled:pointer-events-none disabled:opacity-50"
             >
               <Dices className="h-5 w-5" aria-hidden="true" />
               <span>{isSpinning ? "Крутится..." : "Крутить колесо"}</span>
-            </Button>
+            </button>
 
             {lastSpin && !isSpinning && (
-              <div className="w-full rounded-sm border border-border bg-muted/40 p-3 text-center">
-                <div className="flex items-center justify-center gap-2 text-sm font-semibold text-foreground">
-                  <Sparkles className="h-4 w-4 text-primary" aria-hidden="true" />
-                  <span>Результат: {lastSpin.rewardLabel}</span>
+              <div
+                className={cn(
+                  "w-full rounded-sm p-3 text-center transition-all",
+                  lastOutcome === "lose" ? "casino-lose-banner" : "casino-win-banner",
+                )}
+              >
+                <div className="flex items-center justify-center gap-2 text-sm font-bold">
+                  <Sparkles className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span>
+                    {lastOutcome === "jackpot"
+                      ? `ДЖЕКПОТ! ${lastSpin.rewardLabel}`
+                      : lastOutcome === "lose"
+                        ? `Не повезло: ${lastSpin.rewardLabel}`
+                        : `Поздравляем! ${lastSpin.rewardLabel}`}
+                  </span>
                 </div>
                 {lastSpin.status === "APPLIED" && (
-                  <div className="mt-1 text-xs text-muted-foreground">
+                  <div className="mt-1 text-xs opacity-90">
                     {lastSpin.rewardType === "EXAM_GRADE"
                       ? `Оценка за экзамен установлена: ${formatNumber(lastSpin.newValue)}`
                       : `Изменение: ${lastSpin.appliedDelta != null && lastSpin.appliedDelta > 0 ? "+" : ""}${formatNumber(lastSpin.appliedDelta)} (итог: ${formatNumber(lastSpin.newValue)})`}
@@ -354,7 +466,7 @@ export const ParticipantLotteryPage = () => {
               </div>
             )}
           </div>
-        </Card>
+        </div>
 
         <div className="space-y-6">
           <Card>

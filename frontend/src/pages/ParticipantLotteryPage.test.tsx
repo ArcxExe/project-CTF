@@ -69,6 +69,7 @@ const baseState: StudentLotteryState = {
 describe("ParticipantLotteryPage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    window.localStorage.clear();
   });
 
   it("shows disabled banner and blocks spinning when wheel is disabled", async () => {
@@ -153,5 +154,93 @@ describe("ParticipantLotteryPage", () => {
     await waitFor(() => {
       expect(lotteryApi.applyTarget).toHaveBeenCalledWith("p1", 1);
     });
+  });
+
+  it("toggles sound mute button and shows fireworks on win or red overlay on loss", async () => {
+    const user = userEvent.setup();
+    const originalMatchMedia = window.matchMedia;
+    Object.defineProperty(window, "matchMedia", {
+      writable: true,
+      value: vi.fn().mockImplementation((query: string) => ({
+        matches: query === "(prefers-reduced-motion: reduce)",
+        media: query,
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      })),
+    });
+
+    try {
+      const winSpin = {
+        id: "w1",
+        studentId: "st-1",
+        studentName: "Студент",
+        groupName: "ГР-1",
+        stakeSource: "CTF" as const,
+        stakeSlot: null,
+        stakeAmount: 10,
+        rewardId: "r1",
+        rewardLabel: "+5 баллов CTF",
+        rewardType: "ADD_CTF" as const,
+        rewardValue: 5,
+        rewardColor: "#10b981",
+        status: "APPLIED" as const,
+        targetSlot: null,
+        appliedDelta: 5,
+        previousValue: 15,
+        newValue: 10,
+        targetDeadlineAt: null,
+        autoApplied: false,
+        createdAt: new Date().toISOString(),
+        appliedAt: new Date().toISOString(),
+      };
+      const loseSpin = {
+        ...winSpin,
+        id: "l1",
+        rewardLabel: "−3 балла CTF",
+        rewardType: "SUB_CTF" as const,
+        rewardValue: 3,
+        rewardColor: "#ef4444",
+        appliedDelta: -3,
+      };
+
+      vi.mocked(lotteryApi.getStudentState).mockResolvedValue(baseState);
+      vi.mocked(lotteryApi.spin)
+        .mockResolvedValueOnce({
+          spin: winSpin,
+          rewardIndex: 0,
+          state: { ...baseState, history: [winSpin] },
+        })
+        .mockResolvedValueOnce({
+          spin: loseSpin,
+          rewardIndex: 1,
+          state: { ...baseState, history: [loseSpin, winSpin] },
+        });
+
+      render(<ParticipantLotteryPage />);
+
+      const soundBtn = await screen.findByRole("button", { name: "Переключить звук" });
+      expect(soundBtn).toHaveTextContent("Звук вкл");
+      await user.click(soundBtn);
+      expect(soundBtn).toHaveTextContent("Звук выкл");
+      await user.click(soundBtn);
+      expect(soundBtn).toHaveTextContent("Звук вкл");
+
+      await user.click(screen.getByRole("button", { name: /Крутить колесо/i }));
+      expect(await screen.findByTestId("lottery-fireworks-overlay")).toBeInTheDocument();
+      expect(screen.getByText(/Поздравляем! \+5 баллов CTF/i)).toBeInTheDocument();
+
+      await user.click(screen.getByRole("button", { name: /Крутить колесо/i }));
+      expect(await screen.findByTestId("lottery-lose-overlay")).toBeInTheDocument();
+      expect(screen.getByText(/Не повезло: −3 балла CTF/i)).toBeInTheDocument();
+    } finally {
+      Object.defineProperty(window, "matchMedia", {
+        writable: true,
+        value: originalMatchMedia,
+      });
+    }
   });
 });
