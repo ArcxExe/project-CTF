@@ -2650,6 +2650,7 @@ export const AdminRatingPage = () => {
       try {
         const raw = JSON.parse(data);
         const newRows = raw.map((entry: any, index: number) => ({
+          studentId: entry.studentId ?? null,
           place: index + 1,
           participant: entry.username || entry.participant,
           group: entry.groupName ?? "Без группы",
@@ -2699,6 +2700,27 @@ export const AdminRatingPage = () => {
       closeSse();
     };
   }, [activeTab, push]);
+
+  const studentFullNameById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const student of students) {
+      const fullName = student.fullName?.trim();
+      if (fullName && fullName !== "Студент" && fullName !== "Student New") {
+        map.set(student.id, fullName);
+      }
+    }
+    return map;
+  }, [students]);
+
+  const resolveStudentName = (row: LeaderboardRow): string => {
+    if (row.studentId) {
+      const fullName = studentFullNameById.get(row.studentId);
+      if (fullName) {
+        return fullName;
+      }
+    }
+    return row.participant;
+  };
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
@@ -2806,7 +2828,11 @@ export const AdminRatingPage = () => {
                 title: "Место",
                 render: (row: any) => <span className="tabular-nums">{row.place}</span>,
               },
-              { key: "participant", title: "Студент" },
+              {
+                key: "participant",
+                title: "Студент",
+                render: (row: LeaderboardRow) => resolveStudentName(row),
+              },
               { key: "group", title: "Группа" },
               {
                 key: "score",

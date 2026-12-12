@@ -1,6 +1,7 @@
 import { apiRequest } from "@/shared/api/client";
 
 export interface LeaderboardRow {
+  studentId?: string | null;
   place: number;
   participant: string;
   group: string;
@@ -18,7 +19,7 @@ export interface LeaderboardRow {
 }
 
 interface BackendLeaderboardEntry {
-  studentId: string;
+  studentId: string | null;
   username: string;
   groupName?: string;
   ctfScore: number;
@@ -45,6 +46,7 @@ export const leaderboardApi = {
     const response = await apiRequest<BackendLeaderboardEntry[]>(url);
 
     return response.map((entry, index) => ({
+      studentId: entry.studentId ?? null,
       place: index + 1,
       participant: entry.username,
       group: entry.groupName ?? "Без группы",
