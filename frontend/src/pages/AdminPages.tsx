@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 import { Download, Pencil, Plus, Search, Trash2, Upload, User } from "lucide-react";
 import { useToastStore } from "@/entities/notification/model/toastStore";
 import { cn } from "@/shared/lib/cn";
+import { compareStudentNames } from "@/shared/lib/sort";
 import { connectSseStream } from "@/shared/api/client";
 import { adminChallengesApi } from "@/shared/api/services/challenges";
 import type { Challenge, TaskImportResultDto } from "@/shared/api/services/challenges";
@@ -3065,28 +3066,41 @@ const AdminLabsManagerPage = () => {
 
   const filteredScores = useMemo(
     () =>
-      scores.filter((score) =>
-        [score.studentName, score.studentCode, score.groupName]
-          .join(" ")
-          .toLowerCase()
-          .includes(search.toLowerCase()),
-      ),
+      scores
+        .filter((score) =>
+          [score.studentName, score.studentCode, score.groupName]
+            .join(" ")
+            .toLowerCase()
+            .includes(search.toLowerCase()),
+        )
+        .sort(
+          (a, b) =>
+            compareStudentNames(a.studentName, b.studentName) ||
+            a.studentId.localeCompare(b.studentId),
+        ),
     [scores, search],
   );
 
   const filteredStudents = useMemo(() => {
     const query = studentSearch.trim().toLowerCase();
-    if (!query) return students;
-    return students.filter((student) => {
-      const nameMatch =
-        student.fullName.toLowerCase().includes(query) ||
-        (student.lastName && student.lastName.toLowerCase().includes(query)) ||
-        (student.middleName && student.middleName.toLowerCase().includes(query)) ||
-        (student.firstName && student.firstName.toLowerCase().includes(query));
-      const nicknameMatch = student.nickname.toLowerCase().includes(query);
-      const codeMatch = student.studentCode && student.studentCode.toLowerCase().includes(query);
-      return nameMatch || nicknameMatch || codeMatch;
-    });
+    const filtered = !query
+      ? students
+      : students.filter((student) => {
+          const nameMatch =
+            student.fullName.toLowerCase().includes(query) ||
+            (student.lastName && student.lastName.toLowerCase().includes(query)) ||
+            (student.middleName && student.middleName.toLowerCase().includes(query)) ||
+            (student.firstName && student.firstName.toLowerCase().includes(query));
+          const nicknameMatch = student.nickname.toLowerCase().includes(query);
+          const codeMatch = student.studentCode && student.studentCode.toLowerCase().includes(query);
+          return nameMatch || nicknameMatch || codeMatch;
+        });
+
+    return [...filtered].sort(
+      (a, b) =>
+        compareStudentNames(a.fullName, b.fullName) ||
+        a.id.localeCompare(b.id),
+    );
   }, [students, studentSearch]);
 
   const groupedStudents = useMemo(() => {
@@ -3103,7 +3117,17 @@ const AdminLabsManagerPage = () => {
       }
       groupsMap[label].push(student);
     });
-    return groupsMap;
+
+    const sortedGroups: Record<string, Student[]> = {};
+    const sortedKeys = Object.keys(groupsMap).sort((a, b) => {
+      if (a === "Без группы и потока") return 1;
+      if (b === "Без группы и потока") return -1;
+      return compareStudentNames(a, b);
+    });
+    for (const key of sortedKeys) {
+      sortedGroups[key] = groupsMap[key];
+    }
+    return sortedGroups;
   }, [filteredStudents]);
 
   useEffect(() => {

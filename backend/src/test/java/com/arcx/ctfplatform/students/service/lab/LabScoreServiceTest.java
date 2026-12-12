@@ -415,4 +415,76 @@ class LabScoreServiceTest {
                         && Math.abs(lab.getMaxDefenseScore() - 2.0) < 0.001
         ));
     }
+
+    @Test
+    @DisplayName("getAllLabScores returns students sorted alphabetically in Russian")
+    void getAllLabScoresSortsStudentsAlphabetically() {
+        Student yakovlev = Student.builder()
+                .id(UUID.randomUUID())
+                .lastName("Яковлев")
+                .firstName("Иван")
+                .studentCode("STU-01")
+                .build();
+        Student elkin = Student.builder()
+                .id(UUID.randomUUID())
+                .lastName("Ёлкин")
+                .firstName("Сергей")
+                .studentCode("STU-02")
+                .build();
+        Student egorov = Student.builder()
+                .id(UUID.randomUUID())
+                .lastName("Егоров")
+                .firstName("Андрей")
+                .studentCode("STU-03")
+                .build();
+        Student abramov = Student.builder()
+                .id(UUID.randomUUID())
+                .lastName("Абрамов")
+                .firstName("Дмитрий")
+                .studentCode("STU-04")
+                .build();
+
+        when(studentRepository.findAll()).thenReturn(List.of(yakovlev, elkin, egorov, abramov));
+        when(studentLabRepository.findAllByStudentIdIn(any())).thenReturn(List.of());
+        when(labScoreRepository.findAllByStudentIdIn(any())).thenReturn(List.of());
+
+        var result = labScoreService.getAllLabScores("GLOBAL", null);
+
+        assertThat(result).extracting(r -> r.studentName()).containsExactly(
+                "Абрамов Дмитрий",
+                "Егоров Андрей",
+                "Ёлкин Сергей",
+                "Яковлев Иван"
+        );
+    }
+
+    @Test
+    @DisplayName("getAllLabScores fallback branch sorts LabScore entries alphabetically in Russian")
+    void getAllLabScoresFallbackBranchSortsAlphabetically() {
+        Student yakovlev = Student.builder()
+                .id(UUID.randomUUID())
+                .lastName("Яковлев")
+                .firstName("Иван")
+                .studentCode("STU-01")
+                .build();
+        Student abramov = Student.builder()
+                .id(UUID.randomUUID())
+                .lastName("Абрамов")
+                .firstName("Дмитрий")
+                .studentCode("STU-02")
+                .build();
+
+        LabScore lsYakovlev = LabScore.builder().student(yakovlev).score(50).build();
+        LabScore lsAbramov = LabScore.builder().student(abramov).score(80).build();
+
+        when(studentRepository.findAll()).thenReturn(List.of());
+        when(labScoreRepository.findAll()).thenReturn(List.of(lsYakovlev, lsAbramov));
+
+        var result = labScoreService.getAllLabScores("GLOBAL", null);
+
+        assertThat(result).extracting(r -> r.studentName()).containsExactly(
+                "Абрамов Дмитрий",
+                "Яковлев Иван"
+        );
+    }
 }

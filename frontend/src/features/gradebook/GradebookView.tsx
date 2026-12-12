@@ -25,6 +25,7 @@ import { groupsApi } from "@/shared/api/services/groups";
 import { streamsApi } from "@/shared/api/services/streams";
 import { studentsApi } from "@/shared/api/services/students";
 import { cn } from "@/shared/lib/cn";
+import { compareStudentNames } from "@/shared/lib/sort";
 import type { Group, Stream } from "@/shared/types/education";
 import { Badge } from "@/shared/ui/Badge/Badge";
 import { Button } from "@/shared/ui/Button/Button";
@@ -68,6 +69,26 @@ const COMPACT_INPUT_CLASS =
 
 const TABLE_CELL_CLASS =
   "border-b border-r border-border px-2 py-2 text-center text-xs sm:text-[13px] whitespace-nowrap align-middle";
+
+const resolveFinalGrade = (
+  row: GradebookRowDto,
+  draft?: RowDraft,
+  editable?: boolean,
+): number => {
+  const cumulative = row.cumulativeGrade ?? row.grade;
+  if (!editable || !draft || row.status === "disqualified") {
+    return row.grade;
+  }
+  const trimmedExam = draft.examScore.trim();
+  if (!trimmedExam) {
+    return cumulative;
+  }
+  const parsedExam = Number(trimmedExam);
+  if (Number.isInteger(parsedExam) && parsedExam >= 2 && parsedExam <= 5) {
+    return Math.max(cumulative, parsedExam);
+  }
+  return cumulative;
+};
 
 export const GradebookView = ({
   editable = false,
@@ -462,12 +483,19 @@ export const GradebookView = ({
 
   const filteredRows = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return rows;
-    return rows.filter(
-      (r) =>
-        r.fullName.toLowerCase().includes(q) ||
-        (r.groupName && r.groupName.toLowerCase().includes(q)) ||
-        (showToken && r.token && r.token.toLowerCase().includes(q)),
+    const filtered = !q
+      ? rows
+      : rows.filter(
+          (r) =>
+            r.fullName.toLowerCase().includes(q) ||
+            (r.groupName && r.groupName.toLowerCase().includes(q)) ||
+            (showToken && r.token && r.token.toLowerCase().includes(q)),
+        );
+
+    return [...filtered].sort(
+      (a, b) =>
+        compareStudentNames(a.fullName, b.fullName) ||
+        a.studentId.localeCompare(b.studentId),
     );
   }, [rows, searchQuery, showToken]);
 
@@ -1019,7 +1047,7 @@ export const GradebookView = ({
 
                         <td className={TABLE_CELL_CLASS}>
                           <GradeBadge
-                            grade={row.grade}
+                            grade={resolveFinalGrade(row, draft, editable)}
                             isEligible={row.isEligible}
                             label="Итоговая оценка"
                           />
@@ -1147,7 +1175,7 @@ export const GradebookView = ({
                 </div>
                 <div className="mt-0.5 flex items-center gap-2">
                   <GradeBadge
-                    grade={detailRow.grade}
+                    grade={resolveFinalGrade(detailRow, detailDraft ?? undefined, editable)}
                     isEligible={detailRow.isEligible}
                     label="Итоговая оценка"
                   />

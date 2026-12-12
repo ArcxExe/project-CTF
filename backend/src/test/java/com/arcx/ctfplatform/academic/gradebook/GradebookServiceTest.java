@@ -1031,4 +1031,74 @@ class GradebookServiceTest {
         assertThat(rows.get(0).token()).isNull();
         assertThat(rows.get(0).studentCode()).isNull();
     }
+
+    @Test
+    @DisplayName("getGradebook sorts students alphabetically in Russian regardless of pairNumber and assigns sequential rowNumber")
+    void getGradebookSortsAlphabeticallyRegardlessOfPairNumber() {
+        Student yakovlev = Student.builder()
+                .id(UUID.randomUUID())
+                .lastName("Яковлев")
+                .firstName("Иван")
+                .studentCode("STU-01")
+                .academicGroup(group)
+                .pairNumber(1)
+                .status(StudentStatus.ACTIVE)
+                .build();
+        Student zhukov = Student.builder()
+                .id(UUID.randomUUID())
+                .lastName("Жуков")
+                .firstName("Пётр")
+                .studentCode("STU-02")
+                .academicGroup(group)
+                .pairNumber(null)
+                .status(StudentStatus.ACTIVE)
+                .build();
+        Student elkin = Student.builder()
+                .id(UUID.randomUUID())
+                .lastName("Ёлкин")
+                .firstName("Сергей")
+                .studentCode("STU-03")
+                .academicGroup(group)
+                .pairNumber(2)
+                .status(StudentStatus.ACTIVE)
+                .build();
+        Student egorov = Student.builder()
+                .id(UUID.randomUUID())
+                .lastName("Егоров")
+                .firstName("Андрей")
+                .studentCode("STU-04")
+                .academicGroup(group)
+                .pairNumber(3)
+                .status(StudentStatus.ACTIVE)
+                .build();
+        Student abramov = Student.builder()
+                .id(UUID.randomUUID())
+                .lastName("Абрамов")
+                .firstName("Дмитрий")
+                .studentCode("STU-05")
+                .academicGroup(group)
+                .pairNumber(2)
+                .status(StudentStatus.ACTIVE)
+                .build();
+
+        when(studentRepository.findAll()).thenReturn(List.of(yakovlev, zhukov, elkin, egorov, abramov));
+        when(academicGroupRepository.findAll()).thenReturn(List.of(group));
+        when(studentLabRepository.findAllByStudentIdIn(any())).thenReturn(List.of());
+        when(attemptRepository.findAll()).thenReturn(List.of());
+        when(quizAttemptRepository.findAll()).thenReturn(List.of());
+        when(testRepository.findAll()).thenReturn(List.of());
+        when(promoCodeClaimRepository.findAllWithPromoCode()).thenReturn(List.of());
+        when(scoreAdjustmentRepository.findAll()).thenReturn(List.of());
+
+        List<GradebookRowDto> rows = gradebookService.getGradebook(null, null);
+
+        assertThat(rows).extracting(GradebookRowDto::fullName).containsExactly(
+                "Абрамов Дмитрий",
+                "Егоров Андрей",
+                "Ёлкин Сергей",
+                "Жуков Пётр",
+                "Яковлев Иван"
+        );
+        assertThat(rows).extracting(GradebookRowDto::rowNumber).containsExactly(1, 2, 3, 4, 5);
+    }
 }

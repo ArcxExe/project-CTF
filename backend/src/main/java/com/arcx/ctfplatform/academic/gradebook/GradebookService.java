@@ -34,6 +34,7 @@ import com.arcx.ctfplatform.users.repository.UserRepository;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.nio.charset.StandardCharsets;
+import java.text.Collator;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -136,14 +137,14 @@ public class GradebookService {
     @Transactional(readOnly = true)
     public List<GradebookRowDto> getGradebook(UUID groupId, UUID flowId) {
         List<Student> allStudents = studentRepository.findAll();
-        List<Student> students = allStudents;
+        List<Student> students = new ArrayList<>(allStudents);
         Map<UUID, AcademicGroup> groupMap = academicGroupRepository.findAll().stream()
                 .collect(Collectors.toMap(AcademicGroup::getId, g -> g, (a, b) -> a));
 
         if (groupId != null) {
             students = students.stream()
                     .filter(s -> groupId.equals(s.getGroupId()))
-                    .collect(Collectors.toList());
+                    .collect(Collectors.toCollection(ArrayList::new));
         } else if (flowId != null) {
             students = students.stream()
                     .filter(s -> {
@@ -151,13 +152,10 @@ public class GradebookService {
                         AcademicGroup g = groupMap.get(s.getGroupId());
                         return g != null && flowId.equals(g.getStreamId());
                     })
-                    .collect(Collectors.toList());
+                    .collect(Collectors.toCollection(ArrayList::new));
         }
 
-        students.sort(
-                Comparator.comparing(Student::getPairNumber, Comparator.nullsLast(Integer::compareTo))
-                        .thenComparing(s -> s.getFullName().toLowerCase(Locale.ROOT))
-        );
+        sortStudentsAlphabetically(students);
 
         Map<UUID, List<Attempt>> attemptsByStudent = attemptRepository.findAll().stream()
                 .collect(Collectors.groupingBy(Attempt::getStudentId));
@@ -993,6 +991,19 @@ public class GradebookService {
             return "\"" + sanitized.replace("\"", "\"\"") + "\"";
         }
         return sanitized;
+    }
+
+    private void sortStudentsAlphabetically(List<Student> students) {
+        Collator collator = Collator.getInstance(Locale.forLanguageTag("ru-RU"));
+        collator.setStrength(Collator.SECONDARY);
+        students.sort(
+                Comparator.comparing((Student s) -> {
+                            String fullName = s.getFullName();
+                            return fullName != null ? fullName.trim() : "";
+                        }, collator)
+                        .thenComparing(Student::getPairNumber, Comparator.nullsLast(Integer::compareTo))
+                        .thenComparing(Student::getId, Comparator.nullsLast(Comparator.naturalOrder()))
+        );
     }
 
     private double roundToTwoDecimals(double value) {

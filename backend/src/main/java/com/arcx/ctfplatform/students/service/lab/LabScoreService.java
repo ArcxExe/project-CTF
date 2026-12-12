@@ -5,11 +5,14 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.text.Collator;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -617,17 +620,19 @@ public class LabScoreService {
             }
             List<UUID> studentIds = allStudents.stream().map(Student::getId).toList();
             Map<UUID, StudentLabSummary> summaries = getLabSummariesForStudents(studentIds);
-            return allStudents.stream()
+            List<LabScoreResponse> responses = allStudents.stream()
                     .map(student -> {
                         StudentLabSummary summary = summaries.get(student.getId());
                         double exactScore = summary != null ? summary.finalScore() : getFinalLabScore(student.getId());
                         return toLabScoreResponse(student, exactScore);
                     })
-                    .collect(Collectors.toList());
+                    .collect(Collectors.toCollection(ArrayList::new));
+            sortLabScoresAlphabetically(responses);
+            return responses;
         }
 
         List<LabScore> scores = labScoreRepository.findAll();
-        return scores.stream()
+        List<LabScoreResponse> responses = scores.stream()
                 .map(score -> {
                     double v1 = roundToTwoDecimals(Math.min(Math.max(score.getScore() / 143.0, 0.0), 1.0));
                     String studentName = score.getStudent().getFullName();
@@ -647,7 +652,21 @@ public class LabScoreService {
                             .v1Coefficient(v1)
                             .build();
                 })
-                .collect(Collectors.toList());
+                .collect(Collectors.toCollection(ArrayList::new));
+        sortLabScoresAlphabetically(responses);
+        return responses;
+    }
+
+    private void sortLabScoresAlphabetically(List<LabScoreResponse> responses) {
+        Collator collator = Collator.getInstance(Locale.forLanguageTag("ru-RU"));
+        collator.setStrength(Collator.SECONDARY);
+        responses.sort(
+                Comparator.comparing((LabScoreResponse r) -> {
+                            String name = r.studentName();
+                            return name != null ? name.trim() : "";
+                        }, collator)
+                        .thenComparing(LabScoreResponse::studentId, Comparator.nullsLast(Comparator.naturalOrder()))
+        );
     }
 
     private LabScoreResponse toLabScoreResponse(Student student, double exactScore) {

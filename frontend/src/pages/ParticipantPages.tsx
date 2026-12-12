@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { Link, Navigate, useNavigate, useParams } from "react-router-dom";
 import { cn } from "@/shared/lib/cn";
+import { compareStudentNames } from "@/shared/lib/sort";
 import { useToastStore } from "@/entities/notification/model/toastStore";
 import { useAuthStore } from "@/features/auth/model/authStore";
 import { ThemeToggle } from "@/features/theme/ui/ThemeToggle";
@@ -1264,13 +1265,19 @@ export const ParticipantLabsPage = () => {
   }, [groups, selectedGroupId]);
 
   const filteredScores = useMemo(() => {
-    return scores.filter((score) => {
-      const matchesGroup = selectedGroupId ? score.groupName === selectedGroupName : true;
-      const matchesSearch = search.trim()
-        ? score.studentName.toLowerCase().includes(search.toLowerCase())
-        : true;
-      return matchesGroup && matchesSearch;
-    });
+    return scores
+      .filter((score) => {
+        const matchesGroup = selectedGroupId ? score.groupName === selectedGroupName : true;
+        const matchesSearch = search.trim()
+          ? score.studentName.toLowerCase().includes(search.toLowerCase())
+          : true;
+        return matchesGroup && matchesSearch;
+      })
+      .sort(
+        (a, b) =>
+          compareStudentNames(a.studentName, b.studentName) ||
+          a.studentId.localeCompare(b.studentId),
+      );
   }, [scores, selectedGroupId, selectedGroupName, search]);
 
   return (

@@ -276,4 +276,39 @@ describe("GradebookView", () => {
       );
     });
   });
+
+  it("sorts students alphabetically in Russian (including Е/Ё/Ж) in both table and cards views", async () => {
+    const names = ["Яковлев Иван", "Жуков Пётр", "Ёлкин Сергей", "Егоров Андрей", "Абрамов Дмитрий"];
+    const unsortedRows: GradebookRowDto[] = names.map((fullName, i) => ({
+      ...sampleRow,
+      studentId: `s-${i + 1}`,
+      rowNumber: i + 1,
+      pairNumber: i + 1,
+      fullName,
+    }));
+    vi.mocked(gradebookApi.getGradebook).mockResolvedValue(unsortedRows);
+
+    const { container } = render(<GradebookView editable />);
+    await waitFor(() => expect(screen.getByText("Абрамов Дмитрий")).toBeInTheDocument());
+
+    const expectedOrder = [
+      "Абрамов Дмитрий",
+      "Егоров Андрей",
+      "Ёлкин Сергей",
+      "Жуков Пётр",
+      "Яковлев Иван",
+    ];
+
+    const tableNames = Array.from(container.querySelectorAll("tbody tr")).map((tr) =>
+      tr.querySelector("td:nth-child(3) span")?.textContent?.trim(),
+    );
+    expect(tableNames).toEqual(expectedOrder);
+
+    await userEvent.click(screen.getByRole("button", { name: "Карточки" }));
+    const cardsContainer = screen.getByTestId("gradebook-mobile-cards");
+    const cardHeadings = Array.from(cardsContainer.querySelectorAll("h3")).map((h) =>
+      h.textContent?.trim(),
+    );
+    expect(cardHeadings).toEqual(expectedOrder);
+  });
 });
