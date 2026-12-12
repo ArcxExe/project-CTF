@@ -217,6 +217,12 @@ export const ParticipantProfilePage = () => {
               <p className="text-xs text-muted-foreground">
                 {isEligible ? "Допуск к аттестации получен" : "Требуется зачёт 8/8 ЛР"}
               </p>
+              {myGradebook?.examScore != null && (
+                <p className="text-xs text-muted-foreground tabular-nums">
+                  Накопительная: {myGradebook.cumulativeGrade ?? grade} · Экзамен:{" "}
+                  {myGradebook.examScore}
+                </p>
+              )}
             </div>
             <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-sm bg-muted text-primary">
               <Award className="h-4 w-4" aria-hidden="true" />

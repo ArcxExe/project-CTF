@@ -104,35 +104,30 @@ class GradingServiceTest {
     }
 
     @Test
-    @DisplayName("Regulation 8.1: calculateFinalGradeWithExam handles eligibility and voluntary exam")
+    @DisplayName("Regulation 8.1: calculateFinalGradeWithExam handles eligibility and direct 2-5 exam grade")
     void testCalculateFinalGradeWithExam() {
         // Ineligible -> null
-        assertThat(gradingService.calculateFinalGradeWithExam(86.0, 80.0, 80.0, false, 90)).isNull();
+        assertThat(gradingService.calculateFinalGradeWithExam(86.0, 80.0, 80.0, false, 5)).isNull();
 
-        // Exam grade improves course grade: course grade 3, exam 85 (grade 5) -> 5
-        assertThat(gradingService.calculateFinalGradeWithExam(65.0, 60.0, 60.0, true, 85)).isEqualTo(5);
+        // Exam grade improves cumulative grade: cumulative 3, exam 4 -> 4; exam 5 -> 5
+        assertThat(gradingService.calculateFinalGradeWithExam(65.0, 60.0, 60.0, true, 4)).isEqualTo(4);
+        assertThat(gradingService.calculateFinalGradeWithExam(65.0, 60.0, 60.0, true, 5)).isEqualTo(5);
 
-        // Exam grade does not lower course grade: course grade 4, exam 40 (grade 2) -> 4
-        assertThat(gradingService.calculateFinalGradeWithExam(75.0, 70.0, 70.0, true, 40)).isEqualTo(4);
+        // Exam grade does not lower cumulative grade: cumulative 4, exam 2 or 3 -> 4
+        assertThat(gradingService.calculateFinalGradeWithExam(75.0, 70.0, 70.0, true, 2)).isEqualTo(4);
+        assertThat(gradingService.calculateFinalGradeWithExam(75.0, 70.0, 70.0, true, 3)).isEqualTo(4);
 
-        // Exam grade does not lower course grade: course grade 4, exam 60 (grade 3) -> 4
-        assertThat(gradingService.calculateFinalGradeWithExam(75.0, 70.0, 70.0, true, 60)).isEqualTo(4);
-
-        // Exam not taken (null): returns course grade
+        // Exam not taken (null): returns cumulative grade
         assertThat(gradingService.calculateFinalGradeWithExam(75.0, 70.0, 70.0, true, null)).isEqualTo(4);
 
-        // Failing exam scores (0..49, including 2..5) map strictly on 0..100 scale -> grade 2
-        assertThat(gradingService.mapExamScoreToGrade(5)).isEqualTo(2);
-        assertThat(gradingService.mapExamScoreToGrade(4)).isEqualTo(2);
-        assertThat(gradingService.mapExamScoreToGrade(3)).isEqualTo(2);
-        assertThat(gradingService.mapExamScoreToGrade(49)).isEqualTo(2);
-        assertThat(gradingService.mapExamScoreToGrade(50)).isEqualTo(3);
-        assertThat(gradingService.mapExamScoreToGrade(70)).isEqualTo(4);
-        assertThat(gradingService.mapExamScoreToGrade(85)).isEqualTo(5);
-
-        // 5/100 on exam must NOT inflate course grade 3 to 5
-        assertThat(gradingService.calculateFinalGradeWithExam(65.0, 60.0, 60.0, true, 5)).isEqualTo(3);
-        assertThat(gradingService.calculateFinalGradeWithExam(75.0, 70.0, 70.0, true, 4)).isEqualTo(4);
+        // Direct 2..5 exam grades map 1:1 and clamp out-of-range values
+        assertThat(gradingService.mapExamScoreToGrade(null)).isNull();
+        assertThat(gradingService.mapExamScoreToGrade(2)).isEqualTo(2);
+        assertThat(gradingService.mapExamScoreToGrade(3)).isEqualTo(3);
+        assertThat(gradingService.mapExamScoreToGrade(4)).isEqualTo(4);
+        assertThat(gradingService.mapExamScoreToGrade(5)).isEqualTo(5);
+        assertThat(gradingService.mapExamScoreToGrade(1)).isEqualTo(2);
+        assertThat(gradingService.mapExamScoreToGrade(6)).isEqualTo(5);
     }
 
     @Test

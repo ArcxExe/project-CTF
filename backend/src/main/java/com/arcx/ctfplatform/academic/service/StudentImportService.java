@@ -435,8 +435,10 @@ public class StudentImportService {
                 if (colMap.examCol >= 0) {
                     Double examVal = parseDoubleOrNull(getCell(row, colMap.examCol));
                     if (examVal != null && !Double.isNaN(examVal) && !Double.isInfinite(examVal)) {
-                        int clampedExam = (int) Math.max(0L, Math.min(Math.round(examVal), 100L));
-                        student.setExamScore(clampedExam);
+                        int roundedExam = (int) Math.round(examVal);
+                        if (roundedExam >= 2 && roundedExam <= 5) {
+                            student.setExamScore(roundedExam);
+                        }
                     }
                 }
 

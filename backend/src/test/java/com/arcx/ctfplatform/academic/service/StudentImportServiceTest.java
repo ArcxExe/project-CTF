@@ -96,7 +96,8 @@ class StudentImportServiceTest {
                 0.85,
                 "Сдал",
                 94.5,
-                88,
+                5,
+                4,
                 5
         ));
         rows.add(List.of(
@@ -109,7 +110,8 @@ class StudentImportServiceTest {
                 1.0,
                 "",
                 100.0,
-                100,
+                5,
+                5,
                 5
         ));
 
@@ -141,7 +143,7 @@ class StudentImportServiceTest {
         assertThat(saved.getKt3()).isEqualTo(24.0);
         assertThat(saved.getKt4()).isEqualTo(20.0);
         assertThat(saved.getTokenInfo()).isEqualTo("Сдал");
-        assertThat(saved.getExamScore()).isEqualTo(88);
+        assertThat(saved.getExamScore()).isEqualTo(4);
 
         verify(labScoreService, times(8)).recordLab(eq(saved.getId()), anyInt(), anyDouble(), anyBoolean());
     }

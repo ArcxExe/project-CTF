@@ -53,6 +53,7 @@ const sampleRow: GradebookRowDto = {
   examScore: null,
   recommendedGrade: 4,
   grade: 4,
+  cumulativeGrade: 4,
   ctfNorm: 40,
 };
 
@@ -152,7 +153,8 @@ describe("GradebookView", () => {
       fullName: "Алиса Смирнова",
       studentCode: null,
       token: null,
-      examScore: 88,
+      examScore: 5,
+      cumulativeGrade: 4,
       grade: 5,
     };
     const viewerRow: GradebookRowDto = {
@@ -175,11 +177,11 @@ describe("GradebookView", () => {
     expect(streamsApi.getAll).not.toHaveBeenCalled();
     expect(screen.getByText("Группа: ИБ-101")).toBeInTheDocument();
 
-    // Table header and footer column counts stay aligned (22 columns without Token and Actions)
+    // Table header and footer column counts stay aligned (23 columns without Token and Actions)
     const headerCells = container.querySelectorAll("thead th");
     const footerCells = container.querySelectorAll("tfoot td");
-    expect(headerCells.length).toBe(22);
-    expect(footerCells.length).toBe(22);
+    expect(headerCells.length).toBe(23);
+    expect(footerCells.length).toBe(23);
 
     // Searching by student name filters rows, searching by hidden token yields no matches
     const searchInput = screen.getByLabelText("Поиск по ФИО");
@@ -210,5 +212,68 @@ describe("GradebookView", () => {
     expect(screen.getByRole("columnheader", { name: "Токен" })).toBeInTheDocument();
     expect(screen.getByLabelText("Учебная группа")).toBeInTheDocument();
     expect(groupsApi.getAll).toHaveBeenCalled();
+  });
+
+  it("renders columns in order Успеваемость -> Оценка -> Экзамен -> Итоговая оценка and saves 2-5 exam grade", async () => {
+    const raisedRow: GradebookRowDto = {
+      ...sampleRow,
+      isEligible: true,
+      cumulativeGrade: 3,
+      examScore: 4,
+      recommendedGrade: 4,
+      grade: 4,
+    };
+    vi.mocked(gradebookApi.getGradebook).mockResolvedValue([raisedRow]);
+    vi.mocked(gradebookApi.updateStudentRow).mockResolvedValue(raisedRow);
+
+    const { container } = render(<GradebookView editable />);
+    await waitFor(() => expect(screen.getAllByText("Борис Волков").length).toBeGreaterThan(0));
+
+    const headers = Array.from(container.querySelectorAll("thead th")).map((th) =>
+      th.textContent?.trim(),
+    );
+    expect(headers.slice(-5)).toEqual([
+      "Успеваемость",
+      "Оценка",
+      "Экзамен",
+      "Итоговая оценка",
+      "Действия",
+    ]);
+
+    const bodyCells = Array.from(container.querySelectorAll("tbody tr:first-child td"));
+    const bodyValues = bodyCells.slice(-5, -1).map((td) => td.textContent?.trim());
+    // Успеваемость=30,00; Оценка(накоп.)=3; Экзамен=select(4); Итоговая оценка=4
+    expect(bodyValues[0]).toBe("30,00");
+    expect(bodyValues[1]).toBe("3");
+    expect(bodyValues[3]).toBe("4");
+
+    const examSelect = screen.getByLabelText("Экзамен — Борис Волков") as HTMLSelectElement;
+    expect(examSelect.value).toBe("4");
+
+    await userEvent.selectOptions(examSelect, "5");
+    await userEvent.click(screen.getByRole("button", { name: /Сохранить/i }));
+
+    await waitFor(() => {
+      expect(gradebookApi.updateStudentRow).toHaveBeenCalledWith(
+        "s1",
+        expect.objectContaining({
+          examScore: 5,
+          clearExamScore: false,
+        }),
+      );
+    });
+
+    await userEvent.selectOptions(examSelect, "");
+    await userEvent.click(screen.getByRole("button", { name: /Сохранить/i }));
+
+    await waitFor(() => {
+      expect(gradebookApi.updateStudentRow).toHaveBeenLastCalledWith(
+        "s1",
+        expect.objectContaining({
+          examScore: null,
+          clearExamScore: true,
+        }),
+      );
+    });
   });
 });

@@ -82,8 +82,8 @@ export const GradebookView = ({
   const resolvedSubtitle =
     subtitle ??
     (showToken
-      ? "Сводная ведомость успеваемости по регламенту курса: ЛР 1–8 (макс. 143), КТ 1–4, Итог баллов, CTF, Токен, Успеваемость S% и Оценка"
-      : "Сводная ведомость успеваемости вашей группы по регламенту курса: ЛР 1–8 (макс. 143), КТ 1–4, Итог баллов, CTF, Успеваемость S% и Оценка");
+      ? "Сводная ведомость успеваемости по регламенту курса: ЛР 1–8 (макс. 143), КТ 1–4, Итог баллов, CTF, Токен, Успеваемость S%, Оценка, Экзамен и Итоговая оценка"
+      : "Сводная ведомость успеваемости вашей группы по регламенту курса: ЛР 1–8 (макс. 143), КТ 1–4, Итог баллов, CTF, Успеваемость S%, Оценка, Экзамен и Итоговая оценка");
 
   const [rows, setRows] = useState<GradebookRowDto[]>([]);
   const [groups, setGroups] = useState<Group[]>([]);
@@ -285,9 +285,9 @@ export const GradebookView = ({
     let examScorePayload: number | null = null;
     if (!clearExamScore) {
       const parsedExam = Number(trimmedExam);
-      if (!Number.isInteger(parsedExam) || parsedExam < 0 || parsedExam > 100) {
+      if (!Number.isInteger(parsedExam) || parsedExam < 2 || parsedExam > 5) {
         push({
-          title: "Балл за экзамен должен быть целым числом от 0 до 100",
+          title: "Оценка за экзамен должна быть целым числом от 2 до 5",
           variant: "error",
         });
         return false;
@@ -716,12 +716,23 @@ export const GradebookView = ({
                     Успеваемость
                   </th>
                   <th
+                    className={cn(TABLE_CELL_CLASS, "font-bold")}
+                    title="Оценка по накопительной системе (без учёта экзамена)"
+                  >
+                    Оценка
+                  </th>
+                  <th
                     className={TABLE_CELL_CLASS}
-                    title="Балл за добровольный экзамен (0–100)"
+                    title="Оценка за экзамен (2–5)"
                   >
                     Экзамен
                   </th>
-                  <th className={cn(TABLE_CELL_CLASS, "font-bold")}>Оценка</th>
+                  <th
+                    className={cn(TABLE_CELL_CLASS, "font-bold")}
+                    title="Итоговая оценка: максимум из накопительной оценки и оценки за экзамен"
+                  >
+                    Итоговая оценка
+                  </th>
                   {editable && <th className={cn(TABLE_CELL_CLASS, "border-r-0")}>Действия</th>}
                 </tr>
               </thead>
@@ -730,7 +741,7 @@ export const GradebookView = ({
                 {filteredRows.length === 0 ? (
                   <tr>
                     <td
-                      colSpan={22 + (showToken ? 1 : 0) + (editable ? 1 : 0)}
+                      colSpan={23 + (showToken ? 1 : 0) + (editable ? 1 : 0)}
                       className="px-4 py-8 text-center text-sm text-muted-foreground"
                     >
                       {hasActiveFilters ? (
@@ -971,16 +982,20 @@ export const GradebookView = ({
                           {formatCommaDecimal(row.sScore)}
                         </td>
 
+                        <td className={TABLE_CELL_CLASS}>
+                          <GradeBadge
+                            grade={row.cumulativeGrade ?? row.grade}
+                            isEligible={row.isEligible}
+                            label="Оценка по накопительной системе"
+                          />
+                        </td>
+
                         <td className={cn(TABLE_CELL_CLASS, "tabular-nums")}>
                           {editable && draft ? (
-                            <input
-                              type="number"
-                              min={0}
-                              max={100}
-                              className={cn(COMPACT_INPUT_CLASS, "w-[54px]")}
+                            <select
+                              className={cn(COMPACT_INPUT_CLASS, "w-[58px] cursor-pointer")}
                               value={draft.examScore}
-                              placeholder="—"
-                              title="Баллы за экзамен (0–100)"
+                              title="Оценка за экзамен (2–5)"
                               aria-label={`Экзамен — ${row.fullName}`}
                               onChange={(e) =>
                                 updateDraftField(row.studentId, (prev) => ({
@@ -988,7 +1003,13 @@ export const GradebookView = ({
                                   examScore: e.target.value,
                                 }))
                               }
-                            />
+                            >
+                              <option value="">—</option>
+                              <option value="2">2</option>
+                              <option value="3">3</option>
+                              <option value="4">4</option>
+                              <option value="5">5</option>
+                            </select>
                           ) : row.examScore != null ? (
                             row.examScore
                           ) : (
@@ -997,7 +1018,11 @@ export const GradebookView = ({
                         </td>
 
                         <td className={TABLE_CELL_CLASS}>
-                          <GradeBadge grade={row.grade} isEligible={row.isEligible} />
+                          <GradeBadge
+                            grade={row.grade}
+                            isEligible={row.isEligible}
+                            label="Итоговая оценка"
+                          />
                         </td>
 
                         {editable && (
@@ -1065,7 +1090,8 @@ export const GradebookView = ({
                   <td className={TABLE_CELL_CLASS}>1,00</td>
                   {showToken && <td className={TABLE_CELL_CLASS}></td>}
                   <td className={cn(TABLE_CELL_CLASS, "bg-emerald-500/[0.14]")}>100,00</td>
-                  <td className={TABLE_CELL_CLASS}>100</td>
+                  <td className={TABLE_CELL_CLASS}>5</td>
+                  <td className={TABLE_CELL_CLASS}>5</td>
                   <td className={TABLE_CELL_CLASS}>5</td>
                   {editable && <td className={cn(TABLE_CELL_CLASS, "border-r-0")}></td>}
                 </tr>
@@ -1117,10 +1143,17 @@ export const GradebookView = ({
               </div>
               <div>
                 <div className="text-[11px] uppercase tracking-wide text-muted-foreground">
-                  Оценка
+                  Итоговая оценка
                 </div>
-                <div className="mt-0.5">
-                  <GradeBadge grade={detailRow.grade} isEligible={detailRow.isEligible} />
+                <div className="mt-0.5 flex items-center gap-2">
+                  <GradeBadge
+                    grade={detailRow.grade}
+                    isEligible={detailRow.isEligible}
+                    label="Итоговая оценка"
+                  />
+                  <span className="text-xs text-muted-foreground tabular-nums">
+                    Накоп.: {detailRow.cumulativeGrade ?? detailRow.grade}
+                  </span>
                 </div>
               </div>
             </div>
@@ -1155,20 +1188,26 @@ export const GradebookView = ({
                       }))
                     }
                   />
-                  <Input
-                    label="Экзамен (0–100)"
-                    type="number"
-                    min={0}
-                    max={100}
-                    value={detailDraft.examScore}
-                    placeholder="—"
-                    onChange={(e) =>
-                      updateDraftField(detailRow.studentId, (prev) => ({
-                        ...prev,
-                        examScore: e.target.value,
-                      }))
-                    }
-                  />
+                  <label className="ui-field">
+                    <span className="ui-field__label">Экзамен (2–5)</span>
+                    <select
+                      className="ui-input cursor-pointer"
+                      value={detailDraft.examScore}
+                      aria-label={`Экзамен — ${detailRow.fullName}`}
+                      onChange={(e) =>
+                        updateDraftField(detailRow.studentId, (prev) => ({
+                          ...prev,
+                          examScore: e.target.value,
+                        }))
+                      }
+                    >
+                      <option value="">—</option>
+                      <option value="2">2</option>
+                      <option value="3">3</option>
+                      <option value="4">4</option>
+                      <option value="5">5</option>
+                    </select>
+                  </label>
                 </div>
 
                 <div className="space-y-2">
@@ -1347,7 +1386,9 @@ export const GradebookView = ({
                   <span>
                     CTF: {formatCommaDecimal(detailRow.ctfCoeff)} ({detailRow.ctfScore ?? 0} б.)
                   </span>
+                  <span>Накопительная: {detailRow.cumulativeGrade ?? detailRow.grade}</span>
                   <span>Экзамен: {detailRow.examScore != null ? detailRow.examScore : "—"}</span>
+                  <span>Итоговая: {detailRow.grade}</span>
                   {showToken && (
                     <span className="break-all">Токен: {detailRow.token || "—"}</span>
                   )}

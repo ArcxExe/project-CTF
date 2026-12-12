@@ -31,16 +31,18 @@ const GRADE_TONE: Record<number, NonNullable<BadgeProps["tone"]>> = {
 export const GradeBadge = ({
   grade,
   isEligible,
+  label = "Итоговая оценка",
 }: {
   grade: number;
   isEligible: boolean;
+  label?: string;
 }) => {
   const tone = GRADE_TONE[grade] ?? "danger";
   return (
     <span
       title={
         isEligible
-          ? `Допущен (8/8 ЛР). Итоговая оценка: ${grade}`
+          ? `Допущен (8/8 ЛР). ${label}: ${grade}`
           : "Не зачтены все 8 обязательных ЛР — оценка 2 (недопуск)"
       }
     >
@@ -132,8 +134,8 @@ export const GradebookMobileCards = ({
               </div>
 
               <div className="flex shrink-0 flex-col items-end gap-1">
-                <GradeBadge grade={row.grade} isEligible={row.isEligible} />
-                <span className="text-[11px] text-muted-foreground">Оценка</span>
+                <GradeBadge grade={row.grade} isEligible={row.isEligible} label="Итоговая оценка" />
+                <span className="text-[11px] text-muted-foreground">Итоговая</span>
               </div>
             </div>
 
@@ -185,6 +187,7 @@ export const GradebookMobileCards = ({
               <span>
                 CTF: {formatCommaDecimal(row.ctfCoeff)} ({row.ctfScore ?? 0} б.)
               </span>
+              <span>Накопительная: {row.cumulativeGrade ?? row.grade}</span>
               <span>Экзамен: {row.examScore != null ? row.examScore : "—"}</span>
               {showToken && (
                 <span className="break-all">

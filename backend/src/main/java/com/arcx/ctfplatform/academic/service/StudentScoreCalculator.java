@@ -116,8 +116,29 @@ public final class StudentScoreCalculator {
             double cPercent,
             double sScore,
             Integer recommendedGrade,
-            int numericGrade
+            int numericGrade,
+            int cumulativeGrade
     ) {
+        public StudentMetrics(
+                double totalLab,
+                boolean isEligible,
+                double lPercent,
+                KtScoreCalculator.StudentKtResult ktResult,
+                double totalPoints,
+                int ctfScore,
+                int solvedCount,
+                double ctfCoeff,
+                double cPercent,
+                double sScore,
+                Integer recommendedGrade,
+                int numericGrade
+        ) {
+            this(
+                    totalLab, isEligible, lPercent, ktResult, totalPoints,
+                    ctfScore, solvedCount, ctfCoeff, cPercent, sScore,
+                    recommendedGrade, numericGrade, numericGrade
+            );
+        }
     }
 
     public static Competition selectActiveCompetition(List<Competition> competitions, Instant now) {
@@ -668,6 +689,7 @@ public final class StudentScoreCalculator {
                     0.0,
                     0.0,
                     2,
+                    2,
                     2
             );
         }
@@ -688,9 +710,9 @@ public final class StudentScoreCalculator {
                 0.50 * lPercent + 0.25 * ktResult.kPercent() + 0.25 * ctfResult.cPercent()
         );
 
+        Integer baseGrade = null;
         Integer recommendedGrade = null;
         if (labEligible && gradingService != null) {
-            Integer baseGrade;
             if (preloadedScales != null && preloadedScales.isPresent()) {
                 baseGrade = gradingService.calculateGrade(
                         sScore, lPercent, ktResult.kPercent(), studentFlowId, preloadedScales.get()
@@ -703,7 +725,7 @@ public final class StudentScoreCalculator {
 
             if (student != null && student.getExamScore() != null && baseGrade != null) {
                 Integer mappedExam = gradingService.mapExamScoreToGrade(student.getExamScore());
-                int examGrade = (mappedExam != null && mappedExam >= 2)
+                int examGrade = (mappedExam != null && mappedExam >= 2 && mappedExam <= 5)
                         ? mappedExam
                         : mapExamScoreFallback(student.getExamScore());
                 recommendedGrade = Math.max(baseGrade, examGrade);
@@ -711,6 +733,7 @@ public final class StudentScoreCalculator {
                 recommendedGrade = baseGrade;
             }
         }
+        int cumulativeGrade = baseGrade != null ? baseGrade : 2;
         int numericGrade = recommendedGrade != null ? recommendedGrade : 2;
 
         return new StudentMetrics(
@@ -725,19 +748,13 @@ public final class StudentScoreCalculator {
                 ctfResult.cPercent(),
                 sScore,
                 recommendedGrade,
-                numericGrade
+                numericGrade,
+                cumulativeGrade
         );
     }
 
     public static int mapExamScoreFallback(int examScore) {
-        if (examScore < 50) {
-            return 2;
-        } else if (examScore < 70) {
-            return 3;
-        } else if (examScore < 85) {
-            return 4;
-        }
-        return 5;
+        return Math.max(2, Math.min(5, examScore));
     }
 
     public static double roundToTwoDecimals(double value) {

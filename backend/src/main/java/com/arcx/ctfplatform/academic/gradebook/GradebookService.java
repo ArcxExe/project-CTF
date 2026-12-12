@@ -81,8 +81,9 @@ public class GradebookService {
             "CTF",
             "Токен",
             "Успеваемость",
+            "Оценка",
             "Экзамен",
-            "Оценка"
+            "Итоговая оценка"
     );
 
     private final StudentRepository studentRepository;
@@ -361,8 +362,8 @@ public class GradebookService {
         if (Boolean.TRUE.equals(req.clearExamScore())) {
             student.setExamScore(null);
         } else if (req.examScore() != null) {
-            if (req.examScore() < 0 || req.examScore() > 100) {
-                throw new IllegalArgumentException("Exam score must be between 0 and 100");
+            if (req.examScore() < 2 || req.examScore() > 5) {
+                throw new IllegalArgumentException("Exam grade must be between 2 and 5");
             }
             student.setExamScore(req.examScore());
         }
@@ -561,7 +562,7 @@ public class GradebookService {
         sb.append(String.join(",", EXPORT_HEADERS.stream().map(this::escapeCsv).toList())).append("\n");
 
         for (GradebookRowDto r : rows) {
-            List<String> cols = new ArrayList<>(23);
+            List<String> cols = new ArrayList<>(24);
             cols.add(String.valueOf(r.rowNumber()));
             cols.add(r.pairNumber() != null ? String.valueOf(r.pairNumber()) : "");
             cols.add(escapeCsv(r.fullName()));
@@ -579,6 +580,7 @@ public class GradebookService {
             cols.add(formatDecimal(r.ctfCoeff()));
             cols.add(escapeCsv(r.token() != null ? r.token() : ""));
             cols.add(formatDecimal(r.sScore()));
+            cols.add(String.valueOf(r.cumulativeGrade()));
             cols.add(r.examScore() != null ? String.valueOf(r.examScore()) : "");
             cols.add(String.valueOf(r.grade()));
             sb.append(String.join(",", cols)).append("\n");
@@ -614,7 +616,8 @@ public class GradebookService {
                 formatDecimal(1.0),
                 "",
                 "100.00",
-                "100",
+                "5",
+                "5",
                 "5"
         );
         sb.append(String.join(",", maxRow)).append("\n");
@@ -627,7 +630,7 @@ public class GradebookService {
         List<List<Object>> sheetRows = new ArrayList<>(rows.size() + 1);
 
         for (GradebookRowDto r : rows) {
-            List<Object> cols = new ArrayList<>(23);
+            List<Object> cols = new ArrayList<>(24);
             cols.add(r.rowNumber());
             cols.add(r.pairNumber() != null ? r.pairNumber() : "");
             cols.add(r.fullName());
@@ -645,6 +648,7 @@ public class GradebookService {
             cols.add(r.ctfCoeff());
             cols.add(r.token() != null ? r.token() : "");
             cols.add(r.sScore());
+            cols.add(r.cumulativeGrade());
             cols.add(r.examScore() != null ? r.examScore() : "");
             cols.add(r.grade());
             sheetRows.add(cols);
@@ -657,7 +661,7 @@ public class GradebookService {
         double maxTotalKt = rows.isEmpty() ? 100.0 : rows.get(0).maxTotalKt();
         double maxTotalPoints = rows.isEmpty() ? 243.0 : rows.get(0).maxTotalPoints();
 
-        List<Object> maxRow = new ArrayList<>(23);
+        List<Object> maxRow = new ArrayList<>(24);
         maxRow.add("");
         maxRow.add("");
         maxRow.add("MAX");
@@ -679,7 +683,8 @@ public class GradebookService {
         maxRow.add(1.0);
         maxRow.add("");
         maxRow.add(100.0);
-        maxRow.add(100);
+        maxRow.add(5);
+        maxRow.add(5);
         maxRow.add(5);
         sheetRows.add(maxRow);
 
@@ -960,7 +965,8 @@ public class GradebookService {
                 ktMaxProfile.kt4Max(),
                 maxTotalKt,
                 maxTotalPoints,
-                ctfNorm
+                ctfNorm,
+                metrics.cumulativeGrade()
         );
     }
 

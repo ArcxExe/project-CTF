@@ -41,6 +41,7 @@ export interface GradebookRowDto {
   examScore: number | null;
   recommendedGrade: number | null;
   grade: number;
+  cumulativeGrade?: number;
   maxKt1?: number;
   maxKt2?: number;
   maxKt3?: number;

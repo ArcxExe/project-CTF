@@ -220,9 +220,9 @@ class GradebookServiceTest {
     }
 
     @Test
-    @DisplayName("Export CSV and XLSX include UTF-8 BOM, all 23 Рейтинг columns (with Экзамен), and MAX footer row")
+    @DisplayName("Export CSV and XLSX include UTF-8 BOM, all 24 Рейтинг columns (Оценка, Экзамен, Итоговая оценка), and MAX footer row")
     void testExportCsvAndXlsx() throws Exception {
-        student.setExamScore(86);
+        student.setExamScore(4);
         when(studentRepository.findAll()).thenReturn(List.of(student));
         when(academicGroupRepository.findAll()).thenReturn(List.of(group));
         when(studentLabRepository.findAllByStudentIdIn(List.of(student.getId()))).thenReturn(List.of());
@@ -234,10 +234,10 @@ class GradebookServiceTest {
 
         byte[] csvBytes = gradebookService.exportCsv(groupId, null);
         String csv = new String(csvBytes, StandardCharsets.UTF_8);
-        assertThat(csv).startsWith("\uFEFF№ п/п,Пара,ФИО студента,ЛР 1,ЛР 2,ЛР 3,ЛР 4,ЛР 5,ЛР 6,ЛР 7,ЛР 8,Общее ЛР,КТ 1,КТ 2,КТ 3,КТ 4,Общее КТ,Итог баллов,CTF,Токен,Успеваемость,Экзамен,Оценка");
+        assertThat(csv).startsWith("\uFEFF№ п/п,Пара,ФИО студента,ЛР 1,ЛР 2,ЛР 3,ЛР 4,ЛР 5,ЛР 6,ЛР 7,ЛР 8,Общее ЛР,КТ 1,КТ 2,КТ 3,КТ 4,Общее КТ,Итог баллов,CTF,Токен,Успеваемость,Оценка,Экзамен,Итоговая оценка");
         assertThat(csv).contains("Абитов Дамир Рамилевич");
-        assertThat(csv).contains(",86,");
-        assertThat(csv).contains(",,MAX,10.00,12.00,12.00,15.00,24.00,28.00,20.00,22.00,143.00,25,25,25,25,100.00,243.00,1.00,,100.00,100,5");
+        assertThat(csv).contains(",2,4,2\n");
+        assertThat(csv).contains(",,MAX,10.00,12.00,12.00,15.00,24.00,28.00,20.00,22.00,143.00,25,25,25,25,100.00,243.00,1.00,,100.00,5,5,5");
 
         byte[] xlsxBytes = gradebookService.exportXlsx(groupId, null);
         assertThat(SimpleXlsxUtil.isXlsxFile("rating_gradebook.xlsx", xlsxBytes)).isTrue();
@@ -245,11 +245,15 @@ class GradebookServiceTest {
         assertThat(parsedSheet).hasSize(3); // Header + 1 student + MAX row
         assertThat(parsedSheet.get(0)).containsExactlyElementsOf(GradebookService.EXPORT_HEADERS);
         assertThat(parsedSheet.get(1).get(2)).isEqualTo("Абитов Дамир Рамилевич");
-        assertThat(parsedSheet.get(1).get(21)).isEqualTo("86");
+        assertThat(parsedSheet.get(1).get(21)).isEqualTo("2");
+        assertThat(parsedSheet.get(1).get(22)).isEqualTo("4");
+        assertThat(parsedSheet.get(1).get(23)).isEqualTo("2");
         assertThat(parsedSheet.get(2).get(2)).isEqualTo("MAX");
         assertThat(parsedSheet.get(2).get(11)).isEqualTo("143.0");
         assertThat(parsedSheet.get(2).get(17)).isEqualTo("243.0");
-        assertThat(parsedSheet.get(2).get(21)).isEqualTo("100");
+        assertThat(parsedSheet.get(2).get(21)).isEqualTo("5");
+        assertThat(parsedSheet.get(2).get(22)).isEqualTo("5");
+        assertThat(parsedSheet.get(2).get(23)).isEqualTo("5");
     }
 
     @Test
@@ -426,7 +430,7 @@ class GradebookServiceTest {
     @DisplayName("Issue #28: DISQUALIFIED student has zeroed labs, KT, CTF, S%, isEligible=false, and grade=2")
     void testDisqualifiedStudentZeroedInGradebook() {
         student.setStatus(StudentStatus.DISQUALIFIED);
-        student.setExamScore(95);
+        student.setExamScore(5);
 
         List<StudentLab> labs = new ArrayList<>();
         double[] maxScores = {10, 12, 12, 15, 24, 28, 20, 22};
@@ -474,6 +478,7 @@ class GradebookServiceTest {
         assertThat(row.cPercent()).isZero();
         assertThat(row.sScore()).isZero();
         assertThat(row.recommendedGrade()).isEqualTo(2);
+        assertThat(row.cumulativeGrade()).isEqualTo(2);
         assertThat(row.grade()).isEqualTo(2);
         assertThat(row.labs().get(1).score()).isZero();
         assertThat(row.labs().get(1).accepted()).isFalse();
@@ -620,7 +625,7 @@ class GradebookServiceTest {
         assertThat(omittedInJson.clearExamScore()).isNull();
         assertThat(omittedInJson.kt1()).isEqualTo(18.5);
 
-        student.setExamScore(88);
+        student.setExamScore(4);
         when(studentRepository.findById(student.getId())).thenReturn(Optional.of(student));
         when(academicGroupRepository.findById(groupId)).thenReturn(Optional.of(group));
         when(studentLabRepository.findAllByStudentId(student.getId())).thenReturn(List.of());
@@ -629,14 +634,83 @@ class GradebookServiceTest {
         when(promoCodeClaimRepository.findAllByStudentIdWithPromoCode(student.getId())).thenReturn(List.of());
         when(scoreAdjustmentRepository.findAllByStudentId(student.getId())).thenReturn(List.of());
 
-        // Omitted examScore preserves 88
+        // Omitted examScore preserves 4
         GradebookRowDto kept = gradebookService.updateStudentGradebook(student.getId(), omittedInJson);
-        assertThat(kept.examScore()).isEqualTo(88);
+        assertThat(kept.examScore()).isEqualTo(4);
 
         // Explicit clear sets examScore to null
         GradebookRowDto cleared = gradebookService.updateStudentGradebook(student.getId(), nullInJson);
         assertThat(cleared.examScore()).isNull();
         assertThat(student.getExamScore()).isNull();
+
+        // Out-of-range exam grades are rejected (only 2..5 allowed)
+        for (int invalid : List.of(0, 1, 6, 85)) {
+            GradebookUpdateRequest invalidReq = new GradebookUpdateRequest(
+                    null, null, null, null, null, null, null, null, invalid
+            );
+            org.junit.jupiter.api.Assertions.assertThrows(
+                    IllegalArgumentException.class,
+                    () -> gradebookService.updateStudentGradebook(student.getId(), invalidReq)
+            );
+        }
+    }
+
+    @Test
+    @DisplayName("Cumulative grade stays independent from exam, while final grade is max(cumulative, exam) when eligible")
+    void testCumulativeAndFinalGradeWithExamGrade() {
+        List<StudentLab> fullLabs = new ArrayList<>();
+        double[] maxScores = {10, 12, 12, 15, 24, 28, 20, 22};
+        for (int i = 1; i <= 8; i++) {
+            fullLabs.add(StudentLab.builder()
+                    .student(student)
+                    .labNumber(i)
+                    .score(maxScores[i - 1] * 0.5)
+                    .isAccepted(true)
+                    .build());
+        }
+        // S = 0.50*50 + 0.25*90 + 0.25*0 = 47.5 -> cumulative 2; raise KT to 100 and labs to 70%
+        student.setKt1(25.0);
+        student.setKt2(25.0);
+        student.setKt3(25.0);
+        student.setKt4(25.0);
+        for (int i = 0; i < 8; i++) {
+            fullLabs.get(i).setScore(maxScores[i] * 0.6); // L=60%
+        }
+        // S = 0.50*60 + 0.25*100 + 0.25*0 = 55% -> cumulative grade 3
+        student.setExamScore(4);
+
+        when(studentRepository.findAll()).thenReturn(List.of(student));
+        when(academicGroupRepository.findAll()).thenReturn(List.of(group));
+        when(studentLabRepository.findAllByStudentIdIn(List.of(student.getId()))).thenReturn(fullLabs);
+        when(attemptRepository.findAll()).thenReturn(List.of());
+        when(quizAttemptRepository.findAll()).thenReturn(List.of());
+        when(testRepository.findAll()).thenReturn(List.of());
+        when(promoCodeClaimRepository.findAllWithPromoCode()).thenReturn(List.of());
+        when(scoreAdjustmentRepository.findAll()).thenReturn(List.of());
+
+        GradebookRowDto raisedRow = gradebookService.getGradebook(groupId, null).get(0);
+        assertThat(raisedRow.cumulativeGrade()).isEqualTo(3);
+        assertThat(raisedRow.examScore()).isEqualTo(4);
+        assertThat(raisedRow.grade()).isEqualTo(4);
+
+        // Cumulative 4 with exam 3 -> cumulative 4, final 4 (exam does not lower grade)
+        for (int i = 0; i < 8; i++) {
+            fullLabs.get(i).setScore(maxScores[i] * 0.9); // L=90% -> S=70% -> cumulative 4
+        }
+        student.setExamScore(3);
+        GradebookRowDto preservedRow = gradebookService.getGradebook(groupId, null).get(0);
+        assertThat(preservedRow.cumulativeGrade()).isEqualTo(4);
+        assertThat(preservedRow.examScore()).isEqualTo(3);
+        assertThat(preservedRow.grade()).isEqualTo(4);
+
+        // Ineligible student with exam 5 -> cumulative 2, final 2
+        when(studentLabRepository.findAllByStudentIdIn(List.of(student.getId()))).thenReturn(List.of());
+        student.setExamScore(5);
+        GradebookRowDto ineligibleRow = gradebookService.getGradebook(groupId, null).get(0);
+        assertThat(ineligibleRow.isEligible()).isFalse();
+        assertThat(ineligibleRow.cumulativeGrade()).isEqualTo(2);
+        assertThat(ineligibleRow.examScore()).isEqualTo(5);
+        assertThat(ineligibleRow.grade()).isEqualTo(2);
     }
 
     @Test
@@ -844,7 +918,7 @@ class GradebookServiceTest {
     void getMyGroupGradebookReturnsBoundGroupWithoutTokenOrStudentCode() {
         UUID userId = UUID.randomUUID();
         student.setUserId(userId);
-        student.setExamScore(95);
+        student.setExamScore(5);
 
         Student classmate = Student.builder()
                 .id(UUID.randomUUID())
@@ -855,7 +929,7 @@ class GradebookServiceTest {
                 .pairNumber(2)
                 .kt1(20.0)
                 .tokenInfo("SECRET-TOKEN-2")
-                .examScore(80)
+                .examScore(4)
                 .status(StudentStatus.ACTIVE)
                 .build();
 
@@ -906,7 +980,7 @@ class GradebookServiceTest {
         assertThat(viewerRow.fullName()).isEqualTo("Абитов Дамир Рамилевич");
         assertThat(viewerRow.pairNumber()).isEqualTo(1);
         assertThat(viewerRow.totalKt()).isEqualTo(90.0);
-        assertThat(viewerRow.examScore()).isEqualTo(95);
+        assertThat(viewerRow.examScore()).isEqualTo(5);
     }
 
     @Test

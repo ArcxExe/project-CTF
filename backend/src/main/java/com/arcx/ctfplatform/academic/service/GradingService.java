@@ -171,21 +171,14 @@ public class GradingService {
     }
 
     /**
-     * Maps an exam score strictly on the 0..100 scale to a 2..5 academic grade.
+     * Normalizes a direct exam grade to the 2..5 academic scale.
+     * Exam is stored directly as an academic grade (2–5) rather than 0–100 points.
      */
     public Integer mapExamScoreToGrade(Integer examScore) {
         if (examScore == null) {
             return null;
         }
-        if (examScore < 50) {
-            return 2;
-        } else if (examScore < 70) {
-            return 3;
-        } else if (examScore < 85) {
-            return 4;
-        } else {
-            return 5;
-        }
+        return Math.max(2, Math.min(5, examScore));
     }
 
     public Integer calculateFinalGradeWithExam(double s, double l, double k, boolean isEligible, Integer examScore) {

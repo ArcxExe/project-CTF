@@ -26,7 +26,7 @@ public record GradebookUpdateRequest(
         @DecimalMin("0.0") @DecimalMax("100.0") Double kt3,
         @DecimalMin("0.0") @DecimalMax("100.0") Double kt4,
         @Size(max = 64) String token,
-        @Min(0) @Max(100) Integer examScore,
+        @Min(2) @Max(5) Integer examScore,
         Boolean clearExamScore
 ) {
 
