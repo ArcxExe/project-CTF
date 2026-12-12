@@ -50,7 +50,7 @@ describe("Блэкджек", () => {
     expect(screen.getByText("Раздать карты")).toBeDisabled();
     fireEvent.change(amount, { target: { value: "10" } });
     await user.click(screen.getByText("Раздать карты"));
-    expect(blackjackApi.deal).toHaveBeenCalledWith({ source: "CTF", slot: null, stake: 10, previousRoundId: null, acceptCertainLoss: false });
+    expect(blackjackApi.deal).toHaveBeenCalledWith({ source: "CTF", slot: null, stake: 10, previousRoundId: null, expectedDealerAlwaysWins: false });
     const back = await screen.findByLabelText("Закрытая карта", {}, { timeout: 2000 });
     await waitFor(() => expect(screen.getByText("Хватит")).toBeEnabled());
     expect(screen.getByLabelText("Закрытая карта")).toBe(back);
@@ -91,22 +91,24 @@ describe("Блэкджек", () => {
     expect(dealSequence(round, result, true)).toEqual([]);
   });
 
-  it("requires fresh acknowledgement of a guaranteed loss on the selected stake", async () => {
+  it("deals in one click at maximum advantage and still validates the stake", async () => {
     vi.mocked(blackjackApi.state).mockResolvedValue({ ...base, dealerAlwaysWins: true });
     vi.mocked(blackjackApi.deal).mockResolvedValue({ ...base, dealerAlwaysWins: true, current: round });
     const user = userEvent.setup();
     window.history.replaceState(null, "", "/#blackjack");
     render(<GameTabs>Колесо</GameTabs>);
     const deal = await screen.findByText("Раздать карты");
-    expect(screen.getByRole("alert")).toHaveTextContent("Дилер всегда выигрывает");
-    expect(deal).toBeDisabled();
-    await user.click(screen.getByRole("checkbox"));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    expect(screen.getByText(/Шанс победы или ничьей — 0%/)).toBeInTheDocument();
     expect(deal).toBeEnabled();
-    fireEvent.change(screen.getByLabelText("Размер ставки"), { target: { value: "12" } });
+    fireEvent.change(screen.getByLabelText("Размер ставки"), { target: { value: "11" } });
     expect(deal).toBeDisabled();
-    await user.click(screen.getByRole("checkbox"));
+    fireEvent.change(screen.getByLabelText("Размер ставки"), { target: { value: "12" } });
+    expect(deal).toBeEnabled();
     await user.click(deal);
-    expect(blackjackApi.deal).toHaveBeenCalledWith(expect.objectContaining({ acceptCertainLoss: true, stake: 12 }));
+    expect(blackjackApi.deal).toHaveBeenCalledTimes(1);
+    expect(blackjackApi.deal).toHaveBeenCalledWith(expect.objectContaining({ expectedDealerAlwaysWins: true, stake: 12 }));
   });
 
   it("restores an open table even after disabling new games", async () => {

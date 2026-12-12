@@ -90,13 +90,15 @@ class BlackjackPostgresTest {
     }
 
     @Test
-    void changingToMaximumRequiresExplicitAcceptanceBeforeDealing() {
+    void staleTableCannotStartAHandAfterSwitchingToMaximum() {
         Student student = createStudent();
         User user = users.findById(student.getUserId()).orElseThrow();
         UsernamePasswordAuthenticationToken auth = new UsernamePasswordAuthenticationToken(user, null, user.getAuthorities());
+        game.configure(null, new Settings(true, 0, game.admin().settings().limits()));
+        State before = game.state(auth);
         game.configure(null, new Settings(true, 100, game.admin().settings().limits()));
         assertThat(game.state(auth).dealerAlwaysWins()).isTrue();
-        assertThatThrownBy(() -> game.deal(auth, new Deal(LotteryStakeSource.KT, 1, BigDecimal.TWO, null, false)))
+        assertThatThrownBy(() -> game.deal(auth, new Deal(LotteryStakeSource.KT, 1, BigDecimal.TWO, null, before.dealerAlwaysWins())))
                 .isInstanceOf(IllegalStateException.class).hasMessageContaining("Условия");
         assertThat(rounds.existsByStudentIdAndFinishedAtIsNull(student.getId())).isFalse();
         assertThat(student.getKt1()).isEqualTo(8);
@@ -108,7 +110,8 @@ class BlackjackPostgresTest {
         User user = users.findById(student.getUserId()).orElseThrow();
         UsernamePasswordAuthenticationToken auth = new UsernamePasswordAuthenticationToken(user, null, user.getAuthorities());
         game.configure(null, new Settings(true, 100, game.admin().settings().limits()));
-        Round r = game.deal(auth, new Deal(LotteryStakeSource.KT, 1, BigDecimal.TWO, null, true)).current();
+        State table = game.state(auth);
+        Round r = game.deal(auth, new Deal(LotteryStakeSource.KT, 1, BigDecimal.TWO, null, table.dealerAlwaysWins())).current();
         assertThat(r.dealer()).hasSize(1);
         game.configure(null, new Settings(true, 0, game.admin().settings().limits()));
         assertThat(game.state(auth).dealerAlwaysWins()).isTrue();

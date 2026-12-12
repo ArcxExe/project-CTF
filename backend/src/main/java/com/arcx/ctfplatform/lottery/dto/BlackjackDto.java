@@ -19,7 +19,7 @@ public final class BlackjackDto {
                            @NotNull Map<LotteryStakeSource, Limit> limits) {}
     public record Deal(@NotNull LotteryStakeSource source, Integer slot,
                        @NotNull @Positive @Digits(integer = 6, fraction = 2) BigDecimal stake,
-                       UUID previousRoundId, boolean acceptCertainLoss) {}
+                       UUID previousRoundId, boolean expectedDealerAlwaysWins) {}
     public record Move(@NotNull UUID id, @NotNull @PositiveOrZero Integer version, @NotNull Action action) {}
     public record PlayerHand(List<Integer> cards, int total, BigDecimal stake, Outcome outcome) {}
     public record Round(UUID id, int version, LotteryStakeSource source, Integer slot, BigDecimal stake,

@@ -31,7 +31,6 @@ export function BlackjackTable() {
   const [busy, setBusy] = useState(false);
   const [playback, setPlayback] = useState<{ data: State; frames: Frame[] }>();
   const [showResult, setShowResult] = useState(false);
-  const [accepted, setAccepted] = useState(false);
   const [error, setError] = useState("");
   const [muted, setMuted] = useState(getSoundMuted);
   const current = state?.current;
@@ -91,7 +90,6 @@ export function BlackjackTable() {
     if (busy) return;
     setBusy(true);
     setError("");
-    setAccepted(false);
     setShowResult(false);
     try {
       present(await request(), current ?? null);
@@ -140,15 +138,10 @@ export function BlackjackTable() {
         </Card>
         <Card className="space-y-4">
           <h2 className="font-semibold">{current ? "Правила раздачи" : "Ставка в баллах"}</h2>
-          {state.dealerAlwaysWins ? (
-            <p role="alert" className="rounded-sm border border-danger/40 bg-danger/5 p-3 text-sm font-medium text-danger">
-              Дилер всегда выигрывает. Любая ставка будет потеряна, включая дополнительные ставки при удвоении и разделении.
-            </p>
-          ) : (
-            <p className="rounded-sm border border-primary/30 bg-primary/5 p-3 text-sm">
-              Преподаватель может настраивать вероятность раздачи в пользу дилера.
-            </p>
-          )}
+          <p className="text-sm text-muted-foreground">
+            Преподаватель может настраивать вероятность раздачи в пользу дилера.
+            {state.dealerAlwaysWins && <span className="block font-medium text-foreground">Шанс победы или ничьей — 0%.</span>}
+          </p>
           {!current && (blocked ? <p className="text-sm text-warning">
             {!state.enabled ? "Блэкджек отключён преподавателем." : state.pendingSpin
               ? "Сначала примените результат на вкладке колеса." : "Нет доступных источников баллов."}
@@ -156,7 +149,6 @@ export function BlackjackTable() {
             <label className="ui-field">
               <span className="ui-field__label">Источник баллов</span>
               <select className="ui-input" disabled={busy} value={option.label} onChange={e => {
-                setAccepted(false);
                 setSelected(e.target.value);
                 setInput(undefined);
               }}>
@@ -165,7 +157,7 @@ export function BlackjackTable() {
             </label>
             <Input label="Размер ставки" type="number" min={option.limit.min} max={Math.min(option.limit.max, option.current)}
               disabled={busy} step={option.step} value={input ?? option.limit.min}
-              onChange={e => { setAccepted(false); setInput(e.target.value); }} />
+              onChange={e => setInput(e.target.value)} />
             <div className="space-y-1 text-xs text-muted-foreground">
               <p>От {option.limit.min} до {option.limit.max} за раздачу · Шаг {option.step.toLocaleString("ru-RU")}</p>
               <p>Доступно {option.current} {option.max != null && "из " + option.max}</p>
@@ -174,16 +166,9 @@ export function BlackjackTable() {
               {option.source === "KT" && <p>Изменение баллов фиксирует ручную оценку КТ.</p>}
               {!valid && <p className="text-danger">{option.current < option.limit.min ? "Недостаточно баллов." : "Проверьте сумму и шаг ставки."}</p>}
             </div>
-            {state.dealerAlwaysWins && (
-              <label className="flex items-start gap-2 text-sm">
-                <input type="checkbox" className="mt-1" disabled={busy || !valid} checked={accepted}
-                  onChange={e => setAccepted(e.target.checked)} />
-                Понимаю, что потеряю ставку в баллах ({option.label} · {amount}).
-              </label>
-            )}
-            <Button fullWidth disabled={busy || !valid || (state.dealerAlwaysWins && !accepted)} onClick={() => submit(() => blackjackApi.deal({
+            <Button fullWidth disabled={busy || !valid} onClick={() => submit(() => blackjackApi.deal({
               source: option.source, slot: option.slot, stake: amount, previousRoundId: latest?.id ?? null,
-              acceptCertainLoss: accepted,
+              expectedDealerAlwaysWins: state.dealerAlwaysWins,
             }))}>{busy ? "Раздача…" : "Раздать карты"}</Button>
           </>)}
           <div className="space-y-2 border-t border-border pt-4 text-sm text-muted-foreground">

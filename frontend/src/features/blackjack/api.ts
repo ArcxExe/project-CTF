@@ -49,7 +49,7 @@ interface Deal {
   slot: number | null;
   stake: number;
   previousRoundId: string | null;
-  acceptCertainLoss: boolean;
+  expectedDealerAlwaysWins: boolean;
 }
 
 const url = "/api/lottery/blackjack";
