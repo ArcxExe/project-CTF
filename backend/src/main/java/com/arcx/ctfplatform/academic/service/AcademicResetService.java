@@ -32,6 +32,7 @@ import com.arcx.ctfplatform.attempts.repository.StudentTaskOpenRepository;
 import com.arcx.ctfplatform.audit.service.AuditService;
 import com.arcx.ctfplatform.common.storage.FileStorageService;
 import com.arcx.ctfplatform.leaderboard.service.LeaderboardService;
+import com.arcx.ctfplatform.lottery.repository.LotterySpinRepository;
 import com.arcx.ctfplatform.materials.repository.CourseMaterialRepository;
 import com.arcx.ctfplatform.tests.repository.QuizAttemptRepository;
 import com.arcx.ctfplatform.modifiers.repository.PromoCodeClaimRepository;
@@ -78,8 +79,15 @@ public class AcademicResetService {
     @Autowired(required = false)
     private StudentTaskOpenRepository studentTaskOpenRepository;
 
+    @Autowired(required = false)
+    private LotterySpinRepository lotterySpinRepository;
+
     public void setStudentTaskOpenRepository(StudentTaskOpenRepository studentTaskOpenRepository) {
         this.studentTaskOpenRepository = studentTaskOpenRepository;
+    }
+
+    public void setLotterySpinRepository(LotterySpinRepository lotterySpinRepository) {
+        this.lotterySpinRepository = lotterySpinRepository;
     }
 
     public AcademicResetService(
@@ -236,6 +244,9 @@ public class AcademicResetService {
             promoCodeClaimRepository.deleteAllClaims();
             promoCodeRepository.resetAllUsedCounts();
             scoreAdjustmentRepository.deleteAllAdjustments();
+            if (lotterySpinRepository != null) {
+                lotterySpinRepository.deleteAllSpins();
+            }
 
             int h = labScoreHistoryRepository.deleteAllHistory();
             int sl = studentLabRepository.deleteAllStudentLabs();
@@ -255,6 +266,9 @@ public class AcademicResetService {
                 deletedQuizAttempts += quizAttemptRepository.deleteByStudentIdIn(batch);
                 promoCodeClaimRepository.deleteByStudentIdIn(batch);
                 scoreAdjustmentRepository.deleteByStudentIdIn(batch);
+                if (lotterySpinRepository != null) {
+                    lotterySpinRepository.deleteByStudentIdIn(batch);
+                }
 
                 int h = labScoreHistoryRepository.deleteByStudentIdIn(batch);
                 int sl = studentLabRepository.deleteByStudentIdIn(batch);

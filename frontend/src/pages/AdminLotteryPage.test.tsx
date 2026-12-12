@@ -1,0 +1,113 @@
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { AdminLotteryPage } from "./AdminLotteryPage";
+import { lotteryApi } from "@/shared/api/services/lottery";
+import type { AdminLotteryState } from "@/shared/types/lottery";
+
+vi.mock("@/shared/api/services/lottery", () => ({
+  lotteryApi: {
+    getAdminState: vi.fn(),
+    updateAdminConfig: vi.fn(),
+    toggleEnabled: vi.fn(),
+    forceApplySpin: vi.fn(),
+  },
+}));
+
+const mockAdminState: AdminLotteryState = {
+  config: {
+    enabled: false,
+    title: "Додеп",
+    description: "Описание колеса",
+    acceptCtf: true,
+    minBetCtf: 10,
+    acceptLab: true,
+    minBetLab: 2,
+    acceptKt: true,
+    minBetKt: 2,
+  },
+  rewards: [
+    {
+      id: "r1",
+      label: "+5 баллов CTF",
+      rewardType: "ADD_CTF",
+      rewardValue: 5,
+      weight: 25,
+      probabilityPercent: 100,
+      color: "#10b981",
+      sortOrder: 0,
+      active: true,
+    },
+  ],
+  spins: [
+    {
+      id: "spin-1",
+      studentId: "st-1",
+      studentName: "Иванов Иван",
+      groupName: "Б21-501",
+      stakeSource: "CTF",
+      stakeSlot: null,
+      stakeAmount: 10,
+      rewardId: "r1",
+      rewardLabel: "−3 к ЛР",
+      rewardType: "SUB_LAB",
+      rewardValue: 3,
+      rewardColor: "#ef4444",
+      status: "PENDING_TARGET",
+      targetSlot: null,
+      appliedDelta: null,
+      previousValue: null,
+      newValue: null,
+      targetDeadlineAt: new Date(Date.now() + 600000).toISOString(),
+      autoApplied: false,
+      createdAt: new Date().toISOString(),
+      appliedAt: null,
+    },
+  ],
+};
+
+describe("AdminLotteryPage", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(lotteryApi.getAdminState).mockResolvedValue(mockAdminState);
+    vi.mocked(lotteryApi.toggleEnabled).mockResolvedValue({
+      ...mockAdminState.config,
+      enabled: true,
+    });
+    vi.mocked(lotteryApi.updateAdminConfig).mockResolvedValue(mockAdminState);
+    vi.mocked(lotteryApi.forceApplySpin).mockResolvedValue({
+      ...mockAdminState.spins[0],
+      status: "APPLIED",
+      targetSlot: 1,
+      appliedDelta: -3,
+      previousValue: 8,
+      newValue: 5,
+      autoApplied: true,
+    });
+  });
+
+  it("loads config, toggles wheel, adds reward and saves, and force-applies pending spin", async () => {
+    const user = userEvent.setup();
+    render(<AdminLotteryPage />);
+
+    expect(await screen.findByText("Додеп / Лотерейное колесо")).toBeInTheDocument();
+    expect(screen.getByText("Отключено")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /Включить колесо/i }));
+    await waitFor(() => {
+      expect(lotteryApi.toggleEnabled).toHaveBeenCalledWith(true);
+    });
+
+    await user.click(screen.getByRole("button", { name: /Добавить сектор/i }));
+    await user.click(screen.getByRole("button", { name: /Сохранить настройки/i }));
+    await waitFor(() => {
+      expect(lotteryApi.updateAdminConfig).toHaveBeenCalledTimes(1);
+    });
+
+    await user.click(screen.getByRole("button", { name: /Применить принудительно/i }));
+    await waitFor(() => {
+      expect(lotteryApi.forceApplySpin).toHaveBeenCalledWith("spin-1");
+    });
+    expect(await screen.findByText("Авто-списание")).toBeInTheDocument();
+  });
+});

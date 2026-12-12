@@ -8,6 +8,7 @@ import {
   ChevronDown,
   ClipboardCheck,
   ClipboardList,
+  Dices,
   Flag,
   FlaskConical,
   FolderOpen,
@@ -82,6 +83,7 @@ const adminGroups: NavGroup[] = [
       { to: "/admin/rating", label: "Ведомость / Рейтинг", icon: Award },
       { to: "/admin/grading-scales", label: "Шкала оценок", icon: SlidersHorizontal },
       { to: "/admin/promo-codes", label: "Промокоды", icon: Ticket },
+      { to: "/admin/lottery", label: "Додеп / Лотерея", icon: Dices },
       { to: "/admin/analytics", label: "Аналитика", icon: BarChart3 },
     ],
   },
@@ -99,6 +101,7 @@ const participantGroups: NavGroup[] = [
       { to: "/participant/labs", label: "Лабораторные", icon: FlaskConical },
       { to: "/participant/materials", label: "Материалы", icon: FolderOpen },
       { to: "/participant/promo-code", label: "Промокод", icon: Ticket },
+      { to: "/participant/lottery", label: "Додеп", icon: Dices },
     ],
   },
 ];

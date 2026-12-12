@@ -518,4 +518,36 @@ class AcademicResetServiceTest {
         resetService.resetSemester(groupRequest, adminUser);
         verify(taskOpenRepo).deleteByStudentIdIn(List.of(s1));
     }
+
+    @Test
+    @DisplayName("11. Очистка сбрасывает записи lottery_spins (глобально и по студентам)")
+    void testResetClearsLotterySpins() {
+        com.arcx.ctfplatform.lottery.repository.LotterySpinRepository lotterySpinRepo =
+                org.mockito.Mockito.mock(com.arcx.ctfplatform.lottery.repository.LotterySpinRepository.class);
+        resetService.setLotterySpinRepository(lotterySpinRepo);
+
+        when(studentRepository.findAll()).thenReturn(List.of());
+
+        ResetRequestDto globalRequest = ResetRequestDto.builder()
+                .mode(ResetMode.PROGRESS_ONLY)
+                .confirmationPhrase("RESET")
+                .build();
+        resetService.resetSemester(globalRequest, adminUser);
+        verify(lotterySpinRepo).deleteAllSpins();
+
+        UUID groupId = UUID.randomUUID();
+        UUID s1 = UUID.randomUUID();
+        AcademicGroup group = AcademicGroup.builder().id(groupId).name("ГР-1").build();
+        when(groupRepository.findById(groupId)).thenReturn(Optional.of(group));
+        when(studentRepository.findByAcademicGroupId(groupId))
+                .thenReturn(List.of(Student.builder().id(s1).build()));
+
+        ResetRequestDto groupRequest = ResetRequestDto.builder()
+                .mode(ResetMode.PROGRESS_ONLY)
+                .groupId(groupId)
+                .confirmationPhrase("RESET")
+                .build();
+        resetService.resetSemester(groupRequest, adminUser);
+        verify(lotterySpinRepo).deleteByStudentIdIn(List.of(s1));
+    }
 }

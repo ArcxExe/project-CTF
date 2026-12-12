@@ -46,6 +46,7 @@ describe("AppLayout", () => {
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     });
     expect(screen.getByText("CTF экран")).toBeInTheDocument();
+    expect(screen.getAllByRole("link", { name: /Додеп/i }).length).toBeGreaterThan(0);
   });
 
   it("renders grouped admin navigation with all 4 sections and 15 links", () => {
@@ -75,8 +76,9 @@ describe("AppLayout", () => {
     expect(screen.getByText("Оценки и аналитика")).toBeInTheDocument();
 
     const nav = screen.getByRole("navigation", { name: "Администрирование" });
-    expect(nav.querySelectorAll("a")).toHaveLength(15);
+    expect(nav.querySelectorAll("a")).toHaveLength(16);
     expect(screen.getByRole("link", { name: /Материалы/i })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Додеп \/ Лотерея/i })).toBeInTheDocument();
   });
 
   it("opens password modal and calls logout from user dropdown menu", async () => {
