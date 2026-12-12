@@ -1,0 +1,36 @@
+.bj-felt {
+  background: radial-gradient(ellipse at top, #146852, #0a3935 75%);
+  box-shadow: inset 0 0 0 1px #ffffff20, inset 0 0 32px #021e2866;
+}
+.bj-card, .bj-empty {
+  width: clamp(3.2rem, 9vw, 4.8rem);
+  aspect-ratio: 5 / 7;
+  border-radius: .48rem;
+}
+.bj-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: .3rem .4rem;
+  background: #fffefa;
+  font-size: clamp(.9rem, 2vw, 1.15rem);
+  font-weight: 750;
+  line-height: 1;
+  box-shadow: 0 3px 8px #001d2170;
+}
+.bj-empty {
+  border: 1px dashed #ffffff45;
+  background: #02212826;
+}
+.bj-back {
+  align-items: center;
+  justify-content: center;
+  border: 3px solid #f4f1ed;
+  background: repeating-linear-gradient(45deg, #334c85, #334c85 3px, #273966 3px, #273966 6px);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .bj-card { animation: bj-deal .25s ease-out backwards; }
+}
+@keyframes bj-deal {
+  from { transform: translateY(-12px) rotateY(80deg); opacity: 0; }
+}

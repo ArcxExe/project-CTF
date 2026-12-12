@@ -14,6 +14,7 @@ import { LotteryEffectsOverlay } from "@/features/lottery/ui/LotteryEffectsOverl
 import { LotteryWheel } from "@/features/lottery/ui/LotteryWheel";
 import "@/features/lottery/ui/casinoWheel.css";
 import { lotteryApi } from "@/shared/api/services/lottery";
+import { GameTabs } from "@/features/blackjack/GameTabs";
 import {
   REWARD_TYPE_LABELS,
   STAKE_SOURCE_LABELS,
@@ -69,7 +70,11 @@ interface StakeOption {
   eligible: boolean;
 }
 
-export const ParticipantLotteryPage = () => {
+export const ParticipantLotteryPage = () => (
+  <GameTabs><WheelPage /></GameTabs>
+);
+
+const WheelPage = () => {
   const { push } = useToastStore();
   const [state, setState] = useState<StudentLotteryState | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -207,6 +212,7 @@ export const ParticipantLotteryPage = () => {
   const parsedAmount = Number(stakeAmount);
   const canSpin =
     Boolean(state?.config.enabled) &&
+    !state?.blackjackActive &&
     !state?.pendingSpin &&
     !isSpinning &&
     Boolean(selectedOption?.eligible) &&
@@ -361,6 +367,13 @@ export const ParticipantLotteryPage = () => {
           </Button>
         }
       />
+
+      {state.blackjackActive && (
+        <Card className="flex flex-wrap items-center justify-between gap-3 text-sm">
+          <span>Баллы зарезервированы. Завершите раздачу на вкладке «Блэкджек», чтобы крутить колесо.</span>
+          <Button size="sm" variant="secondary" onClick={() => void loadState()}>Обновить</Button>
+        </Card>
+      )}
 
       {!state.config.enabled && (
         <Card className="border-amber-500/30 bg-amber-500/[0.08]">

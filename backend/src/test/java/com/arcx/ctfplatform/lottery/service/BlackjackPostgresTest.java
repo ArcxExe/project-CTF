@@ -1,0 +1,136 @@
+package com.arcx.ctfplatform.lottery.service;
+
+import com.arcx.ctfplatform.academic.entity.Student;
+import com.arcx.ctfplatform.academic.repository.StudentRepository;
+import com.arcx.ctfplatform.lottery.dto.BlackjackDto.*;
+import com.arcx.ctfplatform.lottery.entity.BlackjackRound;
+import com.arcx.ctfplatform.lottery.entity.LotteryStakeSource;
+import com.arcx.ctfplatform.students.entity.lab.StudentLab;
+import com.arcx.ctfplatform.lottery.repository.BlackjackRoundRepository;
+import com.arcx.ctfplatform.modifiers.entity.ScoreAdjustment;
+import com.arcx.ctfplatform.modifiers.repository.ScoreAdjustmentRepository;
+import com.arcx.ctfplatform.users.entity.Role;
+import com.arcx.ctfplatform.users.entity.User;
+import com.arcx.ctfplatform.users.entity.UserStatus;
+import com.arcx.ctfplatform.users.repository.UserRepository;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.persistence.EntityManager;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+
+import static com.arcx.ctfplatform.lottery.entity.LotteryStakeSource.CTF;
+import static com.arcx.ctfplatform.lottery.service.BlackjackEngine.Action.*;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+// Opt in with a disposable local PostgreSQL instance, never the platform's database.
+@EnabledIfEnvironmentVariable(named = "BLACKJACK_TEST_PORT", matches = "[0-9]+")
+@SpringBootTest(properties = {
+        "spring.datasource.url=jdbc:postgresql://127.0.0.1:${BLACKJACK_TEST_PORT}/ctf_blackjack_test",
+        "spring.datasource.username=ctf_user", "spring.datasource.password=blackjack-local-test-only",
+        "app.security.jwt.secret=YmxhY2tqYWNrLXRlc3Qtb25seS1ub3QtYS1yZWFsLXNlY3JldA=="
+})
+@Transactional
+class BlackjackPostgresTest {
+    @Autowired BlackjackService game;
+    @Autowired StudentRepository students;
+    @Autowired UserRepository users;
+    @Autowired ScoreAdjustmentRepository adjustments;
+    @Autowired BlackjackRoundRepository rounds;
+    @Autowired ObjectMapper mapper;
+    @Autowired EntityManager em;
+
+    private Student createStudent() {
+        User user = users.save(User.builder().username("bj-test").email("bj@test.invalid")
+                .passwordHash("unused").role(Role.STUDENT).status(UserStatus.ACTIVE).build());
+        return students.save(Student.builder().studentCode("bj-test").userId(user.getId()).kt1(8).build());
+    }
+
+    private BlackjackRound settle(Student student, LotteryStakeSource source, int dealerCard) {
+        BlackjackRound round = new BlackjackRound();
+        round.setStudentId(student.getId());
+        round.setStakeSource(source);
+        round.setStakeSlot(1);
+        round.setStake(BigDecimal.TWO);
+        round.setStakeLimit(BigDecimal.TEN);
+        round.setCreatedAt(Instant.now());
+        round.setDeadline(Instant.EPOCH);
+        round.setBoard(BlackjackEngine.initial(List.of(), List.of(9, dealerCard), List.of(10, 20)));
+        rounds.saveAndFlush(round);
+        game.expire(student.getId());
+        return round;
+    }
+
+    @Test
+    void pushPreservesLabAndKtAndWinRespectsLabCap() {
+        Student student = createStudent();
+        StudentLab lab = StudentLab.builder().student(student).labNumber(1).score(9).rawScore(7)
+                .defenseScore(2).maxRawScore(8).maxDefenseScore(2).isAccepted(true).build();
+        em.persist(lab);
+        assertThat(settle(student, LotteryStakeSource.LAB, 7).getDelta()).isZero();
+        assertThat(lab.getRawScore()).isEqualTo(7);
+        assertThat(lab.getDefenseScore()).isEqualTo(2);
+        assertThat(lab.isAccepted()).isTrue();
+        assertThat(settle(student, LotteryStakeSource.KT, 7).getDelta()).isZero();
+        assertThat(student.isKt1ManualOverride()).isFalse();
+        assertThat(settle(student, LotteryStakeSource.LAB, 6).getDelta()).isEqualByComparingTo("1");
+        assertThat(lab.getScore()).isEqualTo(10);
+        assertThat(settle(student, LotteryStakeSource.KT, 8).getDelta()).isEqualByComparingTo("-2");
+        assertThat(student.getKt1()).isEqualTo(6);
+        assertThat(student.isKt1ManualOverride()).isTrue();
+    }
+
+    @Test
+    void savesHiddenDeckResumesAndSettlesOnlyOnce() throws Exception {
+        Student student = createStudent();
+        User user = users.findById(student.getUserId()).orElseThrow();
+        adjustments.save(ScoreAdjustment.builder().studentId(student.getId()).points(2000).reason("test").build());
+        UsernamePasswordAuthenticationToken auth = new UsernamePasswordAuthenticationToken(user, null, user.getAuthorities());
+        Settings settings = new Settings(true, 70, game.admin().settings().limits());
+        game.configure(null, settings);
+        em.flush();
+        em.clear();
+        assertThat(game.admin().settings().dealerEdge()).isEqualTo(70);
+        State state = game.state(auth);
+        UUID previous = null;
+        for (int i = 0; i < 20 && state.current() == null; i++) {
+            state = game.deal(auth, new Deal(CTF, null, BigDecimal.TEN, previous));
+            if (state.current() == null) previous = state.history().getFirst().id();
+        }
+        assertThat(state.current()).isNotNull();
+        UUID id = state.current().id();
+        BlackjackRound round = rounds.findById(id).orElseThrow();
+        round.setBoard(BlackjackEngine.initial(List.of(10, 2), List.of(9, 7), List.of(5, 6)));
+        em.flush();
+        em.clear();
+        game.configure(null, new Settings(false, 0, settings.limits()));
+        State resumed = game.state(auth);
+        assertThat(resumed.current().dealer()).containsExactly(9);
+        assertThat(mapper.writeValueAsString(resumed)).doesNotContain("deck", "dealerEdge");
+        assertThat(rounds.findById(id).orElseThrow().getDealerEdge()).isEqualTo(70);
+        Move hit = new Move(id, resumed.current().version(), HIT);
+        State next = game.move(auth, hit);
+        assertThat(next.current().hands().getFirst().total()).isEqualTo(16);
+        assertThat(next.current().actions()).doesNotContain(DOUBLE);
+        em.clear();
+        BlackjackRound expiring = rounds.findById(id).orElseThrow();
+        expiring.setDeadline(Instant.EPOCH);
+        em.flush();
+        game.expire(student.getId());
+        game.expire(student.getId());
+        State result = game.state(auth);
+        assertThat(result.current()).isNull();
+        assertThat(result.history().getFirst().delta()).isEqualByComparingTo("-10");
+        assertThat(result.balances().ctf()).isEqualTo(resumed.balances().ctf() - 10);
+        assertThatThrownBy(() -> game.move(auth, hit)).isInstanceOf(IllegalStateException.class);
+    }
+}

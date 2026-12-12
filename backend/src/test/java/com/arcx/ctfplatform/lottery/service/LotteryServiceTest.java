@@ -27,6 +27,7 @@ import com.arcx.ctfplatform.lottery.entity.LotterySpin;
 import com.arcx.ctfplatform.lottery.entity.LotterySpinStatus;
 import com.arcx.ctfplatform.lottery.entity.LotteryStakeSource;
 import com.arcx.ctfplatform.lottery.repository.LotteryConfigRepository;
+import com.arcx.ctfplatform.lottery.repository.BlackjackRoundRepository;
 import com.arcx.ctfplatform.lottery.repository.LotteryRewardRepository;
 import com.arcx.ctfplatform.lottery.repository.LotterySpinRepository;
 import com.arcx.ctfplatform.modifiers.entity.ScoreAdjustment;
@@ -99,6 +100,7 @@ class LotteryServiceTest {
     @Mock private AuditService auditService;
 
     private LotteryService lotteryService;
+    @Mock private BlackjackRoundRepository blackjackRounds;
     private final Instant fixedNow = Instant.parse("2026-12-12T14:00:00Z");
 
     private User studentUser;
@@ -126,7 +128,8 @@ class LotteryServiceTest {
                 promoCodeClaimRepository,
                 scoreAdjustmentRepository,
                 leaderboardService,
-                timeProvider
+                timeProvider,
+                blackjackRounds
         );
         lotteryService.setQuizQuestionRepository(quizQuestionRepository);
         lotteryService.setCompetitionRepository(competitionRepository);

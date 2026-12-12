@@ -3,6 +3,7 @@ import { ArrowDown, ArrowUp, Dices, Plus, Power, Save, Trash2 } from "lucide-rea
 import { useToastStore } from "@/entities/notification/model/toastStore";
 import { LotteryWheel } from "@/features/lottery/ui/LotteryWheel";
 import { lotteryApi } from "@/shared/api/services/lottery";
+import { GameTabs } from "@/features/blackjack/GameTabs";
 import {
   REWARD_TYPE_LABELS,
   STAKE_SOURCE_LABELS,
@@ -52,7 +53,11 @@ function formatNumber(n: number | null | undefined): string {
   return Number.isInteger(n) ? String(n) : n.toFixed(2).replace(/\.?0+$/, "");
 }
 
-export const AdminLotteryPage = () => {
+export const AdminLotteryPage = () => (
+  <GameTabs admin><WheelPage /></GameTabs>
+);
+
+const WheelPage = () => {
   const { push } = useToastStore();
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
