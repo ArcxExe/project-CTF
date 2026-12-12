@@ -166,7 +166,7 @@ export function BlackjackTable() {
               {!valid && <p className="text-danger">{option.current < option.limit.min ? "Недостаточно баллов." : "Проверьте сумму и шаг ставки."}</p>}
             </div>
             <Button fullWidth disabled={busy || !valid} onClick={() => submit(() => blackjackApi.deal({
-              source: option.source, slot: option.slot, stake: amount, previousRoundId: latest?.id ?? null,
+              source: option.source, slot: option.slot, stake: amount, previousRoundId: state.lastRoundId,
               expectedDealerAlwaysWins: state.dealerAlwaysWins,
             }))}>{busy ? "Раздача…" : "Раздать карты"}</Button>
           </>)}
@@ -180,7 +180,18 @@ export function BlackjackTable() {
           </div>
         </Card>
       </div>
-      <History entries={state.history.map(round => ({ round }))} />
+      <History entries={state.history.map(round => ({ round }))} busy={busy} onClear={async () => {
+        setBusy(true);
+        try {
+          const refreshed = await blackjackApi.clearHistory();
+          setState(refreshed);
+          setShowResult(false);
+          setSelected(option?.label ?? "");
+          setError("");
+        } finally {
+          setBusy(false);
+        }
+      }} />
     </div>
   );
 }

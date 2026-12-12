@@ -28,6 +28,7 @@ export interface State {
   pendingSpin: boolean;
   dealerAlwaysWins: boolean;
   current: Round | null;
+  lastRoundId: string | null;
   history: Round[];
 }
 export interface Settings {
@@ -57,10 +58,12 @@ const url = "/api/lottery/blackjack";
 const adminUrl = "/api/admin/lottery/blackjack";
 export const blackjackApi = {
   state: () => apiRequest<State>(url),
+  clearHistory: () => apiRequest<State>(url + "/history", { method: "DELETE" }),
   deal: (deal: Deal) => apiRequest<State>(url + "/deal", { method: "POST", body: JSON.stringify(deal) }),
   move: ({ id, version }: Round, action: Action) =>
     apiRequest<State>(url + "/move", { method: "POST", body: JSON.stringify({ id, version, action }) }),
   admin: () => apiRequest<AdminState>(adminUrl),
+  clearAdminHistory: () => apiRequest<AdminState>(adminUrl + "/history", { method: "DELETE" }),
   configure: (settings: Settings) =>
     apiRequest<AdminState>(adminUrl, { method: "PUT", body: JSON.stringify(settings) }),
 };

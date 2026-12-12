@@ -15,7 +15,19 @@ public interface BlackjackRoundRepository extends JpaRepository<BlackjackRound, 
     boolean existsByStudentIdAndFinishedAtIsNull(UUID studentId);
     Optional<BlackjackRound> findByStudentIdAndFinishedAtIsNull(UUID studentId);
     List<BlackjackRound> findTop30ByStudentIdOrderByCreatedAtDesc(UUID studentId);
-    List<BlackjackRound> findTop100ByOrderByCreatedAtDesc();
+    List<BlackjackRound> findTop100ByFinishedAtIsNullOrFinishedAtAfterOrderByCreatedAtDesc(Instant cutoff);
+
+    @Query(value = "SELECT cleared_at FROM blackjack_history_clears WHERE user_id = ?1 AND admin_view = ?2",
+            nativeQuery = true)
+    Optional<Instant> historyCutoff(UUID userId, boolean adminView);
+
+    @Modifying
+    @Query(value = """
+            INSERT INTO blackjack_history_clears (user_id, admin_view, cleared_at) VALUES (?1, ?2, ?3)
+            ON CONFLICT (user_id, admin_view) DO UPDATE
+            SET cleared_at = GREATEST(blackjack_history_clears.cleared_at, EXCLUDED.cleared_at)
+            """, nativeQuery = true)
+    void clearHistory(UUID userId, boolean adminView, Instant now);
 
     @Query("select r.studentId from BlackjackRound r where r.finishedAt is null and r.deadline <= ?1")
     List<UUID> expiredStudents(Instant now);

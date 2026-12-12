@@ -52,15 +52,29 @@ public class BlackjackService {
     }
 
     @Transactional(readOnly = true)
-    public AdminState admin() {
+    public AdminState admin(User actor) {
         BlackjackConfig c = config();
-        List<BlackjackRound> history = rounds.findTop100ByOrderByCreatedAtDesc();
+        Instant cutoff = rounds.historyCutoff(actor.getId(), true).orElse(Instant.EPOCH);
+        List<BlackjackRound> history = rounds.findTop100ByFinishedAtIsNullOrFinishedAtAfterOrderByCreatedAtDesc(cutoff);
         Map<UUID, String> names = students.findAllById(history.stream().map(BlackjackRound::getStudentId).distinct().toList())
                 .stream().collect(Collectors.toMap(Student::getId, s -> s.getLastName() + " " + s.getFirstName()
                         + " (" + s.getStudentCode() + ")"));
         return new AdminState(new Settings(c.isEnabled(), c.getDealerEdge(), c.getLimits()),
                 history.stream().map(r -> new Entry(names.get(r.getStudentId()), r.getDealerEdge(),
                         r.getBoard().predetermined(), view(r, false))).toList());
+    }
+
+    public AdminState clearAdminHistory(User actor) {
+        rounds.clearHistory(actor.getId(), true, clock.now());
+        lottery.logAdminAudit(actor, "BLACKJACK_CLEAR_HISTORY", "USER:" + actor.getId(), "view=admin");
+        return admin(actor);
+    }
+
+    public State clearHistory(Authentication auth) {
+        Student student = lottery.resolveEligibleStudentWithLock(auth);
+        rounds.clearHistory(student.getUserId(), false, clock.now());
+        lottery.logStudentAudit(student, "BLACKJACK_CLEAR_HISTORY", "STUDENT:" + student.getId(), "view=student");
+        return snapshot(student);
     }
 
     public AdminState configure(User actor, Settings settings) {
@@ -86,7 +100,7 @@ public class BlackjackService {
         c.setDealerEdge(settings.dealerEdge());
         c.setLimits(settings.limits());
         lottery.logAdminAudit(actor, "BLACKJACK_CONFIG", "BLACKJACK:1", settings.toString());
-        return admin();
+        return admin(actor);
     }
 
     // A natural pays 3:2. Require an even number of the smallest score unit to avoid rounding.
@@ -245,8 +259,14 @@ public class BlackjackService {
         BlackjackRound active = rows.stream().filter(r -> r.getFinishedAt() == null).findFirst().orElse(null);
         Round current = active == null ? null : view(active, canIncrease(active, balance(active, balances)));
         boolean dealerAlwaysWins = (active == null ? c.getDealerEdge() : active.getDealerEdge()) == 100;
-        List<Round> history = rows.stream().filter(r -> r.getFinishedAt() != null).map(r -> view(r, false)).toList();
-        return new State(c.isEnabled(), c.getLimits(), balances, pending(student), dealerAlwaysWins, current, history);
+        // The replay guard in deal() always uses the last actual round, even after clearing.
+        UUID lastRoundId = rows.isEmpty() ? null : rows.getFirst().getId();
+        Instant cutoff = rounds.historyCutoff(student.getUserId(), false).orElse(Instant.EPOCH);
+        List<Round> history = rows.stream()
+                .filter(r -> r.getFinishedAt() != null && r.getFinishedAt().isAfter(cutoff))
+                .map(r -> view(r, false)).toList();
+        return new State(c.isEnabled(), c.getLimits(), balances, pending(student), dealerAlwaysWins,
+                current, lastRoundId, history);
     }
 
     private Round view(BlackjackRound r, boolean canIncrease) {

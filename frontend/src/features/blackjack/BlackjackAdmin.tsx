@@ -102,7 +102,15 @@ export function BlackjackAdmin() {
           </div>
         </fieldset>
       </form>
-      <History entries={history} admin />
+      <History entries={history} admin busy={busy} onClear={async () => {
+        setBusy(true);
+        try {
+          const refreshed = await blackjackApi.clearAdminHistory();
+          setData({ settings, history: refreshed.history });
+        } finally {
+          setBusy(false);
+        }
+      }} />
     </div>
   );
 }

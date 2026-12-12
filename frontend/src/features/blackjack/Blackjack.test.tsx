@@ -6,7 +6,8 @@ import { GameTabs } from "./GameTabs";
 import { dealSequence } from "./dealSequence";
 
 vi.mock("./api", () => ({
-  blackjackApi: { state: vi.fn(), deal: vi.fn(), move: vi.fn(), admin: vi.fn(), configure: vi.fn() },
+  blackjackApi: { state: vi.fn(), deal: vi.fn(), move: vi.fn(), admin: vi.fn(), configure: vi.fn(),
+    clearHistory: vi.fn(), clearAdminHistory: vi.fn() },
 }));
 
 const base: State = {
@@ -17,7 +18,7 @@ const base: State = {
     KT: { enabled: false, min: 2, max: 10 },
   },
   balances: { ctf: 25, labs: [{ slot: 1, label: "ЛР 1", current: 5, max: 10, accepted: true }], kts: [], examScore: null },
-  pendingSpin: false, dealerAlwaysWins: false, current: null, history: [],
+  pendingSpin: false, dealerAlwaysWins: false, current: null, lastRoundId: null, history: [],
 };
 const round: Round = {
   id: "r", version: 0, source: "CTF", slot: null, stake: 10, dealer: [9], dealerTotal: 10,
@@ -119,6 +120,55 @@ describe("Блэкджек", () => {
     render(<GameTabs>Колесо</GameTabs>);
     expect(await screen.findByText("Хватит")).toBeEnabled();
     expect(screen.queryByText("Раздать карты")).toBeNull();
+  });
+
+  it("can cancel clearing and start another round after clearing the student's list", async () => {
+    const cleared = { ...base, lastRoundId: round.id };
+    vi.mocked(blackjackApi.state).mockResolvedValue({ ...cleared, history: [{ ...round, delta: 0 }] });
+    vi.mocked(blackjackApi.clearHistory).mockResolvedValue(cleared);
+    vi.mocked(blackjackApi.deal).mockResolvedValue({ ...base, current: { ...round, id: "next" } });
+    const user = userEvent.setup();
+    window.history.replaceState(null, "", "/#blackjack");
+    render(<GameTabs>Колесо</GameTabs>);
+    const clear = await screen.findByRole("button", { name: "Очистить историю" });
+    await user.click(clear);
+    await user.click(screen.getByRole("button", { name: "Отмена" }));
+    expect(blackjackApi.clearHistory).not.toHaveBeenCalled();
+    await user.click(clear);
+    await user.click(screen.getByRole("button", { name: "Очистить" }));
+    expect(await screen.findByText("Раздач пока нет")).toBeInTheDocument();
+    expect(clear).toBeDisabled();
+    expect(blackjackApi.clearHistory).toHaveBeenCalledTimes(1);
+    expect(blackjackApi.clearAdminHistory).not.toHaveBeenCalled();
+    await user.click(screen.getByText("Раздать карты"));
+    expect(blackjackApi.deal).toHaveBeenCalledWith(expect.objectContaining({ previousRoundId: round.id }));
+  });
+
+  it("keeps active hands and unsaved admin settings when clearing, including after a retry", async () => {
+    const settings = { enabled: true, dealerEdge: 0, limits: base.limits };
+    const active = { round, student: "Игрок", dealerEdge: 0 };
+    vi.mocked(blackjackApi.admin).mockResolvedValue({ settings, history: [
+      active, { round: { ...round, id: "old", delta: -10 }, student: "Студент", dealerEdge: 0 },
+    ] });
+    vi.mocked(blackjackApi.clearAdminHistory).mockRejectedValueOnce(new Error("Ошибка сети"))
+      .mockResolvedValueOnce({ settings, history: [active] });
+    const user = userEvent.setup();
+    window.history.replaceState(null, "", "/#blackjack");
+    render(<GameTabs admin>Колесо</GameTabs>);
+    const slider = await screen.findByRole("slider");
+    fireEvent.change(slider, { target: { value: "37" } });
+    const clear = screen.getByRole("button", { name: "Очистить историю" });
+    await user.click(clear);
+    await user.click(screen.getByRole("button", { name: "Очистить" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Ошибка сети");
+    expect(screen.getByText("Студент", { selector: "td" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Очистить" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.queryByText("Студент", { selector: "td" })).toBeNull();
+    expect(screen.getByText("Игрок")).toBeInTheDocument();
+    expect(slider).toHaveValue("37");
+    expect(clear).toBeDisabled();
+    expect(blackjackApi.clearHistory).not.toHaveBeenCalled();
   });
 
   it("saves dealer selection frequency independently of wheel settings", async () => {

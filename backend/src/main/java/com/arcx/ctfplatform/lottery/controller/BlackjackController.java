@@ -20,6 +20,11 @@ public class BlackjackController {
         return blackjack.state(auth);
     }
 
+    @DeleteMapping("/api/lottery/blackjack/history")
+    public State clearHistory(Authentication auth) {
+        return blackjack.clearHistory(auth);
+    }
+
     @PostMapping("/api/lottery/blackjack/deal")
     public State deal(Authentication auth, @Valid @RequestBody Deal request) {
         return blackjack.deal(auth, request);
@@ -32,8 +37,14 @@ public class BlackjackController {
 
     @GetMapping("/api/admin/lottery/blackjack")
     @PreAuthorize("hasAnyRole('ADMIN', 'INSTRUCTOR')")
-    public AdminState admin() {
-        return blackjack.admin();
+    public AdminState admin(@AuthenticationPrincipal User actor) {
+        return blackjack.admin(actor);
+    }
+
+    @DeleteMapping("/api/admin/lottery/blackjack/history")
+    @PreAuthorize("hasAnyRole('ADMIN', 'INSTRUCTOR')")
+    public AdminState clearAdminHistory(@AuthenticationPrincipal User actor) {
+        return blackjack.clearAdminHistory(actor);
     }
 
     @PutMapping("/api/admin/lottery/blackjack")
