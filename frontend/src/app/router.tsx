@@ -42,6 +42,9 @@ const AdminAnalyticsPage = lazy(() =>
 const AdminMaterialsPage = lazy(() =>
   import("@/pages/AdminMaterialsPage").then((m) => ({ default: m.AdminMaterialsPage })),
 );
+const AdminLotteryPage = lazy(() =>
+  import("@/pages/AdminLotteryPage").then((m) => ({ default: m.AdminLotteryPage })),
+);
 const AdminGroupsPage = lazy(() =>
   import("@/pages/AdminPages").then((m) => ({ default: m.AdminGroupsPage })),
 );
@@ -98,6 +101,9 @@ const ParticipantLabsPage = lazy(() =>
 const PromoCodePage = lazy(() =>
   import("@/pages/ParticipantPages").then((m) => ({ default: m.PromoCodePage })),
 );
+const ParticipantLotteryPage = lazy(() =>
+  import("@/pages/ParticipantLotteryPage").then((m) => ({ default: m.ParticipantLotteryPage })),
+);
 
 const withSuspense = (element: ReactNode) => (
   <Suspense fallback={<Loader label="Загрузка..." />}>{element}</Suspense>
@@ -136,6 +142,7 @@ export const router = createBrowserRouter([
       { path: "tasks", element: withSuspense(<AdminTasksPage />) },
       { path: "rating", element: withSuspense(<AdminRatingPage />) },
       { path: "promo-codes", element: withSuspense(<AdminPromoCodesPage />) },
+      { path: "lottery", element: withSuspense(<AdminLotteryPage />) },
       { path: "labs", element: withSuspense(<AdminLabsPage />) },
       { path: "materials", element: withSuspense(<AdminMaterialsPage />) },
       { path: "grading-scales", element: withSuspense(<AdminGradingScalePage />) },
@@ -162,6 +169,7 @@ export const router = createBrowserRouter([
       { path: "labs", element: withSuspense(<ParticipantLabsPage />) },
       { path: "materials", element: withSuspense(<ParticipantMaterialsPage />) },
       { path: "promo-code", element: withSuspense(<PromoCodePage />) },
+      { path: "lottery", element: withSuspense(<ParticipantLotteryPage />) },
     ],
   },
   {
