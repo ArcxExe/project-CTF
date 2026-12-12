@@ -1,36 +1,64 @@
 .bj-felt {
+  container-type: inline-size;
+  overflow: hidden;
   background: radial-gradient(ellipse at top, #146852, #0a3935 75%);
   box-shadow: inset 0 0 0 1px #ffffff20, inset 0 0 32px #021e2866;
 }
-.bj-card, .bj-empty {
-  width: clamp(3.2rem, 9vw, 4.8rem);
-  aspect-ratio: 5 / 7;
-  border-radius: .48rem;
+.bj-hands {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  gap: .5rem;
 }
-.bj-card {
+.bj-row {
+  position: relative;
+  --card: clamp(3.8rem, 18cqi, 6.15rem);
   display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  padding: .3rem .4rem;
-  background: #fffefa;
-  font-size: clamp(.9rem, 2vw, 1.15rem);
-  font-weight: 750;
-  line-height: 1;
-  box-shadow: 0 3px 8px #001d2170;
+  align-items: center;
+  justify-content: center;
+  gap: .4rem;
+  padding: .65rem 0;
 }
-.bj-empty {
+.bj-card, .bj-space {
+  position: relative;
+  flex: 0 1 var(--card);
+  min-width: 0;
+  height: calc(var(--card) * 1.4);
+  perspective: 700px;
+}
+.bj-row > :last-child {
+  flex-shrink: 0;
+}
+.bj-turn, .bj-face, .bj-back {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: var(--card);
+  height: 100%;
+  border-radius: calc(var(--card) * .072);
+}
+.bj-turn {
+  transform-style: preserve-3d;
+  box-shadow: 0 1px 1px #06181480, 0 4px 8px -1px #00161670;
+}
+.bj-face, .bj-back {
+  background: #fffefa;
+  backface-visibility: hidden;
+}
+.bj-space {
+  border-radius: calc(var(--card) * .072);
   border: 1px dashed #ffffff45;
   background: #02212826;
 }
-.bj-back {
-  align-items: center;
-  justify-content: center;
-  border: 3px solid #f4f1ed;
-  background: repeating-linear-gradient(45deg, #334c85, #334c85 3px, #273966 3px, #273966 6px);
+.bj-back, .bj-down {
+  transform: rotateY(180deg);
 }
 @media (prefers-reduced-motion: no-preference) {
-  .bj-card { animation: bj-deal .25s ease-out backwards; }
+  .bj-card { animation: bj-deal .3s cubic-bezier(.2,.7,.24,1) both; }
+  .bj-turn { transition: transform .45s cubic-bezier(.43,.05,.2,1); }
 }
 @keyframes bj-deal {
-  from { transform: translateY(-12px) rotateY(80deg); opacity: 0; }
+  0% { opacity: 0; transform: translate3d(28cqi, -7rem, 0) rotate(17deg) scale(.87); }
+  18% { opacity: 1; }
+  80% { transform: translate3d(-2px, 2px, 0) rotate(-1deg) scale(1.015); }
+  100% { opacity: 1; transform: none; }
 }

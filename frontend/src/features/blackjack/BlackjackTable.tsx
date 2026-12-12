@@ -8,6 +8,7 @@ import { Loader } from "@/shared/ui/Loader/Loader";
 import { PageHeader } from "@/shared/ui/PageHeader/PageHeader";
 import { blackjackApi, type Action, type Source, type State } from "./api";
 import { Board } from "./Cards";
+import { dealSequence, type Frame } from "./dealSequence";
 import { History, sourceLabel } from "./History";
 
 const moves: Record<Action, string> = { HIT: "Взять карту", STAND: "Хватит", DOUBLE: "Удвоить", SPLIT: "Разделить" };
@@ -28,14 +29,48 @@ export function BlackjackTable() {
   const [selected, setSelected] = useState("");
   const [input, setInput] = useState<string>();
   const [busy, setBusy] = useState(false);
+  const [playback, setPlayback] = useState<{ data: State; frames: Frame[] }>();
+  const [showResult, setShowResult] = useState(false);
+  const [accepted, setAccepted] = useState(false);
   const [error, setError] = useState("");
   const [muted, setMuted] = useState(getSoundMuted);
   const current = state?.current;
+  const frame = playback?.frames[0];
+
+  useEffect(() => {
+    if (!playback) return;
+    const { data, frames } = playback;
+    if (frames.length) playWheelTick();
+    const timer = window.setTimeout(() => {
+      if (frames.length > 1) {
+        setPlayback({ data, frames: frames.slice(1) });
+        return;
+      }
+      // Commit the scores, history and final board in one render, without
+      // briefly remounting the old hand between the flip and the result.
+      setState(data);
+      setPlayback(undefined);
+      setShowResult(!data.current);
+      setBusy(false);
+      if (!data.current) {
+        const last = data.history[0];
+        const change = last?.delta ?? 0;
+        if (change > 0) playWinFanfare(last.hands[0].outcome === "BLACKJACK");
+        else if (change < 0) playLoseSound();
+      }
+    }, frames[0]?.wait ?? 0);
+    return () => window.clearTimeout(timer);
+  }, [playback]);
 
   useEffect(() => {
     let cancelled = false;
     const load = () => blackjackApi.state().then(data => {
-      if (!cancelled) setState(data);
+      if (cancelled) return;
+      if (current && !data.current && data.history[0]?.id === current.id) {
+        present(data, current);
+      } else {
+        setState(data);
+      }
     }).catch(e => { if (!cancelled) setError(e.message); });
     if (!state) void load();
     const timer = current && !busy ? window.setTimeout(load,
@@ -46,23 +81,24 @@ export function BlackjackTable() {
     };
   }, [state, current, busy]);
 
+  function present(data: State, previous: State["current"]) {
+    const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+    setBusy(true);
+    setPlayback({ data, frames: dealSequence(previous, data.current ?? data.history[0], reduced) });
+  }
+
   async function submit(request: () => Promise<State>) {
+    if (busy) return;
     setBusy(true);
     setError("");
+    setAccepted(false);
+    setShowResult(false);
     try {
-      const data = await request();
-      setState(data);
-      if (!muted) {
-        const change = data.history[0]?.delta ?? 0;
-        if (data.current || !change) playWheelTick();
-        else if (change > 0) playWinFanfare(data.history[0].hands[0].outcome === "BLACKJACK");
-        else playLoseSound();
-      }
+      present(await request(), current ?? null);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Не удалось выполнить ход");
       // The server may have committed the action before the connection was interrupted.
       await blackjackApi.state().then(setState).catch(() => setState(undefined));
-    } finally {
       setBusy(false);
     }
   }
@@ -70,6 +106,7 @@ export function BlackjackTable() {
   if (!state) return error ? <p role="alert" className="text-danger">{error}</p> : <Loader label="Загрузка стола…" />;
   const options = choices(state);
   const latest = state.history[0];
+  const visible = frame?.round ?? current ?? (showResult ? latest : undefined);
   const preferred = selected || (latest && sourceLabel(latest));
   const option = options.find(o => o.label === preferred) ?? options.find(o => o.current >= o.limit.min) ?? options[0];
   const amount = Number(input ?? option?.limit.min);
@@ -85,7 +122,7 @@ export function BlackjackTable() {
         </Button>} />
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(300px,1fr)]">
         <Card className="space-y-4">
-          <Board key={current?.id ?? latest?.id} round={current ?? latest} />
+          <Board key={visible?.id} round={visible} frame={frame} />
           {current && <>
             <div className="grid grid-cols-2 gap-2">
               {(Object.keys(moves) as Action[]).map(action =>
@@ -103,16 +140,23 @@ export function BlackjackTable() {
         </Card>
         <Card className="space-y-4">
           <h2 className="font-semibold">{current ? "Правила раздачи" : "Ставка в баллах"}</h2>
-          <p className="rounded-sm border border-primary/30 bg-primary/5 p-3 text-sm">
-            Преподаватель может настраивать вероятность раздачи в пользу дилера.
-          </p>
+          {state.dealerAlwaysWins ? (
+            <p role="alert" className="rounded-sm border border-danger/40 bg-danger/5 p-3 text-sm font-medium text-danger">
+              Дилер всегда выигрывает. Любая ставка будет потеряна, включая дополнительные ставки при удвоении и разделении.
+            </p>
+          ) : (
+            <p className="rounded-sm border border-primary/30 bg-primary/5 p-3 text-sm">
+              Преподаватель может настраивать вероятность раздачи в пользу дилера.
+            </p>
+          )}
           {!current && (blocked ? <p className="text-sm text-warning">
             {!state.enabled ? "Блэкджек отключён преподавателем." : state.pendingSpin
               ? "Сначала примените результат на вкладке колеса." : "Нет доступных источников баллов."}
           </p> : <>
             <label className="ui-field">
               <span className="ui-field__label">Источник баллов</span>
-              <select className="ui-input" value={option.label} onChange={e => {
+              <select className="ui-input" disabled={busy} value={option.label} onChange={e => {
+                setAccepted(false);
                 setSelected(e.target.value);
                 setInput(undefined);
               }}>
@@ -120,7 +164,8 @@ export function BlackjackTable() {
               </select>
             </label>
             <Input label="Размер ставки" type="number" min={option.limit.min} max={Math.min(option.limit.max, option.current)}
-              step={option.step} value={input ?? option.limit.min} onChange={e => setInput(e.target.value)} />
+              disabled={busy} step={option.step} value={input ?? option.limit.min}
+              onChange={e => { setAccepted(false); setInput(e.target.value); }} />
             <div className="space-y-1 text-xs text-muted-foreground">
               <p>От {option.limit.min} до {option.limit.max} за раздачу · Шаг {option.step.toLocaleString("ru-RU")}</p>
               <p>Доступно {option.current} {option.max != null && "из " + option.max}</p>
@@ -129,9 +174,17 @@ export function BlackjackTable() {
               {option.source === "KT" && <p>Изменение баллов фиксирует ручную оценку КТ.</p>}
               {!valid && <p className="text-danger">{option.current < option.limit.min ? "Недостаточно баллов." : "Проверьте сумму и шаг ставки."}</p>}
             </div>
-            <Button fullWidth disabled={busy || !valid} onClick={() => submit(() => blackjackApi.deal({
+            {state.dealerAlwaysWins && (
+              <label className="flex items-start gap-2 text-sm">
+                <input type="checkbox" className="mt-1" disabled={busy || !valid} checked={accepted}
+                  onChange={e => setAccepted(e.target.checked)} />
+                Понимаю, что потеряю ставку в баллах ({option.label} · {amount}).
+              </label>
+            )}
+            <Button fullWidth disabled={busy || !valid || (state.dealerAlwaysWins && !accepted)} onClick={() => submit(() => blackjackApi.deal({
               source: option.source, slot: option.slot, stake: amount, previousRoundId: latest?.id ?? null,
-            }))}>Раздать карты</Button>
+              acceptCertainLoss: accepted,
+            }))}>{busy ? "Раздача…" : "Раздать карты"}</Button>
           </>)}
           <div className="space-y-2 border-t border-border pt-4 text-sm text-muted-foreground">
             <p>Победа +1 ставка, блэкджек +1,5 ставки, ничья без изменения баллов. При проигрыше ставка списывается.</p>

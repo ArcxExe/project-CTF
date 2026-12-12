@@ -60,7 +60,7 @@ class BlackjackEngineTest {
             long seed = plain.nextLong();
             Board a = deal(new Random(seed), 0);
             biased.setSeed(seed);
-            Board b = deal(biased, 100);
+            Board b = deal(biased, 99);
             assertThat(b.hands()).isEqualTo(a.hands());
             HashSet<Integer> all = new HashSet<>(b.deck());
             all.addAll(b.dealer());
@@ -70,6 +70,31 @@ class BlackjackEngineTest {
             if (dealerWins(b)) biasedWins++;
         }
         assertThat(biasedWins).isGreaterThan(wins + 150);
+    }
+
+    @Test
+    void maximumAlwaysLeavesAPlayableHandButNoWinningOrTiedPath() {
+        Random random = new Random(38);
+        int pairs = 0;
+        for (int i = 0; i < 1000; i++) {
+            Board board = deal(random, 100);
+            assertThat(finished(board)).isFalse();
+            if (actions(board, true).contains(SPLIT)) pairs++;
+            HashSet<Integer> all = new HashSet<>(board.deck());
+            all.addAll(board.dealer());
+            all.addAll(board.hands().getFirst().cards());
+            assertThat(all).hasSize(52);
+            checkAllPaths(board);
+        }
+        assertThat(pairs).isPositive();
+    }
+
+    private void checkAllPaths(Board board) {
+        if (finished(board)) {
+            assertThat(net(board, BET)).isEqualByComparingTo(BET.multiply(BigDecimal.valueOf(-units(board))));
+            return;
+        }
+        for (Action action : actions(board, true)) checkAllPaths(play(board, action, true));
     }
 
     private boolean dealerWins(Board board) {

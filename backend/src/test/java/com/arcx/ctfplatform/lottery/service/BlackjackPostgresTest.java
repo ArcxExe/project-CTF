@@ -90,6 +90,34 @@ class BlackjackPostgresTest {
     }
 
     @Test
+    void changingToMaximumRequiresExplicitAcceptanceBeforeDealing() {
+        Student student = createStudent();
+        User user = users.findById(student.getUserId()).orElseThrow();
+        UsernamePasswordAuthenticationToken auth = new UsernamePasswordAuthenticationToken(user, null, user.getAuthorities());
+        game.configure(null, new Settings(true, 100, game.admin().settings().limits()));
+        assertThat(game.state(auth).dealerAlwaysWins()).isTrue();
+        assertThatThrownBy(() -> game.deal(auth, new Deal(LotteryStakeSource.KT, 1, BigDecimal.TWO, null, false)))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("Условия");
+        assertThat(rounds.existsByStudentIdAndFinishedAtIsNull(student.getId())).isFalse();
+        assertThat(student.getKt1()).isEqualTo(8);
+    }
+
+    @Test
+    void maximumIsLockedUntilTheHandFinishes() {
+        Student student = createStudent();
+        User user = users.findById(student.getUserId()).orElseThrow();
+        UsernamePasswordAuthenticationToken auth = new UsernamePasswordAuthenticationToken(user, null, user.getAuthorities());
+        game.configure(null, new Settings(true, 100, game.admin().settings().limits()));
+        Round r = game.deal(auth, new Deal(LotteryStakeSource.KT, 1, BigDecimal.TWO, null, true)).current();
+        assertThat(r.dealer()).hasSize(1);
+        game.configure(null, new Settings(true, 0, game.admin().settings().limits()));
+        assertThat(game.state(auth).dealerAlwaysWins()).isTrue();
+        State result = game.move(auth, new Move(r.id(), r.version(), STAND));
+        assertThat(result.dealerAlwaysWins()).isFalse();
+        assertThat(result.history().getFirst().delta()).isEqualByComparingTo("-2");
+    }
+
+    @Test
     void savesHiddenDeckResumesAndSettlesOnlyOnce() throws Exception {
         Student student = createStudent();
         User user = users.findById(student.getUserId()).orElseThrow();
@@ -103,7 +131,7 @@ class BlackjackPostgresTest {
         State state = game.state(auth);
         UUID previous = null;
         for (int i = 0; i < 20 && state.current() == null; i++) {
-            state = game.deal(auth, new Deal(CTF, null, BigDecimal.TEN, previous));
+            state = game.deal(auth, new Deal(CTF, null, BigDecimal.TEN, previous, false));
             if (state.current() == null) previous = state.history().getFirst().id();
         }
         assertThat(state.current()).isNotNull();

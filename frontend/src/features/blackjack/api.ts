@@ -26,6 +26,7 @@ export interface State {
   limits: Limits;
   balances: StudentLotteryBalances;
   pendingSpin: boolean;
+  dealerAlwaysWins: boolean;
   current: Round | null;
   history: Round[];
 }
@@ -48,6 +49,7 @@ interface Deal {
   slot: number | null;
   stake: number;
   previousRoundId: string | null;
+  acceptCertainLoss: boolean;
 }
 
 const url = "/api/lottery/blackjack";

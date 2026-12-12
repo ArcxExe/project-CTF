@@ -1,62 +1,79 @@
-import { Spade } from "lucide-react";
+import { useLayoutEffect, useRef } from "react";
 import { Badge } from "@/shared/ui/Badge/Badge";
+import { Back, Face } from "./CardArt";
 import { names, score, sourceLabel } from "./History";
 import type { Round } from "./api";
+import type { Frame } from "./dealSequence";
 import "./cards.css";
 
-const ranks = ["Т", "2", "3", "4", "5", "6", "7", "8", "9", "10", "В", "Д", "К"];
-const suits = ["♠", "♥", "♦", "♣"];
-
-function Cards({ cards, hidden }: { cards: number[]; hidden?: boolean }) {
+function Cards({ cards, count, faceDown = false }: { cards: number[]; count: number; faceDown?: boolean }) {
+  const row = useRef<HTMLDivElement>(null);
+  const positions = useRef<number[]>([]);
+  useLayoutEffect(() => {
+    const items = row.current?.querySelectorAll<HTMLElement>(".bj-card");
+    if (!items || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+    const next = Array.from(items, item => item.offsetLeft);
+    items.forEach((item, index) => {
+      const dx = positions.current[index] - next[index];
+      if (dx) item.animate?.([{ translate: dx + "px" }, { translate: "0px" }], { duration: 245, easing: "ease-out" });
+    });
+    positions.current = next;
+  }, [count]);
   return (
-    <div className="flex flex-wrap justify-center gap-1.5 py-2">
-      {cards.map((id, index) => {
-        const suit = Math.floor(id / 13);
-        const rank = ranks[id % 13];
+    <div className="bj-row" ref={row}>
+      {Array.from({ length: Math.max(2, count) }, (_, i) => {
+        if (i >= count) return <div key={"space-" + i} className="bj-space" />;
+        const hidden = faceDown && i === 1;
         return (
-          <div className="bj-card" key={id} style={{ color: suit === 1 || suit === 2 ? "#bd233c" : "#172036",
-            animationDelay: index * 65 + "ms" }}>
-            <span>{rank}</span>
-            <span className="self-center text-2xl sm:text-3xl">{suits[suit]}</span>
-            <span aria-hidden className="rotate-180 self-end">{rank}</span>
+          <div key={i} className="bj-card" aria-label={hidden ? "Закрытая карта" : undefined}>
+            <div className={"bj-turn" + (hidden ? " bj-down" : "")}>
+              {i === 1 && <Back />}
+              {!hidden && <Face id={cards[i]} />}
+            </div>
           </div>
         );
       })}
-      {hidden && <div aria-label="Закрытая карта" className="bj-card bj-back"><Spade size={26} /></div>}
-      {!cards.length && <><div className="bj-empty" /><div className="bj-empty" /></>}
     </div>
   );
 }
 
-export function Board({ round }: { round?: Round }) {
+export function Board({ round, frame }: { round?: Round; frame?: Frame }) {
   const live = round?.delta === null;
+  const result = round && !live && !frame;
+  const noCredit = result && round.delta === 0 && round.hands.every(h =>
+    h.outcome === "WIN" || h.outcome === "BLACKJACK");
   return (
-    <div className="bj-felt rounded-md px-3 py-5 text-center text-white" aria-live="polite">
-      <div className="text-sm font-semibold">Дилер {round && " · " + round.dealerTotal + (live ? " + ?" : "")}</div>
-      <Cards cards={round?.dealer ?? []} hidden={live} />
+    <div className="bj-felt rounded-md px-3 py-5 text-center text-white" aria-live="polite" aria-busy={!!frame}>
+      <div className="text-sm font-semibold">Дилер
+        {round && !frame && " · " + round.dealerTotal + (live ? " + ?" : "")}
+      </div>
+      <Cards cards={round?.dealer ?? []} count={frame?.dealerCount ?? (live ? 2 : round?.dealer.length ?? 0)}
+        faceDown={frame?.faceDown ?? live} />
       <div className="my-3 flex items-center gap-3 text-xs font-medium tracking-wide text-white/75">
         <span className="h-px flex-1 bg-white/20" />
         {round ? sourceLabel(round) + " · Ставка " + round.stake : "БЛЭКДЖЕК  3 ∶ 2"}
         <span className="h-px flex-1 bg-white/20" />
       </div>
-      <div className="flex flex-wrap justify-evenly gap-2">
+      <div className="bj-hands">
         {round ? round.hands.map((hand, i) => (
-          <div key={i} className={"min-w-0 flex-1 rounded-md p-1 " +
-            (round.turn === i && round.hands.length > 1 ? "bg-white/10 ring-1 ring-amber-200" : "")}>
-            <Cards cards={hand.cards} />
+          <div key={i} className={"min-w-0 rounded-md p-1 " +
+            (!frame && round.turn === i && round.hands.length > 1 ? "bg-white/10 ring-1 ring-amber-200" : "")}>
+            <Cards cards={hand.cards} count={frame?.playerCounts[i] ?? hand.cards.length} />
             <div className="text-sm font-semibold">
-              {round.hands.length === 1 ? "Вы" : "Рука " + (i + 1) + " · Ставка " + hand.stake} · {hand.total}
+              {round.hands.length === 1 ? "Вы" : "Рука " + (i + 1) + " · Ставка " + hand.stake}
+              {!frame && " · " + hand.total}
             </div>
-            <div className="text-xs text-amber-100">{hand.outcome ? names[hand.outcome]
-              : hand.total > 21 ? "Перебор" : round.turn === i ? "Ваш ход" : ""}</div>
+            <div className="min-h-4 text-xs text-amber-100">{!frame && (hand.outcome ? names[hand.outcome]
+              : hand.total > 21 ? "Перебор" : round.turn === i ? "Ваш ход" : "")}</div>
           </div>
-        )) : <div><Cards cards={[]} /><span className="text-sm">Ваши карты</span></div>}
+        )) : <div><Cards cards={[]} count={0} /><div className="mb-4 text-sm">Ваши карты</div></div>}
       </div>
-      {round && round.delta !== null && (
+      {result && round.delta !== null && (
         <div className="mt-3">
           <Badge className="border-white/20 bg-black/25 text-white">
             Итог по баллам · {score(round.delta)}
           </Badge>
+          {noCredit && <p className="mt-2 text-xs text-amber-100">Баллы не начислены — достигнут максимум.</p>}
         </div>
       )}
     </div>

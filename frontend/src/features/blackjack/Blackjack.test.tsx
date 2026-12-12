@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { blackjackApi, type Round, type State } from "./api";
 import { GameTabs } from "./GameTabs";
+import { dealSequence } from "./dealSequence";
 
 vi.mock("./api", () => ({
   blackjackApi: { state: vi.fn(), deal: vi.fn(), move: vi.fn(), admin: vi.fn(), configure: vi.fn() },
@@ -16,7 +17,7 @@ const base: State = {
     KT: { enabled: false, min: 2, max: 10 },
   },
   balances: { ctf: 25, labs: [{ slot: 1, label: "ЛР 1", current: 5, max: 10, accepted: true }], kts: [], examScore: null },
-  pendingSpin: false, current: null, history: [],
+  pendingSpin: false, dealerAlwaysWins: false, current: null, history: [],
 };
 const round: Round = {
   id: "r", version: 0, source: "CTF", slot: null, stake: 10, dealer: [9], dealerTotal: 10,
@@ -49,13 +50,63 @@ describe("Блэкджек", () => {
     expect(screen.getByText("Раздать карты")).toBeDisabled();
     fireEvent.change(amount, { target: { value: "10" } });
     await user.click(screen.getByText("Раздать карты"));
-    expect(blackjackApi.deal).toHaveBeenCalledWith({ source: "CTF", slot: null, stake: 10, previousRoundId: null });
-    expect(await screen.findByLabelText("Закрытая карта")).toBeInTheDocument();
+    expect(blackjackApi.deal).toHaveBeenCalledWith({ source: "CTF", slot: null, stake: 10, previousRoundId: null, acceptCertainLoss: false });
+    const back = await screen.findByLabelText("Закрытая карта", {}, { timeout: 2000 });
+    await waitFor(() => expect(screen.getByText("Хватит")).toBeEnabled());
+    expect(screen.getByLabelText("Закрытая карта")).toBe(back);
     expect(screen.getByText("Разделить")).toBeDisabled();
     await user.click(screen.getByText("Хватит"));
     expect(blackjackApi.move).toHaveBeenCalledWith(round, "STAND");
     expect(await screen.findByText(/Итог по баллам · \+10/)).toBeInTheDocument();
+    expect(back).toContainElement(screen.getByLabelText("Семёрка пик"));
     expect(screen.queryByLabelText("Закрытая карта")).toBeNull();
+  });
+
+  it("does not show last game's cards or skip the hole card when the dealer has blackjack", async () => {
+    const natural: Round = { ...round, delta: -10, dealer: [9, 13], dealerTotal: 21, turn: 1, actions: [],
+      hands: [{ ...round.hands[0], outcome: "LOSS" }] };
+    vi.mocked(blackjackApi.state).mockResolvedValue({ ...base, history: [{ ...natural, id: "last" }] });
+    vi.mocked(blackjackApi.deal).mockResolvedValue({ ...base, history: [natural] });
+    const user = userEvent.setup();
+    window.history.replaceState(null, "", "/#blackjack");
+    render(<GameTabs>Колесо</GameTabs>);
+    const deal = await screen.findByText("Раздать карты");
+    expect(screen.queryAllByRole("img")).toHaveLength(0);
+    await user.click(deal);
+    expect(await screen.findByLabelText("Закрытая карта", {}, { timeout: 2000 })).toBeInTheDocument();
+    expect(screen.queryByLabelText("Туз червей")).toBeNull();
+    expect(screen.queryByText(/Итог по баллам/)).toBeNull();
+    expect(await screen.findByLabelText("Туз червей")).toBeInTheDocument();
+    expect(await screen.findByText(/Итог по баллам · -10/)).toBeInTheDocument();
+    expect(screen.queryByLabelText("Закрытая карта")).toBeNull();
+  });
+
+  it("shows each dealer draw after the flip and never reveals a live hole card", () => {
+    const result = { ...round, delta: 10, dealer: [9, 2, 1, 12], dealerTotal: 25 };
+    expect(dealSequence(round, result, false).map(f => [f.dealerCount, f.faceDown]))
+      .toEqual([[2, false], [3, false], [4, false]]);
+    expect(dealSequence(null, round, false).map(f => [f.playerCounts[0], f.dealerCount, f.faceDown]))
+      .toEqual([[1, 0, false], [1, 1, false], [2, 1, false], [2, 2, true]]);
+    expect(dealSequence(null, result, true)[0].faceDown).toBe(true);
+    expect(dealSequence(round, result, true)).toEqual([]);
+  });
+
+  it("requires fresh acknowledgement of a guaranteed loss on the selected stake", async () => {
+    vi.mocked(blackjackApi.state).mockResolvedValue({ ...base, dealerAlwaysWins: true });
+    vi.mocked(blackjackApi.deal).mockResolvedValue({ ...base, dealerAlwaysWins: true, current: round });
+    const user = userEvent.setup();
+    window.history.replaceState(null, "", "/#blackjack");
+    render(<GameTabs>Колесо</GameTabs>);
+    const deal = await screen.findByText("Раздать карты");
+    expect(screen.getByRole("alert")).toHaveTextContent("Дилер всегда выигрывает");
+    expect(deal).toBeDisabled();
+    await user.click(screen.getByRole("checkbox"));
+    expect(deal).toBeEnabled();
+    fireEvent.change(screen.getByLabelText("Размер ставки"), { target: { value: "12" } });
+    expect(deal).toBeDisabled();
+    await user.click(screen.getByRole("checkbox"));
+    await user.click(deal);
+    expect(blackjackApi.deal).toHaveBeenCalledWith(expect.objectContaining({ acceptCertainLoss: true, stake: 12 }));
   });
 
   it("restores an open table even after disabling new games", async () => {

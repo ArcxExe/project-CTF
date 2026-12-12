@@ -31,6 +31,29 @@ public final class BlackjackEngine {
     }
 
     static Board deal(Random random, int edge) {
+        if (edge < 100) return shuffle(random, edge);
+
+        // At the explicitly announced maximum, check every legal continuation
+        // before dealing. Never replace a card in a game already in progress.
+        for (int attempt = 0; attempt < 128; attempt++) {
+            Board candidate = shuffle(random, 100);
+            if (!finished(candidate) && dealerWinsEveryHand(candidate)) return candidate;
+        }
+        throw new IllegalStateException("Не удалось подготовить раздачу. Ставка не списана");
+    }
+
+    private static boolean dealerWinsEveryHand(Board board) {
+        if (finished(board)) {
+            return board.hands().stream().allMatch(hand -> outcome(board, hand) == Outcome.LOSS);
+        }
+        // Include double and split even when today's balance would prohibit them.
+        for (Action action : actions(board, true)) {
+            if (!dealerWinsEveryHand(play(board, action, true))) return false;
+        }
+        return true;
+    }
+
+    private static Board shuffle(Random random, int edge) {
         List<Integer> deck = new ArrayList<>(IntStream.range(0, 52).boxed().toList());
         Collections.shuffle(deck, random);
         List<Integer> player = List.of(deck.removeLast(), deck.removeLast());

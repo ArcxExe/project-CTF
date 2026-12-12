@@ -19,14 +19,14 @@ public final class BlackjackDto {
                            @NotNull Map<LotteryStakeSource, Limit> limits) {}
     public record Deal(@NotNull LotteryStakeSource source, Integer slot,
                        @NotNull @Positive @Digits(integer = 6, fraction = 2) BigDecimal stake,
-                       UUID previousRoundId) {}
+                       UUID previousRoundId, boolean acceptCertainLoss) {}
     public record Move(@NotNull UUID id, @NotNull @PositiveOrZero Integer version, @NotNull Action action) {}
     public record PlayerHand(List<Integer> cards, int total, BigDecimal stake, Outcome outcome) {}
     public record Round(UUID id, int version, LotteryStakeSource source, Integer slot, BigDecimal stake,
                         List<Integer> dealer, int dealerTotal, List<PlayerHand> hands, int turn,
                         List<Action> actions, Instant createdAt, Instant deadline, BigDecimal delta) {}
     public record State(boolean enabled, Map<LotteryStakeSource, Limit> limits, StudentLotteryBalancesDto balances,
-                        boolean pendingSpin, Round current, List<Round> history) {}
+                        boolean pendingSpin, boolean dealerAlwaysWins, Round current, List<Round> history) {}
     public record Entry(String student, int dealerEdge, Round round) {}
     public record AdminState(Settings settings, List<Entry> history) {}
 }

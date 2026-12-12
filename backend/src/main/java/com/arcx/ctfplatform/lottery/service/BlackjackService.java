@@ -112,6 +112,9 @@ public class BlackjackService {
         Student student = lottery.resolveEligibleStudentWithLock(auth);
         BlackjackConfig c = config();
         if (!c.isEnabled()) throw new IllegalStateException("Блэкджек отключён преподавателем");
+        if ((c.getDealerEdge() == 100) != request.acceptCertainLoss()) {
+            throw new IllegalStateException("Условия раздачи изменились. Проверьте их перед ставкой");
+        }
         if (pending(student)) throw new IllegalStateException("Сначала примените результат колеса");
         List<BlackjackRound> history = rounds.findTop30ByStudentIdOrderByCreatedAtDesc(student.getId());
         if (!Objects.equals(request.previousRoundId(), history.isEmpty() ? null : history.getFirst().getId())
@@ -238,10 +241,11 @@ public class BlackjackService {
     private State snapshot(Student student, StudentLotteryBalancesDto balances) {
         BlackjackConfig c = config();
         List<BlackjackRound> rows = rounds.findTop30ByStudentIdOrderByCreatedAtDesc(student.getId());
-        Round current = rows.stream().filter(r -> r.getFinishedAt() == null)
-                .map(r -> view(r, canIncrease(r, balance(r, balances)))).findFirst().orElse(null);
+        BlackjackRound active = rows.stream().filter(r -> r.getFinishedAt() == null).findFirst().orElse(null);
+        Round current = active == null ? null : view(active, canIncrease(active, balance(active, balances)));
+        boolean dealerAlwaysWins = (active == null ? c.getDealerEdge() : active.getDealerEdge()) == 100;
         List<Round> history = rows.stream().filter(r -> r.getFinishedAt() != null).map(r -> view(r, false)).toList();
-        return new State(c.isEnabled(), c.getLimits(), balances, pending(student), current, history);
+        return new State(c.isEnabled(), c.getLimits(), balances, pending(student), dealerAlwaysWins, current, history);
     }
 
     private Round view(BlackjackRound r, boolean canIncrease) {
