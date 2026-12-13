@@ -7,7 +7,9 @@ import com.arcx.ctfplatform.academic.repository.AcademicGroupRepository;
 import com.arcx.ctfplatform.academic.repository.StudentRepository;
 import com.arcx.ctfplatform.attempts.entity.Attempt;
 import com.arcx.ctfplatform.attempts.repository.AttemptRepository;
+import com.arcx.ctfplatform.common.visibility.AudienceScope;
 import com.arcx.ctfplatform.competitions.entity.Competition;
+import com.arcx.ctfplatform.competitions.entity.CompetitionStatus;
 import com.arcx.ctfplatform.competitions.repository.CompetitionRepository;
 import com.arcx.ctfplatform.modifiers.entity.PromoCodeClaim;
 import com.arcx.ctfplatform.modifiers.entity.ScoreAdjustment;
@@ -53,11 +55,12 @@ public class AdminProgressService {
                 ));
 
         List<AcademicGroup> allGroups = academicGroupRepository.findAll();
+        Map<UUID, AcademicGroup> groupMap = allGroups.stream()
+                .collect(Collectors.toMap(AcademicGroup::getId, g -> g, (a, b) -> a));
         Map<UUID, String> groupIdToGroupName = allGroups.stream()
                 .collect(Collectors.toMap(AcademicGroup::getId, AcademicGroup::getName, (a, b) -> a));
 
         List<Competition> competitions = competitionRepository.findAll();
-        Competition activeComp = StudentScoreCalculator.selectActiveCompetition(competitions, Instant.now());
 
         List<Attempt> allAttempts = attemptRepository.findAll();
         Map<UUID, List<Attempt>> attemptsByStudent = allAttempts.stream()
@@ -71,8 +74,8 @@ public class AdminProgressService {
                 .collect(Collectors.toMap(Test::getId, t -> t, (a, b) -> a));
         List<Object[]> competitionTaskPoolRows = competitionRepository.findAllCompetitionTaskPools();
         List<Object[]> testTaskIdRows = testRepository.findAllTestTaskIds();
-        StudentScoreCalculator.CompetitionTaskScope taskScope =
-                StudentScoreCalculator.buildTaskScope(activeComp, competitions, allTests, competitionTaskPoolRows, testTaskIdRows);
+        Map<AudienceScope.StudentAudience, List<Competition>> compsByAudience = new HashMap<>();
+        Map<AudienceScope.StudentAudience, StudentScoreCalculator.CompetitionTaskScope> taskScopeByAudience = new HashMap<>();
 
         List<PromoCodeClaim> allClaims = promoCodeClaimRepository.findAllWithPromoCode();
         Map<UUID, List<PromoCodeClaim>> claimsByStudent = allClaims.stream()
@@ -87,6 +90,25 @@ public class AdminProgressService {
 
         for (Student student : allStudents) {
             UUID studentId = student.getId();
+            AudienceScope.StudentAudience studentAudience = AudienceScope.resolveFromStudent(student, groupMap);
+            List<Competition> studentCompetitions = compsByAudience.computeIfAbsent(
+                    studentAudience,
+                    aud -> competitions.stream()
+                            .filter(Objects::nonNull)
+                            .filter(c -> c.getStatus() != CompetitionStatus.DRAFT)
+                            .filter(c -> AudienceScope.isCompetitionVisibleToStudent(c, aud))
+                            .toList()
+            );
+            StudentScoreCalculator.CompetitionTaskScope taskScope = taskScopeByAudience.computeIfAbsent(
+                    studentAudience,
+                    aud -> StudentScoreCalculator.buildMultiCompetitionTaskScope(
+                            studentCompetitions,
+                            competitions,
+                            allTests,
+                            competitionTaskPoolRows,
+                            testTaskIdRows
+                    )
+            );
 
             List<Attempt> attempts = StudentScoreCalculator.filterRelevantAttempts(
                     attemptsByStudent.getOrDefault(studentId, Collections.emptyList()),
@@ -96,15 +118,17 @@ public class AdminProgressService {
             List<PromoCodeClaim> claims = claimsByStudent.getOrDefault(studentId, Collections.emptyList());
             List<ScoreAdjustment> adjustments = adjustmentsByStudent.getOrDefault(studentId, Collections.emptyList());
 
-            StudentScoreCalculator.CtfScoreResult ctfResult = StudentScoreCalculator.calculateCtfScore(
+            StudentScoreCalculator.CtfScoreResult ctfResult = StudentScoreCalculator.calculateSummedCtfScore(
                     student,
                     attempts,
                     quizzes,
                     testMap,
-                    activeComp,
+                    studentCompetitions,
+                    studentAudience,
                     taskScope,
                     claims,
-                    adjustments
+                    adjustments,
+                    StudentScoreCalculator.MAX_CTF_SCORE
             );
 
             int attemptsCount = attempts.size();

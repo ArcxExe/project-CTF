@@ -25,5 +25,11 @@ public interface TestRepository extends JpaRepository<Test, UUID> {
 
     @Query(value = "SELECT test_id, task_id FROM test_tasks", nativeQuery = true)
     List<Object[]> findAllTestTaskIds();
+
+    @Query(value = "SELECT test_id, flow_id FROM test_flows", nativeQuery = true)
+    List<Object[]> findAllTestFlowIds();
+
+    @Query(value = "SELECT test_id, group_id FROM test_groups", nativeQuery = true)
+    List<Object[]> findAllTestGroupIds();
 }
 

@@ -1,5 +1,7 @@
 package com.arcx.ctfplatform.tests.service;
 
+import com.arcx.ctfplatform.academic.entity.AcademicFlow;
+import com.arcx.ctfplatform.academic.entity.AcademicGroup;
 import com.arcx.ctfplatform.academic.entity.Student;
 import com.arcx.ctfplatform.academic.entity.StudentStatus;
 import com.arcx.ctfplatform.academic.repository.StudentRepository;
@@ -9,6 +11,7 @@ import com.arcx.ctfplatform.challenges.dto.CtfTaskResponse;
 import com.arcx.ctfplatform.challenges.entity.CtfTask;
 import com.arcx.ctfplatform.challenges.repository.CtfTaskRepository;
 import com.arcx.ctfplatform.common.config.IMapping;
+import com.arcx.ctfplatform.common.visibility.VisibilityScope;
 import com.arcx.ctfplatform.leaderboard.service.LeaderboardService;
 import com.arcx.ctfplatform.tests.dto.TestRequest;
 import com.arcx.ctfplatform.tests.dto.TestResponse;
@@ -292,5 +295,49 @@ class TestServiceTest {
         assertEquals(1, existing.getQuestionsCount());
         assertEquals(1, updated.questionsCount());
         assertEquals(10, updated.maxScore());
+    }
+
+    @Test
+    @DisplayName("Audience scoping: student sees only ALL + own group/stream published tests and is blocked from other groups' tests")
+    void testAudienceScopingForPublishedTests() {
+        UUID flow1Id = UUID.randomUUID();
+        UUID group1Id = UUID.randomUUID();
+        UUID group2Id = UUID.randomUUID();
+        AcademicFlow flow1 = AcademicFlow.builder().id(flow1Id).name("Поток 1").academicYear("2026").build();
+        AcademicGroup g1 = AcademicGroup.builder().id(group1Id).name("ГР-1").academicFlow(flow1).build();
+        AcademicGroup g2 = AcademicGroup.builder().id(group2Id).name("ГР-2").build();
+
+        var testAll = com.arcx.ctfplatform.tests.entity.Test.builder()
+                .id(UUID.randomUUID()).title("All Test").status(TestStatus.PUBLISHED)
+                .visibilityScope(VisibilityScope.ALL).build();
+        var testStream1 = com.arcx.ctfplatform.tests.entity.Test.builder()
+                .id(UUID.randomUUID()).title("Stream 1 Test").status(TestStatus.PUBLISHED)
+                .visibilityScope(VisibilityScope.TARGETED).targetFlows(java.util.Set.of(flow1)).build();
+        var testGroup2 = com.arcx.ctfplatform.tests.entity.Test.builder()
+                .id(UUID.randomUUID()).title("Group 2 Test").status(TestStatus.PUBLISHED)
+                .visibilityScope(VisibilityScope.TARGETED).targetGroups(java.util.Set.of(g2)).build();
+
+        UUID userId = UUID.randomUUID();
+        User studentUser = User.builder().id(userId).role(Role.STUDENT).build();
+        Student student1 = Student.builder()
+                .id(UUID.randomUUID()).userId(userId).academicGroup(g1).status(StudentStatus.ACTIVE).build();
+
+        when(studentRepository.findByUserId(userId)).thenReturn(Optional.of(student1));
+        when(testRepository.findAllByStatus(TestStatus.PUBLISHED)).thenReturn(List.of(testAll, testStream1, testGroup2));
+        when(testRepository.findById(testGroup2.getId())).thenReturn(Optional.of(testGroup2));
+        when(testMapper.mapping(any())).thenAnswer(inv -> {
+            com.arcx.ctfplatform.tests.entity.Test t = inv.getArgument(0);
+            return new TestResponse(t.getId(), t.getTitle(), t.getDescription(), t.getStatus(),
+                    t.getTimeLimitMinutes(), t.getPassingScore(), t.getQuestionsCount(), t.getCompetitionId(),
+                    null, null, t.getType(), t.getKtNumber(), 0);
+        });
+
+        List<TestResponse> visible = testService.getPublishedTestsForCaller(studentUser);
+        assertEquals(2, visible.size());
+        assertTrue(visible.stream().anyMatch(t -> t.id().equals(testAll.getId())));
+        assertTrue(visible.stream().anyMatch(t -> t.id().equals(testStream1.getId())));
+
+        assertThrows(AccessDeniedException.class,
+                () -> testService.getChallengesForTestForCaller(testGroup2.getId(), studentUser));
     }
 }

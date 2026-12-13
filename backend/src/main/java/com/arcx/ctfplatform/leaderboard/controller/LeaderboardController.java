@@ -46,8 +46,15 @@ public class LeaderboardController {
     @GetMapping
     public ResponseEntity<List<LeaderboardService.LeaderboardEntry>> getLeaderboard(
             @RequestParam(required = false) String scopeType,
-            @RequestParam(required = false) UUID scopeId) {
-        return ResponseEntity.ok(leaderboardService.getLeaderboardSnapshot(scopeType, scopeId));
+            @RequestParam(required = false) UUID scopeId,
+            @RequestParam(required = false) UUID competitionId) {
+        return ResponseEntity.ok(leaderboardService.getLeaderboardSnapshot(scopeType, scopeId, competitionId));
+    }
+
+    public ResponseEntity<List<LeaderboardService.LeaderboardEntry>> getLeaderboard(
+            String scopeType,
+            UUID scopeId) {
+        return getLeaderboard(scopeType, scopeId, null);
     }
 
     @PostMapping("/sse-ticket")
@@ -69,8 +76,9 @@ public class LeaderboardController {
     public SseEmitter streamLeaderboard(
             @RequestParam(required = false) String scopeType,
             @RequestParam(required = false) UUID scopeId,
+            @RequestParam(required = false) UUID competitionId,
             HttpServletRequest request) {
-        return leaderboardService.subscribe(scopeType, scopeId, extractTokenExpiration(request));
+        return leaderboardService.subscribe(scopeType, scopeId, extractTokenExpiration(request), competitionId);
     }
 
     @GetMapping("/events")

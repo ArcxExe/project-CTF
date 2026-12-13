@@ -23,6 +23,8 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import com.arcx.ctfplatform.academic.entity.StudentStatus;
+import com.arcx.ctfplatform.academic.repository.AcademicFlowRepository;
+import com.arcx.ctfplatform.academic.repository.AcademicGroupRepository;
 import com.arcx.ctfplatform.academic.repository.StudentRepository;
 import com.arcx.ctfplatform.attempts.repository.AttemptRepository;
 import com.arcx.ctfplatform.challenges.dto.CtfTaskResponse;
@@ -30,6 +32,8 @@ import com.arcx.ctfplatform.challenges.entity.CtfTask;
 import com.arcx.ctfplatform.challenges.repository.CtfTaskRepository;
 import com.arcx.ctfplatform.common.config.IMapping;
 import com.arcx.ctfplatform.common.storage.FileStorageService;
+import com.arcx.ctfplatform.common.visibility.AudienceScope;
+import com.arcx.ctfplatform.common.visibility.VisibilityScope;
 import com.arcx.ctfplatform.competitions.dto.CompetitionRequest;
 import com.arcx.ctfplatform.competitions.dto.CompetitionResponse;
 import com.arcx.ctfplatform.competitions.entity.Competition;
@@ -57,6 +61,18 @@ public class CompetitionService {
     private TestRepository testRepository;
     private LeaderboardService leaderboardService;
     private FileStorageService fileStorageService;
+    @Autowired(required = false)
+    private AcademicFlowRepository academicFlowRepository;
+    @Autowired(required = false)
+    private AcademicGroupRepository academicGroupRepository;
+
+    public void setAcademicFlowRepository(AcademicFlowRepository academicFlowRepository) {
+        this.academicFlowRepository = academicFlowRepository;
+    }
+
+    public void setAcademicGroupRepository(AcademicGroupRepository academicGroupRepository) {
+        this.academicGroupRepository = academicGroupRepository;
+    }
 
     public void setAttemptRepository(AttemptRepository attemptRepository) {
         this.attemptRepository = attemptRepository;
@@ -147,16 +163,16 @@ public class CompetitionService {
         if (isAdminOrInstructor(user)) {
             return getAllCompetitionsForAdmin(includeTasks);
         }
-        List<Competition> comps = competitionRepository.findAllByStatus(CompetitionStatus.ACTIVE);
-        if (comps.isEmpty()) {
-            comps = competitionRepository.findAll().stream()
-                    .filter(c -> c.getStatus() != CompetitionStatus.DRAFT)
-                    .toList();
-        } else {
-            comps = comps.stream()
-                    .filter(c -> c.getStatus() != CompetitionStatus.DRAFT)
-                    .toList();
+        List<Competition> comps = competitionRepository.findAll();
+        if (comps == null || comps.isEmpty()) {
+            comps = competitionRepository.findAllByStatus(CompetitionStatus.ACTIVE);
         }
+        AudienceScope.StudentAudience studentAudience = resolveStudentAudience(user);
+        comps = comps == null ? Collections.emptyList() : comps.stream()
+                .filter(Objects::nonNull)
+                .filter(c -> c.getStatus() != CompetitionStatus.DRAFT)
+                .filter(c -> AudienceScope.isCompetitionVisibleToStudent(c, studentAudience))
+                .toList();
         if (!includeTasks) {
             return comps.stream()
                     .filter(Objects::nonNull)
@@ -173,7 +189,12 @@ public class CompetitionService {
                             Collections.emptyList(),
                             Collections.emptyList(),
                             Collections.emptyList(),
-                            0
+                            0,
+                            c.getVisibilityScope() != null ? c.getVisibilityScope() : VisibilityScope.ALL,
+                            AudienceScope.extractFlowIds(c.getTargetFlows()),
+                            AudienceScope.extractFlowNames(c.getTargetFlows()),
+                            AudienceScope.extractGroupIds(c.getTargetGroups()),
+                            AudienceScope.extractGroupNames(c.getTargetGroups())
                     ))
                     .toList();
         }
@@ -234,7 +255,12 @@ public class CompetitionService {
                             c.getHiddenStudentIds(),
                             Collections.emptyList(),
                             linkedIds,
-                            linkedIds.size()
+                            linkedIds.size(),
+                            c.getVisibilityScope() != null ? c.getVisibilityScope() : VisibilityScope.ALL,
+                            AudienceScope.extractFlowIds(c.getTargetFlows()),
+                            AudienceScope.extractFlowNames(c.getTargetFlows()),
+                            AudienceScope.extractGroupIds(c.getTargetGroups()),
+                            AudienceScope.extractGroupNames(c.getTargetGroups())
                     );
                 })
                 .toList();
@@ -261,7 +287,8 @@ public class CompetitionService {
         CompetitionResponse mapped = competitionMapper.mapping(competition);
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
         if (auth != null && !isAdminOrInstructor(null)) {
-            if (competition.getStatus() == CompetitionStatus.DRAFT) {
+            if (competition.getStatus() == CompetitionStatus.DRAFT
+                    || !AudienceScope.isCompetitionVisibleToStudent(competition, resolveStudentAudience(null))) {
                 throw new AccessDeniedException("Competition is not available");
             }
             boolean allowTasks = canStudentViewTasks(null);
@@ -276,7 +303,8 @@ public class CompetitionService {
                 .orElseThrow(() -> new IllegalArgumentException("Competition not found"));
         CompetitionResponse mapped = competitionMapper.mapping(competition);
         if (!isAdminOrInstructor(user)) {
-            if (competition.getStatus() == CompetitionStatus.DRAFT) {
+            if (competition.getStatus() == CompetitionStatus.DRAFT
+                    || !AudienceScope.isCompetitionVisibleToStudent(competition, resolveStudentAudience(user))) {
                 throw new AccessDeniedException("Competition is not available");
             }
             boolean allowTasks = canStudentViewTasks(user);
@@ -340,7 +368,14 @@ public class CompetitionService {
                             comp.sumTestPoints(),
                             comp.leaderboardHidden(),
                             comp.hiddenStudentIds(),
-                            enrichedTasks
+                            enrichedTasks,
+                            enrichedTasks.stream().filter(Objects::nonNull).map(CtfTaskResponse::id).filter(Objects::nonNull).toList(),
+                            enrichedTasks.size(),
+                            comp.visibilityScope(),
+                            comp.targetFlowIds(),
+                            comp.targetFlowNames(),
+                            comp.targetGroupIds(),
+                            comp.targetGroupNames()
                     );
                 })
                 .toList();
@@ -349,6 +384,13 @@ public class CompetitionService {
     @Transactional
     public CompetitionResponse createCompetition(CompetitionRequest request) {
         validateDates(request.startDate(), request.endDate());
+        AudienceScope.ResolvedTargets targets = AudienceScope.resolveTargets(
+                request.visibilityScope(),
+                request.targetFlowIds(),
+                request.targetGroupIds(),
+                academicFlowRepository,
+                academicGroupRepository
+        );
 
         Competition competition = Competition.builder()
                 .title(request.title())
@@ -359,6 +401,9 @@ public class CompetitionService {
                 .sumTestPoints(request.sumTestPoints())
                 .leaderboardHidden(request.leaderboardHidden())
                 .hiddenStudentIds(request.hiddenStudentIds() != null ? request.hiddenStudentIds() : new java.util.ArrayList<>())
+                .visibilityScope(targets.scope())
+                .targetFlows(targets.flows())
+                .targetGroups(targets.groups())
                 .build();
 
         Competition saved = competitionRepository.save(competition);
@@ -372,6 +417,13 @@ public class CompetitionService {
                 .orElseThrow(() -> new IllegalArgumentException("Competition not found"));
 
         validateDates(request.startDate(), request.endDate());
+        AudienceScope.ResolvedTargets targets = AudienceScope.resolveTargets(
+                request.visibilityScope(),
+                request.targetFlowIds(),
+                request.targetGroupIds(),
+                academicFlowRepository,
+                academicGroupRepository
+        );
 
         competition.setTitle(request.title());
         competition.setDescription(request.description());
@@ -381,6 +433,9 @@ public class CompetitionService {
         competition.setSumTestPoints(request.sumTestPoints());
         competition.setLeaderboardHidden(request.leaderboardHidden());
         competition.setHiddenStudentIds(request.hiddenStudentIds() != null ? request.hiddenStudentIds() : new java.util.ArrayList<>());
+        competition.setVisibilityScope(targets.scope());
+        competition.setTargetFlows(targets.flows());
+        competition.setTargetGroups(targets.groups());
 
         Competition updated = competitionRepository.save(competition);
         broadcastLeaderboard();
@@ -515,6 +570,19 @@ public class CompetitionService {
         });
     }
 
+    private AudienceScope.StudentAudience resolveStudentAudience(User user) {
+        if (studentRepository == null) {
+            return AudienceScope.StudentAudience.NONE;
+        }
+        UUID userId = resolveUserId(user);
+        if (userId == null) {
+            return AudienceScope.StudentAudience.NONE;
+        }
+        return studentRepository.findByUserId(userId)
+                .map(s -> AudienceScope.resolveFromStudent(s, null))
+                .orElse(AudienceScope.StudentAudience.NONE);
+    }
+
     private boolean canStudentViewTasks(User user) {
         if (studentRepository == null) {
             return false;
@@ -571,7 +639,14 @@ public class CompetitionService {
                 resp.sumTestPoints(),
                 resp.leaderboardHidden(),
                 Collections.emptyList(),
-                visibleTasks
+                visibleTasks,
+                visibleTasks.stream().filter(Objects::nonNull).map(CtfTaskResponse::id).filter(Objects::nonNull).toList(),
+                visibleTasks.size(),
+                resp.visibilityScope(),
+                resp.targetFlowIds(),
+                resp.targetFlowNames(),
+                resp.targetGroupIds(),
+                resp.targetGroupNames()
         );
     }
 

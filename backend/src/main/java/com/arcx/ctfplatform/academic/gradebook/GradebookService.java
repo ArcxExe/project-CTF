@@ -12,7 +12,9 @@ import com.arcx.ctfplatform.academic.service.StudentScoreCalculator;
 import com.arcx.ctfplatform.attempts.entity.Attempt;
 import com.arcx.ctfplatform.attempts.repository.AttemptRepository;
 import com.arcx.ctfplatform.common.util.SimpleXlsxUtil;
+import com.arcx.ctfplatform.common.visibility.AudienceScope;
 import com.arcx.ctfplatform.competitions.entity.Competition;
+import com.arcx.ctfplatform.competitions.entity.CompetitionStatus;
 import com.arcx.ctfplatform.competitions.repository.CompetitionRepository;
 import com.arcx.ctfplatform.leaderboard.service.LeaderboardService;
 import com.arcx.ctfplatform.modifiers.entity.PromoCodeClaim;
@@ -37,6 +39,7 @@ import java.nio.charset.StandardCharsets;
 import java.text.Collator;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -169,28 +172,28 @@ public class GradebookService {
                 ? quizQuestionRepository.findAll()
                 : Collections.emptyList();
         Map<UUID, Integer> questionPointsByTestId = KtScoreCalculator.computeQuestionMaxScores(allQuestions);
-        Map<Optional<UUID>, KtScoreCalculator.KtMaxProfile> ktMaxProfilesByFlow =
-                KtScoreCalculator.computeMaxProfilesByFlow(
+        Map<AudienceScope.StudentAudience, KtScoreCalculator.KtMaxProfile> ktMaxProfilesByAudience =
+                KtScoreCalculator.computeMaxProfilesByAudience(
                         allStudents,
                         groupMap,
                         allTests,
                         allQuizAttempts,
                         questionPointsByTestId
                 );
-        KtScoreCalculator.KtMaxProfile defaultKtMaxProfile = ktMaxProfilesByFlow.get(Optional.empty());
+        KtScoreCalculator.KtMaxProfile defaultKtMaxProfile =
+                ktMaxProfilesByAudience.get(AudienceScope.StudentAudience.NONE);
 
         List<Competition> competitions = competitionRepository != null
                 ? competitionRepository.findAll()
                 : Collections.emptyList();
-        Competition activeComp = StudentScoreCalculator.selectActiveCompetition(competitions, Instant.now());
         List<Object[]> competitionTaskPoolRows = competitionRepository != null
                 ? competitionRepository.findAllCompetitionTaskPools()
                 : Collections.emptyList();
         List<Object[]> testTaskIdRows = testRepository != null
                 ? testRepository.findAllTestTaskIds()
                 : Collections.emptyList();
-        StudentScoreCalculator.CompetitionTaskScope taskScope =
-                StudentScoreCalculator.buildTaskScope(activeComp, competitions, allTests, competitionTaskPoolRows, testTaskIdRows);
+        Map<AudienceScope.StudentAudience, List<Competition>> compsByAudience = new HashMap<>();
+        Map<AudienceScope.StudentAudience, StudentScoreCalculator.CompetitionTaskScope> taskScopeByAudience = new HashMap<>();
 
         Map<UUID, List<PromoCodeClaim>> claimsByStudent = promoCodeClaimRepository.findAllWithPromoCode().stream()
                 .filter(c -> c.getStudentId() != null)
@@ -224,11 +227,28 @@ public class GradebookService {
         List<GradebookRowDto> rows = new ArrayList<>(students.size());
         int rowIndex = 1;
         for (Student student : students) {
-            AcademicGroup sGroup = student.getGroupId() != null ? groupMap.get(student.getGroupId()) : null;
-            UUID sFlowId = sGroup != null ? sGroup.getStreamId() : null;
-            KtScoreCalculator.KtMaxProfile ktMaxProfile = ktMaxProfilesByFlow.getOrDefault(
-                    Optional.ofNullable(sFlowId),
+            AudienceScope.StudentAudience studentAudience = AudienceScope.resolveFromStudent(student, groupMap);
+            KtScoreCalculator.KtMaxProfile ktMaxProfile = ktMaxProfilesByAudience.getOrDefault(
+                    studentAudience,
                     defaultKtMaxProfile
+            );
+            List<Competition> studentCompetitions = compsByAudience.computeIfAbsent(
+                    studentAudience,
+                    aud -> competitions.stream()
+                            .filter(Objects::nonNull)
+                            .filter(c -> c.getStatus() != CompetitionStatus.DRAFT)
+                            .filter(c -> AudienceScope.isCompetitionVisibleToStudent(c, aud))
+                            .toList()
+            );
+            StudentScoreCalculator.CompetitionTaskScope taskScope = taskScopeByAudience.computeIfAbsent(
+                    studentAudience,
+                    aud -> StudentScoreCalculator.buildMultiCompetitionTaskScope(
+                            studentCompetitions,
+                            competitions,
+                            allTests,
+                            competitionTaskPoolRows,
+                            testTaskIdRows
+                    )
             );
             rows.add(buildRowForStudent(
                     student,
@@ -238,7 +258,8 @@ public class GradebookService {
                     quizzesByStudent.getOrDefault(student.getId(), Collections.emptyList()),
                     testMap,
                     ktMaxProfile,
-                    activeComp,
+                    studentCompetitions,
+                    studentAudience,
                     taskScope,
                     claimsByStudent.getOrDefault(student.getId(), Collections.emptyList()),
                     adjustmentsByStudent.getOrDefault(student.getId(), Collections.emptyList()),
@@ -796,9 +817,18 @@ public class GradebookService {
             }
         }
 
+        AudienceScope.StudentAudience studentAudience = AudienceScope.resolveFromStudent(student, groupMap);
+        Set<UUID> completedQuizIds = quizzes.stream()
+                .filter(qa -> qa != null && qa.getStatus() == com.arcx.ctfplatform.tests.entity.QuizAttemptStatus.COMPLETED && qa.getQuizId() != null)
+                .map(QuizAttempt::getQuizId)
+                .collect(Collectors.toSet());
+        List<Test> scopedTests = allTests.stream()
+                .filter(t -> t != null && (AudienceScope.isTestVisibleToStudent(t, studentAudience)
+                        || (t.getId() != null && completedQuizIds.contains(t.getId()))))
+                .toList();
         KtScoreCalculator.KtMaxProfile ktMaxProfile = KtScoreCalculator.computeMaxProfile(
                 peerStudents,
-                allTests,
+                scopedTests,
                 ktAttempts,
                 questionPointsByTestId
         );
@@ -806,7 +836,11 @@ public class GradebookService {
         List<Competition> competitions = competitionRepository != null
                 ? competitionRepository.findAll()
                 : Collections.emptyList();
-        Competition activeComp = StudentScoreCalculator.selectActiveCompetition(competitions, Instant.now());
+        List<Competition> studentCompetitions = competitions.stream()
+                .filter(Objects::nonNull)
+                .filter(c -> c.getStatus() != CompetitionStatus.DRAFT)
+                .filter(c -> AudienceScope.isCompetitionVisibleToStudent(c, studentAudience))
+                .toList();
         List<Object[]> competitionTaskPoolRows = competitionRepository != null
                 ? competitionRepository.findAllCompetitionTaskPools()
                 : Collections.emptyList();
@@ -814,7 +848,8 @@ public class GradebookService {
                 ? testRepository.findAllTestTaskIds()
                 : Collections.emptyList();
         StudentScoreCalculator.CompetitionTaskScope taskScope =
-                StudentScoreCalculator.buildTaskScope(activeComp, competitions, allTests, competitionTaskPoolRows, testTaskIdRows);
+                StudentScoreCalculator.buildMultiCompetitionTaskScope(
+                        studentCompetitions, competitions, allTests, competitionTaskPoolRows, testTaskIdRows);
 
         int ctfNorm = resolveCtfNorm();
         return buildRowForStudent(
@@ -825,7 +860,8 @@ public class GradebookService {
                 quizzes,
                 testMap,
                 ktMaxProfile,
-                activeComp,
+                studentCompetitions,
+                studentAudience,
                 taskScope,
                 claims,
                 adjustments,
@@ -844,7 +880,8 @@ public class GradebookService {
             List<QuizAttempt> quizzes,
             Map<UUID, Test> testMap,
             KtScoreCalculator.KtMaxProfile ktMaxProfile,
-            Competition activeComp,
+            Collection<Competition> studentCompetitions,
+            AudienceScope.StudentAudience studentAudience,
             StudentScoreCalculator.CompetitionTaskScope taskScope,
             List<PromoCodeClaim> claims,
             List<ScoreAdjustment> adjustments,
@@ -905,7 +942,7 @@ public class GradebookService {
         AcademicGroup group = student.getGroupId() != null ? groupMap.get(student.getGroupId()) : null;
         UUID studentFlowId = group != null ? group.getStreamId() : null;
 
-        StudentScoreCalculator.StudentMetrics metrics = StudentScoreCalculator.calculateMetrics(
+        StudentScoreCalculator.StudentMetrics metrics = StudentScoreCalculator.calculateSummedMetrics(
                 student,
                 rawLabScore,
                 labEligible,
@@ -913,7 +950,8 @@ public class GradebookService {
                 quizzes,
                 testMap,
                 ktMaxProfile,
-                activeComp,
+                studentCompetitions,
+                studentAudience,
                 taskScope,
                 claims,
                 adjustments,

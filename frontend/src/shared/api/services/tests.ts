@@ -1,6 +1,7 @@
 import { apiRequest } from "@/shared/api/client";
 import { normalizeSubmitFlagResponse, toChallenge } from "@/shared/api/services/challenges";
 import type { BackendChallengeResponse, Challenge, SubmitFlagResponse } from "@/shared/api/services/challenges";
+import type { VisibilityScope } from "@/shared/types/competition";
 
 export interface CtfTest {
   id: string;
@@ -16,6 +17,11 @@ export interface CtfTest {
   maxScore: number;
   createdAt: string;
   updatedAt: string;
+  visibilityScope?: VisibilityScope;
+  targetFlowIds?: string[];
+  targetFlowNames?: string[];
+  targetGroupIds?: string[];
+  targetGroupNames?: string[];
 }
 
 export interface QuizOption {
@@ -80,6 +86,9 @@ export interface CtfTestPayload {
   timeLimitMinutes: number;
   passingScore?: number;
   questionsCount?: number;
+  visibilityScope?: VisibilityScope;
+  targetFlowIds?: string[];
+  targetGroupIds?: string[];
 }
 
 interface BackendTestResponse {
@@ -96,6 +105,11 @@ interface BackendTestResponse {
   maxScore?: number;
   createdAt: string;
   updatedAt: string;
+  visibilityScope?: VisibilityScope;
+  targetFlowIds?: string[];
+  targetFlowNames?: string[];
+  targetGroupIds?: string[];
+  targetGroupNames?: string[];
 }
 
 const statusMap: Record<BackendTestResponse["status"], CtfTest["status"]> = {
@@ -124,6 +138,11 @@ const toTest = (response: BackendTestResponse): CtfTest => ({
   maxScore: response.maxScore ?? 0,
   createdAt: response.createdAt,
   updatedAt: response.updatedAt,
+  visibilityScope: response.visibilityScope ?? "ALL",
+  targetFlowIds: response.targetFlowIds ?? [],
+  targetFlowNames: response.targetFlowNames ?? [],
+  targetGroupIds: response.targetGroupIds ?? [],
+  targetGroupNames: response.targetGroupNames ?? [],
 });
 
 const toBackendPayload = (payload: CtfTestPayload) => ({
@@ -134,6 +153,9 @@ const toBackendPayload = (payload: CtfTestPayload) => ({
   type: payload.type ?? "LECTURE",
   ktNumber: payload.type === "CONTROL_POINT" ? (payload.ktNumber ?? null) : null,
   timeLimitMinutes: payload.timeLimitMinutes,
+  visibilityScope: payload.visibilityScope ?? "ALL",
+  targetFlowIds: payload.visibilityScope === "TARGETED" ? (payload.targetFlowIds ?? []) : [],
+  targetGroupIds: payload.visibilityScope === "TARGETED" ? (payload.targetGroupIds ?? []) : [],
   ...(payload.passingScore !== undefined ? { passingScore: payload.passingScore } : {}),
   ...(payload.questionsCount !== undefined ? { questionsCount: payload.questionsCount } : {}),
 });

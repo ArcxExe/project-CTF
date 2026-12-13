@@ -38,11 +38,17 @@ interface BackendLeaderboardEntry {
 }
 
 export const leaderboardApi = {
-  async getAll(scopeType?: string, scopeId?: string): Promise<LeaderboardRow[]> {
-    let url = "/api/leaderboard";
+  async getAll(scopeType?: string, scopeId?: string, competitionId?: string): Promise<LeaderboardRow[]> {
+    const params = new URLSearchParams();
     if (scopeType && scopeId) {
-      url += `?scopeType=${scopeType}&scopeId=${scopeId}`;
+      params.set("scopeType", scopeType);
+      params.set("scopeId", scopeId);
     }
+    if (competitionId) {
+      params.set("competitionId", competitionId);
+    }
+    const query = params.toString();
+    const url = query ? `/api/leaderboard?${query}` : "/api/leaderboard";
     const response = await apiRequest<BackendLeaderboardEntry[]>(url);
 
     return response.map((entry, index) => ({

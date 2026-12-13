@@ -19,4 +19,10 @@ public interface CompetitionRepository extends JpaRepository<Competition, UUID> 
 
     @Query(value = "SELECT ct.competition_id, ct.task_id, COALESCE(t.pool, 'MAIN') FROM competition_tasks ct JOIN ctf_tasks t ON t.id = ct.task_id", nativeQuery = true)
     List<Object[]> findAllCompetitionTaskPools();
+
+    @Query(value = "SELECT competition_id, flow_id FROM competition_flows", nativeQuery = true)
+    List<Object[]> findAllCompetitionFlowIds();
+
+    @Query(value = "SELECT competition_id, group_id FROM competition_groups", nativeQuery = true)
+    List<Object[]> findAllCompetitionGroupIds();
 }

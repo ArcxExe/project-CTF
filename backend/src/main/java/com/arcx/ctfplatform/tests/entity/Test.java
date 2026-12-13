@@ -26,7 +26,10 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 import org.hibernate.annotations.BatchSize;
 
+import com.arcx.ctfplatform.academic.entity.AcademicFlow;
+import com.arcx.ctfplatform.academic.entity.AcademicGroup;
 import com.arcx.ctfplatform.challenges.entity.CtfTask;
+import com.arcx.ctfplatform.common.visibility.VisibilityScope;
 
 @Entity
 @Table(name = "tests")
@@ -116,12 +119,40 @@ public class Test {
     @Builder.Default
     private Set<CtfTask> tasks = new LinkedHashSet<>();
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "visibility_scope", nullable = false, length = 20)
+    @Builder.Default
+    private VisibilityScope visibilityScope = VisibilityScope.ALL;
+
+    @ManyToMany
+    @BatchSize(size = 64)
+    @JoinTable(
+        name = "test_flows",
+        joinColumns = @JoinColumn(name = "test_id"),
+        inverseJoinColumns = @JoinColumn(name = "flow_id")
+    )
+    @Builder.Default
+    private Set<AcademicFlow> targetFlows = new LinkedHashSet<>();
+
+    @ManyToMany
+    @BatchSize(size = 64)
+    @JoinTable(
+        name = "test_groups",
+        joinColumns = @JoinColumn(name = "test_id"),
+        inverseJoinColumns = @JoinColumn(name = "group_id")
+    )
+    @Builder.Default
+    private Set<AcademicGroup> targetGroups = new LinkedHashSet<>();
+
     @PrePersist
     protected void onCreate() {
         this.createdAt = Instant.now();
         this.updatedAt = Instant.now();
         if (this.status == null) {
             this.status = TestStatus.DRAFT;
+        }
+        if (this.visibilityScope == null) {
+            this.visibilityScope = VisibilityScope.ALL;
         }
     }
 

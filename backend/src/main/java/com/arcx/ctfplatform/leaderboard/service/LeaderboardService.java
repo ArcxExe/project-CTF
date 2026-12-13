@@ -11,7 +11,10 @@ import com.arcx.ctfplatform.academic.service.GradingService;
 import com.arcx.ctfplatform.academic.service.StudentScoreCalculator;
 import com.arcx.ctfplatform.attempts.entity.Attempt;
 import com.arcx.ctfplatform.attempts.repository.AttemptRepository;
+import com.arcx.ctfplatform.common.visibility.AudienceScope;
+import com.arcx.ctfplatform.common.visibility.VisibilityScope;
 import com.arcx.ctfplatform.competitions.entity.Competition;
+import com.arcx.ctfplatform.competitions.entity.CompetitionStatus;
 import com.arcx.ctfplatform.competitions.repository.CompetitionRepository;
 import com.arcx.ctfplatform.modifiers.entity.PromoCodeClaim;
 import com.arcx.ctfplatform.modifiers.entity.ScoreAdjustment;
@@ -32,7 +35,9 @@ import com.arcx.ctfplatform.users.entity.UserStatus;
 import com.arcx.ctfplatform.users.repository.UserRepository;
 import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
+import org.hibernate.Hibernate;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
@@ -45,6 +50,7 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import java.time.Instant;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -98,6 +104,7 @@ public class LeaderboardService {
             SseEmitter emitter,
             String scopeType,
             UUID scopeId,
+            UUID competitionId,
             UUID userId,
             boolean isAdmin,
             UUID studentId,
@@ -113,6 +120,7 @@ public class LeaderboardService {
             UUID userId,
             UUID groupId,
             UUID streamId,
+            AudienceScope.StudentAudience studentAudience,
             StudentStatus status,
             boolean individuallyHidden,
             String studentUsername,
@@ -122,11 +130,40 @@ public class LeaderboardService {
     ) {
     }
 
+    private record CompetitionView(
+            boolean leaderboardHidden,
+            List<ComputedRow> rows
+    ) {
+    }
+
     private record ProjectionContext(
             boolean leaderboardHiddenGlobally,
             List<ComputedRow> rows,
             Map<UUID, User> usersById,
-            Map<UUID, Student> studentsByUserId
+            Map<UUID, Student> studentsByUserId,
+            Map<UUID, Student> studentsById,
+            List<Competition> competitions,
+            Map<UUID, Competition> competitionsById,
+            Map<UUID, Set<UUID>> compFlowIds,
+            Map<UUID, Set<UUID>> compGroupIds,
+            List<Student> allStudents,
+            Map<UUID, AcademicGroup> groupMap,
+            Map<UUID, String> userIdToUsername,
+            Map<UUID, String> groupIdToGroupName,
+            List<Test> allTests,
+            Map<UUID, Test> testMap,
+            Map<AudienceScope.StudentAudience, KtScoreCalculator.KtMaxProfile> ktMaxProfilesByAudience,
+            KtScoreCalculator.KtMaxProfile defaultKtMaxProfile,
+            List<Object[]> competitionTaskPoolRows,
+            List<Object[]> testTaskIdRows,
+            Map<UUID, List<Attempt>> attemptsByStudent,
+            Map<UUID, List<QuizAttempt>> quizzesByStudent,
+            Map<UUID, List<PromoCodeClaim>> claimsByStudent,
+            Map<UUID, List<ScoreAdjustment>> adjustmentsByStudent,
+            Map<UUID, LabScoreService.StudentLabSummary> labSummaries,
+            Optional<List<GradingScale>> preloadedScales,
+            int ctfNorm,
+            Map<UUID, CompetitionView> competitionViews
     ) {
     }
 
@@ -251,10 +288,14 @@ public class LeaderboardService {
     }
 
     public SseEmitter subscribe(String scopeType, UUID scopeId) {
-        return subscribe(scopeType, scopeId, null);
+        return subscribe(scopeType, scopeId, null, null);
     }
 
     public SseEmitter subscribe(String scopeType, UUID scopeId, Instant tokenExpiresAt) {
+        return subscribe(scopeType, scopeId, tokenExpiresAt, null);
+    }
+
+    public SseEmitter subscribe(String scopeType, UUID scopeId, Instant tokenExpiresAt, UUID competitionId) {
         SseEmitter emitter = new SseEmitter(SSE_TIMEOUT_MS);
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
         boolean isAdmin = resolveIsAdmin(auth);
@@ -269,6 +310,7 @@ public class LeaderboardService {
                 emitter,
                 scopeType,
                 scopeId,
+                competitionId,
                 userId,
                 isAdmin,
                 studentId,
@@ -282,10 +324,13 @@ public class LeaderboardService {
         try {
             ProjectionContext context = getOrBuildProjectionContext();
             List<LeaderboardEntry> initialSnapshot =
-                    projectForViewer(context, scopeType, scopeId, isAdmin, studentId, username);
+                    projectForViewer(context, scopeType, scopeId, competitionId, isAdmin, studentId, username);
             if (!sendSingleSync(subscriber, SseEmitter.event().name("INIT").data(initialSnapshot))) {
                 evictSubscriber(subscriber);
             }
+        } catch (AccessDeniedException | IllegalArgumentException ex) {
+            evictSubscriber(subscriber);
+            throw ex;
         } catch (Exception e) {
             evictSubscriber(subscriber);
         }
@@ -306,6 +351,7 @@ public class LeaderboardService {
 
         Subscriber subscriber = new Subscriber(
                 emitter,
+                null,
                 null,
                 null,
                 userId,
@@ -408,33 +454,54 @@ public class LeaderboardService {
 
         Map<String, List<LeaderboardEntry>> adminSharedCache = new HashMap<>();
         List<OutboundMessage> messages = new ArrayList<>(leaderboardSubscribers.size());
+        List<Subscriber> newlyRevoked = new ArrayList<>();
 
         for (Subscriber sub : leaderboardSubscribers) {
-            List<LeaderboardEntry> snapshot;
-            if (sub.isAdmin() && !context.leaderboardHiddenGlobally()) {
-                String cacheKey = "ADMIN|"
-                        + (sub.scopeType() == null ? "GLOBAL" : sub.scopeType().toUpperCase(Locale.ROOT))
-                        + "|" + (sub.scopeId() == null ? "ALL" : sub.scopeId());
-                snapshot = adminSharedCache.computeIfAbsent(cacheKey, k -> projectForViewer(
-                        context,
-                        sub.scopeType(),
-                        sub.scopeId(),
-                        true,
-                        sub.studentId(),
-                        sub.username()
-                ));
-            } else {
-                snapshot = projectForViewer(
-                        context,
-                        sub.scopeType(),
-                        sub.scopeId(),
-                        sub.isAdmin(),
-                        sub.studentId(),
-                        sub.username()
-                );
+            try {
+                List<LeaderboardEntry> snapshot;
+                if (sub.isAdmin() && !context.leaderboardHiddenGlobally() && sub.competitionId() == null) {
+                    String cacheKey = "ADMIN|"
+                            + (sub.scopeType() == null ? "GLOBAL" : sub.scopeType().toUpperCase(Locale.ROOT))
+                            + "|" + (sub.scopeId() == null ? "ALL" : sub.scopeId());
+                    snapshot = adminSharedCache.computeIfAbsent(cacheKey, k -> projectForViewer(
+                            context,
+                            sub.scopeType(),
+                            sub.scopeId(),
+                            null,
+                            true,
+                            sub.studentId(),
+                            sub.username()
+                    ));
+                } else if (sub.isAdmin() && sub.competitionId() != null) {
+                    String cacheKey = "ADMIN|" + sub.competitionId() + "|"
+                            + (sub.scopeType() == null ? "GLOBAL" : sub.scopeType().toUpperCase(Locale.ROOT))
+                            + "|" + (sub.scopeId() == null ? "ALL" : sub.scopeId());
+                    snapshot = adminSharedCache.computeIfAbsent(cacheKey, k -> projectForViewer(
+                            context,
+                            sub.scopeType(),
+                            sub.scopeId(),
+                            sub.competitionId(),
+                            true,
+                            sub.studentId(),
+                            sub.username()
+                    ));
+                } else {
+                    snapshot = projectForViewer(
+                            context,
+                            sub.scopeType(),
+                            sub.scopeId(),
+                            sub.competitionId(),
+                            sub.isAdmin(),
+                            sub.studentId(),
+                            sub.username()
+                    );
+                }
+                messages.add(new OutboundMessage(sub, SseEmitter.event().name("UPDATE").data(snapshot)));
+            } catch (AccessDeniedException | IllegalArgumentException ex) {
+                newlyRevoked.add(sub);
             }
-            messages.add(new OutboundMessage(sub, SseEmitter.event().name("UPDATE").data(snapshot)));
         }
+        evictSubscribers(newlyRevoked);
 
         dispatchEventsInParallel(messages);
     }
@@ -713,27 +780,65 @@ public class LeaderboardService {
 
     @Transactional(readOnly = true)
     public List<LeaderboardEntry> getLeaderboardSnapshot(String scopeType, UUID scopeId) {
+        return getLeaderboardSnapshot(scopeType, scopeId, null);
+    }
+
+    @Transactional(readOnly = true)
+    public List<LeaderboardEntry> getLeaderboardSnapshot(String scopeType, UUID scopeId, UUID competitionId) {
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
         boolean isAdmin = resolveIsAdmin(auth);
         String currentUsername = resolveUsername(auth);
         UUID currentStudentId = resolveStudentId(auth, currentUsername);
         ProjectionContext context = getOrBuildProjectionContext();
-        return projectForViewer(context, scopeType, scopeId, isAdmin, currentStudentId, currentUsername);
+        return projectForViewer(context, scopeType, scopeId, competitionId, isAdmin, currentStudentId, currentUsername);
     }
 
     private List<LeaderboardEntry> projectForViewer(
             ProjectionContext context,
             String scopeType,
             UUID scopeId,
+            UUID competitionId,
             boolean isAdmin,
             UUID viewerStudentId,
             String viewerUsername
     ) {
+        List<ComputedRow> sourceRows;
+        boolean hiddenForStudent;
+
+        if (competitionId != null) {
+            Competition targetComp = context.competitionsById().get(competitionId);
+            if (targetComp == null) {
+                throw new IllegalArgumentException("Competition not found");
+            }
+            if (!isAdmin) {
+                AudienceScope.StudentAudience viewerAudience = resolveViewerAudience(context, viewerStudentId);
+                if (targetComp.getStatus() == CompetitionStatus.DRAFT
+                        || !isCompetitionVisible(context, targetComp, viewerAudience)) {
+                    throw new AccessDeniedException("Competition is not available");
+                }
+            }
+            CompetitionView view = getOrBuildCompetitionView(context, targetComp);
+            sourceRows = view.rows();
+            hiddenForStudent = view.leaderboardHidden();
+        } else {
+            sourceRows = context.rows();
+            if (!isAdmin) {
+                AudienceScope.StudentAudience viewerAudience = resolveViewerAudience(context, viewerStudentId);
+                hiddenForStudent = context.competitions().stream()
+                        .filter(Objects::nonNull)
+                        .filter(c -> c.getStatus() == CompetitionStatus.ACTIVE)
+                        .filter(c -> isCompetitionVisible(context, c, viewerAudience))
+                        .anyMatch(Competition::isLeaderboardHidden);
+            } else {
+                hiddenForStudent = context.leaderboardHiddenGlobally();
+            }
+        }
+
         boolean filterGroup = scopeType != null && scopeId != null && "GROUP".equalsIgnoreCase(scopeType);
         boolean filterFlow = scopeType != null && scopeId != null && "FLOW".equalsIgnoreCase(scopeType);
 
-        List<LeaderboardEntry> result = new ArrayList<>(context.rows().size());
-        for (ComputedRow row : context.rows()) {
+        List<LeaderboardEntry> result = new ArrayList<>(sourceRows.size());
+        for (ComputedRow row : sourceRows) {
             if (filterGroup && !scopeId.equals(row.groupId())) {
                 continue;
             }
@@ -757,7 +862,7 @@ public class LeaderboardService {
             boolean isCurrentUser = (viewerStudentId != null && viewerStudentId.equals(row.studentId()))
                     || (row.studentUsername() != null && viewerUsername != null
                     && row.studentUsername().equalsIgnoreCase(viewerUsername));
-            if (context.leaderboardHiddenGlobally() && !isAdmin && !isCurrentUser) {
+            if (hiddenForStudent && !isAdmin && !isCurrentUser) {
                 continue;
             }
 
@@ -770,6 +875,138 @@ public class LeaderboardService {
             }
         }
         return result;
+    }
+
+    private AudienceScope.StudentAudience resolveViewerAudience(ProjectionContext context, UUID viewerStudentId) {
+        if (viewerStudentId == null) {
+            return AudienceScope.StudentAudience.NONE;
+        }
+        Student viewerStudent = context.studentsById().get(viewerStudentId);
+        return AudienceScope.resolveFromStudent(viewerStudent, context.groupMap());
+    }
+
+    private boolean isCompetitionVisible(
+            ProjectionContext context,
+            Competition comp,
+            AudienceScope.StudentAudience audience
+    ) {
+        if (comp == null) {
+            return false;
+        }
+        VisibilityScope scope = comp.getVisibilityScope() != null ? comp.getVisibilityScope() : VisibilityScope.ALL;
+        if (scope == VisibilityScope.ALL) {
+            return true;
+        }
+        Set<UUID> flowIds = context.compFlowIds().getOrDefault(comp.getId(), Collections.emptySet());
+        Set<UUID> groupIds = context.compGroupIds().getOrDefault(comp.getId(), Collections.emptySet());
+        return AudienceScope.isVisibleToStudentByIds(scope, flowIds, groupIds, audience);
+    }
+
+    private CompetitionView getOrBuildCompetitionView(ProjectionContext context, Competition targetComp) {
+        return context.competitionViews().computeIfAbsent(targetComp.getId(), id -> {
+            StudentScoreCalculator.CompetitionTaskScope compTaskScope = StudentScoreCalculator.buildTaskScope(
+                    targetComp,
+                    context.competitions(),
+                    context.allTests(),
+                    context.competitionTaskPoolRows(),
+                    context.testTaskIdRows()
+            );
+            List<Student> eligibleStudents = context.allStudents().stream()
+                    .filter(s -> isCompetitionVisible(context, targetComp, AudienceScope.resolveFromStudent(s, context.groupMap())))
+                    .toList();
+
+            Map<UUID, Instant> studentLastTxTime = new HashMap<>();
+            Map<UUID, Long> studentWrongAttempts = new HashMap<>();
+            List<ComputedRow> rows = new ArrayList<>(eligibleStudents.size());
+
+            for (Student student : eligibleStudents) {
+                boolean isIndividuallyHidden = targetComp.getHiddenStudentIds() != null
+                        && targetComp.getHiddenStudentIds().contains(student.getId());
+                AudienceScope.StudentAudience studentAudience = AudienceScope.resolveFromStudent(student, context.groupMap());
+                String studentUsername = student.getUserId() != null ? context.userIdToUsername().get(student.getUserId()) : null;
+                String adminDisplayName = resolveAdminDisplayName(student, studentUsername);
+                String publicDisplayName = resolvePublicDisplayName(studentUsername);
+
+                AcademicGroup studentGroup = student.getGroupId() != null ? context.groupMap().get(student.getGroupId()) : null;
+                UUID studentFlowId = studentGroup != null ? studentGroup.getStreamId() : null;
+                KtScoreCalculator.KtMaxProfile ktMaxProfile = context.ktMaxProfilesByAudience().getOrDefault(
+                        studentAudience,
+                        context.defaultKtMaxProfile()
+                );
+                String groupName = student.getGroupId() != null
+                        ? context.groupIdToGroupName().getOrDefault(student.getGroupId(), "Без группы")
+                        : "Без группы";
+
+                boolean isDisqualified = student.getStatus() == StudentStatus.DISQUALIFIED;
+                List<Attempt> studentAttempts = isDisqualified
+                        ? Collections.emptyList()
+                        : StudentScoreCalculator.filterRelevantAttempts(
+                                context.attemptsByStudent().getOrDefault(student.getId(), Collections.emptyList()),
+                                compTaskScope
+                        );
+                List<QuizAttempt> studentQuizzes = isDisqualified
+                        ? Collections.emptyList()
+                        : context.quizzesByStudent().getOrDefault(student.getId(), Collections.emptyList());
+                List<PromoCodeClaim> claims = isDisqualified
+                        ? Collections.emptyList()
+                        : context.claimsByStudent().getOrDefault(student.getId(), Collections.emptyList());
+                List<ScoreAdjustment> adjustments = isDisqualified
+                        ? Collections.emptyList()
+                        : StudentScoreCalculator.filterRelevantAdjustments(
+                                context.adjustmentsByStudent().getOrDefault(student.getId(), Collections.emptyList()),
+                                targetComp
+                        );
+
+                double bLab = 0.0;
+                boolean labEligible = false;
+                if (!isDisqualified) {
+                    long wrongAttemptsCount = studentAttempts.stream().filter(a -> !a.isCorrect()).count();
+                    studentWrongAttempts.put(student.getId(), wrongAttemptsCount);
+
+                    Instant lastTx = computeLastTx(studentAttempts, claims, adjustments);
+                    if (lastTx != null) {
+                        studentLastTxTime.put(student.getId(), lastTx);
+                    }
+
+                    LabScoreService.StudentLabSummary labSummary = context.labSummaries().get(student.getId());
+                    bLab = labSummary != null ? labSummary.finalScore() : labScoreService.getFinalLabScore(student.getId());
+                    labEligible = labSummary != null ? labSummary.isEligible() : labScoreService.isEligible(student.getId());
+                }
+
+                StudentScoreCalculator.StudentMetrics metrics = StudentScoreCalculator.calculateMetrics(
+                        student,
+                        bLab,
+                        labEligible,
+                        studentAttempts,
+                        studentQuizzes,
+                        context.testMap(),
+                        ktMaxProfile,
+                        targetComp,
+                        compTaskScope,
+                        claims,
+                        adjustments,
+                        studentFlowId,
+                        gradingService,
+                        context.preloadedScales(),
+                        context.ctfNorm()
+                );
+
+                rows.add(buildComputedRow(
+                        student,
+                        studentFlowId,
+                        studentAudience,
+                        isIndividuallyHidden,
+                        studentUsername,
+                        adminDisplayName,
+                        publicDisplayName,
+                        groupName,
+                        metrics
+                ));
+            }
+
+            sortComputedRows(rows, studentLastTxTime, studentWrongAttempts);
+            return new CompetitionView(targetComp.isLeaderboardHidden(), rows);
+        });
     }
 
     private ProjectionContext buildProjectionContext() {
@@ -788,15 +1025,16 @@ public class LeaderboardService {
                 .collect(Collectors.toMap(AcademicGroup::getId, AcademicGroup::getName, (a, b) -> a));
 
         Map<UUID, Integer> questionPointsByTestId = KtScoreCalculator.computeQuestionMaxScores(allQuestions);
-        Map<Optional<UUID>, KtScoreCalculator.KtMaxProfile> ktMaxProfilesByFlow =
-                KtScoreCalculator.computeMaxProfilesByFlow(
+        Map<AudienceScope.StudentAudience, KtScoreCalculator.KtMaxProfile> ktMaxProfilesByAudience =
+                KtScoreCalculator.computeMaxProfilesByAudience(
                         allStudents,
                         groupMap,
                         allTests,
                         allQuizzes,
                         questionPointsByTestId
                 );
-        KtScoreCalculator.KtMaxProfile defaultKtMaxProfile = ktMaxProfilesByFlow.get(Optional.empty());
+        KtScoreCalculator.KtMaxProfile defaultKtMaxProfile =
+                ktMaxProfilesByAudience.get(AudienceScope.StudentAudience.NONE);
 
         List<User> allUsers = userRepository.findAll();
         Map<UUID, User> usersById = allUsers.stream()
@@ -812,14 +1050,22 @@ public class LeaderboardService {
         Map<UUID, Student> studentsByUserId = allStudents.stream()
                 .filter(s -> s.getUserId() != null)
                 .collect(Collectors.toMap(Student::getUserId, Function.identity(), (a, b) -> a));
+        Map<UUID, Student> studentsById = allStudents.stream()
+                .filter(s -> s.getId() != null)
+                .collect(Collectors.toMap(Student::getId, Function.identity(), (a, b) -> a));
 
         List<Competition> competitions = competitionRepository.findAll();
+        Map<UUID, Competition> competitionsById = competitions.stream()
+                .filter(Objects::nonNull)
+                .filter(c -> c.getId() != null)
+                .collect(Collectors.toMap(Competition::getId, Function.identity(), (a, b) -> a));
+        Map<UUID, Set<UUID>> compFlowIds = buildTargetFlowIdsMap(competitions);
+        Map<UUID, Set<UUID>> compGroupIds = buildTargetGroupIdsMap(competitions);
+
         Instant now = Instant.now();
         Competition activeComp = StudentScoreCalculator.selectActiveCompetition(competitions, now);
         List<Object[]> competitionTaskPoolRows = competitionRepository.findAllCompetitionTaskPools();
         List<Object[]> testTaskIdRows = testRepository.findAllTestTaskIds();
-        StudentScoreCalculator.CompetitionTaskScope taskScope =
-                StudentScoreCalculator.buildTaskScope(activeComp, competitions, allTests, competitionTaskPoolRows, testTaskIdRows);
         boolean leaderboardHiddenGlobally = activeComp != null && activeComp.isLeaderboardHidden();
 
         List<Attempt> allAttempts = attemptRepository.findAll();
@@ -855,11 +1101,33 @@ public class LeaderboardService {
             preloadedScales = Optional.empty();
         }
 
+        Map<AudienceScope.StudentAudience, List<Competition>> compsByAudience = new HashMap<>();
+        Map<AudienceScope.StudentAudience, StudentScoreCalculator.CompetitionTaskScope> taskScopeByAudience = new HashMap<>();
+
         Map<UUID, Instant> studentLastTxTime = new HashMap<>();
         Map<UUID, Long> studentWrongAttempts = new HashMap<>();
         List<ComputedRow> computedRows = new ArrayList<>(allStudents.size());
 
         for (Student student : allStudents) {
+            AudienceScope.StudentAudience studentAudience = AudienceScope.resolveFromStudent(student, groupMap);
+            List<Competition> studentCompetitions = compsByAudience.computeIfAbsent(
+                    studentAudience,
+                    aud -> competitions.stream()
+                            .filter(Objects::nonNull)
+                            .filter(c -> c.getStatus() != CompetitionStatus.DRAFT)
+                            .filter(c -> isCompetitionVisibleByMaps(c, aud, compFlowIds, compGroupIds))
+                            .toList()
+            );
+            StudentScoreCalculator.CompetitionTaskScope taskScope = taskScopeByAudience.computeIfAbsent(
+                    studentAudience,
+                    aud -> StudentScoreCalculator.buildMultiCompetitionTaskScope(
+                            studentCompetitions,
+                            competitions,
+                            allTests,
+                            competitionTaskPoolRows,
+                            testTaskIdRows
+                    )
+            );
             boolean isIndividuallyHidden = activeComp != null
                     && activeComp.getHiddenStudentIds() != null
                     && activeComp.getHiddenStudentIds().contains(student.getId());
@@ -870,8 +1138,8 @@ public class LeaderboardService {
 
             AcademicGroup studentGroup = student.getGroupId() != null ? groupMap.get(student.getGroupId()) : null;
             UUID studentFlowId = studentGroup != null ? studentGroup.getStreamId() : null;
-            KtScoreCalculator.KtMaxProfile ktMaxProfile = ktMaxProfilesByFlow.getOrDefault(
-                    Optional.ofNullable(studentFlowId),
+            KtScoreCalculator.KtMaxProfile ktMaxProfile = ktMaxProfilesByAudience.getOrDefault(
+                    studentAudience,
                     defaultKtMaxProfile
             );
             String groupName = student.getGroupId() != null
@@ -891,11 +1159,15 @@ public class LeaderboardService {
             List<PromoCodeClaim> claims = isDisqualified
                     ? Collections.emptyList()
                     : claimsByStudent.getOrDefault(student.getId(), Collections.emptyList());
+            Set<UUID> studentCompIds = studentCompetitions.stream()
+                    .map(Competition::getId)
+                    .filter(Objects::nonNull)
+                    .collect(Collectors.toSet());
             List<ScoreAdjustment> adjustments = isDisqualified
                     ? Collections.emptyList()
                     : StudentScoreCalculator.filterRelevantAdjustments(
                             adjustmentsByStudent.getOrDefault(student.getId(), Collections.emptyList()),
-                            activeComp
+                            studentCompIds
                     );
 
             double bLab = 0.0;
@@ -904,23 +1176,7 @@ public class LeaderboardService {
                 long wrongAttemptsCount = studentAttempts.stream().filter(a -> !a.isCorrect()).count();
                 studentWrongAttempts.put(student.getId(), wrongAttemptsCount);
 
-                Instant lastTx = null;
-                for (Attempt a : studentAttempts) {
-                    if (a.isCorrect() && a.getSubmittedAt() != null
-                            && (lastTx == null || a.getSubmittedAt().isAfter(lastTx))) {
-                        lastTx = a.getSubmittedAt();
-                    }
-                }
-                for (PromoCodeClaim claim : claims) {
-                    if (claim.getClaimedAt() != null && (lastTx == null || claim.getClaimedAt().isAfter(lastTx))) {
-                        lastTx = claim.getClaimedAt();
-                    }
-                }
-                for (ScoreAdjustment adj : adjustments) {
-                    if (adj.getCreatedAt() != null && (lastTx == null || adj.getCreatedAt().isAfter(lastTx))) {
-                        lastTx = adj.getCreatedAt();
-                    }
-                }
+                Instant lastTx = computeLastTx(studentAttempts, claims, adjustments);
                 if (lastTx != null) {
                     studentLastTxTime.put(student.getId(), lastTx);
                 }
@@ -930,7 +1186,7 @@ public class LeaderboardService {
                 labEligible = labSummary != null ? labSummary.isEligible() : labScoreService.isEligible(student.getId());
             }
 
-            StudentScoreCalculator.StudentMetrics metrics = StudentScoreCalculator.calculateMetrics(
+            StudentScoreCalculator.StudentMetrics metrics = StudentScoreCalculator.calculateSummedMetrics(
                     student,
                     bLab,
                     labEligible,
@@ -938,7 +1194,8 @@ public class LeaderboardService {
                     studentQuizzes,
                     testMap,
                     ktMaxProfile,
-                    activeComp,
+                    studentCompetitions,
+                    studentAudience,
                     taskScope,
                     claims,
                     adjustments,
@@ -948,63 +1205,252 @@ public class LeaderboardService {
                     ctfNorm
             );
 
-            LeaderboardEntry adminEntry = new LeaderboardEntry(
-                    student.getId(),
-                    adminDisplayName,
-                    groupName,
-                    metrics.ctfScore(),
-                    metrics.solvedCount(),
-                    metrics.lPercent(),
-                    metrics.ktResult().kPercent(),
-                    metrics.cPercent(),
-                    metrics.sScore(),
-                    metrics.recommendedGrade(),
-                    metrics.isEligible()
-            );
-
-            LeaderboardEntry ownStudentEntry = new LeaderboardEntry(
-                    student.getId(),
-                    publicDisplayName,
-                    groupName,
-                    metrics.ctfScore(),
-                    metrics.solvedCount(),
-                    metrics.lPercent(),
-                    metrics.ktResult().kPercent(),
-                    metrics.cPercent(),
-                    metrics.sScore(),
-                    metrics.recommendedGrade(),
-                    metrics.isEligible()
-            );
-
-            LeaderboardEntry publicMaskedEntry = new LeaderboardEntry(
-                    null,
-                    publicDisplayName,
-                    groupName,
-                    metrics.ctfScore(),
-                    metrics.solvedCount(),
-                    0.0,
-                    0.0,
-                    metrics.cPercent(),
-                    0.0,
-                    null,
-                    false
-            );
-
-            computedRows.add(new ComputedRow(
-                    student.getId(),
-                    student.getUserId(),
-                    student.getGroupId(),
+            computedRows.add(buildComputedRow(
+                    student,
                     studentFlowId,
-                    student.getStatus(),
+                    studentAudience,
                     isIndividuallyHidden,
                     studentUsername,
-                    adminEntry,
-                    ownStudentEntry,
-                    publicMaskedEntry
+                    adminDisplayName,
+                    publicDisplayName,
+                    groupName,
+                    metrics
             ));
         }
 
-        computedRows.sort((r1, r2) -> {
+        sortComputedRows(computedRows, studentLastTxTime, studentWrongAttempts);
+
+        return new ProjectionContext(
+                leaderboardHiddenGlobally,
+                computedRows,
+                usersById,
+                studentsByUserId,
+                studentsById,
+                competitions,
+                competitionsById,
+                compFlowIds,
+                compGroupIds,
+                allStudents,
+                groupMap,
+                userIdToUsername,
+                groupIdToGroupName,
+                allTests,
+                testMap,
+                ktMaxProfilesByAudience,
+                defaultKtMaxProfile,
+                competitionTaskPoolRows,
+                testTaskIdRows,
+                attemptsByStudent,
+                quizzesByStudent,
+                claimsByStudent,
+                adjustmentsByStudent,
+                labSummaries,
+                preloadedScales,
+                ctfNorm,
+                new ConcurrentHashMap<>()
+        );
+    }
+
+    private Map<UUID, Set<UUID>> buildTargetFlowIdsMap(List<Competition> competitions) {
+        Map<UUID, Set<UUID>> result = new HashMap<>();
+        List<Object[]> rows = competitionRepository.findAllCompetitionFlowIds();
+        if (rows != null && !rows.isEmpty()) {
+            for (Object[] row : rows) {
+                if (row != null && row.length >= 2) {
+                    UUID compId = toUuid(row[0]);
+                    UUID flowId = toUuid(row[1]);
+                    if (compId != null && flowId != null) {
+                        result.computeIfAbsent(compId, k -> new HashSet<>()).add(flowId);
+                    }
+                }
+            }
+            return result;
+        }
+        if (competitions != null) {
+            for (Competition comp : competitions) {
+                if (comp != null && comp.getId() != null && Hibernate.isInitialized(comp.getTargetFlows())
+                        && comp.getTargetFlows() != null) {
+                    Set<UUID> ids = comp.getTargetFlows().stream()
+                            .filter(Objects::nonNull)
+                            .map(com.arcx.ctfplatform.academic.entity.AcademicFlow::getId)
+                            .filter(Objects::nonNull)
+                            .collect(Collectors.toSet());
+                    if (!ids.isEmpty()) {
+                        result.put(comp.getId(), ids);
+                    }
+                }
+            }
+        }
+        return result;
+    }
+
+    private Map<UUID, Set<UUID>> buildTargetGroupIdsMap(List<Competition> competitions) {
+        Map<UUID, Set<UUID>> result = new HashMap<>();
+        List<Object[]> rows = competitionRepository.findAllCompetitionGroupIds();
+        if (rows != null && !rows.isEmpty()) {
+            for (Object[] row : rows) {
+                if (row != null && row.length >= 2) {
+                    UUID compId = toUuid(row[0]);
+                    UUID groupId = toUuid(row[1]);
+                    if (compId != null && groupId != null) {
+                        result.computeIfAbsent(compId, k -> new HashSet<>()).add(groupId);
+                    }
+                }
+            }
+            return result;
+        }
+        if (competitions != null) {
+            for (Competition comp : competitions) {
+                if (comp != null && comp.getId() != null && Hibernate.isInitialized(comp.getTargetGroups())
+                        && comp.getTargetGroups() != null) {
+                    Set<UUID> ids = comp.getTargetGroups().stream()
+                            .filter(Objects::nonNull)
+                            .map(AcademicGroup::getId)
+                            .filter(Objects::nonNull)
+                            .collect(Collectors.toSet());
+                    if (!ids.isEmpty()) {
+                        result.put(comp.getId(), ids);
+                    }
+                }
+            }
+        }
+        return result;
+    }
+
+    private static boolean isCompetitionVisibleByMaps(
+            Competition comp,
+            AudienceScope.StudentAudience audience,
+            Map<UUID, Set<UUID>> compFlowIds,
+            Map<UUID, Set<UUID>> compGroupIds
+    ) {
+        if (comp == null) {
+            return false;
+        }
+        VisibilityScope scope = comp.getVisibilityScope() != null ? comp.getVisibilityScope() : VisibilityScope.ALL;
+        if (scope == VisibilityScope.ALL) {
+            return true;
+        }
+        return AudienceScope.isVisibleToStudentByIds(
+                scope,
+                compFlowIds.getOrDefault(comp.getId(), Collections.emptySet()),
+                compGroupIds.getOrDefault(comp.getId(), Collections.emptySet()),
+                audience
+        );
+    }
+
+    private static UUID toUuid(Object value) {
+        if (value instanceof UUID uuid) {
+            return uuid;
+        }
+        if (value instanceof String str && !str.isBlank()) {
+            try {
+                return UUID.fromString(str.trim());
+            } catch (IllegalArgumentException ignored) {
+                return null;
+            }
+        }
+        return null;
+    }
+
+    private Instant computeLastTx(
+            List<Attempt> studentAttempts,
+            List<PromoCodeClaim> claims,
+            List<ScoreAdjustment> adjustments
+    ) {
+        Instant lastTx = null;
+        for (Attempt a : studentAttempts) {
+            if (a.isCorrect() && a.getSubmittedAt() != null
+                    && (lastTx == null || a.getSubmittedAt().isAfter(lastTx))) {
+                lastTx = a.getSubmittedAt();
+            }
+        }
+        for (PromoCodeClaim claim : claims) {
+            if (claim.getClaimedAt() != null && (lastTx == null || claim.getClaimedAt().isAfter(lastTx))) {
+                lastTx = claim.getClaimedAt();
+            }
+        }
+        for (ScoreAdjustment adj : adjustments) {
+            if (adj.getCreatedAt() != null && (lastTx == null || adj.getCreatedAt().isAfter(lastTx))) {
+                lastTx = adj.getCreatedAt();
+            }
+        }
+        return lastTx;
+    }
+
+    private ComputedRow buildComputedRow(
+            Student student,
+            UUID studentFlowId,
+            AudienceScope.StudentAudience studentAudience,
+            boolean isIndividuallyHidden,
+            String studentUsername,
+            String adminDisplayName,
+            String publicDisplayName,
+            String groupName,
+            StudentScoreCalculator.StudentMetrics metrics
+    ) {
+        LeaderboardEntry adminEntry = new LeaderboardEntry(
+                student.getId(),
+                adminDisplayName,
+                groupName,
+                metrics.ctfScore(),
+                metrics.solvedCount(),
+                metrics.lPercent(),
+                metrics.ktResult().kPercent(),
+                metrics.cPercent(),
+                metrics.sScore(),
+                metrics.recommendedGrade(),
+                metrics.isEligible()
+        );
+
+        LeaderboardEntry ownStudentEntry = new LeaderboardEntry(
+                student.getId(),
+                publicDisplayName,
+                groupName,
+                metrics.ctfScore(),
+                metrics.solvedCount(),
+                metrics.lPercent(),
+                metrics.ktResult().kPercent(),
+                metrics.cPercent(),
+                metrics.sScore(),
+                metrics.recommendedGrade(),
+                metrics.isEligible()
+        );
+
+        LeaderboardEntry publicMaskedEntry = new LeaderboardEntry(
+                null,
+                publicDisplayName,
+                groupName,
+                metrics.ctfScore(),
+                metrics.solvedCount(),
+                0.0,
+                0.0,
+                metrics.cPercent(),
+                0.0,
+                null,
+                false
+        );
+
+        return new ComputedRow(
+                student.getId(),
+                student.getUserId(),
+                student.getGroupId(),
+                studentFlowId,
+                studentAudience,
+                student.getStatus(),
+                isIndividuallyHidden,
+                studentUsername,
+                adminEntry,
+                ownStudentEntry,
+                publicMaskedEntry
+        );
+    }
+
+    private void sortComputedRows(
+            List<ComputedRow> rows,
+            Map<UUID, Instant> studentLastTxTime,
+            Map<UUID, Long> studentWrongAttempts
+    ) {
+        rows.sort((r1, r2) -> {
             LeaderboardEntry e1 = r1.adminEntry();
             LeaderboardEntry e2 = r2.adminEntry();
             int scoreCompare = Integer.compare(e2.ctfScore(), e1.ctfScore());
@@ -1033,8 +1479,6 @@ public class LeaderboardService {
 
             return e1.username().compareToIgnoreCase(e2.username());
         });
-
-        return new ProjectionContext(leaderboardHiddenGlobally, computedRows, usersById, studentsByUserId);
     }
 
     /**

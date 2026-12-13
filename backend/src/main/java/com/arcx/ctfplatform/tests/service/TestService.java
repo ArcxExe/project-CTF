@@ -18,6 +18,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.arcx.ctfplatform.academic.entity.Student;
 import com.arcx.ctfplatform.academic.entity.StudentStatus;
+import com.arcx.ctfplatform.academic.repository.AcademicFlowRepository;
+import com.arcx.ctfplatform.academic.repository.AcademicGroupRepository;
 import com.arcx.ctfplatform.academic.repository.StudentRepository;
 import com.arcx.ctfplatform.attempts.dto.ChallengeSubmitResponse;
 import com.arcx.ctfplatform.attempts.repository.AttemptRepository;
@@ -27,6 +29,8 @@ import com.arcx.ctfplatform.challenges.dto.CtfTaskResponse;
 import com.arcx.ctfplatform.challenges.entity.CtfTask;
 import com.arcx.ctfplatform.challenges.repository.CtfTaskRepository;
 import com.arcx.ctfplatform.common.config.IMapping;
+import com.arcx.ctfplatform.common.visibility.AudienceScope;
+import com.arcx.ctfplatform.common.visibility.VisibilityScope;
 import com.arcx.ctfplatform.competitions.entity.Competition;
 import com.arcx.ctfplatform.competitions.entity.CompetitionStatus;
 import com.arcx.ctfplatform.competitions.repository.CompetitionRepository;
@@ -66,6 +70,18 @@ public class TestService {
     private AttemptRepository attemptRepository;
     private AuditService auditService;
     private UserRepository userRepository;
+    @Autowired(required = false)
+    private AcademicFlowRepository academicFlowRepository;
+    @Autowired(required = false)
+    private AcademicGroupRepository academicGroupRepository;
+
+    public void setAcademicFlowRepository(AcademicFlowRepository academicFlowRepository) {
+        this.academicFlowRepository = academicFlowRepository;
+    }
+
+    public void setAcademicGroupRepository(AcademicGroupRepository academicGroupRepository) {
+        this.academicGroupRepository = academicGroupRepository;
+    }
 
     public TestService(
             TestRepository testRepository,
@@ -160,7 +176,20 @@ public class TestService {
 
     @Transactional(readOnly = true)
     public List<TestResponse> getPublishedTests() {
-        return mapTests(testRepository.findAllByStatus(TestStatus.PUBLISHED));
+        return getPublishedTestsForCaller(null);
+    }
+
+    @Transactional(readOnly = true)
+    public List<TestResponse> getPublishedTestsForCaller(User user) {
+        List<Test> published = testRepository.findAllByStatus(TestStatus.PUBLISHED);
+        boolean isCallerAuthenticated = user != null || SecurityContextHolder.getContext().getAuthentication() != null;
+        if (isCallerAuthenticated && !isAdminOrInstructor(user)) {
+            AudienceScope.StudentAudience audience = resolveStudentAudience(user);
+            published = published.stream()
+                    .filter(t -> AudienceScope.isTestVisibleToStudent(t, audience))
+                    .toList();
+        }
+        return mapTests(published);
     }
 
     @Transactional(readOnly = true)
@@ -225,6 +254,9 @@ public class TestService {
         if (student.getStatus() != StudentStatus.ACTIVE && student.getStatus() != StudentStatus.OUT_OF_RATING) {
             throw new AccessDeniedException("Просмотр практических заданий недоступен для текущего статуса учётной записи");
         }
+        if (!AudienceScope.isTestVisibleToStudent(test, AudienceScope.resolveFromStudent(student, null))) {
+            throw new AccessDeniedException("Тест недоступен для вашей группы");
+        }
 
         Instant now = Instant.now();
         List<QuizAttempt> activeAttempts = quizAttemptRepository.findAllByQuizIdAndStudentId(test.getId(), student.getId())
@@ -249,6 +281,9 @@ public class TestService {
                 .orElseThrow(() -> new IllegalArgumentException("Student not found"));
         if (student.getStatus() != StudentStatus.ACTIVE && student.getStatus() != StudentStatus.OUT_OF_RATING) {
             throw new IllegalStateException("Student status does not allow submissions: " + student.getStatus());
+        }
+        if (!AudienceScope.isTestVisibleToStudent(test, AudienceScope.resolveFromStudent(student, null))) {
+            throw new AccessDeniedException("Тест недоступен для вашей группы");
         }
 
         Instant now = Instant.now();
@@ -328,6 +363,13 @@ public class TestService {
     @Transactional
     public TestResponse createTest(TestRequest request) {
         validateTestRequest(request);
+        AudienceScope.ResolvedTargets targets = AudienceScope.resolveTargets(
+                request.visibilityScope(),
+                request.targetFlowIds(),
+                request.targetGroupIds(),
+                academicFlowRepository,
+                academicGroupRepository
+        );
         TestType type = determineTestType(request.type(), request.title());
         Test test = Test.builder()
                 .title(request.title().trim())
@@ -339,6 +381,9 @@ public class TestService {
                 .competitionId(request.competitionId())
                 .type(type)
                 .ktNumber(type != null && type.isControlPoint() ? request.ktNumber() : null)
+                .visibilityScope(targets.scope())
+                .targetFlows(targets.flows())
+                .targetGroups(targets.groups())
                 .build();
         Test saved = testRepository.save(test);
         broadcastLeaderboard();
@@ -346,7 +391,8 @@ public class TestService {
                 "TEST_CREATE",
                 saved.getId() != null ? saved.getId().toString() : request.title().trim(),
                 null,
-                "status=" + saved.getStatus() + ", type=" + saved.getType() + ", ktNumber=" + saved.getKtNumber()
+                "status=" + saved.getStatus() + ", type=" + saved.getType()
+                        + ", ktNumber=" + saved.getKtNumber() + ", scope=" + saved.getVisibilityScope()
         );
         return mapTest(saved);
     }
@@ -361,8 +407,17 @@ public class TestService {
             validatePublishableQuestions(id);
         }
 
+        AudienceScope.ResolvedTargets targets = AudienceScope.resolveTargets(
+                request.visibilityScope(),
+                request.targetFlowIds(),
+                request.targetGroupIds(),
+                academicFlowRepository,
+                academicGroupRepository
+        );
+
         String oldSummary = "status=" + test.getStatus() + ", type=" + test.getType()
-                + ", ktNumber=" + test.getKtNumber() + ", passingScore=" + test.getPassingScore();
+                + ", ktNumber=" + test.getKtNumber() + ", passingScore=" + test.getPassingScore()
+                + ", scope=" + test.getVisibilityScope();
 
         test.setTitle(request.title().trim());
         test.setDescription(request.description());
@@ -385,6 +440,9 @@ public class TestService {
         } else {
             test.setKtNumber(null);
         }
+        test.setVisibilityScope(targets.scope());
+        test.setTargetFlows(targets.flows());
+        test.setTargetGroups(targets.groups());
 
         Test saved = testRepository.save(test);
         broadcastLeaderboard();
@@ -394,6 +452,7 @@ public class TestService {
                 oldSummary,
                 "status=" + saved.getStatus() + ", type=" + saved.getType()
                         + ", ktNumber=" + saved.getKtNumber() + ", passingScore=" + saved.getPassingScore()
+                        + ", scope=" + saved.getVisibilityScope()
         );
         return mapTest(saved);
     }
@@ -514,8 +573,26 @@ public class TestService {
                 base.updatedAt(),
                 base.type(),
                 base.ktNumber(),
-                maxScore
+                maxScore,
+                base.visibilityScope() != null ? base.visibilityScope() : VisibilityScope.ALL,
+                base.targetFlowIds() != null ? base.targetFlowIds() : Collections.emptyList(),
+                base.targetFlowNames() != null ? base.targetFlowNames() : Collections.emptyList(),
+                base.targetGroupIds() != null ? base.targetGroupIds() : Collections.emptyList(),
+                base.targetGroupNames() != null ? base.targetGroupNames() : Collections.emptyList()
         );
+    }
+
+    private AudienceScope.StudentAudience resolveStudentAudience(User user) {
+        if (studentRepository == null) {
+            return AudienceScope.StudentAudience.NONE;
+        }
+        UUID userId = resolveUserId(user);
+        if (userId == null) {
+            return AudienceScope.StudentAudience.NONE;
+        }
+        return studentRepository.findByUserId(userId)
+                .map(s -> AudienceScope.resolveFromStudent(s, null))
+                .orElse(AudienceScope.StudentAudience.NONE);
     }
 
     private boolean isAdminOrInstructor(User user) {

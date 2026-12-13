@@ -31,8 +31,12 @@ public class TestController {
     private final TestService testService;
 
     @GetMapping
+    public ResponseEntity<List<TestResponse>> getPublishedTests(@AuthenticationPrincipal User user) {
+        return ResponseEntity.ok(testService.getPublishedTestsForCaller(user));
+    }
+
     public ResponseEntity<List<TestResponse>> getPublishedTests() {
-        return ResponseEntity.ok(testService.getPublishedTests());
+        return getPublishedTests(null);
     }
 
     @GetMapping("/{testId}/challenges")

@@ -13,6 +13,7 @@ import com.arcx.ctfplatform.attempts.repository.AttemptRepository;
 import com.arcx.ctfplatform.attempts.repository.StudentTaskOpenRepository;
 import com.arcx.ctfplatform.challenges.entity.CtfTask;
 import com.arcx.ctfplatform.challenges.repository.CtfTaskRepository;
+import com.arcx.ctfplatform.common.visibility.AudienceScope;
 import com.arcx.ctfplatform.competitions.entity.Competition;
 import com.arcx.ctfplatform.competitions.entity.CompetitionStatus;
 import com.arcx.ctfplatform.competitions.repository.CompetitionRepository;
@@ -452,19 +453,22 @@ public class AdminAnalyticsService {
                 .collect(Collectors.toMap(AcademicGroup::getId, g -> g, (a, b) -> a));
 
         Map<UUID, Integer> questionPointsByTestId = KtScoreCalculator.computeQuestionMaxScores(allQuestions);
-        Map<Optional<UUID>, KtScoreCalculator.KtMaxProfile> ktMaxProfilesByFlow =
-                KtScoreCalculator.computeMaxProfilesByFlow(
+        Map<AudienceScope.StudentAudience, KtScoreCalculator.KtMaxProfile> ktMaxProfilesByAudience =
+                KtScoreCalculator.computeMaxProfilesByAudience(
                         allStudents,
                         groupMap,
                         allTests,
                         allQuizAttempts,
                         questionPointsByTestId
                 );
-        KtScoreCalculator.KtMaxProfile defaultKtMaxProfile = ktMaxProfilesByFlow.get(Optional.empty());
+        KtScoreCalculator.KtMaxProfile defaultKtMaxProfile =
+                ktMaxProfilesByAudience.get(AudienceScope.StudentAudience.NONE);
         KtScoreCalculator.KtMaxProfile summaryKtMaxProfile = flowId != null
-                ? ktMaxProfilesByFlow.getOrDefault(Optional.of(flowId), defaultKtMaxProfile)
+                ? ktMaxProfilesByAudience.getOrDefault(new AudienceScope.StudentAudience(flowId, null), defaultKtMaxProfile)
                 : (groupId != null && groupMap.get(groupId) != null
-                        ? ktMaxProfilesByFlow.getOrDefault(Optional.ofNullable(groupMap.get(groupId).getStreamId()), defaultKtMaxProfile)
+                        ? ktMaxProfilesByAudience.getOrDefault(
+                                new AudienceScope.StudentAudience(groupMap.get(groupId).getStreamId(), groupId),
+                                defaultKtMaxProfile)
                         : KtScoreCalculator.computeMaxProfile(students, allTests, allQuizAttempts, questionPointsByTestId));
         double maxKtScore = summaryKtMaxProfile.totalKtMax();
         double maxTotalPoints = roundStatic(143.0 + maxKtScore);
@@ -554,12 +558,9 @@ public class AdminAnalyticsService {
                 blockedCount++;
             }
 
-            AcademicGroup sGroup = s.getGroupId() != null
-                    ? groupMap.getOrDefault(s.getGroupId(), s.getAcademicGroup())
-                    : s.getAcademicGroup();
-            UUID studentFlowId = sGroup != null ? sGroup.getStreamId() : null;
-            KtScoreCalculator.KtMaxProfile studentKtMaxProfile = ktMaxProfilesByFlow.getOrDefault(
-                    Optional.ofNullable(studentFlowId),
+            AudienceScope.StudentAudience studentAudience = AudienceScope.resolveFromStudent(s, groupMap);
+            KtScoreCalculator.KtMaxProfile studentKtMaxProfile = ktMaxProfilesByAudience.getOrDefault(
+                    studentAudience,
                     summaryKtMaxProfile
             );
             double studentMaxKt = studentKtMaxProfile.totalKtMax();
@@ -705,6 +706,9 @@ public class AdminAnalyticsService {
                 }
             }
 
+            AcademicGroup sGroup = s.getGroupId() != null
+                    ? groupMap.getOrDefault(s.getGroupId(), s.getAcademicGroup())
+                    : s.getAcademicGroup();
             String groupName = entry != null && entry.groupName() != null
                     ? entry.groupName()
                     : (sGroup != null ? sGroup.getName() : "Без группы");
@@ -1101,6 +1105,12 @@ public class AdminAnalyticsService {
             List<CtfTask> compTasks = getActiveCompetitionTasks(comp);
             int maxScore = compTasks.stream().mapToInt(AdminAnalyticsService::resolveTaskMaxScore).sum();
             boolean isSelected = comp.getId() != null && comp.getId().equals(selectedComp.getId());
+            List<Student> compStudents = students.stream()
+                    .filter(s -> AudienceScope.isCompetitionVisibleToStudent(
+                            comp,
+                            AudienceScope.resolveFromStudent(s, groupMap)
+                    ))
+                    .toList();
 
             int participatedCount = 0;
             int solvedStudentsCount = 0;
@@ -1109,7 +1119,7 @@ public class AdminAnalyticsService {
             List<CtfCompetitionStudentAnalytics> compStudentRows = isSelected ? new ArrayList<>() : null;
             Map<UUID, List<Long>> solveDurationsByTask = isSelected ? new HashMap<>() : null;
 
-            for (Student s : students) {
+            for (Student s : compStudents) {
                 Map<UUID, List<Attempt>> attemptsByTask = attemptsByStudent
                         .getOrDefault(s.getId(), Collections.emptyList())
                         .stream()
@@ -1282,7 +1292,7 @@ public class AdminAnalyticsService {
                 }
             }
 
-            double avgScore = students.isEmpty() ? 0.0 : roundStatic(scoreSum / students.size());
+            double avgScore = compStudents.isEmpty() ? 0.0 : roundStatic(scoreSum / compStudents.size());
             CtfCompetitionSummary summary = new CtfCompetitionSummary(
                     comp.getId(),
                     comp.getTitle(),
@@ -1307,7 +1317,7 @@ public class AdminAnalyticsService {
                 );
                 selectedStudents = compStudentRows;
 
-                Map<UUID, Student> studentMap = students.stream()
+                Map<UUID, Student> studentMap = compStudents.stream()
                         .collect(Collectors.toMap(Student::getId, st -> st, (a, b) -> a));
                 Set<UUID> studentIdSet = studentMap.keySet();
                 Map<UUID, List<Attempt>> attemptsByTask = allAttempts.stream()
@@ -1323,7 +1333,7 @@ public class AdminAnalyticsService {
                             .toList();
 
                     int solvedCount = (int) correctAttempts.stream().map(Attempt::getStudentId).distinct().count();
-                    double solvePct = students.isEmpty() ? 0.0 : roundStatic(((double) solvedCount / students.size()) * 100.0);
+                    double solvePct = compStudents.isEmpty() ? 0.0 : roundStatic(((double) solvedCount / compStudents.size()) * 100.0);
                     String fbStudent = "-";
                     String fbTime = "-";
                     if (!correctAttempts.isEmpty()) {
@@ -1348,7 +1358,7 @@ public class AdminAnalyticsService {
                             task.getCategory(),
                             resolveTaskMaxScore(task),
                             solvedCount,
-                            students.size(),
+                            compStudents.size(),
                             solvePct,
                             fbStudent,
                             fbTime,

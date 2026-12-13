@@ -1,13 +1,18 @@
 package com.arcx.ctfplatform.competitions.service;
 
+import com.arcx.ctfplatform.academic.entity.AcademicFlow;
+import com.arcx.ctfplatform.academic.entity.AcademicGroup;
 import com.arcx.ctfplatform.academic.entity.Student;
 import com.arcx.ctfplatform.academic.entity.StudentStatus;
+import com.arcx.ctfplatform.academic.repository.AcademicFlowRepository;
+import com.arcx.ctfplatform.academic.repository.AcademicGroupRepository;
 import com.arcx.ctfplatform.academic.repository.StudentRepository;
 import com.arcx.ctfplatform.academic.service.StudentScoreCalculator;
 import com.arcx.ctfplatform.attempts.repository.AttemptRepository;
 import com.arcx.ctfplatform.challenges.entity.CtfTask;
 import com.arcx.ctfplatform.challenges.repository.CtfTaskRepository;
 import com.arcx.ctfplatform.common.storage.FileStorageService;
+import com.arcx.ctfplatform.common.visibility.VisibilityScope;
 import com.arcx.ctfplatform.competitions.dto.CompetitionRequest;
 import com.arcx.ctfplatform.competitions.dto.CompetitionResponse;
 import com.arcx.ctfplatform.competitions.entity.Competition;
@@ -25,6 +30,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.security.access.AccessDeniedException;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -36,6 +42,7 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.inOrder;
@@ -478,5 +485,77 @@ class CompetitionServiceTest {
         assertFalse(scope.isTaskIncluded(reserveTaskId));
         assertFalse(scope.isTaskIncluded(otherTaskId));
         assertFalse(scope.isTaskIncluded(testTaskId));
+    }
+
+    @Test
+    @DisplayName("Audience scoping: student sees ALL + own group/stream competitions (including COMPLETED) and is blocked from other groups")
+    void testAudienceScopingForCompetitions() {
+        UUID flow1Id = UUID.randomUUID();
+        UUID group1Id = UUID.randomUUID();
+        UUID group2Id = UUID.randomUUID();
+        UUID group3Id = UUID.randomUUID();
+
+        AcademicFlow flow1 = AcademicFlow.builder().id(flow1Id).name("Поток 1").academicYear("2026").build();
+        AcademicGroup g1 = AcademicGroup.builder().id(group1Id).name("ГР-1").academicFlow(flow1).build();
+        AcademicGroup g2 = AcademicGroup.builder().id(group2Id).name("ГР-2").academicFlow(flow1).build();
+        AcademicGroup g3 = AcademicGroup.builder().id(group3Id).name("ГР-3").build();
+
+        Competition compAll = Competition.builder()
+                .id(UUID.randomUUID())
+                .title("All CTF")
+                .status(CompetitionStatus.ACTIVE)
+                .visibilityScope(VisibilityScope.ALL)
+                .build();
+        Competition compGroup1And2 = Competition.builder()
+                .id(UUID.randomUUID())
+                .title("G1+G2 Past CTF")
+                .status(CompetitionStatus.COMPLETED)
+                .visibilityScope(VisibilityScope.TARGETED)
+                .targetGroups(new LinkedHashSet<>(List.of(g1, g2)))
+                .build();
+        Competition compGroup3 = Competition.builder()
+                .id(UUID.randomUUID())
+                .title("G3 CTF")
+                .status(CompetitionStatus.ACTIVE)
+                .visibilityScope(VisibilityScope.TARGETED)
+                .targetGroups(new LinkedHashSet<>(List.of(g3)))
+                .build();
+
+        UUID student1UserId = UUID.randomUUID();
+        User student1User = User.builder().id(student1UserId).role(Role.STUDENT).build();
+        Student student1 = Student.builder()
+                .id(UUID.randomUUID())
+                .userId(student1UserId)
+                .academicGroup(g1)
+                .status(StudentStatus.ACTIVE)
+                .build();
+
+        when(studentRepository.findByUserId(student1UserId)).thenReturn(Optional.of(student1));
+        when(competitionRepository.findAll()).thenReturn(List.of(compAll, compGroup1And2, compGroup3));
+        when(competitionRepository.findById(compGroup3.getId())).thenReturn(Optional.of(compGroup3));
+
+        List<CompetitionResponse> visible = competitionService.getCompetitionsForUser(student1User, false);
+        assertEquals(2, visible.size());
+        assertTrue(visible.stream().anyMatch(c -> c.id().equals(compAll.getId())));
+        assertTrue(visible.stream().anyMatch(c -> c.id().equals(compGroup1And2.getId())));
+        assertFalse(visible.stream().anyMatch(c -> c.id().equals(compGroup3.getId())));
+
+        assertThrows(AccessDeniedException.class,
+                () -> competitionService.getCompetitionByIdForUser(compGroup3.getId(), student1User));
+    }
+
+    @Test
+    @DisplayName("Audience scoping: TARGETED competition rejects empty flows and groups")
+    void testTargetedCompetitionRequiresTargets() {
+        AcademicFlowRepository flowRepo = mock(AcademicFlowRepository.class);
+        AcademicGroupRepository groupRepo = mock(AcademicGroupRepository.class);
+        competitionService.setAcademicFlowRepository(flowRepo);
+        competitionService.setAcademicGroupRepository(groupRepo);
+
+        CompetitionRequest emptyTargeted = new CompetitionRequest(
+                "Bad CTF", null, null, null, CompetitionStatus.DRAFT,
+                false, false, List.of(), VisibilityScope.TARGETED, List.of(), List.of()
+        );
+        assertThrows(IllegalArgumentException.class, () -> competitionService.createCompetition(emptyTargeted));
     }
 }

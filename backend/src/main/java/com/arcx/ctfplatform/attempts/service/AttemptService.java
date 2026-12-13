@@ -15,6 +15,7 @@ import com.arcx.ctfplatform.challenges.entity.CtfTask;
 import com.arcx.ctfplatform.challenges.entity.TaskType;
 import com.arcx.ctfplatform.challenges.repository.CtfTaskRepository;
 import com.arcx.ctfplatform.common.storage.FileStorageService;
+import com.arcx.ctfplatform.common.visibility.AudienceScope;
 import com.arcx.ctfplatform.competitions.entity.Competition;
 import com.arcx.ctfplatform.competitions.entity.CompetitionStatus;
 import com.arcx.ctfplatform.competitions.repository.CompetitionRepository;
@@ -110,7 +111,7 @@ public class AttemptService {
             throw new IllegalArgumentException("Invalid task type for this endpoint");
         }
 
-        UUID competitionId = resolveCompetitionForTaskSubmission(task, student.getId());
+        UUID competitionId = resolveCompetitionForTaskSubmission(task, student);
         checkIfAlreadySolved(taskId, student.getId());
 
         long solves = attemptRepository.countByTaskIdAndIsCorrect(task.getId(), true);
@@ -175,7 +176,7 @@ public class AttemptService {
             throw new IllegalArgumentException("Invalid task type for file upload");
         }
 
-        UUID competitionId = resolveCompetitionForTaskSubmission(task, student.getId());
+        UUID competitionId = resolveCompetitionForTaskSubmission(task, student);
         checkIfAlreadySolved(taskId, student.getId());
 
         if (task.isFirstBloodOnly() && (attemptRepository.existsByTaskIdAndIsCorrectTrue(task.getId())
@@ -286,9 +287,14 @@ public class AttemptService {
                 .orElseThrow(() -> new IllegalArgumentException("Task not found"));
     }
 
-    private UUID resolveCompetitionForTaskSubmission(CtfTask task, UUID studentId) {
-        List<Competition> competitions = competitionRepository.findAll().stream()
+    private UUID resolveCompetitionForTaskSubmission(CtfTask task, Student student) {
+        UUID studentId = student.getId();
+        AudienceScope.StudentAudience studentAudience = AudienceScope.resolveFromStudent(student, null);
+        List<Competition> allCompsWithTask = competitionRepository.findAll().stream()
                 .filter(c -> c.getTasks() != null && c.getTasks().contains(task))
+                .toList();
+        List<Competition> competitions = allCompsWithTask.stream()
+                .filter(c -> AudienceScope.isCompetitionVisibleToStudent(c, studentAudience))
                 .toList();
 
         Instant now = Instant.now();
@@ -307,6 +313,7 @@ public class AttemptService {
             List<Test> publishedTests = testRepository.findAllByStatus(TestStatus.PUBLISHED);
             matchingPublishedTests = publishedTests.stream()
                     .filter(t -> t.getTasks() != null && t.getTasks().contains(task))
+                    .filter(t -> AudienceScope.isTestVisibleToStudent(t, studentAudience))
                     .toList();
             if (!matchingPublishedTests.isEmpty() && quizAttemptRepository != null) {
                 for (Test test : matchingPublishedTests) {
@@ -338,8 +345,11 @@ public class AttemptService {
                 }
                 throw new IllegalStateException("No active attempt found for this quiz");
             }
-            if (competitions.isEmpty()) {
+            if (allCompsWithTask.isEmpty()) {
                 throw new IllegalArgumentException("Task is not associated with any competition");
+            }
+            if (competitions.isEmpty()) {
+                throw new IllegalArgumentException("Task is not available");
             }
             throw new IllegalArgumentException("Competition is not active");
         }
