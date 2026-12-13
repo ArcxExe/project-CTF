@@ -11,6 +11,7 @@ import com.arcx.ctfplatform.tests.entity.Test;
 
 import java.util.Collection;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -51,6 +52,39 @@ public final class AudienceScope {
         return new StudentAudience(flowId, groupId);
     }
 
+    public static Set<UUID> collectNarrowedFlowIds(Collection<AcademicGroup> groups) {
+        if (groups == null || groups.isEmpty()) {
+            return Collections.emptySet();
+        }
+        Set<UUID> narrowed = new HashSet<>();
+        for (AcademicGroup group : groups) {
+            if (group != null && group.getStreamId() != null) {
+                narrowed.add(group.getStreamId());
+            }
+        }
+        return narrowed;
+    }
+
+    public static Set<UUID> collectNarrowedFlowIds(
+            Collection<UUID> groupIds,
+            Map<UUID, AcademicGroup> groupMap
+    ) {
+        if (groupIds == null || groupIds.isEmpty() || groupMap == null || groupMap.isEmpty()) {
+            return Collections.emptySet();
+        }
+        Set<UUID> narrowed = new HashSet<>();
+        for (UUID groupId : groupIds) {
+            if (groupId == null) {
+                continue;
+            }
+            AcademicGroup group = groupMap.get(groupId);
+            if (group != null && group.getStreamId() != null) {
+                narrowed.add(group.getStreamId());
+            }
+        }
+        return narrowed;
+    }
+
     public static boolean isVisibleToStudent(
             VisibilityScope scope,
             Collection<AcademicFlow> flows,
@@ -63,17 +97,20 @@ public final class AudienceScope {
         if (studentAudience == null) {
             return false;
         }
-        if (studentAudience.flowId() != null && flows != null) {
-            for (AcademicFlow flow : flows) {
-                if (flow != null && studentAudience.flowId().equals(flow.getId())) {
-                    return true;
-                }
-            }
-        }
         if (studentAudience.groupId() != null && groups != null) {
             for (AcademicGroup group : groups) {
                 if (group != null && studentAudience.groupId().equals(group.getId())) {
                     return true;
+                }
+            }
+        }
+        if (studentAudience.flowId() != null && flows != null) {
+            Set<UUID> narrowedFlowIds = collectNarrowedFlowIds(groups);
+            if (!narrowedFlowIds.contains(studentAudience.flowId())) {
+                for (AcademicFlow flow : flows) {
+                    if (flow != null && studentAudience.flowId().equals(flow.getId())) {
+                        return true;
+                    }
                 }
             }
         }
@@ -86,16 +123,30 @@ public final class AudienceScope {
             Set<UUID> groupIds,
             StudentAudience studentAudience
     ) {
+        return isVisibleToStudentByIds(scope, flowIds, groupIds, studentAudience, null);
+    }
+
+    public static boolean isVisibleToStudentByIds(
+            VisibilityScope scope,
+            Set<UUID> flowIds,
+            Set<UUID> groupIds,
+            StudentAudience studentAudience,
+            Map<UUID, AcademicGroup> groupMap
+    ) {
         if (scope == null || scope == VisibilityScope.ALL) {
             return true;
         }
         if (studentAudience == null) {
             return false;
         }
-        if (studentAudience.flowId() != null && flowIds != null && flowIds.contains(studentAudience.flowId())) {
+        if (studentAudience.groupId() != null && groupIds != null && groupIds.contains(studentAudience.groupId())) {
             return true;
         }
-        return studentAudience.groupId() != null && groupIds != null && groupIds.contains(studentAudience.groupId());
+        if (studentAudience.flowId() != null && flowIds != null && flowIds.contains(studentAudience.flowId())) {
+            Set<UUID> narrowedFlowIds = collectNarrowedFlowIds(groupIds, groupMap);
+            return !narrowedFlowIds.contains(studentAudience.flowId());
+        }
+        return false;
     }
 
     public static boolean isCompetitionVisibleToStudent(Competition comp, StudentAudience studentAudience) {
@@ -175,6 +226,13 @@ public final class AudienceScope {
                 for (UUID id : uniqueGroupIds) {
                     groups.add(AcademicGroup.builder().id(id).build());
                 }
+            }
+        }
+
+        if (!flows.isEmpty() && !groups.isEmpty()) {
+            Set<UUID> narrowedFlowIds = collectNarrowedFlowIds(groups);
+            if (!narrowedFlowIds.isEmpty()) {
+                flows.removeIf(flow -> flow != null && flow.getId() != null && narrowedFlowIds.contains(flow.getId()));
             }
         }
 

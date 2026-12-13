@@ -1081,4 +1081,58 @@ class LeaderboardServiceTest {
         assertThat(compView.get(0).ctfScore()).isEqualTo(100);
         assertThat(compView.get(1).ctfScore()).isEqualTo(80);
     }
+
+    @org.junit.jupiter.api.Test
+    @DisplayName("Per-competition scoreboard narrows Flow 1 to Group 2 when both Flow 1 and Group 2 are targeted")
+    void testPerCompetitionScoreboardNarrowsFlowWhenGroupSelected() {
+        UUID flow1Id = UUID.randomUUID();
+        UUID g1Id = UUID.randomUUID();
+        UUID g2Id = UUID.randomUUID();
+        com.arcx.ctfplatform.academic.entity.AcademicFlow flow1 =
+                com.arcx.ctfplatform.academic.entity.AcademicFlow.builder().id(flow1Id).name("Поток 1").academicYear("2026").build();
+        AcademicGroup g1 = AcademicGroup.builder().id(g1Id).name("ГР-1").academicFlow(flow1).build();
+        AcademicGroup g2 = AcademicGroup.builder().id(g2Id).name("ГР-2").academicFlow(flow1).build();
+
+        UUID s1Id = UUID.randomUUID();
+        UUID s2Id = UUID.randomUUID();
+        UUID u1Id = UUID.randomUUID();
+        UUID u2Id = UUID.randomUUID();
+        Student s1 = Student.builder().id(s1Id).userId(u1Id).academicGroup(g1).studentCode("S1").build();
+        Student s2 = Student.builder().id(s2Id).userId(u2Id).academicGroup(g2).studentCode("S2").build();
+        User u1 = User.builder().id(u1Id).username("u1").build();
+        User u2 = User.builder().id(u2Id).username("u2").build();
+
+        UUID compId = UUID.randomUUID();
+        Competition comp = Competition.builder()
+                .id(compId)
+                .title("Flow1+G2 CTF")
+                .status(CompetitionStatus.ACTIVE)
+                .visibilityScope(VisibilityScope.TARGETED)
+                .targetFlows(new LinkedHashSet<>(List.of(flow1)))
+                .targetGroups(new LinkedHashSet<>(List.of(g2)))
+                .build();
+
+        when(studentRepository.findAll()).thenReturn(List.of(s1, s2));
+        when(userRepository.findAll()).thenReturn(List.of(u1, u2));
+        when(academicGroupRepository.findAll()).thenReturn(List.of(g1, g2));
+        when(competitionRepository.findAll()).thenReturn(List.of(comp));
+        when(competitionRepository.findAllCompetitionFlowIds()).thenReturn(List.<Object[]>of(
+                new Object[] { compId, flow1Id }
+        ));
+        when(competitionRepository.findAllCompetitionGroupIds()).thenReturn(List.<Object[]>of(
+                new Object[] { compId, g2Id }
+        ));
+        when(attemptRepository.findAll()).thenReturn(List.of(
+                Attempt.builder().studentId(s2Id).competitionId(compId).taskId(UUID.randomUUID()).isCorrect(true).scoreAwarded(75).build()
+        ));
+        when(testRepository.findAll()).thenReturn(Collections.emptyList());
+        when(quizAttemptRepository.findAll()).thenReturn(Collections.emptyList());
+        when(labScoreService.getLabSummariesForStudents(anyList())).thenReturn(Collections.emptyMap());
+        when(gradingService.loadPreloadedScales()).thenReturn(Optional.of(Collections.emptyList()));
+
+        List<LeaderboardService.LeaderboardEntry> compView = leaderboardService.getLeaderboardSnapshot(null, null, compId);
+        assertThat(compView).hasSize(1);
+        assertThat(compView).extracting(LeaderboardService.LeaderboardEntry::studentId).containsExactly(s2Id);
+        assertThat(compView.get(0).ctfScore()).isEqualTo(75);
+    }
 }

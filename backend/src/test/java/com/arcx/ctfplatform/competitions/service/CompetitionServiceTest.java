@@ -558,4 +558,79 @@ class CompetitionServiceTest {
         );
         assertThrows(IllegalArgumentException.class, () -> competitionService.createCompetition(emptyTargeted));
     }
+
+    @Test
+    @DisplayName("Upcoming ACTIVE competitions targeted to Flow 1 + Group 2 or Group 2 only are hidden from Group 1")
+    void testUpcomingTargetedCompetitionHiddenFromOtherGroupInSameFlow() {
+        UUID flow1Id = UUID.randomUUID();
+        UUID group1Id = UUID.randomUUID();
+        UUID group2Id = UUID.randomUUID();
+
+        AcademicFlow flow1 = AcademicFlow.builder().id(flow1Id).name("Поток 1").academicYear("2026").build();
+        AcademicGroup g1 = AcademicGroup.builder().id(group1Id).name("ГР-1").academicFlow(flow1).build();
+        AcademicGroup g2 = AcademicGroup.builder().id(group2Id).name("ГР-2").academicFlow(flow1).build();
+
+        Instant futureStart = Instant.now().plus(2, ChronoUnit.HOURS);
+        Instant futureEnd = Instant.now().plus(5, ChronoUnit.HOURS);
+
+        Competition compAll = Competition.builder()
+                .id(UUID.randomUUID())
+                .title("Upcoming All CTF")
+                .status(CompetitionStatus.ACTIVE)
+                .startDate(futureStart)
+                .endDate(futureEnd)
+                .visibilityScope(VisibilityScope.ALL)
+                .build();
+        Competition compGroup1 = Competition.builder()
+                .id(UUID.randomUUID())
+                .title("Upcoming G1 CTF")
+                .status(CompetitionStatus.ACTIVE)
+                .startDate(futureStart)
+                .endDate(futureEnd)
+                .visibilityScope(VisibilityScope.TARGETED)
+                .targetGroups(new LinkedHashSet<>(List.of(g1)))
+                .build();
+        Competition compFlow1AndGroup2 = Competition.builder()
+                .id(UUID.randomUUID())
+                .title("Upcoming Flow1+G2 CTF")
+                .status(CompetitionStatus.ACTIVE)
+                .startDate(futureStart)
+                .endDate(futureEnd)
+                .visibilityScope(VisibilityScope.TARGETED)
+                .targetFlows(new LinkedHashSet<>(List.of(flow1)))
+                .targetGroups(new LinkedHashSet<>(List.of(g2)))
+                .build();
+        Competition compGroup2Only = Competition.builder()
+                .id(UUID.randomUUID())
+                .title("Upcoming G2 Only CTF")
+                .status(CompetitionStatus.ACTIVE)
+                .startDate(futureStart)
+                .endDate(futureEnd)
+                .visibilityScope(VisibilityScope.TARGETED)
+                .targetGroups(new LinkedHashSet<>(List.of(g2)))
+                .build();
+
+        UUID student1UserId = UUID.randomUUID();
+        User student1User = User.builder().id(student1UserId).role(Role.STUDENT).build();
+        Student student1 = Student.builder()
+                .id(UUID.randomUUID())
+                .userId(student1UserId)
+                .academicGroup(g1)
+                .status(StudentStatus.ACTIVE)
+                .build();
+
+        when(studentRepository.findByUserId(student1UserId)).thenReturn(Optional.of(student1));
+        when(competitionRepository.findAll()).thenReturn(List.of(compAll, compGroup1, compFlow1AndGroup2, compGroup2Only));
+        when(competitionRepository.findById(compFlow1AndGroup2.getId())).thenReturn(Optional.of(compFlow1AndGroup2));
+
+        List<CompetitionResponse> visible = competitionService.getCompetitionsForUser(student1User, false);
+        assertEquals(2, visible.size());
+        assertTrue(visible.stream().anyMatch(c -> c.id().equals(compAll.getId())));
+        assertTrue(visible.stream().anyMatch(c -> c.id().equals(compGroup1.getId())));
+        assertFalse(visible.stream().anyMatch(c -> c.id().equals(compFlow1AndGroup2.getId())));
+        assertFalse(visible.stream().anyMatch(c -> c.id().equals(compGroup2Only.getId())));
+
+        assertThrows(AccessDeniedException.class,
+                () -> competitionService.getCompetitionByIdForUser(compFlow1AndGroup2.getId(), student1User));
+    }
 }

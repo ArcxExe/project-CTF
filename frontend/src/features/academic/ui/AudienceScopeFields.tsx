@@ -60,18 +60,35 @@ export const AudienceScopeFields = ({
     return map;
   }, [streams]);
 
+  const groupStreamById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const g of groups) {
+      if (g.streamId) {
+        map.set(g.id, g.streamId);
+      }
+    }
+    return map;
+  }, [groups]);
+
   const toggleFlow = (flowId: string, checked: boolean) => {
-    const next = checked
+    const nextFlows = checked
       ? Array.from(new Set([...targetFlowIds, flowId]))
       : targetFlowIds.filter((id) => id !== flowId);
-    onChange({ visibilityScope, targetFlowIds: next, targetGroupIds });
+    const nextGroups = checked
+      ? targetGroupIds.filter((groupId) => groupStreamById.get(groupId) !== flowId)
+      : targetGroupIds;
+    onChange({ visibilityScope, targetFlowIds: nextFlows, targetGroupIds: nextGroups });
   };
 
   const toggleGroup = (groupId: string, checked: boolean) => {
-    const next = checked
+    const nextGroups = checked
       ? Array.from(new Set([...targetGroupIds, groupId]))
       : targetGroupIds.filter((id) => id !== groupId);
-    onChange({ visibilityScope, targetFlowIds, targetGroupIds: next });
+    const parentFlowId = checked ? groupStreamById.get(groupId) : undefined;
+    const nextFlows = parentFlowId
+      ? targetFlowIds.filter((flowId) => flowId !== parentFlowId)
+      : targetFlowIds;
+    onChange({ visibilityScope, targetFlowIds: nextFlows, targetGroupIds: nextGroups });
   };
 
   return (
@@ -96,7 +113,12 @@ export const AudienceScopeFields = ({
       </label>
 
       {visibilityScope === "TARGETED" && (
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+        <div className="space-y-2.5">
+          <p className="text-xs text-muted-foreground">
+            Выбор потока открывает доступ всем его группам. Выбор конкретных групп ограничивает
+            доступ только этими группами (родительский поток снимается автоматически).
+          </p>
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
           <div className="space-y-1.5">
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-semibold text-foreground tabular-nums">
@@ -188,6 +210,7 @@ export const AudienceScopeFields = ({
                 </span>
               )}
             </div>
+          </div>
           </div>
         </div>
       )}

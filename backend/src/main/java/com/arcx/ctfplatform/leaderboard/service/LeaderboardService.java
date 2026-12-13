@@ -899,7 +899,7 @@ public class LeaderboardService {
         }
         Set<UUID> flowIds = context.compFlowIds().getOrDefault(comp.getId(), Collections.emptySet());
         Set<UUID> groupIds = context.compGroupIds().getOrDefault(comp.getId(), Collections.emptySet());
-        return AudienceScope.isVisibleToStudentByIds(scope, flowIds, groupIds, audience);
+        return AudienceScope.isVisibleToStudentByIds(scope, flowIds, groupIds, audience, context.groupMap());
     }
 
     private CompetitionView getOrBuildCompetitionView(ProjectionContext context, Competition targetComp) {
@@ -1115,7 +1115,7 @@ public class LeaderboardService {
                     aud -> competitions.stream()
                             .filter(Objects::nonNull)
                             .filter(c -> c.getStatus() != CompetitionStatus.DRAFT)
-                            .filter(c -> isCompetitionVisibleByMaps(c, aud, compFlowIds, compGroupIds))
+                            .filter(c -> isCompetitionVisibleByMaps(c, aud, compFlowIds, compGroupIds, groupMap))
                             .toList()
             );
             StudentScoreCalculator.CompetitionTaskScope taskScope = taskScopeByAudience.computeIfAbsent(
@@ -1321,7 +1321,8 @@ public class LeaderboardService {
             Competition comp,
             AudienceScope.StudentAudience audience,
             Map<UUID, Set<UUID>> compFlowIds,
-            Map<UUID, Set<UUID>> compGroupIds
+            Map<UUID, Set<UUID>> compGroupIds,
+            Map<UUID, AcademicGroup> groupMap
     ) {
         if (comp == null) {
             return false;
@@ -1334,7 +1335,8 @@ public class LeaderboardService {
                 scope,
                 compFlowIds.getOrDefault(comp.getId(), Collections.emptySet()),
                 compGroupIds.getOrDefault(comp.getId(), Collections.emptySet()),
-                audience
+                audience,
+                groupMap
         );
     }
 
