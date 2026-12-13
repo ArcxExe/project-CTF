@@ -190,4 +190,20 @@ describe("Блэкджек", () => {
     expect(await screen.findByText("Настройки сохранены")).toBeInTheDocument();
     expect(blackjackApi.state).not.toHaveBeenCalled();
   });
+
+  it("recovers from an initial load error via retry and handles empty deal response safely", async () => {
+    vi.mocked(blackjackApi.state)
+      .mockRejectedValueOnce(new Error("Сеть недоступна"))
+      .mockResolvedValueOnce(base);
+    vi.mocked(blackjackApi.deal).mockResolvedValue(base);
+    const user = userEvent.setup();
+    window.history.replaceState(null, "", "/#blackjack");
+    render(<GameTabs>Колесо</GameTabs>);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Сеть недоступна");
+    await user.click(screen.getByRole("button", { name: "Повторить" }));
+    const deal = await screen.findByText("Раздать карты");
+    await user.click(deal);
+    expect(blackjackApi.deal).toHaveBeenCalledTimes(1);
+    expect(screen.getByText("Раздать карты")).toBeEnabled();
+  });
 });

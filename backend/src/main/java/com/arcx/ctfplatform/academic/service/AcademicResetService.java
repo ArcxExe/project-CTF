@@ -83,7 +83,7 @@ public class AcademicResetService {
     @Autowired(required = false)
     private LotterySpinRepository lotterySpinRepository;
 
-    @Autowired
+    @Autowired(required = false)
     private BlackjackRoundRepository blackjackRounds;
 
     public void setStudentTaskOpenRepository(StudentTaskOpenRepository studentTaskOpenRepository) {
@@ -92,6 +92,10 @@ public class AcademicResetService {
 
     public void setLotterySpinRepository(LotterySpinRepository lotterySpinRepository) {
         this.lotterySpinRepository = lotterySpinRepository;
+    }
+
+    public void setBlackjackRoundRepository(BlackjackRoundRepository blackjackRounds) {
+        this.blackjackRounds = blackjackRounds;
     }
 
     public AcademicResetService(
@@ -248,7 +252,7 @@ public class AcademicResetService {
             promoCodeClaimRepository.deleteAllClaims();
             promoCodeRepository.resetAllUsedCounts();
             scoreAdjustmentRepository.deleteAllAdjustments();
-            if (blackjackRounds != null) blackjackRounds.deleteAllInBatch();
+            if (blackjackRounds != null) blackjackRounds.deleteAllRounds();
             if (lotterySpinRepository != null) {
                 lotterySpinRepository.deleteAllSpins();
             }

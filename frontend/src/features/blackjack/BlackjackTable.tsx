@@ -32,6 +32,7 @@ export function BlackjackTable() {
   const [playback, setPlayback] = useState<{ data: State; frames: Frame[] }>();
   const [showResult, setShowResult] = useState(false);
   const [error, setError] = useState("");
+  const [retryKey, setRetryKey] = useState(0);
   const [muted, setMuted] = useState(getSoundMuted);
   const current = state?.current;
   const frame = playback?.frames[0];
@@ -54,7 +55,7 @@ export function BlackjackTable() {
       if (!data.current) {
         const last = data.history[0];
         const change = last?.delta ?? 0;
-        if (change > 0) playWinFanfare(last.hands[0].outcome === "BLACKJACK");
+        if (change > 0) playWinFanfare(last?.hands[0]?.outcome === "BLACKJACK");
         else if (change < 0) playLoseSound();
       }
     }, frames[0]?.wait ?? 0);
@@ -65,12 +66,13 @@ export function BlackjackTable() {
     let cancelled = false;
     const load = () => blackjackApi.state().then(data => {
       if (cancelled) return;
+      setError("");
       if (current && !data.current && data.history[0]?.id === current.id) {
         present(data, current);
       } else {
         setState(data);
       }
-    }).catch(e => { if (!cancelled) setError(e.message); });
+    }).catch(e => { if (!cancelled) setError(e instanceof Error ? e.message : "Не удалось загрузить стол"); });
     if (!state) void load();
     const timer = current && !busy ? window.setTimeout(load,
       Math.max(2000, Date.parse(current.deadline) - Date.now() + 500)) : undefined;
@@ -78,12 +80,19 @@ export function BlackjackTable() {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [state, current, busy]);
+  }, [state, current, busy, retryKey]);
 
   function present(data: State, previous: State["current"]) {
+    const target = data.current ?? data.history[0];
+    if (!target) {
+      setState(data);
+      setShowResult(false);
+      setBusy(false);
+      return;
+    }
     const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
     setBusy(true);
-    setPlayback({ data, frames: dealSequence(previous, data.current ?? data.history[0], reduced) });
+    setPlayback({ data, frames: dealSequence(previous, target, reduced) });
   }
 
   async function submit(request: () => Promise<State>) {
@@ -101,7 +110,16 @@ export function BlackjackTable() {
     }
   }
 
-  if (!state) return error ? <p role="alert" className="text-danger">{error}</p> : <Loader label="Загрузка стола…" />;
+  if (!state) {
+    return error ? (
+      <div className="space-y-3">
+        <p role="alert" className="text-danger">{error}</p>
+        <Button type="button" variant="secondary" size="sm" onClick={() => { setError(""); setRetryKey(k => k + 1); }}>
+          Повторить
+        </Button>
+      </div>
+    ) : <Loader label="Загрузка стола…" />;
+  }
   const options = choices(state);
   const latest = state.history[0];
   const visible = frame?.round ?? current ?? (showResult ? latest : undefined);

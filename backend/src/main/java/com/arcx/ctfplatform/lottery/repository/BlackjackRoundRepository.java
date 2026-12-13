@@ -21,7 +21,7 @@ public interface BlackjackRoundRepository extends JpaRepository<BlackjackRound, 
             nativeQuery = true)
     Optional<Instant> historyCutoff(UUID userId, boolean adminView);
 
-    @Modifying
+    @Modifying(flushAutomatically = true)
     @Query(value = """
             INSERT INTO blackjack_history_clears (user_id, admin_view, cleared_at) VALUES (?1, ?2, ?3)
             ON CONFLICT (user_id, admin_view) DO UPDATE
@@ -32,7 +32,11 @@ public interface BlackjackRoundRepository extends JpaRepository<BlackjackRound, 
     @Query("select r.studentId from BlackjackRound r where r.finishedAt is null and r.deadline <= ?1")
     List<UUID> expiredStudents(Instant now);
 
-    @Modifying
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("delete from BlackjackRound r")
+    void deleteAllRounds();
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("delete from BlackjackRound r where r.studentId in ?1")
     void deleteForStudents(Collection<UUID> ids);
 }

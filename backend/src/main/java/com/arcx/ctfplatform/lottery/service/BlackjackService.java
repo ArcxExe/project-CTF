@@ -21,9 +21,11 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -57,11 +59,10 @@ public class BlackjackService {
         Instant cutoff = rounds.historyCutoff(actor.getId(), true).orElse(Instant.EPOCH);
         List<BlackjackRound> history = rounds.findTop100ByFinishedAtIsNullOrFinishedAtAfterOrderByCreatedAtDesc(cutoff);
         Map<UUID, String> names = students.findAllById(history.stream().map(BlackjackRound::getStudentId).distinct().toList())
-                .stream().collect(Collectors.toMap(Student::getId, s -> s.getLastName() + " " + s.getFirstName()
-                        + " (" + s.getStudentCode() + ")"));
+                .stream().collect(Collectors.toMap(Student::getId, s -> s.getFullName() + " (" + s.getStudentCode() + ")"));
         return new AdminState(new Settings(c.isEnabled(), c.getDealerEdge(), c.getLimits()),
-                history.stream().map(r -> new Entry(names.get(r.getStudentId()), r.getDealerEdge(),
-                        r.getBoard().predetermined(), view(r, false))).toList());
+                history.stream().map(r -> new Entry(names.getOrDefault(r.getStudentId(), r.getStudentId().toString()),
+                        r.getDealerEdge(), r.getBoard().predetermined(), view(r, false))).toList());
     }
 
     public AdminState clearAdminHistory(User actor) {
@@ -78,8 +79,9 @@ public class BlackjackService {
     }
 
     public AdminState configure(User actor, Settings settings) {
+        Map<LotteryStakeSource, Limit> normalized = new EnumMap<>(LotteryStakeSource.class);
         for (LotteryStakeSource source : LotteryStakeSource.values()) {
-            Limit limit = settings.limits().get(source);
+            Limit limit = settings.limits() != null ? settings.limits().get(source) : null;
             BigDecimal max = BigDecimal.valueOf(switch (source) {
                 case CTF -> 100000;
                 case LAB -> 143;
@@ -91,14 +93,15 @@ public class BlackjackService {
                 throw new IllegalArgumentException("Неверные лимиты " + source + ". Шаг ставки "
                         + step(source) + ", максимум " + max);
             }
+            normalized.put(source, limit);
         }
-        if (settings.enabled() && settings.limits().values().stream().noneMatch(Limit::enabled)) {
+        if (settings.enabled() && normalized.values().stream().noneMatch(Limit::enabled)) {
             throw new IllegalArgumentException("Выберите хотя бы один источник баллов");
         }
         BlackjackConfig c = config();
         c.setEnabled(settings.enabled());
         c.setDealerEdge(settings.dealerEdge());
-        c.setLimits(settings.limits());
+        c.setLimits(normalized);
         lottery.logAdminAudit(actor, "BLACKJACK_CONFIG", "BLACKJACK:1", settings.toString());
         return admin(actor);
     }
@@ -109,7 +112,7 @@ public class BlackjackService {
     }
 
     private static boolean validStep(LotteryStakeSource source, BigDecimal value) {
-        return value.scale() >= -6 && value.scale() <= 2 && value.remainder(step(source)).signum() == 0;
+        return value.scale() >= -6 && value.stripTrailingZeros().scale() <= 2 && value.remainder(step(source)).signum() == 0;
     }
 
     private boolean pending(Student student) {
@@ -137,7 +140,7 @@ public class BlackjackService {
             throw new IllegalStateException("Раздача уже изменилась. Обновите страницу");
         }
         Limit limit = c.getLimits().get(request.source());
-        if (!limit.enabled() || request.stake().compareTo(limit.min()) < 0 || request.stake().compareTo(limit.max()) > 0
+        if (limit == null || !limit.enabled() || request.stake().compareTo(limit.min()) < 0 || request.stake().compareTo(limit.max()) > 0
                 || !validStep(request.source(), request.stake())) {
             throw new IllegalArgumentException("Недопустимая ставка. Шаг ставки " + step(request.source()));
         }
@@ -228,7 +231,7 @@ public class BlackjackService {
             r.setFinishedAt(now);
             BigDecimal net = net(r.getBoard(), r.getStake());
             BigDecimal room = balance.max().subtract(balance.current()).max(BigDecimal.ZERO);
-            BigDecimal delta = net.min(room).max(balance.current().negate()).setScale(2);
+            BigDecimal delta = net.min(room).max(balance.current().negate()).setScale(2, RoundingMode.HALF_UP);
             r.setDelta(delta);
             // Apply only the net result. A push must never change lab acceptance or KT overrides.
             if (delta.signum() != 0) {
