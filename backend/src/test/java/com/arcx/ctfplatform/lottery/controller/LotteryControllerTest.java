@@ -89,7 +89,7 @@ class LotteryControllerTest {
                 "+3 к ЛР", LotteryRewardType.ADD_LAB, 3.0, "#3b82f6",
                 LotterySpinStatus.PENDING_TARGET, null, null, null, null,
                 null, false, Instant.now(), null);
-        StudentLotteryStateDto state = new StudentLotteryStateDto(cfg, List.of(), balances, spin, List.of(spin), Instant.now());
+        StudentLotteryStateDto state = new StudentLotteryStateDto(cfg, List.of(), balances, spin, List.of(spin), Instant.now(), false);
         when(lotteryService.spin(any(), any())).thenReturn(new LotterySpinResultDto(spin, 0, state));
         when(lotteryService.applyPendingTarget(any(), eq(spinId), any())).thenReturn(new LotterySpinResultDto(spin, -1, state));
 

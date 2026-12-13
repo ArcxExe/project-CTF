@@ -33,6 +33,7 @@ import com.arcx.ctfplatform.audit.service.AuditService;
 import com.arcx.ctfplatform.common.storage.FileStorageService;
 import com.arcx.ctfplatform.leaderboard.service.LeaderboardService;
 import com.arcx.ctfplatform.lottery.repository.LotterySpinRepository;
+import com.arcx.ctfplatform.lottery.repository.BlackjackRoundRepository;
 import com.arcx.ctfplatform.materials.repository.CourseMaterialRepository;
 import com.arcx.ctfplatform.tests.repository.QuizAttemptRepository;
 import com.arcx.ctfplatform.modifiers.repository.PromoCodeClaimRepository;
@@ -82,12 +83,19 @@ public class AcademicResetService {
     @Autowired(required = false)
     private LotterySpinRepository lotterySpinRepository;
 
+    @Autowired(required = false)
+    private BlackjackRoundRepository blackjackRounds;
+
     public void setStudentTaskOpenRepository(StudentTaskOpenRepository studentTaskOpenRepository) {
         this.studentTaskOpenRepository = studentTaskOpenRepository;
     }
 
     public void setLotterySpinRepository(LotterySpinRepository lotterySpinRepository) {
         this.lotterySpinRepository = lotterySpinRepository;
+    }
+
+    public void setBlackjackRoundRepository(BlackjackRoundRepository blackjackRounds) {
+        this.blackjackRounds = blackjackRounds;
     }
 
     public AcademicResetService(
@@ -244,6 +252,7 @@ public class AcademicResetService {
             promoCodeClaimRepository.deleteAllClaims();
             promoCodeRepository.resetAllUsedCounts();
             scoreAdjustmentRepository.deleteAllAdjustments();
+            if (blackjackRounds != null) blackjackRounds.deleteAllRounds();
             if (lotterySpinRepository != null) {
                 lotterySpinRepository.deleteAllSpins();
             }
@@ -266,6 +275,7 @@ public class AcademicResetService {
                 deletedQuizAttempts += quizAttemptRepository.deleteByStudentIdIn(batch);
                 promoCodeClaimRepository.deleteByStudentIdIn(batch);
                 scoreAdjustmentRepository.deleteByStudentIdIn(batch);
+                if (blackjackRounds != null) blackjackRounds.deleteForStudents(batch);
                 if (lotterySpinRepository != null) {
                     lotterySpinRepository.deleteByStudentIdIn(batch);
                 }

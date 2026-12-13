@@ -9,6 +9,7 @@ public record StudentLotteryStateDto(
         StudentLotteryBalancesDto balances,
         LotterySpinDto pendingSpin,
         List<LotterySpinDto> history,
-        Instant serverNow
+        Instant serverNow,
+        boolean blackjackActive
 ) {
 }

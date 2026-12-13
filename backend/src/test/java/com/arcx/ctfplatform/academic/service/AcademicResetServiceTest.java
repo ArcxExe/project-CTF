@@ -37,6 +37,7 @@ import com.arcx.ctfplatform.audit.service.AuditService;
 import com.arcx.ctfplatform.challenges.repository.CtfTaskRepository;
 import com.arcx.ctfplatform.common.storage.FileStorageService;
 import com.arcx.ctfplatform.leaderboard.service.LeaderboardService;
+import com.arcx.ctfplatform.lottery.repository.BlackjackRoundRepository;
 import com.arcx.ctfplatform.materials.repository.CourseMaterialRepository;
 import com.arcx.ctfplatform.modifiers.repository.PromoCodeClaimRepository;
 import com.arcx.ctfplatform.modifiers.repository.PromoCodeRepository;
@@ -90,6 +91,8 @@ class AcademicResetServiceTest {
     private CourseMaterialRepository courseMaterialRepository;
     @Mock
     private FileStorageService fileStorageService;
+    @Mock
+    private BlackjackRoundRepository blackjackRoundRepository;
 
     private AcademicResetService resetService;
 
@@ -115,6 +118,7 @@ class AcademicResetServiceTest {
                 leaderboardService,
                 entityManager
         );
+        resetService.setBlackjackRoundRepository(blackjackRoundRepository);
 
         adminUser = User.builder()
                 .id(UUID.randomUUID())
@@ -251,6 +255,7 @@ class AcademicResetServiceTest {
         verify(promoCodeClaimRepository).deleteAllClaims();
         verify(promoCodeRepository).resetAllUsedCounts();
         verify(scoreAdjustmentRepository).deleteAllAdjustments();
+        verify(blackjackRoundRepository).deleteAllRounds();
         verify(studentRepository).deleteAllManualSubmissions();
         verify(attendanceRepository).deleteAllAttendance();
         verify(studentRepository).deleteAllHiddenStudents();
@@ -310,6 +315,7 @@ class AcademicResetServiceTest {
         verify(attendanceRepository).deleteAllAttendance();
         verify(promoCodeClaimRepository).deleteAllClaims();
         verify(scoreAdjustmentRepository).deleteAllAdjustments();
+        verify(blackjackRoundRepository).deleteAllRounds();
         verify(studentRepository).deleteAllManualSubmissions();
         verify(studentRepository).resetAllGradebookFields();
 

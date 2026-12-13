@@ -119,6 +119,7 @@ export interface StudentLotteryState {
   pendingSpin: LotterySpin | null;
   history: LotterySpin[];
   serverNow: string;
+  blackjackActive?: boolean;
 }
 
 export interface LotterySpinRequest {
