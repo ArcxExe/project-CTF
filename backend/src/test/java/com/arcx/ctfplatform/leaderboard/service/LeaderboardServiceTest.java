@@ -478,7 +478,7 @@ class LeaderboardServiceTest {
     }
 
     @org.junit.jupiter.api.Test
-    @DisplayName("Requirement 3.1: LeaderboardEntry record has only the 11 specified components and no obsolete getters")
+    @DisplayName("Requirement 3.1: LeaderboardEntry record has only the 12 specified components (including fullName) and no obsolete getters")
     void testRecordFieldsStrictCompliance() {
         var components = LeaderboardService.LeaderboardEntry.class.getRecordComponents();
         var componentNames = java.util.Arrays.stream(components).map(java.lang.reflect.RecordComponent::getName).toList();
@@ -493,7 +493,8 @@ class LeaderboardServiceTest {
                 "cPercent",
                 "sScore",
                 "recommendedGrade",
-                "isEligible"
+                "isEligible",
+                "fullName"
         );
 
         // Verify obsolete methods do NOT exist
@@ -1134,5 +1135,78 @@ class LeaderboardServiceTest {
         assertThat(compView).hasSize(1);
         assertThat(compView).extracting(LeaderboardService.LeaderboardEntry::studentId).containsExactly(s2Id);
         assertThat(compView.get(0).ctfScore()).isEqualTo(75);
+    }
+
+    @org.junit.jupiter.api.Test
+    @DisplayName("Student viewer sees fullName (ФИО) for own and classmates' entries while masking classmates' studentId and academic fields")
+    void studentViewerSeesFullNameWhileMaskingClassmatesAcademicFields() {
+        UUID s1Id = UUID.randomUUID();
+        UUID s2Id = UUID.randomUUID();
+        UUID s3Id = UUID.randomUUID();
+        UUID u1Id = UUID.randomUUID();
+        UUID u2Id = UUID.randomUUID();
+        UUID u3Id = UUID.randomUUID();
+
+        Student s1 = Student.builder()
+                .id(s1Id).userId(u1Id).lastName("Иванов").firstName("Иван").middleName("Иванович")
+                .studentCode("SECRET-1").build();
+        Student s2 = Student.builder()
+                .id(s2Id).userId(u2Id).lastName("Петров").firstName("Пётр").middleName("Петрович")
+                .studentCode("SECRET-2").build();
+        Student s3 = Student.builder()
+                .id(s3Id).userId(u3Id).studentCode("SECRET-3").build();
+
+        User u1 = User.builder().id(u1Id).username("ivan_nick")
+                .role(com.arcx.ctfplatform.users.entity.Role.STUDENT).build();
+        User u2 = User.builder().id(u2Id).username("petr_nick")
+                .role(com.arcx.ctfplatform.users.entity.Role.STUDENT).build();
+        User u3 = User.builder().id(u3Id).username("anon_nick")
+                .role(com.arcx.ctfplatform.users.entity.Role.STUDENT).build();
+
+        when(studentRepository.findAll()).thenReturn(List.of(s1, s2, s3));
+        when(userRepository.findAll()).thenReturn(List.of(u1, u2, u3));
+        when(studentRepository.findByUserId(u1Id)).thenReturn(Optional.of(s1));
+        when(academicGroupRepository.findAll()).thenReturn(Collections.emptyList());
+        when(attemptRepository.findAll()).thenReturn(List.of(
+                Attempt.builder().studentId(s1Id).taskId(UUID.randomUUID()).isCorrect(true).scoreAwarded(40).build(),
+                Attempt.builder().studentId(s2Id).taskId(UUID.randomUUID()).isCorrect(true).scoreAwarded(60).build()
+        ));
+        when(quizAttemptRepository.findAll()).thenReturn(Collections.emptyList());
+        when(testRepository.findAll()).thenReturn(Collections.emptyList());
+        when(labScoreService.getLabSummariesForStudents(anyList())).thenReturn(Collections.emptyMap());
+        when(gradingService.loadPreloadedScales()).thenReturn(Optional.of(Collections.emptyList()));
+
+        org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(
+                new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(
+                        u1, null, u1.getAuthorities()
+                )
+        );
+
+        List<LeaderboardService.LeaderboardEntry> view = leaderboardService.getLeaderboardSnapshot(null, null);
+        assertThat(view).hasSize(3);
+
+        LeaderboardService.LeaderboardEntry ownRow = view.stream()
+                .filter(e -> "ivan_nick".equals(e.username()))
+                .findFirst().orElseThrow();
+        assertThat(ownRow.studentId()).isEqualTo(s1Id);
+        assertThat(ownRow.fullName()).isEqualTo("Иванов Иван Иванович");
+
+        LeaderboardService.LeaderboardEntry classmateRow = view.stream()
+                .filter(e -> "petr_nick".equals(e.username()))
+                .findFirst().orElseThrow();
+        assertThat(classmateRow.studentId()).isNull();
+        assertThat(classmateRow.fullName()).isEqualTo("Петров Пётр Петрович");
+        assertThat(classmateRow.lPercent()).isZero();
+        assertThat(classmateRow.kPercent()).isZero();
+        assertThat(classmateRow.sScore()).isZero();
+        assertThat(classmateRow.recommendedGrade()).isNull();
+        assertThat(classmateRow.isEligible()).isFalse();
+
+        LeaderboardService.LeaderboardEntry defaultNamedRow = view.stream()
+                .filter(e -> "anon_nick".equals(e.username()))
+                .findFirst().orElseThrow();
+        assertThat(defaultNamedRow.studentId()).isNull();
+        assertThat(defaultNamedRow.fullName()).isNull();
+        assertThat(defaultNamedRow.username()).doesNotContain("SECRET-3");
     }
 }

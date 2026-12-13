@@ -2873,6 +2873,7 @@ export const AdminRatingPage = () => {
           studentId: entry.studentId ?? null,
           place: index + 1,
           participant: entry.username || entry.participant,
+          fullName: entry.fullName ?? null,
           group: entry.groupName ?? "Без группы",
           score: entry.ctfScore ?? entry.score ?? entry.totalScore ?? 0,
           solved: entry.solvedCount ?? 0,
@@ -2943,7 +2944,7 @@ export const AdminRatingPage = () => {
         return fullName;
       }
     }
-    return row.participant;
+    return row.fullName?.trim() || row.participant;
   };
 
   const handleSubmit = async (event: FormEvent) => {

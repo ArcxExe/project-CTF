@@ -4,6 +4,7 @@ export interface LeaderboardRow {
   studentId?: string | null;
   place: number;
   participant: string;
+  fullName?: string | null;
   group: string;
   score: number;
   solved: number;
@@ -21,6 +22,7 @@ export interface LeaderboardRow {
 interface BackendLeaderboardEntry {
   studentId: string | null;
   username: string;
+  fullName?: string | null;
   groupName?: string;
   ctfScore: number;
   solvedCount: number;
@@ -55,6 +57,7 @@ export const leaderboardApi = {
       studentId: entry.studentId ?? null,
       place: index + 1,
       participant: entry.username,
+      fullName: entry.fullName ?? null,
       group: entry.groupName ?? "Без группы",
       score: entry.ctfScore ?? entry.score ?? 0,
       solved: entry.solvedCount ?? 0,

@@ -993,8 +993,10 @@ export const ParticipantRatingPage = () => {
       try {
         const raw = JSON.parse(data);
         const newRows = raw.map((entry: any, index: number) => ({
+          studentId: entry.studentId ?? null,
           place: index + 1,
           participant: entry.username || entry.participant,
+          fullName: entry.fullName ?? null,
           group: entry.groupName ?? "Без группы",
           score: entry.ctfScore ?? entry.score ?? entry.totalScore ?? 0,
           solved: entry.solvedCount ?? 0,
@@ -1132,7 +1134,11 @@ export const ParticipantRatingPage = () => {
                   title: "Место",
                   render: (row: any) => <span className="tabular-nums font-semibold">{row.place}</span>,
                 },
-                { key: "participant", title: "Участник" },
+                {
+                  key: "participant",
+                  title: "Участник",
+                  render: (row: LeaderboardRow) => row.fullName?.trim() || row.participant,
+                },
                 { key: "group", title: "Группа" },
                 {
                   key: "score",
@@ -1150,7 +1156,8 @@ export const ParticipantRatingPage = () => {
                 currentUser &&
                 (row.participant === currentUser.username ||
                   row.participant === currentUser.email ||
-                  row.participant === currentUser.fullName)
+                  row.participant === currentUser.fullName ||
+                  Boolean(row.fullName && currentUser.fullName && row.fullName === currentUser.fullName))
                   ? "highlighted-row"
                   : ""
               }

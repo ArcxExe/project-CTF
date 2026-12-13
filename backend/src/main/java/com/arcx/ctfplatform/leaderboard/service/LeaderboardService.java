@@ -283,8 +283,37 @@ public class LeaderboardService {
             double cPercent,
             double sScore,
             Integer recommendedGrade,
-            boolean isEligible
+            boolean isEligible,
+            String fullName
     ) {
+        public LeaderboardEntry(
+                UUID studentId,
+                String username,
+                String groupName,
+                int ctfScore,
+                int solvedCount,
+                double lPercent,
+                double kPercent,
+                double cPercent,
+                double sScore,
+                Integer recommendedGrade,
+                boolean isEligible
+        ) {
+            this(
+                    studentId,
+                    username,
+                    groupName,
+                    ctfScore,
+                    solvedCount,
+                    lPercent,
+                    kPercent,
+                    cPercent,
+                    sScore,
+                    recommendedGrade,
+                    isEligible,
+                    null
+            );
+        }
     }
 
     public SseEmitter subscribe(String scopeType, UUID scopeId) {
@@ -1390,6 +1419,8 @@ public class LeaderboardService {
             String groupName,
             StudentScoreCalculator.StudentMetrics metrics
     ) {
+        String studentFullName = resolveStudentFullName(student);
+
         LeaderboardEntry adminEntry = new LeaderboardEntry(
                 student.getId(),
                 adminDisplayName,
@@ -1401,7 +1432,8 @@ public class LeaderboardService {
                 metrics.cPercent(),
                 metrics.sScore(),
                 metrics.recommendedGrade(),
-                metrics.isEligible()
+                metrics.isEligible(),
+                studentFullName
         );
 
         LeaderboardEntry ownStudentEntry = new LeaderboardEntry(
@@ -1415,7 +1447,8 @@ public class LeaderboardService {
                 metrics.cPercent(),
                 metrics.sScore(),
                 metrics.recommendedGrade(),
-                metrics.isEligible()
+                metrics.isEligible(),
+                studentFullName
         );
 
         LeaderboardEntry publicMaskedEntry = new LeaderboardEntry(
@@ -1429,7 +1462,8 @@ public class LeaderboardService {
                 metrics.cPercent(),
                 0.0,
                 null,
-                false
+                false,
+                studentFullName
         );
 
         return new ComputedRow(
@@ -1504,6 +1538,19 @@ public class LeaderboardService {
             return username;
         }
         return "Участник";
+    }
+
+    private String resolveStudentFullName(Student student) {
+        if (student == null) {
+            return null;
+        }
+        String fullName = student.getFullName();
+        if (fullName != null && !fullName.isBlank()
+                && !"Студент".equals(fullName)
+                && !"Student New".equals(fullName)) {
+            return fullName;
+        }
+        return null;
     }
 
     public UUID resolveCurrentUserId(Authentication auth) {
