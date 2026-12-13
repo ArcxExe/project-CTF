@@ -201,4 +201,84 @@ describe("AdminRatingPage", () => {
     expect(within(ctfTable).getByText("placeholder_nick")).toBeInTheDocument();
     expect(within(ctfTable).getByText("unmapped_nick")).toBeInTheDocument();
   });
+
+  it("hides CTF (C, %) column and switches SSE competitionId when selecting a competition", async () => {
+    const user = userEvent.setup();
+    vi.mocked(adminCompetitionsApi.getAll).mockResolvedValue([
+      {
+        id: "comp-1",
+        title: "CTF Группы 1+2",
+        description: "",
+        status: "active",
+        startsAt: null,
+        endsAt: null,
+        ratingVisible: true,
+        promoCodesEnabled: false,
+        sumTestPoints: false,
+        leaderboardHidden: false,
+        hiddenStudentIds: [],
+        visibilityScope: "TARGETED",
+        targetGroupNames: ["БИСТ-22-1", "БИСТ-22-2"],
+      },
+      {
+        id: "comp-2",
+        title: "Прошедший CTF",
+        description: "",
+        status: "completed",
+        startsAt: null,
+        endsAt: null,
+        ratingVisible: true,
+        promoCodesEnabled: false,
+        sumTestPoints: false,
+        leaderboardHidden: false,
+        hiddenStudentIds: [],
+        visibilityScope: "ALL",
+      },
+    ]);
+
+    render(<AdminRatingPage />);
+
+    await user.click(screen.getByRole("button", { name: "Табло CTF и корректировки баллов" }));
+
+    await waitFor(() => {
+      expect(connectSseStream).toHaveBeenCalledWith(
+        "/api/leaderboard/live?competitionId=comp-1",
+        expect.anything(),
+      );
+    });
+
+    act(() => {
+      capturedSseOptions?.events?.INIT?.(
+        new MessageEvent("INIT", {
+          data: JSON.stringify([
+            {
+              studentId: "student-1",
+              username: "ivan_nick",
+              groupName: "БИСТ-22-1",
+              ctfScore: 100,
+              solvedCount: 4,
+              lPercent: 80,
+              kPercent: 75,
+              cPercent: 100,
+              sScore: 85,
+              isEligible: true,
+              recommendedGrade: 5,
+            },
+          ]),
+        }),
+      );
+    });
+
+    expect(screen.queryByText("CTF (C, %)")).not.toBeInTheDocument();
+
+    const selector = screen.getByLabelText("Соревнование CTF");
+    await user.selectOptions(selector, "comp-2");
+
+    await waitFor(() => {
+      expect(connectSseStream).toHaveBeenCalledWith(
+        "/api/leaderboard/live?competitionId=comp-2",
+        expect.anything(),
+      );
+    });
+  });
 });

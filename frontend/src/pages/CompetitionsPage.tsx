@@ -2,13 +2,16 @@ import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { BarChart3, Calendar, CheckSquare, Clock, Flag, Plus, Users } from "lucide-react";
 import { useToastStore } from "@/entities/notification/model/toastStore";
+import { AudienceScopeFields, formatAudienceScopeLabel } from "@/features/academic/ui/AudienceScopeFields";
 import { challengesApi } from "@/shared/api/services/challenges";
 import type { Challenge } from "@/shared/api/services/challenges";
 import { adminCompetitionsApi, getCompetitionWindowState } from "@/shared/api/services/competitions";
 import type { CompetitionPayload } from "@/shared/api/services/competitions";
+import { groupsApi } from "@/shared/api/services/groups";
+import { streamsApi } from "@/shared/api/services/streams";
 import { studentsApi } from "@/shared/api/services/students";
-import type { Competition } from "@/shared/types/competition";
-import type { Student } from "@/shared/types/education";
+import type { Competition, VisibilityScope } from "@/shared/types/competition";
+import type { Group, Stream, Student } from "@/shared/types/education";
 import { Badge } from "@/shared/ui/Badge/Badge";
 import { Button } from "@/shared/ui/Button/Button";
 import { Card } from "@/shared/ui/Card/Card";
@@ -71,11 +74,16 @@ const initialForm = {
   sumTestPoints: false,
   leaderboardHidden: false,
   hiddenStudentIds: [] as string[],
+  visibilityScope: "ALL" as VisibilityScope,
+  targetFlowIds: [] as string[],
+  targetGroupIds: [] as string[],
 };
 
 export const CompetitionsPage = () => {
   const [items, setItems] = useState<Competition[]>([]);
   const [students, setStudents] = useState<Student[]>([]);
+  const [streams, setStreams] = useState<Stream[]>([]);
+  const [groups, setGroups] = useState<Group[]>([]);
   const [allTasks, setAllTasks] = useState<Challenge[]>([]);
   const [selectedTaskIds, setSelectedTaskIds] = useState<string[]>([]);
   const [taskSearch, setTaskSearch] = useState("");
@@ -92,14 +100,18 @@ export const CompetitionsPage = () => {
   const { push } = useToastStore();
 
   const loadData = async () => {
-    const [comps, studs, tasks] = await Promise.all([
+    const [comps, studs, tasks, streamRows, groupRows] = await Promise.all([
       adminCompetitionsApi.getAll(),
       studentsApi.getAll().catch(() => [] as Student[]),
       challengesApi.getAll().catch(() => [] as Challenge[]),
+      streamsApi.getAll().catch(() => [] as Stream[]),
+      groupsApi.getAll().catch(() => [] as Group[]),
     ]);
     setItems(comps);
     setStudents(studs);
     setAllTasks(tasks);
+    setStreams(streamRows);
+    setGroups(groupRows);
   };
 
   useEffect(() => {
@@ -141,6 +153,9 @@ export const CompetitionsPage = () => {
       sumTestPoints: competition.sumTestPoints || false,
       leaderboardHidden: competition.leaderboardHidden || false,
       hiddenStudentIds: competition.hiddenStudentIds || [],
+      visibilityScope: competition.visibilityScope ?? "ALL",
+      targetFlowIds: competition.targetFlowIds ?? [],
+      targetGroupIds: competition.targetGroupIds ?? [],
     });
     setFormError(null);
     setIsModalOpen(true);
@@ -203,6 +218,17 @@ export const CompetitionsPage = () => {
       return;
     }
 
+    if (
+      form.visibilityScope === "TARGETED" &&
+      form.targetFlowIds.length === 0 &&
+      form.targetGroupIds.length === 0
+    ) {
+      const msg = "Выберите хотя бы один поток или группу";
+      setFormError(msg);
+      push({ title: msg, variant: "error" });
+      return;
+    }
+
     // Sync any direct DOM value into state so displayed values stay consistent if save fails
     if (rawStart !== form.startsAt || rawEnd !== form.endsAt) {
       setForm((current) => ({ ...current, startsAt: rawStart, endsAt: rawEnd }));
@@ -219,6 +245,9 @@ export const CompetitionsPage = () => {
       sumTestPoints: form.sumTestPoints,
       leaderboardHidden: form.leaderboardHidden,
       hiddenStudentIds: form.hiddenStudentIds,
+      visibilityScope: form.visibilityScope,
+      targetFlowIds: form.visibilityScope === "TARGETED" ? form.targetFlowIds : [],
+      targetGroupIds: form.visibilityScope === "TARGETED" ? form.targetGroupIds : [],
     };
 
     try {
@@ -364,6 +393,10 @@ export const CompetitionsPage = () => {
                             0}
                         </span>
                       </div>
+                      <div className="flex items-center gap-2">
+                        <Users className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        <span>Доступ: {formatAudienceScopeLabel(competition)}</span>
+                      </div>
                     </div>
 
                     <div className="flex flex-wrap gap-2">
@@ -506,6 +539,22 @@ export const CompetitionsPage = () => {
               </select>
             </label>
           </div>
+
+          <AudienceScopeFields
+            visibilityScope={form.visibilityScope}
+            targetFlowIds={form.targetFlowIds}
+            targetGroupIds={form.targetGroupIds}
+            streams={streams}
+            groups={groups}
+            onChange={(next) =>
+              setForm((current) => ({
+                ...current,
+                visibilityScope: next.visibilityScope,
+                targetFlowIds: next.targetFlowIds,
+                targetGroupIds: next.targetGroupIds,
+              }))
+            }
+          />
 
           <div className="flex flex-col gap-2.5 rounded-sm border border-border bg-muted p-3">
             <label className="flex cursor-pointer items-center gap-2.5 text-sm text-foreground">

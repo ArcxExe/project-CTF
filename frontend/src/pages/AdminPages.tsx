@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 import { Download, Pencil, Plus, Search, Trash2, Upload, User } from "lucide-react";
 import { useToastStore } from "@/entities/notification/model/toastStore";
 import { cn } from "@/shared/lib/cn";
+import { getCompetitionWindowState } from "@/shared/lib/competitionWindow";
 import { compareStudentNames } from "@/shared/lib/sort";
 import { connectSseStream } from "@/shared/api/client";
 import { adminChallengesApi } from "@/shared/api/services/challenges";
@@ -13,9 +14,9 @@ import { adminPromoCodesApi } from "@/shared/api/services/promoCodes";
 import type { PromoCode } from "@/shared/api/services/promoCodes";
 import { adminTestsApi } from "@/shared/api/services/tests";
 import type { CtfTest, QuizQuestion, QuizOption } from "@/shared/api/services/tests";
-import type { Competition } from "@/shared/types/competition";
+import type { Competition, VisibilityScope } from "@/shared/types/competition";
 import { studentsApi } from "@/shared/api/services/students";
-import type { Student } from "@/shared/types/education";
+import type { Group, Stream, Student } from "@/shared/types/education";
 import { scoreAdjustmentsApi } from "@/shared/api/services/scoreAdjustments";
 import type { ScoreAdjustmentResponse } from "@/shared/api/services/scoreAdjustments";
 import { labScoresApi } from "@/shared/api/services/labScores";
@@ -36,6 +37,7 @@ import "./pages.css";
 import { groupsApi } from "@/shared/api/services/groups";
 import { streamsApi } from "@/shared/api/services/streams";
 import { AcademicResetModal } from "@/features/academic/ui/AcademicResetModal";
+import { AudienceScopeFields, formatAudienceScopeLabel } from "@/features/academic/ui/AudienceScopeFields";
 import { GradebookView } from "@/features/gradebook/GradebookView";
 import { TestConstructorModal } from "@/features/tests/ui/TestConstructorModal";
 import { gradebookApi, type GradebookRowDto } from "@/shared/api/services/gradebook";
@@ -1044,6 +1046,8 @@ const AdminTestsManagerPage = () => {
   const { push } = useToastStore();
   const [tests, setTests] = useState<CtfTest[]>([]);
   const [competitions, setCompetitions] = useState<Competition[]>([]);
+  const [streams, setStreams] = useState<Stream[]>([]);
+  const [groups, setGroups] = useState<Group[]>([]);
   const [selectedTestId, setSelectedTestId] = useState("");
   const [search, setSearch] = useState("");
   const [isLoading, setIsLoading] = useState(true);
@@ -1082,6 +1086,9 @@ const AdminTestsManagerPage = () => {
     timeLimitMinutes: "30",
     passingScore: "50",
     competitionId: "",
+    visibilityScope: "ALL" as VisibilityScope,
+    targetFlowIds: [] as string[],
+    targetGroupIds: [] as string[],
   });
 
   const computeNextSequenceOrder = (opts: QuizOption[] | undefined): number => {
@@ -1112,12 +1119,16 @@ const AdminTestsManagerPage = () => {
 
   const loadData = async () => {
     try {
-      const [testRows, competitionRows] = await Promise.all([
+      const [testRows, competitionRows, streamRows, groupRows] = await Promise.all([
         adminTestsApi.getAll(),
-        adminCompetitionsApi.getAll()
+        adminCompetitionsApi.getAll(),
+        streamsApi.getAll().catch(() => [] as Stream[]),
+        groupsApi.getAll().catch(() => [] as Group[]),
       ]);
       setTests(testRows);
       setCompetitions(competitionRows);
+      setStreams(streamRows);
+      setGroups(groupRows);
       setSelectedTestId(testRows[0]?.id ?? "");
     } catch (error: unknown) {
       push({
@@ -1152,6 +1163,9 @@ const AdminTestsManagerPage = () => {
       timeLimitMinutes: "30",
       passingScore: "50",
       competitionId: "",
+      visibilityScope: "ALL",
+      targetFlowIds: [],
+      targetGroupIds: [],
     });
     setIsModalOpen(true);
   };
@@ -1167,6 +1181,9 @@ const AdminTestsManagerPage = () => {
       timeLimitMinutes: String(test.timeLimitMinutes),
       passingScore: String(test.passingScore ?? 50),
       competitionId: test.competitionId || "",
+      visibilityScope: test.visibilityScope ?? "ALL",
+      targetFlowIds: test.targetFlowIds ?? [],
+      targetGroupIds: test.targetGroupIds ?? [],
     });
     setIsModalOpen(true);
   };
@@ -1202,6 +1219,9 @@ const AdminTestsManagerPage = () => {
         timeLimitMinutes: test.timeLimitMinutes,
         passingScore: test.passingScore,
         competitionId: test.competitionId || undefined,
+        visibilityScope: test.visibilityScope ?? "ALL",
+        targetFlowIds: test.targetFlowIds ?? [],
+        targetGroupIds: test.targetGroupIds ?? [],
       });
       setTests((current) => current.map((t) => (t.id === test.id ? updated : t)));
       push({ title: "Статус теста обновлен", variant: "success" });
@@ -1215,6 +1235,14 @@ const AdminTestsManagerPage = () => {
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
+    if (
+      form.visibilityScope === "TARGETED" &&
+      form.targetFlowIds.length === 0 &&
+      form.targetGroupIds.length === 0
+    ) {
+      push({ title: "Выберите хотя бы один поток или группу", variant: "error" });
+      return;
+    }
     setIsSaving(true);
 
     const parsedPassingScore = form.passingScore.trim() !== "" ? Math.max(0, Number(form.passingScore)) : undefined;
@@ -1227,6 +1255,9 @@ const AdminTestsManagerPage = () => {
       timeLimitMinutes: Number(form.timeLimitMinutes),
       passingScore: parsedPassingScore !== undefined && Number.isFinite(parsedPassingScore) ? parsedPassingScore : undefined,
       competitionId: form.competitionId || undefined,
+      visibilityScope: form.visibilityScope,
+      targetFlowIds: form.visibilityScope === "TARGETED" ? form.targetFlowIds : [],
+      targetGroupIds: form.visibilityScope === "TARGETED" ? form.targetGroupIds : [],
     };
 
     try {
@@ -1249,6 +1280,9 @@ const AdminTestsManagerPage = () => {
         timeLimitMinutes: "30",
         passingScore: "50",
         competitionId: "",
+        visibilityScope: "ALL",
+        targetFlowIds: [],
+        targetGroupIds: [],
       });
       setIsModalOpen(false);
       setEditingTestId(null);
@@ -1638,6 +1672,13 @@ const AdminTestsManagerPage = () => {
             },
           },
           {
+            key: "visibilityScope",
+            title: "Доступ",
+            render: (test) => (
+              <span className="text-xs text-muted-foreground">{formatAudienceScopeLabel(test)}</span>
+            ),
+          },
+          {
             key: "questionsCount",
             title: "Вопросов",
             render: (test) => <span className="tabular-nums">{test.questionsCount ?? 0}</span>,
@@ -1814,6 +1855,22 @@ const AdminTestsManagerPage = () => {
               required
             />
           </div>
+
+          <AudienceScopeFields
+            visibilityScope={form.visibilityScope}
+            targetFlowIds={form.targetFlowIds}
+            targetGroupIds={form.targetGroupIds}
+            streams={streams}
+            groups={groups}
+            onChange={(next) =>
+              setForm((current) => ({
+                ...current,
+                visibilityScope: next.visibilityScope,
+                targetFlowIds: next.targetFlowIds,
+                targetGroupIds: next.targetGroupIds,
+              }))
+            }
+          />
 
           <label className="ui-field min-w-0">
             <span className="ui-field__label">Статус</span>
@@ -2735,6 +2792,8 @@ export const AdminRatingPage = () => {
   const [rows, setRows] = useState<LeaderboardRow[]>([]);
   const [students, setStudents] = useState<Student[]>([]);
   const [competitions, setCompetitions] = useState<Competition[]>([]);
+  const [selectedCompetitionId, setSelectedCompetitionId] = useState<string>("");
+  const [ctfMetaReady, setCtfMetaReady] = useState(false);
   const [adjustments, setAdjustments] = useState<ScoreAdjustmentResponse[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
@@ -2764,7 +2823,16 @@ export const AdminRatingPage = () => {
       ]);
       setStudents(studs);
       setCompetitions(comps);
-      
+
+      if (comps.length > 0) {
+        const now = new Date();
+        const defaultComp =
+          comps.find((c) => getCompetitionWindowState(c, now).isWindowOpen) ||
+          comps.find((c) => c.status === "active" || c.status === "published") ||
+          comps[0];
+        setSelectedCompetitionId((curr) => curr || defaultComp?.id || "");
+      }
+
       setForm((current) => ({
         ...current,
         studentId: current.studentId || studs[0]?.id || "",
@@ -2775,6 +2843,8 @@ export const AdminRatingPage = () => {
         title: error instanceof Error ? error.message : "Не удалось загрузить данные",
         variant: "error",
       });
+    } finally {
+      setCtfMetaReady(true);
     }
   };
 
@@ -2790,11 +2860,11 @@ export const AdminRatingPage = () => {
   }, [activeTab]);
 
   useEffect(() => {
-    if (activeTab !== "ctf") {
+    if (activeTab !== "ctf" || !ctfMetaReady) {
       return;
     }
 
-    setIsLoading((prev) => prev || rows.length === 0);
+    setIsLoading(true);
 
     const parseAndSetRows = (data: string) => {
       try {
@@ -2823,7 +2893,11 @@ export const AdminRatingPage = () => {
       }
     };
 
-    const closeSse = connectSseStream("/api/leaderboard/live", {
+    const sseUrl = selectedCompetitionId
+      ? `/api/leaderboard/live?competitionId=${encodeURIComponent(selectedCompetitionId)}`
+      : "/api/leaderboard/live";
+
+    const closeSse = connectSseStream(sseUrl, {
       events: {
         INIT: (event) => {
           parseAndSetRows(event.data);
@@ -2834,7 +2908,7 @@ export const AdminRatingPage = () => {
       },
       onFallback: () => {
         void leaderboardApi
-          .getAll()
+          .getAll(undefined, undefined, selectedCompetitionId || undefined)
           .then(setRows)
           .catch((error: unknown) => {
             push({
@@ -2849,7 +2923,7 @@ export const AdminRatingPage = () => {
     return () => {
       closeSse();
     };
-  }, [activeTab, push]);
+  }, [activeTab, ctfMetaReady, selectedCompetitionId, push]);
 
   const studentFullNameById = useMemo(() => {
     const map = new Map<string, string>();
@@ -2903,7 +2977,10 @@ export const AdminRatingPage = () => {
       });
       void loadData();
       void loadAdjustments();
-      void leaderboardApi.getAll().then(setRows).catch(console.error);
+      void leaderboardApi
+        .getAll(undefined, undefined, selectedCompetitionId || undefined)
+        .then(setRows)
+        .catch(console.error);
     } catch (error) {
       push({
         title: error instanceof Error ? error.message : "Не удалось скорректировать баллы",
@@ -2949,6 +3026,35 @@ export const AdminRatingPage = () => {
               </Button>
             }
           />
+
+          {competitions.length > 0 && (
+            <Card>
+              <label className="ui-field max-w-md min-w-0">
+                <span className="ui-field__label">Соревнование CTF</span>
+                <select
+                  aria-label="Соревнование CTF"
+                  className="ui-input"
+                  value={selectedCompetitionId}
+                  onChange={(e) => setSelectedCompetitionId(e.target.value)}
+                >
+                  <option value="">Все соревнования (сумма баллов)</option>
+                  {competitions.map((comp) => {
+                    const statusText =
+                      comp.status === "completed" || comp.status === "archived"
+                        ? "Завершено"
+                        : comp.status === "draft"
+                          ? "Черновик"
+                          : "Активно";
+                    return (
+                      <option key={comp.id} value={comp.id}>
+                        {comp.title} [{statusText}] — {formatAudienceScopeLabel(comp)}
+                      </option>
+                    );
+                  })}
+                </select>
+              </label>
+            </Card>
+          )}
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Card>
@@ -3006,13 +3112,6 @@ export const AdminRatingPage = () => {
                 title: "КТ (K, %)",
                 render: (row: any) => (
                   <span className="tabular-nums">{`${(row.kPercent ?? 0).toFixed(2)}%`}</span>
-                ),
-              },
-              {
-                key: "cPercent",
-                title: "CTF (C, %)",
-                render: (row: any) => (
-                  <span className="tabular-nums">{`${(row.cPercent ?? row.v2 ?? 0).toFixed(2)}%`}</span>
                 ),
               },
               {

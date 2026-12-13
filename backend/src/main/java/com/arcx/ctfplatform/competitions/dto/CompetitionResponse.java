@@ -11,6 +11,8 @@ import org.springframework.stereotype.Component;
 
 import com.arcx.ctfplatform.challenges.dto.CtfTaskResponse;
 import com.arcx.ctfplatform.common.config.IMapping;
+import com.arcx.ctfplatform.common.visibility.AudienceScope;
+import com.arcx.ctfplatform.common.visibility.VisibilityScope;
 import com.arcx.ctfplatform.competitions.entity.Competition;
 import com.arcx.ctfplatform.competitions.entity.CompetitionStatus;
 
@@ -27,8 +29,50 @@ public record CompetitionResponse(
         List<UUID> hiddenStudentIds,
         List<CtfTaskResponse> tasks,
         List<UUID> taskIds,
-        int tasksCount
+        int tasksCount,
+        VisibilityScope visibilityScope,
+        List<UUID> targetFlowIds,
+        List<String> targetFlowNames,
+        List<UUID> targetGroupIds,
+        List<String> targetGroupNames
 ) {
+    public CompetitionResponse(
+            UUID id,
+            String title,
+            String description,
+            Instant startDate,
+            Instant endDate,
+            CompetitionStatus status,
+            Instant createdAt,
+            boolean sumTestPoints,
+            boolean leaderboardHidden,
+            List<UUID> hiddenStudentIds,
+            List<CtfTaskResponse> tasks,
+            List<UUID> taskIds,
+            int tasksCount
+    ) {
+        this(
+                id,
+                title,
+                description,
+                startDate,
+                endDate,
+                status,
+                createdAt,
+                sumTestPoints,
+                leaderboardHidden,
+                hiddenStudentIds,
+                tasks,
+                taskIds,
+                tasksCount,
+                VisibilityScope.ALL,
+                Collections.emptyList(),
+                Collections.emptyList(),
+                Collections.emptyList(),
+                Collections.emptyList()
+        );
+    }
+
     public CompetitionResponse(
             UUID id,
             String title,
@@ -57,13 +101,18 @@ public record CompetitionResponse(
                 tasks != null
                         ? tasks.stream().filter(Objects::nonNull).map(CtfTaskResponse::id).filter(Objects::nonNull).toList()
                         : Collections.emptyList(),
-                tasks != null ? tasks.size() : 0
+                tasks != null ? tasks.size() : 0,
+                VisibilityScope.ALL,
+                Collections.emptyList(),
+                Collections.emptyList(),
+                Collections.emptyList(),
+                Collections.emptyList()
         );
     }
 
     @Component
     public static class Mapper implements IMapping<Competition, CompetitionResponse> {
-        
+
         private final CtfTaskResponse.Mapper taskMapper = new CtfTaskResponse.Mapper();
 
         @Override
@@ -71,10 +120,21 @@ public record CompetitionResponse(
             if (from == null) {
                 return null;
             }
-            
-            List<CtfTaskResponse> taskResponses = from.getTasks() != null 
+
+            List<CtfTaskResponse> taskResponses = from.getTasks() != null
                     ? from.getTasks().stream().map(taskMapper::mapping).collect(Collectors.toList())
                     : Collections.emptyList();
+            List<UUID> taskIds = taskResponses.stream()
+                    .filter(Objects::nonNull)
+                    .map(CtfTaskResponse::id)
+                    .filter(Objects::nonNull)
+                    .toList();
+
+            VisibilityScope scope = from.getVisibilityScope() != null ? from.getVisibilityScope() : VisibilityScope.ALL;
+            List<UUID> targetFlowIds = AudienceScope.extractFlowIds(from.getTargetFlows());
+            List<String> targetFlowNames = AudienceScope.extractFlowNames(from.getTargetFlows());
+            List<UUID> targetGroupIds = AudienceScope.extractGroupIds(from.getTargetGroups());
+            List<String> targetGroupNames = AudienceScope.extractGroupNames(from.getTargetGroups());
 
             return new CompetitionResponse(
                     from.getId(),
@@ -87,7 +147,14 @@ public record CompetitionResponse(
                     from.isSumTestPoints(),
                     from.isLeaderboardHidden(),
                     from.getHiddenStudentIds(),
-                    taskResponses
+                    taskResponses,
+                    taskIds,
+                    taskResponses.size(),
+                    scope,
+                    targetFlowIds,
+                    targetFlowNames,
+                    targetGroupIds,
+                    targetGroupNames
             );
         }
     }

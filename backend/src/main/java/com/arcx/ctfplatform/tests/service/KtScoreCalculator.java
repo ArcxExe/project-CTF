@@ -3,6 +3,7 @@ package com.arcx.ctfplatform.tests.service;
 import com.arcx.ctfplatform.academic.entity.AcademicGroup;
 import com.arcx.ctfplatform.academic.entity.Student;
 import com.arcx.ctfplatform.academic.entity.StudentStatus;
+import com.arcx.ctfplatform.common.visibility.AudienceScope;
 import com.arcx.ctfplatform.tests.entity.QuizAttempt;
 import com.arcx.ctfplatform.tests.entity.QuizAttemptStatus;
 import com.arcx.ctfplatform.tests.entity.QuizQuestion;
@@ -108,6 +109,80 @@ public final class KtScoreCalculator {
         profiles.computeIfAbsent(
                 Optional.empty(),
                 k -> computeMaxProfile(Collections.emptyList(), allTests, allQuizAttempts, questionPointsByTestId)
+        );
+        return profiles;
+    }
+
+    public static Map<AudienceScope.StudentAudience, KtMaxProfile> computeMaxProfilesByAudience(
+            List<Student> students,
+            Map<UUID, AcademicGroup> groupMap,
+            List<Test> allTests,
+            List<QuizAttempt> allQuizAttempts,
+            Map<UUID, Integer> questionPointsByTestId
+    ) {
+        List<Student> safeStudents = students != null ? students : Collections.emptyList();
+        Map<UUID, AcademicGroup> safeGroups = groupMap != null ? groupMap : Collections.emptyMap();
+        List<Test> safeTests = allTests != null ? allTests : Collections.emptyList();
+        List<QuizAttempt> safeAttempts = allQuizAttempts != null ? allQuizAttempts : Collections.emptyList();
+
+        Map<AudienceScope.StudentAudience, List<Student>> byAudience = new HashMap<>();
+        for (Student s : safeStudents) {
+            if (s == null) {
+                continue;
+            }
+            AudienceScope.StudentAudience aud = AudienceScope.resolveFromStudent(s, safeGroups);
+            byAudience.computeIfAbsent(aud, k -> new ArrayList<>()).add(s);
+        }
+
+        Map<AudienceScope.StudentAudience, KtMaxProfile> profiles = new HashMap<>();
+        for (Map.Entry<AudienceScope.StudentAudience, List<Student>> entry : byAudience.entrySet()) {
+            AudienceScope.StudentAudience aud = entry.getKey();
+            List<Student> bucketStudents = entry.getValue();
+            Set<UUID> bucketStudentIds = new HashSet<>();
+            for (Student s : bucketStudents) {
+                if (s != null && s.getId() != null) {
+                    bucketStudentIds.add(s.getId());
+                }
+            }
+            Set<UUID> bucketCompletedTestIds = new HashSet<>();
+            for (QuizAttempt qa : safeAttempts) {
+                if (qa != null
+                        && qa.getStatus() == QuizAttemptStatus.COMPLETED
+                        && qa.getQuizId() != null
+                        && bucketStudentIds.contains(qa.getStudentId())) {
+                    bucketCompletedTestIds.add(qa.getQuizId());
+                }
+            }
+
+            List<Test> scopedTests = safeTests.stream()
+                    .filter(t -> t != null && (AudienceScope.isTestVisibleToStudent(t, aud)
+                            || (t.getId() != null && bucketCompletedTestIds.contains(t.getId()))))
+                    .toList();
+            Set<UUID> scopedTestIds = new HashSet<>();
+            for (Test t : scopedTests) {
+                if (t.getId() != null) {
+                    scopedTestIds.add(t.getId());
+                }
+            }
+            List<QuizAttempt> scopedAttempts = safeAttempts.stream()
+                    .filter(qa -> qa != null && (bucketStudentIds.contains(qa.getStudentId())
+                            || (qa.getQuizId() != null && scopedTestIds.contains(qa.getQuizId()))))
+                    .toList();
+
+            profiles.put(
+                    aud,
+                    computeMaxProfile(bucketStudents, scopedTests, scopedAttempts, questionPointsByTestId)
+            );
+        }
+
+        profiles.computeIfAbsent(
+                AudienceScope.StudentAudience.NONE,
+                k -> {
+                    List<Test> publicTests = safeTests.stream()
+                            .filter(t -> t != null && AudienceScope.isTestVisibleToStudent(t, AudienceScope.StudentAudience.NONE))
+                            .toList();
+                    return computeMaxProfile(Collections.emptyList(), publicTests, Collections.emptyList(), questionPointsByTestId);
+                }
         );
         return profiles;
     }

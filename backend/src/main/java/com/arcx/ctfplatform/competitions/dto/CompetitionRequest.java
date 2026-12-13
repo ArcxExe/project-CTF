@@ -1,12 +1,14 @@
 package com.arcx.ctfplatform.competitions.dto;
 
 import java.time.Instant;
+import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
 
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 
+import com.arcx.ctfplatform.common.visibility.VisibilityScope;
 import com.arcx.ctfplatform.competitions.entity.CompetitionStatus;
 
 public record CompetitionRequest(
@@ -17,6 +19,33 @@ public record CompetitionRequest(
         @NotNull CompetitionStatus status,
         boolean sumTestPoints,
         boolean leaderboardHidden,
-        List<UUID> hiddenStudentIds
+        List<UUID> hiddenStudentIds,
+        VisibilityScope visibilityScope,
+        List<UUID> targetFlowIds,
+        List<UUID> targetGroupIds
 ) {
+    public CompetitionRequest(
+            String title,
+            String description,
+            Instant startDate,
+            Instant endDate,
+            CompetitionStatus status,
+            boolean sumTestPoints,
+            boolean leaderboardHidden,
+            List<UUID> hiddenStudentIds
+    ) {
+        this(
+                title,
+                description,
+                startDate,
+                endDate,
+                status,
+                sumTestPoints,
+                leaderboardHidden,
+                hiddenStudentIds,
+                VisibilityScope.ALL,
+                Collections.emptyList(),
+                Collections.emptyList()
+        );
+    }
 }

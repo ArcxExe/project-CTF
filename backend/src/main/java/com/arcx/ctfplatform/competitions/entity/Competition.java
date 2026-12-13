@@ -28,7 +28,10 @@ import org.hibernate.annotations.BatchSize;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
+import com.arcx.ctfplatform.academic.entity.AcademicFlow;
+import com.arcx.ctfplatform.academic.entity.AcademicGroup;
 import com.arcx.ctfplatform.challenges.entity.CtfTask;
+import com.arcx.ctfplatform.common.visibility.VisibilityScope;
 
 @Entity
 @Table(name = "competitions")
@@ -86,11 +89,39 @@ public class Competition {
     @Builder.Default
     private Set<CtfTask> tasks = new LinkedHashSet<>();
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "visibility_scope", nullable = false, length = 20)
+    @Builder.Default
+    private VisibilityScope visibilityScope = VisibilityScope.ALL;
+
+    @ManyToMany
+    @BatchSize(size = 64)
+    @JoinTable(
+        name = "competition_flows",
+        joinColumns = @JoinColumn(name = "competition_id"),
+        inverseJoinColumns = @JoinColumn(name = "flow_id")
+    )
+    @Builder.Default
+    private Set<AcademicFlow> targetFlows = new LinkedHashSet<>();
+
+    @ManyToMany
+    @BatchSize(size = 64)
+    @JoinTable(
+        name = "competition_groups",
+        joinColumns = @JoinColumn(name = "competition_id"),
+        inverseJoinColumns = @JoinColumn(name = "group_id")
+    )
+    @Builder.Default
+    private Set<AcademicGroup> targetGroups = new LinkedHashSet<>();
+
     @PrePersist
     protected void onCreate() {
         this.createdAt = Instant.now();
         if (this.status == null) {
             this.status = CompetitionStatus.DRAFT;
+        }
+        if (this.visibilityScope == null) {
+            this.visibilityScope = VisibilityScope.ALL;
         }
     }
 }

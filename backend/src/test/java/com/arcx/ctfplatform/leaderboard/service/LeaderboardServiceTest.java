@@ -7,6 +7,9 @@ import com.arcx.ctfplatform.academic.repository.StudentRepository;
 import com.arcx.ctfplatform.academic.service.GradingService;
 import com.arcx.ctfplatform.attempts.entity.Attempt;
 import com.arcx.ctfplatform.attempts.repository.AttemptRepository;
+import com.arcx.ctfplatform.common.visibility.VisibilityScope;
+import com.arcx.ctfplatform.competitions.entity.Competition;
+import com.arcx.ctfplatform.competitions.entity.CompetitionStatus;
 import com.arcx.ctfplatform.competitions.repository.CompetitionRepository;
 import com.arcx.ctfplatform.modifiers.repository.PromoCodeClaimRepository;
 import com.arcx.ctfplatform.modifiers.repository.PromoCodeRepository;
@@ -1003,5 +1006,79 @@ class LeaderboardServiceTest {
         assertThat(leaderboard.get(0).ctfScore()).isEqualTo(60);
         assertThat(leaderboard.get(0).cPercent()).isEqualTo(60.00);
         assertThat(leaderboard.get(0).sScore()).isEqualTo(15.00);
+    }
+
+    @org.junit.jupiter.api.Test
+    @DisplayName("Per-competition scoreboard shows both target groups for that CTF (including COMPLETED) and summary sums accessible CTFs")
+    void testPerCompetitionScoreboardAndSummarySumming() {
+        UUID g1Id = UUID.randomUUID();
+        UUID g2Id = UUID.randomUUID();
+        UUID g3Id = UUID.randomUUID();
+        AcademicGroup g1 = AcademicGroup.builder().id(g1Id).name("ГР-1").build();
+        AcademicGroup g2 = AcademicGroup.builder().id(g2Id).name("ГР-2").build();
+        AcademicGroup g3 = AcademicGroup.builder().id(g3Id).name("ГР-3").build();
+
+        UUID s1Id = UUID.randomUUID();
+        UUID s2Id = UUID.randomUUID();
+        UUID s3Id = UUID.randomUUID();
+        UUID u1Id = UUID.randomUUID();
+        UUID u2Id = UUID.randomUUID();
+        UUID u3Id = UUID.randomUUID();
+        Student s1 = Student.builder().id(s1Id).userId(u1Id).academicGroup(g1).studentCode("S1").build();
+        Student s2 = Student.builder().id(s2Id).userId(u2Id).academicGroup(g2).studentCode("S2").build();
+        Student s3 = Student.builder().id(s3Id).userId(u3Id).academicGroup(g3).studentCode("S3").build();
+        User u1 = User.builder().id(u1Id).username("u1").build();
+        User u2 = User.builder().id(u2Id).username("u2").build();
+        User u3 = User.builder().id(u3Id).username("u3").build();
+
+        UUID compG12Id = UUID.randomUUID();
+        UUID compG1OnlyId = UUID.randomUUID();
+        Competition compG12 = Competition.builder()
+                .id(compG12Id)
+                .title("Past CTF G1+G2")
+                .status(CompetitionStatus.COMPLETED)
+                .visibilityScope(VisibilityScope.TARGETED)
+                .targetGroups(new LinkedHashSet<>(List.of(g1, g2)))
+                .build();
+        Competition compG1Only = Competition.builder()
+                .id(compG1OnlyId)
+                .title("Active CTF G1")
+                .status(CompetitionStatus.ACTIVE)
+                .visibilityScope(VisibilityScope.TARGETED)
+                .targetGroups(new LinkedHashSet<>(List.of(g1)))
+                .build();
+
+        when(studentRepository.findAll()).thenReturn(List.of(s1, s2, s3));
+        when(userRepository.findAll()).thenReturn(List.of(u1, u2, u3));
+        when(academicGroupRepository.findAll()).thenReturn(List.of(g1, g2, g3));
+        when(competitionRepository.findAll()).thenReturn(List.of(compG12, compG1Only));
+        when(competitionRepository.findAllCompetitionGroupIds()).thenReturn(List.of(
+                new Object[] { compG12Id, g1Id },
+                new Object[] { compG12Id, g2Id },
+                new Object[] { compG1OnlyId, g1Id }
+        ));
+        when(attemptRepository.findAll()).thenReturn(List.of(
+                Attempt.builder().studentId(s1Id).competitionId(compG12Id).taskId(UUID.randomUUID()).isCorrect(true).scoreAwarded(100).build(),
+                Attempt.builder().studentId(s1Id).competitionId(compG1OnlyId).taskId(UUID.randomUUID()).isCorrect(true).scoreAwarded(50).build(),
+                Attempt.builder().studentId(s2Id).competitionId(compG12Id).taskId(UUID.randomUUID()).isCorrect(true).scoreAwarded(80).build()
+        ));
+        when(testRepository.findAll()).thenReturn(Collections.emptyList());
+        when(quizAttemptRepository.findAll()).thenReturn(Collections.emptyList());
+        when(labScoreService.getLabSummariesForStudents(anyList())).thenReturn(Collections.emptyMap());
+        when(gradingService.loadPreloadedScales()).thenReturn(Optional.of(Collections.emptyList()));
+
+        // Summary mode: s1 sums 100 + 50 = 150, s2 has 80, s3 has 0
+        List<LeaderboardService.LeaderboardEntry> summary = leaderboardService.getLeaderboardSnapshot(null, null, null);
+        assertThat(summary).hasSize(3);
+        assertThat(summary.stream().filter(e -> e.studentId().equals(s1Id)).findFirst().orElseThrow().ctfScore()).isEqualTo(150);
+        assertThat(summary.stream().filter(e -> e.studentId().equals(s2Id)).findFirst().orElseThrow().ctfScore()).isEqualTo(80);
+        assertThat(summary.stream().filter(e -> e.studentId().equals(s3Id)).findFirst().orElseThrow().ctfScore()).isZero();
+
+        // Specific CTF mode (compG12): shows ONLY Group 1 (s1=100) and Group 2 (s2=80), excludes Group 3 (s3)
+        List<LeaderboardService.LeaderboardEntry> compView = leaderboardService.getLeaderboardSnapshot(null, null, compG12Id);
+        assertThat(compView).hasSize(2);
+        assertThat(compView).extracting(LeaderboardService.LeaderboardEntry::studentId).containsExactly(s1Id, s2Id);
+        assertThat(compView.get(0).ctfScore()).isEqualTo(100);
+        assertThat(compView.get(1).ctfScore()).isEqualTo(80);
     }
 }

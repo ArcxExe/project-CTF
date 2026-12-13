@@ -1,5 +1,5 @@
 import { apiRequest } from "@/shared/api/client";
-import type { Competition } from "@/shared/types/competition";
+import type { Competition, VisibilityScope } from "@/shared/types/competition";
 import { toChallenge } from "./challenges";
 import type { BackendChallengeResponse } from "./challenges";
 
@@ -21,6 +21,11 @@ interface BackendCompetitionResponse {
   tasks: BackendChallengeResponse[];
   taskIds?: string[];
   tasksCount?: number;
+  visibilityScope?: VisibilityScope;
+  targetFlowIds?: string[];
+  targetFlowNames?: string[];
+  targetGroupIds?: string[];
+  targetGroupNames?: string[];
 }
 
 /**
@@ -35,6 +40,9 @@ export interface CompetitionPayload {
   sumTestPoints: boolean;
   leaderboardHidden: boolean;
   hiddenStudentIds: string[];
+  visibilityScope?: VisibilityScope;
+  targetFlowIds?: string[];
+  targetGroupIds?: string[];
 }
 
 export const parseCompetitionDate = (value: string | null | undefined): Date | null => {
@@ -93,6 +101,11 @@ export const toCompetition = (response: BackendCompetitionResponse): Competition
     tasks,
     taskIds,
     tasksCount: response.tasksCount ?? taskIds.length,
+    visibilityScope: response.visibilityScope ?? "ALL",
+    targetFlowIds: response.targetFlowIds ?? [],
+    targetFlowNames: response.targetFlowNames ?? [],
+    targetGroupIds: response.targetGroupIds ?? [],
+    targetGroupNames: response.targetGroupNames ?? [],
   };
 };
 
@@ -105,6 +118,9 @@ export const toBackendPayload = (payload: CompetitionPayload) => ({
   sumTestPoints: payload.sumTestPoints,
   leaderboardHidden: payload.leaderboardHidden,
   hiddenStudentIds: payload.hiddenStudentIds,
+  visibilityScope: payload.visibilityScope ?? "ALL",
+  targetFlowIds: payload.visibilityScope === "TARGETED" ? (payload.targetFlowIds ?? []) : [],
+  targetGroupIds: payload.visibilityScope === "TARGETED" ? (payload.targetGroupIds ?? []) : [],
 });
 
 const inFlightAdminCompetitions = new Map<string, Promise<Competition[]>>();

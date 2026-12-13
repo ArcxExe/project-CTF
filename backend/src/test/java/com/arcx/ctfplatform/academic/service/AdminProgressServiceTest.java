@@ -233,10 +233,10 @@ class AdminProgressServiceTest {
 
         List<AdminProgressResponse> result = adminProgressService.getAdminProgress();
         assertThat(result).hasSize(1);
-        // Only activeTask (200) + activeComp adjustment (+50) = 250; KT quiz, oldCompTask, testOnlyTask, and oldComp adjustment excluded!
-        assertThat(result.get(0).totalScore()).isEqualTo(250);
-        assertThat(result.get(0).solvedCount()).isEqualTo(1);
-        assertThat(result.get(0).attemptsCount()).isEqualTo(1);
+        // Summed across accessible non-DRAFT competitions: activeComp (200 + 50) + completedComp (300 + 500) = 1050; KT quiz & testOnlyTask excluded
+        assertThat(result.get(0).totalScore()).isEqualTo(1050);
+        assertThat(result.get(0).solvedCount()).isEqualTo(2);
+        assertThat(result.get(0).attemptsCount()).isEqualTo(2);
     }
 
     @Test

@@ -4,6 +4,7 @@ import com.arcx.ctfplatform.academic.entity.Student;
 import com.arcx.ctfplatform.academic.entity.StudentStatus;
 import com.arcx.ctfplatform.academic.repository.StudentRepository;
 import com.arcx.ctfplatform.audit.service.AuditService;
+import com.arcx.ctfplatform.common.visibility.AudienceScope;
 import com.arcx.ctfplatform.leaderboard.service.LeaderboardService;
 import com.arcx.ctfplatform.tests.dto.QuestionAnswerDTO;
 import com.arcx.ctfplatform.tests.dto.QuizOptionAdminResponse;
@@ -27,6 +28,7 @@ import com.arcx.ctfplatform.users.entity.Role;
 import com.arcx.ctfplatform.users.entity.User;
 import com.arcx.ctfplatform.users.repository.UserRepository;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
@@ -137,6 +139,9 @@ public class QuizService {
         if (test.getStatus() != TestStatus.PUBLISHED) {
             throw new IllegalStateException("Тест ещё не опубликован");
         }
+        if (!AudienceScope.isTestVisibleToStudent(test, AudienceScope.resolveFromStudent(student, null))) {
+            throw new AccessDeniedException("Тест недоступен для вашей группы");
+        }
 
         List<QuizAttempt> attempts = attemptRepository.findAllByQuizIdAndStudentId(quizId, student.getId());
         Instant now = Instant.now();
@@ -206,6 +211,9 @@ public class QuizService {
         if (test.getStatus() != TestStatus.PUBLISHED) {
             throw new IllegalStateException("Тест ещё не опубликован");
         }
+        if (!AudienceScope.isTestVisibleToStudent(test, AudienceScope.resolveFromStudent(student, null))) {
+            throw new AccessDeniedException("Тест недоступен для вашей группы");
+        }
 
         List<QuizAttempt> activeAttempts = attemptRepository.findAllByQuizIdAndStudentId(quizId, student.getId()).stream()
                 .filter(a -> a.getStatus() == QuizAttemptStatus.IN_PROGRESS)
@@ -273,6 +281,9 @@ public class QuizService {
                 .orElseThrow(() -> new IllegalArgumentException("Тест не найден"));
         if (test.getStatus() != TestStatus.PUBLISHED) {
             throw new IllegalStateException("Тест ещё не опубликован");
+        }
+        if (!AudienceScope.isTestVisibleToStudent(test, AudienceScope.resolveFromStudent(student, null))) {
+            throw new AccessDeniedException("Тест недоступен для вашей группы");
         }
 
         Instant now = Instant.now();
@@ -597,6 +608,9 @@ public class QuizService {
             Student student = studentRepository.findByUserId(resolvedUserId)
                     .orElseThrow(() -> new IllegalArgumentException("Профиль студента не найден"));
             validateStudentCanParticipateInQuiz(student);
+            if (!AudienceScope.isTestVisibleToStudent(test, AudienceScope.resolveFromStudent(student, null))) {
+                throw new AccessDeniedException("Тест недоступен для вашей группы");
+            }
 
             QuizAttempt activeAttempt = attemptRepository.findAllByQuizIdAndStudentId(testId, student.getId()).stream()
                     .filter(a -> a.getStatus() == QuizAttemptStatus.IN_PROGRESS)

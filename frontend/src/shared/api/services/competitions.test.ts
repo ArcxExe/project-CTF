@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { apiRequest } from "@/shared/api/client";
-import { adminCompetitionsApi, competitionsApi, toCompetition } from "./competitions";
+import { adminCompetitionsApi, competitionsApi, toBackendPayload, toCompetition } from "./competitions";
 
 vi.mock("@/shared/api/client", () => ({
   apiRequest: vi.fn(),
@@ -86,5 +86,44 @@ describe("competitions API service", () => {
     vi.mocked(apiRequest).mockResolvedValueOnce([]);
     await competitionsApi.getAll({ includeTasks: false });
     expect(vi.mocked(apiRequest)).toHaveBeenLastCalledWith("/api/competitions?includeTasks=false");
+  });
+
+  it("maps visibilityScope, targetFlowIds, and targetGroupIds to and from backend", () => {
+    const mapped = toCompetition({
+      id: "c-scoped",
+      title: "Scoped CTF",
+      description: null,
+      startDate: null,
+      endDate: null,
+      status: "ACTIVE",
+      createdAt: null,
+      sumTestPoints: false,
+      leaderboardHidden: false,
+      hiddenStudentIds: [],
+      tasks: [],
+      visibilityScope: "TARGETED",
+      targetFlowIds: ["f-1"],
+      targetFlowNames: ["Поток 1"],
+      targetGroupIds: ["g-1", "g-2"],
+      targetGroupNames: ["ГР-1", "ГР-2"],
+    });
+    expect(mapped.visibilityScope).toBe("TARGETED");
+    expect(mapped.targetFlowIds).toEqual(["f-1"]);
+    expect(mapped.targetGroupIds).toEqual(["g-1", "g-2"]);
+    expect(mapped.targetGroupNames).toEqual(["ГР-1", "ГР-2"]);
+
+    const backendPayload = toBackendPayload({
+      title: "Scoped CTF",
+      status: "active",
+      sumTestPoints: false,
+      leaderboardHidden: false,
+      hiddenStudentIds: [],
+      visibilityScope: "TARGETED",
+      targetFlowIds: ["f-1"],
+      targetGroupIds: ["g-1", "g-2"],
+    });
+    expect(backendPayload.visibilityScope).toBe("TARGETED");
+    expect(backendPayload.targetFlowIds).toEqual(["f-1"]);
+    expect(backendPayload.targetGroupIds).toEqual(["g-1", "g-2"]);
   });
 });

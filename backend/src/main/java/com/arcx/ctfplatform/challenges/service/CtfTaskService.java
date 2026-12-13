@@ -31,6 +31,7 @@ import com.arcx.ctfplatform.challenges.entity.CtfTask;
 import com.arcx.ctfplatform.challenges.entity.TaskType;
 import com.arcx.ctfplatform.challenges.repository.CtfTaskRepository;
 import com.arcx.ctfplatform.common.config.IMapping;
+import com.arcx.ctfplatform.common.visibility.AudienceScope;
 import com.arcx.ctfplatform.competitions.entity.Competition;
 import com.arcx.ctfplatform.competitions.entity.CompetitionStatus;
 import com.arcx.ctfplatform.competitions.repository.CompetitionRepository;
@@ -223,7 +224,12 @@ public class CtfTaskService {
         if (competitionRepository == null) {
             return false;
         }
+        Student student = resolveCurrentEligibleStudent();
+        AudienceScope.StudentAudience audience = student != null
+                ? AudienceScope.resolveFromStudent(student, null)
+                : AudienceScope.StudentAudience.NONE;
         return competitionRepository.findAllByStatus(CompetitionStatus.ACTIVE).stream()
+                .filter(c -> AudienceScope.isCompetitionVisibleToStudent(c, audience))
                 .anyMatch(Competition::isLeaderboardHidden);
     }
 
@@ -394,6 +400,7 @@ public class CtfTaskService {
         if (student == null) {
             return Collections.emptySet();
         }
+        AudienceScope.StudentAudience audience = AudienceScope.resolveFromStudent(student, null);
 
         Set<UUID> allowed = new HashSet<>();
         Instant now = Instant.now();
@@ -405,6 +412,9 @@ public class CtfTaskService {
                         .toList();
             }
             for (Competition comp : activeComps) {
+                if (!AudienceScope.isCompetitionVisibleToStudent(comp, audience)) {
+                    continue;
+                }
                 boolean startsOk = comp.getStartDate() == null || !now.isBefore(comp.getStartDate());
                 boolean endsOk = comp.getEndDate() == null || !now.isAfter(comp.getEndDate());
                 if (startsOk && endsOk && comp.getTasks() != null) {
@@ -432,6 +442,9 @@ public class CtfTaskService {
                 }
                 for (Test test : publishedTests) {
                     if (test.getId() == null || test.getTasks() == null || test.getTasks().isEmpty()) {
+                        continue;
+                    }
+                    if (!AudienceScope.isTestVisibleToStudent(test, audience)) {
                         continue;
                     }
                     List<QuizAttempt> attemptsForTest = attemptsByQuizId.get(test.getId());

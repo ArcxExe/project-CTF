@@ -47,6 +47,7 @@ import { Loader } from "@/shared/ui/Loader/Loader";
 import { MarkdownContent } from "@/shared/ui/MarkdownContent/MarkdownContent";
 import { PageHeader } from "@/shared/ui/PageHeader/PageHeader";
 import { GradebookView } from "@/features/gradebook/GradebookView";
+import { formatAudienceScopeLabel } from "@/features/academic/ui/AudienceScopeFields";
 import { gradebookApi, type GradebookRowDto } from "@/shared/api/services/gradebook";
 import "./pages.css";
 
@@ -331,6 +332,12 @@ export const ParticipantCompetitionPage = () => {
                             : "Не привязан (доступен общий список тестов)"}
                         </dd>
                       </div>
+                      <div className="flex flex-col gap-1 py-2.5 first:pt-0 last:pb-0 sm:flex-row sm:items-baseline sm:justify-between sm:gap-4">
+                        <dt className="shrink-0 text-sm text-muted-foreground">Доступ</dt>
+                        <dd className="min-w-0 break-words text-sm font-semibold text-foreground sm:text-right">
+                          {formatAudienceScopeLabel(competition)}
+                        </dd>
+                      </div>
                     </dl>
                   </div>
                 </Card>
@@ -454,6 +461,9 @@ export const ParticipantTestPage = () => {
                         <h3 className="text-lg font-semibold text-foreground">{test.title}</h3>
                         {isCompleted && <Badge tone="success">Завершён</Badge>}
                         {isInProgress && <Badge tone="info">Активная попытка</Badge>}
+                        {test.visibilityScope === "TARGETED" && (
+                          <Badge tone="neutral">{formatAudienceScopeLabel(test)}</Badge>
+                        )}
                       </div>
                       <MarkdownContent
                         content={test.description}
@@ -916,9 +926,10 @@ export const ParticipantRatingPage = () => {
   const { currentUser } = useAuthStore();
   const [activeTab, setActiveTab] = useState<"gradebook" | "ctf">("gradebook");
   const [rows, setRows] = useState<LeaderboardRow[]>([]);
+  const [competitions, setCompetitions] = useState<Competition[]>([]);
+  const [selectedCompetitionId, setSelectedCompetitionId] = useState<string>("");
   const [adjustments, setAdjustments] = useState<ScoreAdjustmentResponse[]>([]);
   const [isLoading, setIsLoading] = useState(true);
-  const [leaderboardHidden, setLeaderboardHidden] = useState(false);
   const [competitionChecked, setCompetitionChecked] = useState(false);
 
   const ctfMetaLoadedRef = useRef(false);
@@ -931,11 +942,14 @@ export const ParticipantRatingPage = () => {
 
     void competitionsApi.getAll({ includeTasks: false })
       .then((comps) => {
-        const now = new Date();
-        const active = comps.find((comp) => getCompetitionWindowState(comp, now).isWindowOpen) || comps[0];
-
-        if (active?.leaderboardHidden) {
-          setLeaderboardHidden(true);
+        setCompetitions(comps);
+        if (comps.length > 0) {
+          const now = new Date();
+          const defaultComp =
+            comps.find((comp) => getCompetitionWindowState(comp, now).isWindowOpen) ||
+            comps.find((comp) => comp.status === "active" || comp.status === "published") ||
+            comps[0];
+          setSelectedCompetitionId((curr) => curr || defaultComp?.id || "");
         }
       })
       .catch((err) => {
@@ -949,6 +963,21 @@ export const ParticipantRatingPage = () => {
       .then(setAdjustments)
       .catch((err) => console.error("Failed to load score adjustments", err));
   }, [activeTab]);
+
+  const selectedCompetition = useMemo(
+    () => competitions.find((c) => c.id === selectedCompetitionId) ?? null,
+    [competitions, selectedCompetitionId],
+  );
+
+  const leaderboardHidden = useMemo(() => {
+    if (selectedCompetitionId) {
+      return Boolean(selectedCompetition?.leaderboardHidden);
+    }
+    const now = new Date();
+    return competitions.some(
+      (comp) => getCompetitionWindowState(comp, now).isWindowOpen && comp.leaderboardHidden,
+    );
+  }, [competitions, selectedCompetition, selectedCompetitionId]);
 
   useEffect(() => {
     if (activeTab !== "ctf" || !competitionChecked || leaderboardHidden) {
@@ -986,7 +1015,11 @@ export const ParticipantRatingPage = () => {
       }
     };
 
-    const closeSse = connectSseStream("/api/leaderboard/live", {
+    const sseUrl = selectedCompetitionId
+      ? `/api/leaderboard/live?competitionId=${encodeURIComponent(selectedCompetitionId)}`
+      : "/api/leaderboard/live";
+
+    const closeSse = connectSseStream(sseUrl, {
       events: {
         INIT: (event) => {
           parseAndSetRows(event.data);
@@ -997,7 +1030,7 @@ export const ParticipantRatingPage = () => {
       },
       onFallback: () => {
         void leaderboardApi
-          .getAll()
+          .getAll(undefined, undefined, selectedCompetitionId || undefined)
           .then(setRows)
           .catch((error: unknown) => {
             push({
@@ -1012,7 +1045,15 @@ export const ParticipantRatingPage = () => {
     return () => {
       closeSse();
     };
-  }, [activeTab, competitionChecked, leaderboardHidden, push]);
+  }, [activeTab, competitionChecked, leaderboardHidden, selectedCompetitionId, push]);
+
+  const visibleAdjustments = useMemo(
+    () =>
+      selectedCompetitionId
+        ? adjustments.filter((adj) => !adj.competitionId || adj.competitionId === selectedCompetitionId)
+        : adjustments,
+    [adjustments, selectedCompetitionId],
+  );
 
   return (
     <div className="space-y-5">
@@ -1041,8 +1082,34 @@ export const ParticipantRatingPage = () => {
         <>
           <PageHeader
             title="Табло CTF и история корректировок"
-            subtitle="Таблица результатов участников текущего соревнования и журнал начислений/списаний баллов."
+            subtitle="Таблица результатов участников выбранного соревнования и журнал начислений/списаний баллов."
           />
+          {competitions.length > 0 && (
+            <Card>
+              <label className="ui-field max-w-md min-w-0">
+                <span className="ui-field__label">Соревнование CTF</span>
+                <select
+                  aria-label="Соревнование CTF"
+                  className="ui-input"
+                  value={selectedCompetitionId}
+                  onChange={(e) => setSelectedCompetitionId(e.target.value)}
+                >
+                  <option value="">Все соревнования (сумма баллов)</option>
+                  {competitions.map((comp) => {
+                    const statusText =
+                      comp.status === "completed" || comp.status === "archived"
+                        ? "Завершено"
+                        : "Активно";
+                    return (
+                      <option key={comp.id} value={comp.id}>
+                        {comp.title} [{statusText}] — {formatAudienceScopeLabel(comp)}
+                      </option>
+                    );
+                  })}
+                </select>
+              </label>
+            </Card>
+          )}
           {leaderboardHidden ? (
             <Card>
               <div className="flex flex-col items-center justify-center px-4 py-12 text-center">
@@ -1076,15 +1143,6 @@ export const ParticipantRatingPage = () => {
                   key: "solved",
                   title: "Решено",
                   render: (row: any) => <span className="tabular-nums">{row.solved}</span>,
-                },
-                {
-                  key: "cPercent",
-                  title: "CTF (C, %)",
-                  render: (row: any) => (
-                    <span className="tabular-nums">
-                      {`${(row.cPercent ?? row.v2 ?? 0).toFixed(2)}%`}
-                    </span>
-                  ),
                 },
               ]}
               rows={rows}
@@ -1131,7 +1189,7 @@ export const ParticipantRatingPage = () => {
                   },
                 },
               ]}
-              rows={adjustments.map((adj) => ({
+              rows={visibleAdjustments.map((adj) => ({
                 id: adj.id,
                 participant: `${adj.studentName} (${adj.username})`,
                 date: new Date(adj.createdAt).toLocaleString("ru-RU"),

@@ -1,5 +1,7 @@
 package com.arcx.ctfplatform.tests.dto;
 
+import java.util.Collections;
+import java.util.List;
 import java.util.UUID;
 
 import jakarta.validation.constraints.Max;
@@ -8,6 +10,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
+import com.arcx.ctfplatform.common.visibility.VisibilityScope;
 import com.arcx.ctfplatform.tests.entity.TestStatus;
 import com.arcx.ctfplatform.tests.entity.TestType;
 
@@ -20,8 +23,30 @@ public record TestRequest(
         @Min(0) Integer questionsCount,
         UUID competitionId,
         TestType type,
-        @Min(1) @Max(4) Integer ktNumber
+        @Min(1) @Max(4) Integer ktNumber,
+        VisibilityScope visibilityScope,
+        List<UUID> targetFlowIds,
+        List<UUID> targetGroupIds
 ) {
+    public TestRequest(String title, String description, TestStatus status,
+                       Integer timeLimitMinutes, Integer passingScore,
+                       Integer questionsCount, UUID competitionId, TestType type, Integer ktNumber) {
+        this(
+                title,
+                description,
+                status,
+                timeLimitMinutes,
+                passingScore,
+                questionsCount,
+                competitionId,
+                type,
+                ktNumber,
+                VisibilityScope.ALL,
+                Collections.emptyList(),
+                Collections.emptyList()
+        );
+    }
+
     public TestRequest(String title, String description, TestStatus status,
                        Integer timeLimitMinutes, Integer passingScore,
                        Integer questionsCount, UUID competitionId, TestType type) {
