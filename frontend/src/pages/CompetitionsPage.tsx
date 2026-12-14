@@ -1,15 +1,32 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { BarChart3, Calendar, CheckSquare, Clock, Flag, Plus, Users } from "lucide-react";
+import { BarChart3, Calendar, CheckSquare, Clock, Flag, Plus, RotateCcw, Search, Users } from "lucide-react";
 import { useToastStore } from "@/entities/notification/model/toastStore";
 import { AudienceScopeFields, formatAudienceScopeLabel } from "@/features/academic/ui/AudienceScopeFields";
 import { challengesApi } from "@/shared/api/services/challenges";
 import type { Challenge } from "@/shared/api/services/challenges";
-import { adminCompetitionsApi, getCompetitionWindowState } from "@/shared/api/services/competitions";
+import { adminCompetitionsApi } from "@/shared/api/services/competitions";
 import type { CompetitionPayload } from "@/shared/api/services/competitions";
 import { groupsApi } from "@/shared/api/services/groups";
 import { streamsApi } from "@/shared/api/services/streams";
 import { studentsApi } from "@/shared/api/services/students";
+import { cn } from "@/shared/lib/cn";
+import {
+  COMPETITION_SCOPE_OPTIONS,
+  COMPETITION_SORT_OPTIONS,
+  COMPETITION_STATUS_FILTER_LABELS,
+  COMPETITION_STATUS_ORDER,
+  COMPETITION_WINDOW_OPTIONS,
+  DEFAULT_COMPETITION_FILTERS,
+  filterAndSortCompetitions,
+  getCompetitionStatusCounts,
+  hasActiveCompetitionFilters,
+  type CompetitionFilterState,
+  type CompetitionScopeFilter,
+  type CompetitionSortKey,
+  type CompetitionWindowFilter,
+} from "@/shared/lib/competitionFilters";
+import { getCompetitionWindowState } from "@/shared/lib/competitionWindow";
 import type { Competition, VisibilityScope } from "@/shared/types/competition";
 import type { Group, Stream, Student } from "@/shared/types/education";
 import { Badge } from "@/shared/ui/Badge/Badge";
@@ -21,6 +38,9 @@ import { MarkdownContent } from "@/shared/ui/MarkdownContent/MarkdownContent";
 import { MarkdownEditor } from "@/shared/ui/MarkdownEditor/MarkdownEditor";
 import { Modal } from "@/shared/ui/Modal/Modal";
 import { PageHeader } from "@/shared/ui/PageHeader/PageHeader";
+
+const selectClasses =
+  "ui-input rounded-sm border border-border bg-surface px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring";
 
 const statusLabels: Record<Competition["status"], string> = {
   draft: "Черновик",
@@ -95,6 +115,7 @@ export const CompetitionsPage = () => {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState(initialForm);
   const [formError, setFormError] = useState<string | null>(null);
+  const [filters, setFilters] = useState<CompetitionFilterState>(DEFAULT_COMPETITION_FILTERS);
   const startsAtInputRef = useRef<HTMLInputElement | null>(null);
   const endsAtInputRef = useRef<HTMLInputElement | null>(null);
   const { push } = useToastStore();
@@ -278,6 +299,46 @@ export const CompetitionsPage = () => {
     }
   };
 
+  const statusCounts = useMemo(() => getCompetitionStatusCounts(items), [items]);
+
+  const streamNameById = useMemo(
+    () => new Map(streams.map((stream) => [stream.id, stream.name])),
+    [streams],
+  );
+
+  const availableGroups = useMemo(
+    () =>
+      filters.streamId
+        ? groups.filter((group) => group.streamId === filters.streamId)
+        : groups,
+    [groups, filters.streamId],
+  );
+
+  const visibleItems = useMemo(
+    () => filterAndSortCompetitions(items, filters, groups),
+    [items, filters, groups],
+  );
+
+  const isFiltered = hasActiveCompetitionFilters(filters);
+
+  const handleStreamFilterChange = (nextStreamId: string) => {
+    setFilters((current) => {
+      const keepGroup =
+        !nextStreamId ||
+        !current.groupId ||
+        groups.some((group) => group.id === current.groupId && group.streamId === nextStreamId);
+      return {
+        ...current,
+        streamId: nextStreamId,
+        groupId: keepGroup ? current.groupId : "",
+      };
+    });
+  };
+
+  const handleResetFilters = () => {
+    setFilters(DEFAULT_COMPETITION_FILTERS);
+  };
+
   if (isLoading) {
     return <Loader label="Загружаем соревнования..." />;
   }
@@ -295,9 +356,169 @@ export const CompetitionsPage = () => {
         }
       />
 
-      {items.length > 0 ? (
+      {items.length > 0 && (
+        <Card className="space-y-4">
+          <div className="flex flex-wrap items-center gap-2">
+            {COMPETITION_STATUS_ORDER.map((statusKey) => (
+              <button
+                key={statusKey}
+                type="button"
+                aria-pressed={filters.status === statusKey}
+                onClick={() => setFilters((current) => ({ ...current, status: statusKey }))}
+                className={cn(
+                  "inline-flex min-h-[36px] items-center gap-1.5 rounded-sm border px-3 py-1.5 text-xs font-medium transition-colors",
+                  filters.status === statusKey
+                    ? "border-primary bg-primary text-primary-foreground"
+                    : "border-border bg-surface text-foreground hover:bg-surface-hover",
+                )}
+              >
+                <span>{COMPETITION_STATUS_FILTER_LABELS[statusKey]}</span>
+                <span className="opacity-80 tabular-nums">({statusCounts[statusKey]})</span>
+              </button>
+            ))}
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
+            <div className="relative">
+              <Search
+                className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+                aria-hidden="true"
+              />
+              <Input
+                aria-label="Поиск соревнований"
+                placeholder="Поиск по названию, описанию или группе..."
+                value={filters.search}
+                onChange={(event) =>
+                  setFilters((current) => ({ ...current, search: event.target.value }))
+                }
+                className="pl-9"
+              />
+            </div>
+
+            <select
+              aria-label="Фильтр по уровню доступа"
+              className={selectClasses}
+              value={filters.scope}
+              onChange={(event) =>
+                setFilters((current) => ({
+                  ...current,
+                  scope: event.target.value as CompetitionScopeFilter,
+                }))
+              }
+            >
+              {COMPETITION_SCOPE_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+
+            <select
+              aria-label="Фильтр по потоку"
+              className={selectClasses}
+              value={filters.streamId}
+              onChange={(event) => handleStreamFilterChange(event.target.value)}
+            >
+              <option value="">Все потоки</option>
+              {streams.map((stream) => (
+                <option key={stream.id} value={stream.id}>
+                  {stream.name}
+                </option>
+              ))}
+            </select>
+
+            <select
+              aria-label="Фильтр по группе"
+              className={selectClasses}
+              value={filters.groupId}
+              onChange={(event) =>
+                setFilters((current) => ({ ...current, groupId: event.target.value }))
+              }
+            >
+              <option value="">Все группы</option>
+              {availableGroups.map((group) => {
+                const streamName =
+                  group.streamName ||
+                  (group.streamId ? streamNameById.get(group.streamId) : undefined);
+                return (
+                  <option key={group.id} value={group.id}>
+                    {group.name}
+                    {!filters.streamId && streamName ? ` (${streamName})` : ""}
+                  </option>
+                );
+              })}
+            </select>
+
+            <select
+              aria-label="Фильтр по окну сдачи"
+              className={selectClasses}
+              value={filters.windowState}
+              onChange={(event) =>
+                setFilters((current) => ({
+                  ...current,
+                  windowState: event.target.value as CompetitionWindowFilter,
+                }))
+              }
+            >
+              {COMPETITION_WINDOW_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+
+            <select
+              aria-label="Сортировка соревнований"
+              className={selectClasses}
+              value={filters.sortBy}
+              onChange={(event) =>
+                setFilters((current) => ({
+                  ...current,
+                  sortBy: event.target.value as CompetitionSortKey,
+                }))
+              }
+            >
+              {COMPETITION_SORT_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+            <span className="tabular-nums">
+              Показано {visibleItems.length} из {items.length}
+            </span>
+            {isFiltered && (
+              <Button type="button" size="sm" variant="ghost" onClick={handleResetFilters}>
+                <RotateCcw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>Сбросить фильтры</span>
+              </Button>
+            )}
+          </div>
+        </Card>
+      )}
+
+      {items.length === 0 ? (
+        <Card>
+          <p className="text-sm text-muted-foreground">
+            Пока нет соревнований. Создайте первое соревнование через форму.
+          </p>
+        </Card>
+      ) : visibleItems.length === 0 ? (
+        <Card className="flex flex-col items-center justify-center gap-3 py-10 text-center">
+          <p className="text-sm text-muted-foreground">
+            По выбранным фильтрам соревнования не найдены
+          </p>
+          <Button type="button" variant="secondary" onClick={handleResetFilters}>
+            <RotateCcw className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>Сбросить фильтры</span>
+          </Button>
+        </Card>
+      ) : (
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-          {items.map((competition) => {
+          {visibleItems.map((competition) => {
             const {
               isActiveStatus,
               startDate: startD,
@@ -423,12 +644,6 @@ export const CompetitionsPage = () => {
             );
           })}
         </div>
-      ) : (
-        <Card>
-          <p className="text-sm text-muted-foreground">
-            Пока нет соревнований. Создайте первое соревнование через форму.
-          </p>
-        </Card>
       )}
 
       <Modal
