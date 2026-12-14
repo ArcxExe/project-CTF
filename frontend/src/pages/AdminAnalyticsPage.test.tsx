@@ -191,8 +191,8 @@ describe("AdminAnalyticsPage", () => {
           id: selectedId,
           title: isSecond ? "Зимний CTF 2026" : "Осенний CTF 2026",
           status: isSecond ? "COMPLETED" : "ACTIVE",
-          startDate: "2026-12-08T09:00:00Z",
-          endDate: null,
+          startDate: isSecond ? "2026-12-01T09:00:00Z" : "2026-12-08T09:00:00Z",
+          endDate: isSecond ? "2026-12-02T18:00:00Z" : null,
           totalTasksCount: isSecond ? 1 : 3,
           maxScore: isSecond ? 200 : 300,
           participatedStudentsCount: 1,
@@ -205,7 +205,7 @@ describe("AdminAnalyticsPage", () => {
                 studentId: "stu-1",
                 studentName: "Иван Иванов",
                 groupName: "БИТ-21",
-                status: "IN_PROGRESS",
+                status: "TIME_EXPIRED",
                 solvedTasksCount: 0,
                 totalTasksCount: 1,
                 scoreAwarded: 0,
@@ -307,7 +307,66 @@ describe("AdminAnalyticsPage", () => {
         undefined,
       );
     });
-    expect(screen.getAllByText("В процессе").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Не успел").length).toBeGreaterThan(0);
+  });
+
+  it("renders 'В процессе' in CTF analytics for an active competition student with IN_PROGRESS status", async () => {
+    vi.mocked(analyticsApi.getCtfCompetitionAnalytics).mockResolvedValueOnce({
+      competitions: [
+        {
+          id: "comp-1",
+          title: "Осенний CTF 2026",
+          status: "ACTIVE",
+          startDate: "2026-12-08T09:00:00Z",
+          endDate: null,
+          totalTasksCount: 3,
+          maxScore: 300,
+          participatedStudentsCount: 1,
+          solvedStudentsCount: 0,
+          avgScore: 0,
+        },
+      ],
+      selectedCompetitionId: "comp-1",
+      selectedCompetition: {
+        id: "comp-1",
+        title: "Осенний CTF 2026",
+        status: "ACTIVE",
+        startDate: "2026-12-08T09:00:00Z",
+        endDate: null,
+        totalTasksCount: 3,
+        maxScore: 300,
+        participatedStudentsCount: 1,
+        solvedStudentsCount: 0,
+        avgScore: 0,
+      },
+      students: [
+        {
+          studentId: "stu-1",
+          studentName: "Иван Иванов",
+          groupName: "БИТ-21",
+          status: "IN_PROGRESS",
+          solvedTasksCount: 0,
+          totalTasksCount: 3,
+          scoreAwarded: 0,
+          maxScore: 300,
+          percentage: 0,
+          attemptsCount: 2,
+          incorrectAttempts: 2,
+          startedAt: "2026-12-08T14:42:40Z",
+          lastSolvedAt: "-",
+          durationSeconds: null,
+          tasks: [],
+        },
+      ],
+      tasks: [],
+    });
+
+    render(<AdminAnalyticsPage />);
+
+    const ctfHeading = await screen.findByText("Аналитика по CTF-соревнованиям");
+    const ctfCard = ctfHeading.closest("section") ?? ctfHeading.parentElement?.parentElement?.parentElement;
+    expect(ctfCard).not.toBeNull();
+    expect(within(ctfCard as HTMLElement).getAllByText("В процессе").length).toBeGreaterThan(0);
   });
 
   it("displays start, completion, and duration for tests and CTF filter in individual student card", async () => {

@@ -1105,12 +1105,14 @@ public class AdminAnalyticsService {
             selectedComp = competitions.get(0);
         }
 
+        Instant now = Instant.now();
         List<CtfCompetitionSummary> summaries = new ArrayList<>();
         CtfCompetitionSummary selectedSummary = null;
         List<CtfCompetitionStudentAnalytics> selectedStudents = List.of();
         List<CtfCompetitionTaskAnalytics> selectedTasks = List.of();
 
         for (Competition comp : competitions) {
+            boolean competitionEnded = isCompetitionEnded(comp, now);
             List<CtfTask> compTasks = getActiveCompetitionTasks(comp);
             int maxScore = compTasks.stream().mapToInt(AdminAnalyticsService::resolveTaskMaxScore).sum();
             boolean isSelected = comp.getId() != null && comp.getId().equals(selectedComp.getId());
@@ -1272,7 +1274,7 @@ public class AdminAnalyticsService {
                     } else if (solvedTasksCount > 0) {
                         compStatus = "PARTIAL";
                     } else if (studentAttemptsCount > 0 || compStartedAt != null) {
-                        compStatus = "IN_PROGRESS";
+                        compStatus = competitionEnded ? "TIME_EXPIRED" : "IN_PROGRESS";
                     } else {
                         compStatus = "NOT_STARTED";
                     }
@@ -1411,6 +1413,16 @@ public class AdminAnalyticsService {
             }
         }
         return result;
+    }
+
+    private static boolean isCompetitionEnded(Competition comp, Instant now) {
+        if (comp == null) {
+            return false;
+        }
+        if (comp.getStatus() == CompetitionStatus.COMPLETED) {
+            return true;
+        }
+        return comp.getEndDate() != null && now.isAfter(comp.getEndDate());
     }
 
     private static List<Competition> sortCompetitions(List<Competition> competitions) {

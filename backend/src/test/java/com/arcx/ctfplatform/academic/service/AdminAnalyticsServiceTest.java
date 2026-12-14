@@ -31,6 +31,8 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.*;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -642,5 +644,126 @@ class AdminAnalyticsServiceTest {
         assertThat(res.tasks().get(0).solvedCount()).isEqualTo(1);
         assertThat(res.tasks().get(0).avgSolveDurationSeconds()).isEqualTo(1200L);
         assertThat(res.tasks().get(0).incorrectAttempts()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("getCtfCompetitionAnalytics returns TIME_EXPIRED for unfinished participants when competition ended and IN_PROGRESS while active")
+    void testGetCtfCompetitionAnalyticsTimeExpiredStatuses() {
+        CompetitionRepository compRepo = mock(CompetitionRepository.class);
+        StudentTaskOpenRepository openRepo = mock(StudentTaskOpenRepository.class);
+        adminAnalyticsService.setCompetitionRepository(compRepo);
+        adminAnalyticsService.setStudentTaskOpenRepository(openRepo);
+
+        UUID sWrongId = UUID.randomUUID();
+        Student sWrong = Student.builder().id(sWrongId).firstName("Алексей").lastName("Смирнов").status(StudentStatus.ACTIVE).build();
+        UUID sOpenOnlyId = UUID.randomUUID();
+        Student sOpenOnly = Student.builder().id(sOpenOnlyId).firstName("Борис").lastName("Кузнецов").status(StudentStatus.ACTIVE).build();
+        UUID sPartialId = UUID.randomUUID();
+        Student sPartial = Student.builder().id(sPartialId).firstName("Вера").lastName("Соколова").status(StudentStatus.ACTIVE).build();
+        UUID sCompletedId = UUID.randomUUID();
+        Student sCompleted = Student.builder().id(sCompletedId).firstName("Глеб").lastName("Морозов").status(StudentStatus.ACTIVE).build();
+        UUID sNotStartedId = UUID.randomUUID();
+        Student sNotStarted = Student.builder().id(sNotStartedId).firstName("Дарья").lastName("Волкова").status(StudentStatus.ACTIVE).build();
+
+        UUID t1Id = UUID.randomUUID();
+        CtfTask t1 = new CtfTask();
+        t1.setId(t1Id);
+        t1.setTitle("Task 1");
+        t1.setCategory("WEB");
+        t1.setMaxScore(100);
+        t1.setPool("MAIN");
+
+        UUID t2Id = UUID.randomUUID();
+        CtfTask t2 = new CtfTask();
+        t2.setId(t2Id);
+        t2.setTitle("Task 2");
+        t2.setCategory("CRYPTO");
+        t2.setMaxScore(150);
+        t2.setPool("MAIN");
+
+        Instant now = Instant.now();
+
+        UUID endedByDateCompId = UUID.randomUUID();
+        Competition endedByDateComp = Competition.builder()
+                .id(endedByDateCompId)
+                .title("Expired Active CTF")
+                .status(CompetitionStatus.ACTIVE)
+                .startDate(now.minus(3, ChronoUnit.HOURS))
+                .endDate(now.minus(1, ChronoUnit.HOURS))
+                .tasks(new LinkedHashSet<>(Set.of(t1, t2)))
+                .build();
+
+        UUID completedStatusCompId = UUID.randomUUID();
+        Competition completedStatusComp = Competition.builder()
+                .id(completedStatusCompId)
+                .title("Completed Status CTF")
+                .status(CompetitionStatus.COMPLETED)
+                .startDate(now.minus(5, ChronoUnit.HOURS))
+                .endDate(null)
+                .tasks(new LinkedHashSet<>(Set.of(t1, t2)))
+                .build();
+
+        UUID ongoingCompId = UUID.randomUUID();
+        Competition ongoingComp = Competition.builder()
+                .id(ongoingCompId)
+                .title("Ongoing Active CTF")
+                .status(CompetitionStatus.ACTIVE)
+                .startDate(now.minus(1, ChronoUnit.HOURS))
+                .endDate(now.plus(1, ChronoUnit.HOURS))
+                .tasks(new LinkedHashSet<>(Set.of(t1, t2)))
+                .build();
+
+        List<Attempt> attempts = List.of(
+                Attempt.builder().id(UUID.randomUUID()).studentId(sWrongId).taskId(t1Id).isCorrect(false).scoreAwarded(0)
+                        .submittedAt(now.minus(2, ChronoUnit.HOURS)).build(),
+                Attempt.builder().id(UUID.randomUUID()).studentId(sPartialId).taskId(t1Id).isCorrect(true).scoreAwarded(100)
+                        .submittedAt(now.minus(2, ChronoUnit.HOURS)).build(),
+                Attempt.builder().id(UUID.randomUUID()).studentId(sCompletedId).taskId(t1Id).isCorrect(true).scoreAwarded(100)
+                        .submittedAt(now.minus(2, ChronoUnit.HOURS)).build(),
+                Attempt.builder().id(UUID.randomUUID()).studentId(sCompletedId).taskId(t2Id).isCorrect(true).scoreAwarded(150)
+                        .submittedAt(now.minus(90, ChronoUnit.MINUTES)).build()
+        );
+        List<StudentTaskOpen> opens = List.of(
+                StudentTaskOpen.builder().id(UUID.randomUUID()).studentId(sOpenOnlyId).taskId(t1Id)
+                        .firstOpenedAt(now.minus(2, ChronoUnit.HOURS)).build()
+        );
+
+        when(studentRepository.findAll()).thenReturn(List.of(sWrong, sOpenOnly, sPartial, sCompleted, sNotStarted));
+        when(compRepo.findAll()).thenReturn(List.of(endedByDateComp, completedStatusComp, ongoingComp));
+        when(attemptRepository.findAll()).thenReturn(attempts);
+        when(openRepo.findAllByStudentIdIn(any())).thenReturn(opens);
+
+        AdminAnalyticsService.CtfCompetitionAnalyticsResponse endedRes =
+                adminAnalyticsService.getCtfCompetitionAnalytics(endedByDateCompId, null, null);
+        Map<UUID, String> endedStatuses = endedRes.students().stream()
+                .collect(java.util.stream.Collectors.toMap(
+                        AdminAnalyticsService.CtfCompetitionStudentAnalytics::studentId,
+                        AdminAnalyticsService.CtfCompetitionStudentAnalytics::status
+                ));
+        assertThat(endedStatuses.get(sWrongId)).isEqualTo("TIME_EXPIRED");
+        assertThat(endedStatuses.get(sOpenOnlyId)).isEqualTo("TIME_EXPIRED");
+        assertThat(endedStatuses.get(sPartialId)).isEqualTo("PARTIAL");
+        assertThat(endedStatuses.get(sCompletedId)).isEqualTo("COMPLETED");
+        assertThat(endedStatuses.get(sNotStartedId)).isEqualTo("NOT_STARTED");
+
+        AdminAnalyticsService.CtfCompetitionAnalyticsResponse completedStatusRes =
+                adminAnalyticsService.getCtfCompetitionAnalytics(completedStatusCompId, null, null);
+        Map<UUID, String> completedStatusMap = completedStatusRes.students().stream()
+                .collect(java.util.stream.Collectors.toMap(
+                        AdminAnalyticsService.CtfCompetitionStudentAnalytics::studentId,
+                        AdminAnalyticsService.CtfCompetitionStudentAnalytics::status
+                ));
+        assertThat(completedStatusMap.get(sWrongId)).isEqualTo("TIME_EXPIRED");
+        assertThat(completedStatusMap.get(sOpenOnlyId)).isEqualTo("TIME_EXPIRED");
+
+        AdminAnalyticsService.CtfCompetitionAnalyticsResponse ongoingRes =
+                adminAnalyticsService.getCtfCompetitionAnalytics(ongoingCompId, null, null);
+        Map<UUID, String> ongoingStatuses = ongoingRes.students().stream()
+                .collect(java.util.stream.Collectors.toMap(
+                        AdminAnalyticsService.CtfCompetitionStudentAnalytics::studentId,
+                        AdminAnalyticsService.CtfCompetitionStudentAnalytics::status
+                ));
+        assertThat(ongoingStatuses.get(sWrongId)).isEqualTo("IN_PROGRESS");
+        assertThat(ongoingStatuses.get(sOpenOnlyId)).isEqualTo("IN_PROGRESS");
     }
 }

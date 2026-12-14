@@ -135,7 +135,7 @@ export interface CtfCompetitionStudentAnalytics {
   studentId: string;
   studentName: string;
   groupName: string;
-  status: "COMPLETED" | "PARTIAL" | "IN_PROGRESS" | "NOT_STARTED";
+  status: "COMPLETED" | "PARTIAL" | "IN_PROGRESS" | "TIME_EXPIRED" | "NOT_STARTED";
   solvedTasksCount: number;
   totalTasksCount: number;
   scoreAwarded: number;

@@ -28,6 +28,8 @@ const getCtfStudentStatusMeta = (status: CtfCompetitionStudentAnalytics["status"
       return { tone: "info" as const, label: "Частично" };
     case "IN_PROGRESS":
       return { tone: "warning" as const, label: "В процессе" };
+    case "TIME_EXPIRED":
+      return { tone: "danger" as const, label: "Не успел" };
     default:
       return { tone: "neutral" as const, label: "Не приступал" };
   }
