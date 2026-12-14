@@ -35,6 +35,11 @@ import { PageHeader } from "@/shared/ui/PageHeader/PageHeader";
 import "./pages.css";
 
 import { groupsApi } from "@/shared/api/services/groups";
+import {
+  DEFAULT_CTF_NORM,
+  MAX_CTF_NORM,
+  MIN_CTF_NORM,
+} from "@/shared/api/services/gradingSettings";
 import { streamsApi } from "@/shared/api/services/streams";
 import { AcademicResetModal } from "@/features/academic/ui/AcademicResetModal";
 import { AudienceScopeFields, formatAudienceScopeLabel } from "@/features/academic/ui/AudienceScopeFields";
@@ -2409,7 +2414,12 @@ export const AdminGroupsPage = () => {
   const [isSaving, setIsSaving] = useState(false);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingGroupId, setEditingGroupId] = useState<string | null>(null);
-  const [form, setForm] = useState({ name: "", streamId: "", maxLabs: "0" });
+  const [form, setForm] = useState({
+    name: "",
+    streamId: "",
+    maxLabs: "0",
+    ctfNorm: String(DEFAULT_CTF_NORM),
+  });
 
   const loadData = async () => {
     try {
@@ -2432,24 +2442,47 @@ export const AdminGroupsPage = () => {
 
   const handleAddClick = () => {
     setEditingGroupId(null);
-    setForm({ name: "", streamId: "", maxLabs: "0" });
+    setForm({ name: "", streamId: "", maxLabs: "0", ctfNorm: String(DEFAULT_CTF_NORM) });
     setIsModalOpen(true);
   };
 
   const handleEditClick = (g: any) => {
     setEditingGroupId(g.id);
-    setForm({ name: g.name, streamId: g.streamId || "", maxLabs: (g.maxLabs || 0).toString() });
+    setForm({
+      name: g.name,
+      streamId: g.streamId || "",
+      maxLabs: (g.maxLabs || 0).toString(),
+      ctfNorm: String(g.ctfNorm ?? DEFAULT_CTF_NORM),
+    });
     setIsModalOpen(true);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    const trimmedNorm = form.ctfNorm.trim();
+    if (!/^\d+$/.test(trimmedNorm)) {
+      push({
+        title: `Норматив CTF должен быть целым числом от ${MIN_CTF_NORM} до ${MAX_CTF_NORM}`,
+        variant: "error",
+      });
+      return;
+    }
+    const parsedNorm = Number(trimmedNorm);
+    if (!Number.isInteger(parsedNorm) || parsedNorm < MIN_CTF_NORM || parsedNorm > MAX_CTF_NORM) {
+      push({
+        title: `Норматив CTF должен быть целым числом от ${MIN_CTF_NORM} до ${MAX_CTF_NORM}`,
+        variant: "error",
+      });
+      return;
+    }
+
     setIsSaving(true);
     try {
       const payload = {
         name: form.name,
         streamId: form.streamId || undefined,
         maxLabs: form.maxLabs ? Number(form.maxLabs) : 0,
+        ctfNorm: parsedNorm,
       };
 
       if (editingGroupId) {
@@ -2462,7 +2495,7 @@ export const AdminGroupsPage = () => {
       await loadData();
       setIsModalOpen(false);
       setEditingGroupId(null);
-      setForm({ name: "", streamId: "", maxLabs: "0" });
+      setForm({ name: "", streamId: "", maxLabs: "0", ctfNorm: String(DEFAULT_CTF_NORM) });
     } catch (error) {
       push({ title: error instanceof Error ? error.message : "Ошибка", variant: "error" });
     } finally {
@@ -2515,6 +2548,11 @@ export const AdminGroupsPage = () => {
             title: "Всего лаб. работ",
             render: (g) => <span className="tabular-nums">{g.maxLabs || 0}</span>,
           },
+          {
+            key: "ctfNorm",
+            title: "Норматив CTF",
+            render: (g) => <span className="tabular-nums">{g.ctfNorm ?? DEFAULT_CTF_NORM}</span>,
+          },
           { key: "actions", title: "Действия", render: (g) => (
             <div className="flex flex-wrap justify-end gap-2 md:justify-start">
               <Button
@@ -2553,14 +2591,25 @@ export const AdminGroupsPage = () => {
       />
       <Modal open={isModalOpen} title={editingGroupId ? "Редактировать группу" : "Новая группа"} onClose={() => setIsModalOpen(false)}>
         <form className="space-y-4" onSubmit={handleSubmit}>
+          <Input label="Название" value={form.name} onChange={(e) => setForm(c => ({...c, name: e.target.value}))} required />
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-            <Input label="Название" value={form.name} onChange={(e) => setForm(c => ({...c, name: e.target.value}))} required />
             <Input
               label="Всего лабораторных работ"
               type="number"
               min={0}
               value={form.maxLabs}
               onChange={(e) => setForm(c => ({...c, maxLabs: e.target.value}))}
+              required
+            />
+            <Input
+              label="Норматив CTF (баллов для 100%)"
+              type="number"
+              min={MIN_CTF_NORM}
+              max={MAX_CTF_NORM}
+              step={1}
+              inputMode="numeric"
+              value={form.ctfNorm}
+              onChange={(e) => setForm(c => ({...c, ctfNorm: e.target.value}))}
               required
             />
           </div>

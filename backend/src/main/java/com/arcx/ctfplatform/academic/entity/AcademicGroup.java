@@ -1,7 +1,10 @@
 package com.arcx.ctfplatform.academic.entity;
 
 import java.time.Instant;
+import java.util.Map;
 import java.util.UUID;
+
+import org.hibernate.Hibernate;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -27,6 +30,10 @@ import lombok.Setter;
 @Builder
 @EqualsAndHashCode(of = "id")
 public class AcademicGroup {
+
+    public static final int DEFAULT_CTF_NORM = 40;
+    public static final int MIN_CTF_NORM = 1;
+    public static final int MAX_CTF_NORM = 100_000;
 
     @Id
     @GeneratedValue
@@ -54,6 +61,35 @@ public class AcademicGroup {
     @Column(name = "max_labs", nullable = false)
     @Builder.Default
     private Integer maxLabs = 0;
+
+    @Column(name = "ctf_norm", nullable = false)
+    @Builder.Default
+    private Integer ctfNorm = DEFAULT_CTF_NORM;
+
+    public static int resolveCtfNorm(AcademicGroup group) {
+        if (group == null || group.getCtfNorm() == null
+                || group.getCtfNorm() < MIN_CTF_NORM
+                || group.getCtfNorm() > MAX_CTF_NORM) {
+            return DEFAULT_CTF_NORM;
+        }
+        return group.getCtfNorm();
+    }
+
+    public static int resolveStudentCtfNorm(Student student, Map<UUID, AcademicGroup> groupMap) {
+        if (student == null) {
+            return DEFAULT_CTF_NORM;
+        }
+        AcademicGroup group = null;
+        AcademicGroup rawGroup = student.getAcademicGroup();
+        UUID groupId = student.getGroupId();
+        if (groupId != null && groupMap != null) {
+            group = groupMap.get(groupId);
+        }
+        if (group == null && rawGroup != null && Hibernate.isInitialized(rawGroup)) {
+            group = rawGroup;
+        }
+        return resolveCtfNorm(group);
+    }
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;

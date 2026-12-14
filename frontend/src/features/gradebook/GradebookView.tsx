@@ -20,7 +20,7 @@ import {
   type GradebookRowDto,
   type LabCellDto,
 } from "@/shared/api/services/gradebook";
-import { DEFAULT_CTF_NORM, gradingSettingsApi } from "@/shared/api/services/gradingSettings";
+import { DEFAULT_CTF_NORM, formatCtfNormRange } from "@/shared/api/services/gradingSettings";
 import { groupsApi } from "@/shared/api/services/groups";
 import { streamsApi } from "@/shared/api/services/streams";
 import { studentsApi } from "@/shared/api/services/students";
@@ -114,7 +114,6 @@ export const GradebookView = ({
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [savingStudentId, setSavingStudentId] = useState<string | null>(null);
-  const [fallbackCtfNorm, setFallbackCtfNorm] = useState<number>(DEFAULT_CTF_NORM);
 
   const [viewMode, setViewMode] = useState<ViewMode>(() =>
     getIsMobileViewport() ? "cards" : "table",
@@ -179,22 +178,14 @@ export const GradebookView = ({
   const loadFilters = async () => {
     try {
       if (!showScopeFilters) {
-        const settings = await gradingSettingsApi.get().catch(() => null);
-        if (settings) {
-          setFallbackCtfNorm(settings.ctfNorm);
-        }
         return;
       }
-      const [gList, sList, settings] = await Promise.all([
+      const [gList, sList] = await Promise.all([
         groupsApi.getAll().catch(() => []),
         streamsApi.getAll().catch(() => []),
-        gradingSettingsApi.get().catch(() => null),
       ]);
       setGroups(gList);
       setStreams(sList);
-      if (settings) {
-        setFallbackCtfNorm(settings.ctfNorm);
-      }
       if (gList.length > 0 && !importGroupId) {
         setImportGroupId(gList[0].id);
       }
@@ -203,7 +194,22 @@ export const GradebookView = ({
     }
   };
 
-  const headerCtfNorm = rows[0]?.ctfNorm ?? fallbackCtfNorm;
+  const selectedGroupNorm = selectedGroupId
+    ? groups.find((g) => g.id === selectedGroupId)?.ctfNorm
+    : undefined;
+  const scopedFallbackNorms = selectedGroupId
+    ? [selectedGroupNorm]
+    : (selectedStreamId
+        ? groups.filter((g) => g.streamId === selectedStreamId).map((g) => g.ctfNorm)
+        : groups.map((g) => g.ctfNorm));
+  const headerNormInfo = formatCtfNormRange(
+    selectedGroupId
+      ? [selectedGroupNorm ?? rows[0]?.ctfNorm]
+      : (rows.length > 0 ? rows.map((r) => r.ctfNorm) : scopedFallbackNorms),
+  );
+  const headerCtfNorm = headerNormInfo.singleNorm ?? DEFAULT_CTF_NORM;
+  const headerCtfNormFormula =
+    headerNormInfo.singleNorm != null ? headerNormInfo.label : `N_CTF (${headerNormInfo.label})`;
 
   const buildRowDraft = (r: GradebookRowDto): RowDraft => {
     const labMap: Record<number, string> = {};
@@ -732,7 +738,7 @@ export const GradebookView = ({
                   </th>
                   <th
                     className={TABLE_CELL_CLASS}
-                    title={`Коэффициент CTF = min(B_CTF / ${headerCtfNorm}, 1,00)`}
+                    title={`Коэффициент CTF = min(B_CTF / ${headerCtfNormFormula}, 1,00)`}
                   >
                     CTF
                   </th>

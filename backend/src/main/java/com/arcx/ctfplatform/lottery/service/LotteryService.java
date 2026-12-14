@@ -5,7 +5,6 @@ import com.arcx.ctfplatform.academic.entity.Student;
 import com.arcx.ctfplatform.academic.entity.StudentStatus;
 import com.arcx.ctfplatform.academic.repository.AcademicGroupRepository;
 import com.arcx.ctfplatform.academic.repository.StudentRepository;
-import com.arcx.ctfplatform.academic.service.CourseSettingsService;
 import com.arcx.ctfplatform.academic.service.StudentScoreCalculator;
 import com.arcx.ctfplatform.attempts.entity.Attempt;
 import com.arcx.ctfplatform.attempts.repository.AttemptRepository;
@@ -121,9 +120,6 @@ public class LotteryService {
     private CompetitionRepository competitionRepository;
 
     @Autowired(required = false)
-    private CourseSettingsService courseSettingsService;
-
-    @Autowired(required = false)
     private AuditService auditService;
 
     private Random random = new SecureRandom();
@@ -138,10 +134,6 @@ public class LotteryService {
 
     public void setCompetitionRepository(CompetitionRepository competitionRepository) {
         this.competitionRepository = competitionRepository;
-    }
-
-    public void setCourseSettingsService(CourseSettingsService courseSettingsService) {
-        this.courseSettingsService = courseSettingsService;
     }
 
     public void setAuditService(AuditService auditService) {
@@ -985,9 +977,16 @@ public class LotteryService {
         StudentScoreCalculator.CompetitionTaskScope taskScope =
                 StudentScoreCalculator.buildTaskScope(activeComp, competitions, allTests, competitionTaskPoolRows, testTaskIdRows);
 
-        double ctfNorm = courseSettingsService != null
-                ? courseSettingsService.getCtfNorm()
-                : StudentScoreCalculator.DEFAULT_CTF_NORM;
+        AcademicGroup studentGroup = null;
+        if (student.getGroupId() != null && academicGroupRepository != null) {
+            studentGroup = academicGroupRepository.findById(student.getGroupId()).orElse(null);
+        }
+        if (studentGroup == null
+                && student.getAcademicGroup() != null
+                && org.hibernate.Hibernate.isInitialized(student.getAcademicGroup())) {
+            studentGroup = student.getAcademicGroup();
+        }
+        double ctfNorm = AcademicGroup.resolveCtfNorm(studentGroup);
 
         StudentScoreCalculator.CtfScoreResult result = StudentScoreCalculator.calculateCtfScore(
                 student, attempts, quizzes, testMap, activeComp, taskScope, claims, adjustments, ctfNorm);

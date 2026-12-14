@@ -1,5 +1,6 @@
 package com.arcx.ctfplatform.academic.service;
 
+import com.arcx.ctfplatform.academic.entity.AcademicGroup;
 import com.arcx.ctfplatform.academic.entity.Student;
 import com.arcx.ctfplatform.academic.entity.StudentStatus;
 import com.arcx.ctfplatform.academic.repository.AcademicGroupRepository;
@@ -156,33 +157,38 @@ class AdminAnalyticsServiceTest {
     }
 
     @Test
-    @DisplayName("AdminAnalyticsService uses dynamic ctfNorm from CourseSettingsService")
-    void testDynamicCtfNormAppliedInAnalytics() {
-        CourseSettingsService courseSettingsService = org.mockito.Mockito.mock(CourseSettingsService.class);
-        when(courseSettingsService.getCtfNorm()).thenReturn(100);
-        adminAnalyticsService.setCourseSettingsService(courseSettingsService);
+    @DisplayName("AdminAnalyticsService uses per-group ctfNorm for each student")
+    void testPerGroupCtfNormAppliedInAnalytics() {
+        UUID g1Id = UUID.randomUUID();
+        UUID g2Id = UUID.randomUUID();
+        AcademicGroup g1 = AcademicGroup.builder().id(g1Id).name("Группа 1").ctfNorm(100).build();
+        AcademicGroup g2 = AcademicGroup.builder().id(g2Id).name("Группа 2").ctfNorm(50).build();
 
-        UUID sId = UUID.randomUUID();
-        Student student = Student.builder()
-                .id(sId)
-                .firstName("Иван")
-                .lastName("Норматив")
-                .status(StudentStatus.ACTIVE)
-                .build();
-        when(studentRepository.findAll()).thenReturn(List.of(student));
-        LeaderboardService.LeaderboardEntry entry = new LeaderboardService.LeaderboardEntry(
-                sId, "ivan", "Группа 1", 50, 2, 100.0, 100.0, 50.0, 87.50, 5, true
-        );
-        when(leaderboardService.getLeaderboardSnapshot("GLOBAL", null)).thenReturn(List.of(entry));
-        when(labScoreRepository.findByStudentId(sId)).thenReturn(Optional.empty());
+        UUID s1Id = UUID.randomUUID();
+        UUID s2Id = UUID.randomUUID();
+        Student s1 = Student.builder()
+                .id(s1Id).firstName("Иван").lastName("Первый").academicGroup(g1).status(StudentStatus.ACTIVE).build();
+        Student s2 = Student.builder()
+                .id(s2Id).firstName("Пётр").lastName("Второй").academicGroup(g2).status(StudentStatus.ACTIVE).build();
+
+        when(studentRepository.findAll()).thenReturn(List.of(s1, s2));
+        when(academicGroupRepository.findAll()).thenReturn(List.of(g1, g2));
+        when(leaderboardService.getLeaderboardSnapshot("GLOBAL", null)).thenReturn(List.of(
+                new LeaderboardService.LeaderboardEntry(s1Id, "ivan", "Группа 1", 50, 2, 100.0, 100.0, 50.0, 87.50, 5, true),
+                new LeaderboardService.LeaderboardEntry(s2Id, "petr", "Группа 2", 50, 2, 100.0, 100.0, 100.0, 100.0, 5, true)
+        ));
+        when(labScoreRepository.findAllByStudentIdIn(List.of(s1Id, s2Id))).thenReturn(Collections.emptyList());
 
         AdminAnalyticsService.AnalyticsSummary summary = adminAnalyticsService.getGroupAnalytics(null, null);
 
-        assertThat(summary.metrics().ctfNorm()).isEqualTo(100);
-        assertThat(summary.students()).hasSize(1);
-        AdminAnalyticsService.StudentAnalytics sa = summary.students().get(0);
-        assertThat(sa.ctfCoeff()).isEqualTo(0.50);
-        assertThat(sa.ctfNorm()).isEqualTo(100);
+        assertThat(summary.metrics().ctfNorm()).isEqualTo(50);
+        assertThat(summary.students()).hasSize(2);
+        AdminAnalyticsService.StudentAnalytics sa1 = summary.students().stream().filter(s -> s.id().equals(s1Id)).findFirst().orElseThrow();
+        AdminAnalyticsService.StudentAnalytics sa2 = summary.students().stream().filter(s -> s.id().equals(s2Id)).findFirst().orElseThrow();
+        assertThat(sa1.ctfCoeff()).isEqualTo(0.50);
+        assertThat(sa1.ctfNorm()).isEqualTo(100);
+        assertThat(sa2.ctfCoeff()).isEqualTo(1.00);
+        assertThat(sa2.ctfNorm()).isEqualTo(50);
     }
 
     @Test

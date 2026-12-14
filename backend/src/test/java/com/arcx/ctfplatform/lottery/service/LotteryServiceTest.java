@@ -5,7 +5,6 @@ import com.arcx.ctfplatform.academic.entity.Student;
 import com.arcx.ctfplatform.academic.entity.StudentStatus;
 import com.arcx.ctfplatform.academic.repository.AcademicGroupRepository;
 import com.arcx.ctfplatform.academic.repository.StudentRepository;
-import com.arcx.ctfplatform.academic.service.CourseSettingsService;
 import com.arcx.ctfplatform.attempts.entity.Attempt;
 import com.arcx.ctfplatform.attempts.repository.AttemptRepository;
 import com.arcx.ctfplatform.audit.service.AuditService;
@@ -96,7 +95,6 @@ class LotteryServiceTest {
     @Mock private LeaderboardService leaderboardService;
     @Mock private QuizQuestionRepository quizQuestionRepository;
     @Mock private CompetitionRepository competitionRepository;
-    @Mock private CourseSettingsService courseSettingsService;
     @Mock private AuditService auditService;
 
     private LotteryService lotteryService;
@@ -133,7 +131,6 @@ class LotteryServiceTest {
         );
         lotteryService.setQuizQuestionRepository(quizQuestionRepository);
         lotteryService.setCompetitionRepository(competitionRepository);
-        lotteryService.setCourseSettingsService(courseSettingsService);
         lotteryService.setAuditService(auditService);
         lotteryService.setRandom(new Random(42));
 
@@ -164,7 +161,6 @@ class LotteryServiceTest {
                 .updatedAt(fixedNow)
                 .build();
 
-        lenient().when(courseSettingsService.getCtfNorm()).thenReturn(40);
         lenient().when(configRepository.findById((short) 1)).thenReturn(Optional.of(enabledConfig));
         lenient().when(studentRepository.findByUserIdWithLock(userId)).thenReturn(Optional.of(student));
         lenient().when(studentRepository.findByIdWithLock(studentId)).thenReturn(Optional.of(student));

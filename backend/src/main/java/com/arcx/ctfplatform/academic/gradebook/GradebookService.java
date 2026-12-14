@@ -6,7 +6,6 @@ import com.arcx.ctfplatform.academic.entity.Student;
 import com.arcx.ctfplatform.academic.entity.StudentStatus;
 import com.arcx.ctfplatform.academic.repository.AcademicGroupRepository;
 import com.arcx.ctfplatform.academic.repository.StudentRepository;
-import com.arcx.ctfplatform.academic.service.CourseSettingsService;
 import com.arcx.ctfplatform.academic.service.GradingService;
 import com.arcx.ctfplatform.academic.service.StudentScoreCalculator;
 import com.arcx.ctfplatform.attempts.entity.Attempt;
@@ -112,9 +111,6 @@ public class GradebookService {
     @Autowired(required = false)
     private com.arcx.ctfplatform.audit.service.AuditService auditService;
 
-    @Autowired(required = false)
-    private CourseSettingsService courseSettingsService;
-
     public void setQuizQuestionRepository(QuizQuestionRepository quizQuestionRepository) {
         this.quizQuestionRepository = quizQuestionRepository;
     }
@@ -125,16 +121,6 @@ public class GradebookService {
 
     public void setAuditService(com.arcx.ctfplatform.audit.service.AuditService auditService) {
         this.auditService = auditService;
-    }
-
-    public void setCourseSettingsService(CourseSettingsService courseSettingsService) {
-        this.courseSettingsService = courseSettingsService;
-    }
-
-    private int resolveCtfNorm() {
-        return courseSettingsService != null
-                ? courseSettingsService.getCtfNorm()
-                : StudentScoreCalculator.DEFAULT_CTF_NORM;
     }
 
     @Transactional(readOnly = true)
@@ -223,7 +209,6 @@ public class GradebookService {
             preloadedScales = Optional.empty();
         }
 
-        int ctfNorm = resolveCtfNorm();
         List<GradebookRowDto> rows = new ArrayList<>(students.size());
         int rowIndex = 1;
         for (Student student : students) {
@@ -265,8 +250,7 @@ public class GradebookService {
                     adjustmentsByStudent.getOrDefault(student.getId(), Collections.emptyList()),
                     labsByStudent.get(student.getId()),
                     labSummaries.get(student.getId()),
-                    preloadedScales,
-                    ctfNorm
+                    preloadedScales
             ));
         }
         return rows;
@@ -851,7 +835,6 @@ public class GradebookService {
                 StudentScoreCalculator.buildMultiCompetitionTaskScope(
                         studentCompetitions, competitions, allTests, competitionTaskPoolRows, testTaskIdRows);
 
-        int ctfNorm = resolveCtfNorm();
         return buildRowForStudent(
                 student,
                 1,
@@ -867,8 +850,7 @@ public class GradebookService {
                 adjustments,
                 studentLabs,
                 labSummary,
-                preloadedScales,
-                ctfNorm
+                preloadedScales
         );
     }
 
@@ -887,8 +869,7 @@ public class GradebookService {
             List<ScoreAdjustment> adjustments,
             List<StudentLab> preloadedLabs,
             LabScoreService.StudentLabSummary preloadedLabSummary,
-            Optional<List<GradingScale>> preloadedScales,
-            int ctfNorm
+            Optional<List<GradingScale>> preloadedScales
     ) {
         boolean isDisqualified = student.getStatus() == StudentStatus.DISQUALIFIED;
 
@@ -941,6 +922,7 @@ public class GradebookService {
 
         AcademicGroup group = student.getGroupId() != null ? groupMap.get(student.getGroupId()) : null;
         UUID studentFlowId = group != null ? group.getStreamId() : null;
+        int studentCtfNorm = AcademicGroup.resolveStudentCtfNorm(student, groupMap);
 
         StudentScoreCalculator.StudentMetrics metrics = StudentScoreCalculator.calculateSummedMetrics(
                 student,
@@ -958,7 +940,7 @@ public class GradebookService {
                 studentFlowId,
                 gradingService,
                 preloadedScales,
-                ctfNorm
+                studentCtfNorm
         );
 
         double maxTotalKt = ktMaxProfile.totalKtMax();
@@ -1001,7 +983,7 @@ public class GradebookService {
                 ktMaxProfile.kt4Max(),
                 maxTotalKt,
                 maxTotalPoints,
-                ctfNorm,
+                studentCtfNorm,
                 metrics.cumulativeGrade()
         );
     }

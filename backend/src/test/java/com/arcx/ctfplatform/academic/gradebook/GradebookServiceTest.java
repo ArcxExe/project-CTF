@@ -536,36 +536,53 @@ class GradebookServiceTest {
     }
 
     @Test
-    @DisplayName("Gradebook uses dynamic ctfNorm from CourseSettingsService")
-    void testGradebookUsesDynamicCtfNorm() {
-        com.arcx.ctfplatform.academic.service.CourseSettingsService courseSettingsService =
-                org.mockito.Mockito.mock(com.arcx.ctfplatform.academic.service.CourseSettingsService.class);
-        when(courseSettingsService.getCtfNorm()).thenReturn(100);
-        gradebookService.setCourseSettingsService(courseSettingsService);
-
-        Attempt ctfAttempt = Attempt.builder()
-                .studentId(student.getId())
-                .isCorrect(true)
-                .scoreAwarded(50)
+    @DisplayName("Gradebook uses per-group ctfNorm and falls back to 40 without group")
+    void testGradebookUsesPerGroupCtfNorm() {
+        UUID customGroupId = UUID.randomUUID();
+        AcademicGroup customGroup = AcademicGroup.builder().id(customGroupId).name("БИСТ-22-2").ctfNorm(100).build();
+        Student customStudent = Student.builder()
+                .id(UUID.randomUUID())
+                .firstName("Пётр")
+                .lastName("Петров")
+                .studentCode("ST-2")
+                .academicGroup(customGroup)
+                .kt1(25.0).kt2(20.0).kt3(25.0).kt4(20.0)
+                .status(StudentStatus.ACTIVE)
+                .build();
+        Student noGroupStudent = Student.builder()
+                .id(UUID.randomUUID())
+                .firstName("Олег")
+                .lastName("Вольный")
+                .studentCode("ST-3")
+                .kt1(25.0).kt2(20.0).kt3(25.0).kt4(20.0)
+                .status(StudentStatus.ACTIVE)
                 .build();
 
-        when(studentRepository.findAll()).thenReturn(List.of(student));
-        when(academicGroupRepository.findAll()).thenReturn(List.of(group));
-        when(studentLabRepository.findAllByStudentIdIn(List.of(student.getId()))).thenReturn(List.of());
-        when(attemptRepository.findAll()).thenReturn(List.of(ctfAttempt));
+        Attempt a1 = Attempt.builder().studentId(customStudent.getId()).isCorrect(true).scoreAwarded(50).build();
+        Attempt a2 = Attempt.builder().studentId(noGroupStudent.getId()).isCorrect(true).scoreAwarded(20).build();
+
+        when(studentRepository.findAll()).thenReturn(List.of(customStudent, noGroupStudent));
+        when(academicGroupRepository.findAll()).thenReturn(List.of(customGroup));
+        when(studentLabRepository.findAllByStudentIdIn(any())).thenReturn(List.of());
+        when(attemptRepository.findAll()).thenReturn(List.of(a1, a2));
         when(quizAttemptRepository.findAll()).thenReturn(List.of());
         when(testRepository.findAll()).thenReturn(List.of());
         when(promoCodeClaimRepository.findAllWithPromoCode()).thenReturn(List.of());
         when(scoreAdjustmentRepository.findAll()).thenReturn(List.of());
 
-        List<GradebookRowDto> rows = gradebookService.getGradebook(groupId, null);
-        assertThat(rows).hasSize(1);
-        assertThat(rows.get(0).ctfScore()).isEqualTo(50);
-        assertThat(rows.get(0).ctfCoeff()).isEqualTo(0.50);
-        assertThat(rows.get(0).cPercent()).isEqualTo(50.0);
-        assertThat(rows.get(0).ctfNorm()).isEqualTo(100);
-        // kPercent = 90.0 (25+20+25+20), cPercent = 50.0 -> S = 0.25 * 90 + 0.25 * 50 = 35.00
-        assertThat(rows.get(0).sScore()).isEqualTo(35.00);
+        List<GradebookRowDto> rows = gradebookService.getGradebook(null, null);
+        assertThat(rows).hasSize(2);
+        GradebookRowDto rCustom = rows.stream().filter(r -> r.studentId().equals(customStudent.getId())).findFirst().orElseThrow();
+        GradebookRowDto rNoGroup = rows.stream().filter(r -> r.studentId().equals(noGroupStudent.getId())).findFirst().orElseThrow();
+
+        assertThat(rCustom.ctfNorm()).isEqualTo(100);
+        assertThat(rCustom.ctfCoeff()).isEqualTo(0.50);
+        assertThat(rCustom.cPercent()).isEqualTo(50.0);
+        assertThat(rCustom.sScore()).isEqualTo(35.00);
+
+        assertThat(rNoGroup.ctfNorm()).isEqualTo(40);
+        assertThat(rNoGroup.ctfCoeff()).isEqualTo(0.50);
+        assertThat(rNoGroup.cPercent()).isEqualTo(50.0);
     }
 
     @Test

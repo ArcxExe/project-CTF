@@ -2,13 +2,11 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { gradebookApi, type GradebookRowDto } from "@/shared/api/services/gradebook";
-import { gradingSettingsApi } from "@/shared/api/services/gradingSettings";
 import { groupsApi } from "@/shared/api/services/groups";
 import { streamsApi } from "@/shared/api/services/streams";
 import { GradebookView } from "./GradebookView";
 
 vi.mock("@/shared/api/services/gradebook");
-vi.mock("@/shared/api/services/gradingSettings");
 vi.mock("@/shared/api/services/groups");
 vi.mock("@/shared/api/services/streams");
 
@@ -67,9 +65,8 @@ describe("GradebookView", () => {
       writable: true,
       value: 1024,
     });
-    vi.mocked(groupsApi.getAll).mockResolvedValue([{ id: "g1", name: "ИБ-101" } as never]);
+    vi.mocked(groupsApi.getAll).mockResolvedValue([{ id: "g1", name: "ИБ-101", ctfNorm: 40 } as never]);
     vi.mocked(streamsApi.getAll).mockResolvedValue([]);
-    vi.mocked(gradingSettingsApi.get).mockResolvedValue({ ctfNorm: 40, updatedAt: null });
     vi.mocked(gradebookApi.getGradebook).mockResolvedValue([sampleRow]);
     vi.mocked(gradebookApi.updateStudentRow).mockResolvedValue({
       ...sampleRow,
@@ -99,6 +96,25 @@ describe("GradebookView", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "Карточки" }));
     expect(screen.getByTestId("gradebook-mobile-cards")).toBeInTheDocument();
+  });
+
+  it("displays N_CTF range in header tooltip when rows have different per-group norms", async () => {
+    vi.mocked(gradebookApi.getGradebook).mockResolvedValue([
+      sampleRow,
+      {
+        ...sampleRow,
+        studentId: "s2",
+        rowNumber: 2,
+        fullName: "Алина Смирнова",
+        groupId: "g2",
+        groupName: "ИБ-102",
+        ctfNorm: 80,
+      },
+    ]);
+
+    const { container } = render(<GradebookView editable />);
+    await waitFor(() => expect(screen.getAllByText("Алина Смирнова").length).toBeGreaterThan(0));
+    expect(container.innerHTML).toContain("B_CTF / N_CTF (40–80)");
   });
 
   it("opens detailed score editing modal from mobile card and saves via updateStudentRow", async () => {

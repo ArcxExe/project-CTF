@@ -7,6 +7,7 @@ export interface Group {
   streamName?: string;
   studentsCount?: number;
   maxLabs?: number;
+  ctfNorm?: number;
   createdAt?: ISODateTime;
 }
 

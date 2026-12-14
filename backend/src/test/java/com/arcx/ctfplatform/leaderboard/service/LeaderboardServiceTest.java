@@ -977,36 +977,51 @@ class LeaderboardServiceTest {
     }
 
     @org.junit.jupiter.api.Test
-    @DisplayName("Leaderboard uses dynamic ctfNorm from CourseSettingsService when configured")
-    void testDynamicCtfNormFromCourseSettings() {
-        com.arcx.ctfplatform.academic.service.CourseSettingsService courseSettingsService =
-                org.mockito.Mockito.mock(com.arcx.ctfplatform.academic.service.CourseSettingsService.class);
-        when(courseSettingsService.getCtfNorm()).thenReturn(100);
-        leaderboardService.setCourseSettingsService(courseSettingsService);
+    @DisplayName("Leaderboard uses per-group ctfNorm and falls back to 40 for students without group")
+    void testPerGroupCtfNormAndFallback() {
+        UUID g1Id = UUID.randomUUID();
+        UUID g2Id = UUID.randomUUID();
+        AcademicGroup g1 = AcademicGroup.builder().id(g1Id).name("ГР-50").ctfNorm(50).build();
+        AcademicGroup g2 = AcademicGroup.builder().id(g2Id).name("ГР-100").ctfNorm(100).build();
 
-        UUID studentId = UUID.randomUUID();
-        UUID userId = UUID.randomUUID();
-        Student student = Student.builder().id(studentId).userId(userId).studentCode("S-NORM").build();
-        User user = User.builder().id(userId).username("norm_student").build();
+        UUID s1Id = UUID.randomUUID();
+        UUID s2Id = UUID.randomUUID();
+        UUID s3Id = UUID.randomUUID();
+        UUID u1Id = UUID.randomUUID();
+        UUID u2Id = UUID.randomUUID();
+        UUID u3Id = UUID.randomUUID();
+        Student s1 = Student.builder().id(s1Id).userId(u1Id).academicGroup(g1).studentCode("S-50").build();
+        Student s2 = Student.builder().id(s2Id).userId(u2Id).academicGroup(g2).studentCode("S-100").build();
+        Student s3 = Student.builder().id(s3Id).userId(u3Id).studentCode("S-NONE").build();
 
-        when(studentRepository.findAll()).thenReturn(List.of(student));
-        when(userRepository.findAll()).thenReturn(List.of(user));
-        when(academicGroupRepository.findAll()).thenReturn(Collections.emptyList());
+        when(studentRepository.findAll()).thenReturn(List.of(s1, s2, s3));
+        when(userRepository.findAll()).thenReturn(List.of(
+                User.builder().id(u1Id).username("u50").build(),
+                User.builder().id(u2Id).username("u100").build(),
+                User.builder().id(u3Id).username("unone").build()
+        ));
+        when(academicGroupRepository.findAll()).thenReturn(List.of(g1, g2));
         when(attemptRepository.findAll()).thenReturn(List.of(
-                Attempt.builder().studentId(studentId).taskId(UUID.randomUUID()).isCorrect(true).scoreAwarded(60).build()
+                Attempt.builder().studentId(s1Id).taskId(UUID.randomUUID()).isCorrect(true).scoreAwarded(50).build(),
+                Attempt.builder().studentId(s2Id).taskId(UUID.randomUUID()).isCorrect(true).scoreAwarded(50).build(),
+                Attempt.builder().studentId(s3Id).taskId(UUID.randomUUID()).isCorrect(true).scoreAwarded(20).build()
         ));
         when(testRepository.findAll()).thenReturn(Collections.emptyList());
         when(quizAttemptRepository.findAll()).thenReturn(Collections.emptyList());
-        when(labScoreService.getFinalLabScore(studentId)).thenReturn(0.0);
-        when(labScoreService.isEligible(studentId)).thenReturn(true);
+        when(labScoreService.getFinalLabScore(any())).thenReturn(0.0);
+        when(labScoreService.isEligible(any())).thenReturn(true);
         when(gradingService.calculateGrade(anyDouble(), anyDouble(), anyDouble())).thenReturn(2);
 
         List<LeaderboardService.LeaderboardEntry> leaderboard = leaderboardService.getLeaderboardSnapshot(null, null);
+        Map<String, LeaderboardService.LeaderboardEntry> byUser = leaderboard.stream()
+                .collect(java.util.stream.Collectors.toMap(LeaderboardService.LeaderboardEntry::username, e -> e));
 
-        assertThat(leaderboard).hasSize(1);
-        assertThat(leaderboard.get(0).ctfScore()).isEqualTo(60);
-        assertThat(leaderboard.get(0).cPercent()).isEqualTo(60.00);
-        assertThat(leaderboard.get(0).sScore()).isEqualTo(15.00);
+        assertThat(byUser.get("u50").cPercent()).isEqualTo(100.00);
+        assertThat(byUser.get("u50").sScore()).isEqualTo(25.00);
+        assertThat(byUser.get("u100").cPercent()).isEqualTo(50.00);
+        assertThat(byUser.get("u100").sScore()).isEqualTo(12.50);
+        assertThat(byUser.get("unone").cPercent()).isEqualTo(50.00);
+        assertThat(byUser.get("unone").sScore()).isEqualTo(12.50);
     }
 
     @org.junit.jupiter.api.Test

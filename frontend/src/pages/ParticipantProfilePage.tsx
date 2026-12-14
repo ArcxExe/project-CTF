@@ -16,11 +16,7 @@ import { useAuthStore } from "@/features/auth/model/authStore";
 import { leaderboardApi, type LeaderboardRow } from "@/shared/api/services/leaderboard";
 import { attemptsApi, type AttemptHistoryEntry } from "@/shared/api/services/attempts";
 import { gradebookApi, type GradebookRowDto } from "@/shared/api/services/gradebook";
-import {
-  DEFAULT_CTF_NORM,
-  gradingSettingsApi,
-  type CourseSettings,
-} from "@/shared/api/services/gradingSettings";
+import { DEFAULT_CTF_NORM } from "@/shared/api/services/gradingSettings";
 import { attendanceApi } from "@/shared/api/services/attendance";
 import type { StudentAttendanceRow, AttendanceStatus } from "@/shared/types/attendance";
 import { Loader } from "@/shared/ui/Loader/Loader";
@@ -102,7 +98,6 @@ export const ParticipantProfilePage = () => {
   const [leaderboard, setLeaderboard] = useState<LeaderboardRow[]>([]);
   const [myGradebook, setMyGradebook] = useState<GradebookRowDto | null>(null);
   const [myAttendance, setMyAttendance] = useState<StudentAttendanceRow | null>(null);
-  const [courseSettings, setCourseSettings] = useState<CourseSettings | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
@@ -111,14 +106,12 @@ export const ParticipantProfilePage = () => {
       leaderboardApi.getAll().catch(() => [] as LeaderboardRow[]),
       gradebookApi.getMyGradebookRow().catch(() => null),
       attendanceApi.getMyAttendance().catch(() => null),
-      gradingSettingsApi.get().catch(() => null),
     ])
-      .then(([hist, lb, gb, att, settings]) => {
+      .then(([hist, lb, gb, att]) => {
         setHistory(hist);
         setLeaderboard(lb);
         setMyGradebook(gb);
         setMyAttendance(att);
-        setCourseSettings(settings);
       })
       .catch(() => {
         push({
@@ -150,7 +143,7 @@ export const ParticipantProfilePage = () => {
   const maxTotalKt = myGradebook?.maxTotalKt ?? 100;
   const kPercent = myGradebook?.kPercent ?? myLbEntry?.kPercent ?? 0;
   const cPercent = myGradebook?.cPercent ?? myLbEntry?.cPercent ?? 0;
-  const ctfNorm = myGradebook?.ctfNorm ?? courseSettings?.ctfNorm ?? DEFAULT_CTF_NORM;
+  const ctfNorm = myGradebook?.ctfNorm ?? DEFAULT_CTF_NORM;
   const ctfCoeff = myGradebook?.ctfCoeff ?? Math.min(ctfScore / ctfNorm, 1);
   const totalPoints = myGradebook?.totalPoints ?? totalLab + totalKt;
   const maxTotalPoints = myGradebook?.maxTotalPoints ?? 143 + maxTotalKt;

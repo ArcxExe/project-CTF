@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
+import { Link } from "react-router-dom";
 import { Plus } from "lucide-react";
 import { useToastStore } from "@/entities/notification/model/toastStore";
 import {
@@ -6,12 +7,6 @@ import {
   type GradingScale,
   type GradingScalePayload,
 } from "@/shared/api/services/gradingScales";
-import {
-  DEFAULT_CTF_NORM,
-  gradingSettingsApi,
-  MAX_CTF_NORM,
-  MIN_CTF_NORM,
-} from "@/shared/api/services/gradingSettings";
 import { streamsApi } from "@/shared/api/services/streams";
 import { Button } from "@/shared/ui/Button/Button";
 import { Card } from "@/shared/ui/Card/Card";
@@ -34,9 +29,6 @@ export const AdminGradingScalePage = () => {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [ctfNorm, setCtfNorm] = useState<number>(DEFAULT_CTF_NORM);
-  const [ctfNormInput, setCtfNormInput] = useState<string>(String(DEFAULT_CTF_NORM));
-  const [isSavingNorm, setIsSavingNorm] = useState(false);
 
   const [form, setForm] = useState<GradingScalePayload>({
     flowId: "",
@@ -62,10 +54,7 @@ export const AdminGradingScalePage = () => {
   const loadData = async () => {
     setIsLoading(true);
     try {
-      const [data, settings] = await Promise.all([
-        gradingScalesApi.getAll(),
-        gradingSettingsApi.get().catch(() => null),
-      ]);
+      const data = await gradingScalesApi.getAll();
       const normalized: GradingScale[] = data.map((s: any) => ({
         id: s.id,
         flowId: s.flowId ?? "",
@@ -74,48 +63,10 @@ export const AdminGradingScalePage = () => {
         gradeName: String(s.gradeName ?? (s.grade != null ? s.grade : s.description ?? "")),
       }));
       setAllScales(normalized.sort((a, b) => a.minScore - b.minScore));
-      if (settings) {
-        setCtfNorm(settings.ctfNorm);
-        setCtfNormInput(String(settings.ctfNorm));
-      }
     } catch {
       push({ title: "Ошибка загрузки шкал оценок", variant: "error" });
     } finally {
       setIsLoading(false);
-    }
-  };
-
-  const handleSaveCtfNorm = async (event: FormEvent) => {
-    event.preventDefault();
-    const trimmed = ctfNormInput.trim();
-    if (!/^\d+$/.test(trimmed)) {
-      push({
-        title: `Норматив CTF должен быть целым числом от ${MIN_CTF_NORM} до ${MAX_CTF_NORM}`,
-        variant: "error",
-      });
-      return;
-    }
-    const parsed = Number(trimmed);
-    if (!Number.isInteger(parsed) || parsed < MIN_CTF_NORM || parsed > MAX_CTF_NORM) {
-      push({
-        title: `Норматив CTF должен быть целым числом от ${MIN_CTF_NORM} до ${MAX_CTF_NORM}`,
-        variant: "error",
-      });
-      return;
-    }
-
-    setIsSavingNorm(true);
-    try {
-      const updated = await gradingSettingsApi.update(parsed);
-      setCtfNorm(updated.ctfNorm);
-      setCtfNormInput(String(updated.ctfNorm));
-      push({ title: "Норматив CTF обновлён", variant: "success" });
-    } catch (error) {
-      const message =
-        error instanceof Error && error.message ? error.message : "Ошибка сохранения норматива CTF";
-      push({ title: message, variant: "error" });
-    } finally {
-      setIsSavingNorm(false);
     }
   };
 
@@ -271,39 +222,18 @@ export const AdminGradingScalePage = () => {
             </code>
             ,{" "}
             <code className="break-words rounded bg-muted px-1.5 py-0.5 font-mono text-xs">
-              C = min(B_CTF / {ctfNorm} × 100, 100)
+              C = min(B_CTF / N_CTF × 100, 100)
             </code>
             .
           </div>
-          <form
-            className="flex flex-col gap-3 rounded-sm border border-border bg-muted/40 p-3 sm:flex-row sm:items-end sm:justify-between"
-            onSubmit={handleSaveCtfNorm}
-          >
-            <div className="min-w-0 flex-1 space-y-1">
-              <Input
-                label="Норматив CTF (баллов для 100%)"
-                type="number"
-                min={MIN_CTF_NORM}
-                max={MAX_CTF_NORM}
-                step={1}
-                inputMode="numeric"
-                value={ctfNormInput}
-                onChange={(e) => setCtfNormInput(e.target.value)}
-                className="sm:max-w-[180px]"
-              />
-              <p className="text-xs text-muted-foreground">
-                Целое число от {MIN_CTF_NORM} до 100 000. Изменение сразу пересчитает C%, S% и
-                рекомендуемые оценки у всех студентов.
-              </p>
-            </div>
-            <Button
-              type="submit"
-              className="w-full shrink-0 sm:w-auto"
-              disabled={isSavingNorm || ctfNormInput.trim() === String(ctfNorm)}
-            >
-              {isSavingNorm ? "Сохранение..." : "Сохранить норматив"}
-            </Button>
-          </form>
+          <div className="rounded-sm border border-border bg-muted/40 px-3 py-2 text-xs leading-relaxed text-muted-foreground">
+            Норматив баллов CTF (<code className="font-mono text-foreground">N_CTF</code>) задаётся
+            индивидуально для каждой учебной группы в разделе{" "}
+            <Link to="/admin/groups" className="font-semibold text-primary hover:underline">
+              «Группы»
+            </Link>
+            .
+          </div>
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
             <div className="rounded-sm border border-emerald-500/30 bg-emerald-500/[0.12] p-3 leading-relaxed text-foreground">
               <strong>Оценка «5» (Отлично):</strong>{" "}

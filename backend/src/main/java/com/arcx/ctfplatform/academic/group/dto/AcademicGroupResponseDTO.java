@@ -13,7 +13,12 @@ public record AcademicGroupResponseDTO(
         UUID id,
         Instant createdAt,
         UUID streamId,
-        Integer maxLabs) {
+        Integer maxLabs,
+        Integer ctfNorm) {
+
+    public AcademicGroupResponseDTO(String name, UUID id, Instant createdAt, UUID streamId, Integer maxLabs) {
+        this(name, id, createdAt, streamId, maxLabs, AcademicGroup.DEFAULT_CTF_NORM);
+    }
 
     @Component
     public static class Mapper implements IMapping<AcademicGroup, AcademicGroupResponseDTO> {
@@ -23,13 +28,13 @@ public record AcademicGroupResponseDTO(
             if (from == null) {
                 return null;
             }
-            // Точка с запятой добавлена в конец строки
             return new AcademicGroupResponseDTO(
                     from.getName(),
                     from.getId(),
                     from.getCreatedAt(),
                     from.getStreamId(),
-                    from.getMaxLabs());
+                    from.getMaxLabs(),
+                    AcademicGroup.resolveCtfNorm(from));
         }
     }
 }

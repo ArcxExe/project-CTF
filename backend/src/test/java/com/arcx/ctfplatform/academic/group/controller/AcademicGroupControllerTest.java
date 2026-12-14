@@ -49,32 +49,34 @@ class AcademicGroupControllerTest {
     @Test
     @DisplayName("PUT /api/groups/{id} updates group and returns 200")
     void putUpdatesGroup() throws Exception {
-        AcademicGroupResponseDTO dto = new AcademicGroupResponseDTO("БИСТ-24-1", groupId, Instant.now(), null, 8);
+        AcademicGroupResponseDTO dto = new AcademicGroupResponseDTO("БИСТ-24-1", groupId, Instant.now(), null, 8, 75);
         when(service.updateGroup(eq(groupId), any(AcademicGroupRequestDTO.class))).thenReturn(dto);
 
         mockMvc.perform(put("/api/groups/{id}", groupId)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"name": "БИСТ-24-1", "maxLabs": 8}
+                                {"name": "БИСТ-24-1", "maxLabs": 8, "ctfNorm": 75}
                                 """))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(groupId.toString()))
-                .andExpect(jsonPath("$.name").value("БИСТ-24-1"));
+                .andExpect(jsonPath("$.name").value("БИСТ-24-1"))
+                .andExpect(jsonPath("$.ctfNorm").value(75));
     }
 
     @Test
     @DisplayName("PATCH /api/groups/{id} updates group and returns 200")
     void patchUpdatesGroup() throws Exception {
-        AcademicGroupResponseDTO dto = new AcademicGroupResponseDTO("БИСТ-24-1", groupId, Instant.now(), null, 8);
+        AcademicGroupResponseDTO dto = new AcademicGroupResponseDTO("БИСТ-24-1", groupId, Instant.now(), null, 8, 60);
         when(service.updateGroup(eq(groupId), any(AcademicGroupRequestDTO.class))).thenReturn(dto);
 
         mockMvc.perform(patch("/api/groups/{id}", groupId)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"name": "БИСТ-24-1", "maxLabs": 8}
+                                {"name": "БИСТ-24-1", "maxLabs": 8, "ctfNorm": 60}
                                 """))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.id").value(groupId.toString()));
+                .andExpect(jsonPath("$.id").value(groupId.toString()))
+                .andExpect(jsonPath("$.ctfNorm").value(60));
     }
 
     @Test
@@ -100,6 +102,26 @@ class AcademicGroupControllerTest {
                                 """))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.validationErrors.maxLabs").exists());
+    }
+
+    @Test
+    @DisplayName("POST /api/groups rejects out-of-range ctfNorm with 400")
+    void postRejectsInvalidCtfNorm() throws Exception {
+        mockMvc.perform(post("/api/groups")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name": "БИСТ-24-1", "maxLabs": 8, "ctfNorm": 0}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.validationErrors.ctfNorm").exists());
+
+        mockMvc.perform(post("/api/groups")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name": "БИСТ-24-1", "maxLabs": 8, "ctfNorm": 100001}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.validationErrors.ctfNorm").exists());
     }
 
     @Test

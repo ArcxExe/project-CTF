@@ -340,4 +340,96 @@ describe("AdminAnalyticsPage", () => {
     expect(within(studentCard!).getAllByText("SQLi Basics").length).toBeGreaterThan(0);
     expect(within(studentCard!).queryByText("RSA Easy")).not.toBeInTheDocument();
   });
+
+  it("displays CTF norm range when students belong to groups with different norms", async () => {
+    vi.mocked(analyticsApi.getGroupAnalytics).mockResolvedValueOnce({
+      metrics: {
+        maxLabScore: 143,
+        maxCtfScore: 300,
+        avgLabScore: 120,
+        avgCtfScore: 60,
+        admissionPercentage: 100,
+        blockedOrDisqualifiedCount: 0,
+        avgLabPercent: 84,
+        avgKtScore: 80,
+        avgKtPercent: 80,
+        avgCtfPercent: 90,
+        avgSScore: 88,
+        labAdmissionPercentage: 100,
+        avgAttendancePercent: 95,
+        grade5Count: 2,
+        grade4Count: 0,
+        grade3Count: 0,
+        grade2Count: 0,
+        maxKtScore: 100,
+        ctfNorm: 40,
+      },
+      students: [
+        {
+          id: "stu-1",
+          fullName: "Иван Иванов",
+          fio: "Иван Иванов",
+          pairNumber: 1,
+          groupName: "БИТ-21",
+          status: "ACTIVE",
+          labScore: 120,
+          exactLabScore: 120,
+          acceptedLabsCount: 8,
+          isEligible: true,
+          lPercent: 84,
+          ktScore: 80,
+          kPercent: 80,
+          totalPoints: 200,
+          ctfScore: 40,
+          ctfCoeff: 1,
+          cPercent: 100,
+          token: "TOK-1",
+          v1: 84,
+          v2: 100,
+          totalScore: 88,
+          totalScore100: 88,
+          sScore: 88,
+          recommendedGrade: "5",
+          numericGrade: 5,
+          attendancePercent: 95,
+          ctfNorm: 40,
+        },
+        {
+          id: "stu-2",
+          fullName: "Пётр Петров",
+          fio: "Пётр Петров",
+          pairNumber: 2,
+          groupName: "БИТ-22",
+          status: "ACTIVE",
+          labScore: 120,
+          exactLabScore: 120,
+          acceptedLabsCount: 8,
+          isEligible: true,
+          lPercent: 84,
+          ktScore: 80,
+          kPercent: 80,
+          totalPoints: 200,
+          ctfScore: 80,
+          ctfCoeff: 1,
+          cPercent: 100,
+          token: "TOK-2",
+          v1: 84,
+          v2: 100,
+          totalScore: 88,
+          totalScore100: 88,
+          sScore: 88,
+          recommendedGrade: "5",
+          numericGrade: 5,
+          attendancePercent: 95,
+          ctfNorm: 80,
+        },
+      ],
+    });
+
+    render(<AdminAnalyticsPage />);
+
+    await waitFor(() => {
+      expect(screen.getByText("Практикум CTF (норма 40–80)")).toBeInTheDocument();
+    });
+  });
 });

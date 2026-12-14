@@ -73,9 +73,6 @@ public class AdminAnalyticsService {
     private com.arcx.ctfplatform.students.service.lab.LabScoreService labScoreService;
 
     @Autowired(required = false)
-    private CourseSettingsService courseSettingsService;
-
-    @Autowired(required = false)
     private CompetitionRepository competitionRepository;
 
     @Autowired(required = false)
@@ -95,10 +92,6 @@ public class AdminAnalyticsService {
 
     public void setLabScoreService(com.arcx.ctfplatform.students.service.lab.LabScoreService labScoreService) {
         this.labScoreService = labScoreService;
-    }
-
-    public void setCourseSettingsService(CourseSettingsService courseSettingsService) {
-        this.courseSettingsService = courseSettingsService;
     }
 
     @Autowired
@@ -535,14 +528,11 @@ public class AdminAnalyticsService {
             }
         }
 
-        int ctfNorm = courseSettingsService != null
-                ? courseSettingsService.getCtfNorm()
-                : StudentScoreCalculator.DEFAULT_CTF_NORM;
-        double effectiveCtfNorm = StudentScoreCalculator.sanitizeCtfNorm(ctfNorm);
-
         List<StudentAnalytics> studentAnalyticsList = new ArrayList<>();
 
         for (Student s : students) {
+            int studentCtfNorm = AcademicGroup.resolveStudentCtfNorm(s, groupMap);
+            double effectiveCtfNorm = StudentScoreCalculator.sanitizeCtfNorm(studentCtfNorm);
             LeaderboardEntry entry = leadMap.get(s.getId());
             StudentStatus status = s.getStatus() != null ? s.getStatus() : StudentStatus.ACTIVE;
             boolean isDisqualified = status == StudentStatus.DISQUALIFIED;
@@ -742,8 +732,27 @@ public class AdminAnalyticsService {
                     attPct,
                     studentMaxKt,
                     studentMaxTotalPoints,
-                    ctfNorm
+                    studentCtfNorm
             ));
+        }
+
+        int summaryCtfNorm;
+        if (groupId != null) {
+            summaryCtfNorm = AcademicGroup.resolveCtfNorm(groupMap.get(groupId));
+        } else {
+            summaryCtfNorm = studentAnalyticsList.stream()
+                    .mapToInt(StudentAnalytics::ctfNorm)
+                    .min()
+                    .orElseGet(() -> {
+                        if (flowId != null) {
+                            return groupMap.values().stream()
+                                    .filter(g -> g != null && flowId.equals(g.getStreamId()))
+                                    .mapToInt(AcademicGroup::resolveCtfNorm)
+                                    .min()
+                                    .orElse(StudentScoreCalculator.DEFAULT_CTF_NORM);
+                        }
+                        return StudentScoreCalculator.DEFAULT_CTF_NORM;
+                    });
         }
 
         int n = activeCount;
@@ -777,7 +786,7 @@ public class AdminAnalyticsService {
                 grade3,
                 grade2,
                 maxKtScore,
-                ctfNorm
+                summaryCtfNorm
         );
 
         return new AnalyticsSummary(metrics, studentAnalyticsList);

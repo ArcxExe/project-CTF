@@ -1,8 +1,9 @@
 package com.arcx.ctfplatform.leaderboard.controller;
 
+import com.arcx.ctfplatform.academic.entity.AcademicGroup;
 import com.arcx.ctfplatform.academic.entity.Student;
+import com.arcx.ctfplatform.academic.repository.AcademicGroupRepository;
 import com.arcx.ctfplatform.academic.repository.StudentRepository;
-import com.arcx.ctfplatform.academic.service.CourseSettingsService;
 import com.arcx.ctfplatform.academic.service.StudentScoreCalculator;
 import com.arcx.ctfplatform.leaderboard.service.LeaderboardService;
 import lombok.RequiredArgsConstructor;
@@ -15,6 +16,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -30,10 +32,10 @@ public class MetricsController {
     private final StudentRepository studentRepository;
 
     @Autowired(required = false)
-    private CourseSettingsService courseSettingsService;
+    private AcademicGroupRepository academicGroupRepository;
 
-    public void setCourseSettingsService(CourseSettingsService courseSettingsService) {
-        this.courseSettingsService = courseSettingsService;
+    public void setAcademicGroupRepository(AcademicGroupRepository academicGroupRepository) {
+        this.academicGroupRepository = academicGroupRepository;
     }
 
     @GetMapping("/v2")
@@ -53,9 +55,10 @@ public class MetricsController {
                         Collectors.toList()
                 ));
 
-        double ctfNorm = courseSettingsService != null
-                ? StudentScoreCalculator.sanitizeCtfNorm(courseSettingsService.getCtfNorm())
-                : StudentScoreCalculator.MAX_CTF_SCORE;
+        Map<UUID, AcademicGroup> groupMap = academicGroupRepository != null
+                ? academicGroupRepository.findAll().stream()
+                        .collect(Collectors.toMap(AcademicGroup::getId, g -> g, (a, b) -> a))
+                : Collections.emptyMap();
 
         StringBuilder csv = new StringBuilder("\uFEFFStudent_ID,Username,FullName,Group_ID,Group_Name,CTF_Score,Max_Group_Score,V2_Metric,L_Percent,K_Percent,C_Percent,S_Score,Grade\n");
 
@@ -79,8 +82,11 @@ public class MetricsController {
                 String fio = escapeCsv(st != null ? st.getFullName().replace(",", " ") : "");
                 String groupIdStr = groupId != null ? groupId.toString() : "NONE";
                 String groupName = escapeCsv(le.groupName() != null ? le.groupName().replace(",", " ") : "Free Listeners");
+                double studentCtfNorm = StudentScoreCalculator.sanitizeCtfNorm(
+                        AcademicGroup.resolveStudentCtfNorm(st, groupMap)
+                );
                 double v2 = Math.max(0.0, Math.min(
-                        le.ctfScore() / ctfNorm,
+                        le.ctfScore() / studentCtfNorm,
                         1.0
                 ));
                 int numericGrade = le.recommendedGrade() != null ? le.recommendedGrade() : 2;

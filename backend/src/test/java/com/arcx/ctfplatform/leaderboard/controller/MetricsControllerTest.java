@@ -3,8 +3,8 @@ package com.arcx.ctfplatform.leaderboard.controller;
 import com.arcx.ctfplatform.academic.entity.AcademicGroup;
 import com.arcx.ctfplatform.academic.entity.Student;
 import com.arcx.ctfplatform.academic.entity.StudentStatus;
+import com.arcx.ctfplatform.academic.repository.AcademicGroupRepository;
 import com.arcx.ctfplatform.academic.repository.StudentRepository;
-import com.arcx.ctfplatform.academic.service.CourseSettingsService;
 import com.arcx.ctfplatform.leaderboard.service.LeaderboardService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -29,7 +29,7 @@ class MetricsControllerTest {
     private StudentRepository studentRepository;
 
     @Mock
-    private CourseSettingsService courseSettingsService;
+    private AcademicGroupRepository academicGroupRepository;
 
     @Test
     @DisplayName("Issue #58: Max_Group_Score excludes OUT_OF_RATING/BLOCKED/DISQUALIFIED and V2_Metric aligns with MAX_CTF_SCORE=40")
@@ -63,14 +63,14 @@ class MetricsControllerTest {
     }
 
     @Test
-    @DisplayName("exportV2Metrics uses dynamic ctfNorm from CourseSettingsService when configured")
-    void testExportV2MetricsUsesDynamicCtfNorm() {
+    @DisplayName("exportV2Metrics uses per-group ctfNorm from AcademicGroup")
+    void testExportV2MetricsUsesPerGroupCtfNorm() {
         MetricsController controller = new MetricsController(leaderboardService, studentRepository);
-        controller.setCourseSettingsService(courseSettingsService);
-        when(courseSettingsService.getCtfNorm()).thenReturn(100);
+        controller.setAcademicGroupRepository(academicGroupRepository);
 
         UUID groupId = UUID.randomUUID();
-        AcademicGroup group = AcademicGroup.builder().id(groupId).name("БИСТ-22-1").build();
+        AcademicGroup group = AcademicGroup.builder().id(groupId).name("БИСТ-22-1").ctfNorm(100).build();
+        when(academicGroupRepository.findAll()).thenReturn(List.of(group));
 
         UUID activeId = UUID.randomUUID();
         Student active = Student.builder()

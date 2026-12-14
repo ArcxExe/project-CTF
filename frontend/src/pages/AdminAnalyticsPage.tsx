@@ -19,7 +19,7 @@ import {
 import { CtfCompetitionAnalyticsCard } from "@/features/analytics/ui/CtfCompetitionAnalyticsCard";
 import { formatDateTime, formatDuration } from "@/shared/lib/formatDuration";
 import { gradebookApi, type GradebookRowDto } from "@/shared/api/services/gradebook";
-import { DEFAULT_CTF_NORM } from "@/shared/api/services/gradingSettings";
+import { DEFAULT_CTF_NORM, formatCtfNormRange } from "@/shared/api/services/gradingSettings";
 import { groupsApi } from "@/shared/api/services/groups";
 import { streamsApi } from "@/shared/api/services/streams";
 
@@ -199,6 +199,12 @@ export const AdminAnalyticsPage = () => {
   const maxKtScore = analytics?.metrics?.maxKtScore ?? 100;
   const maxTotalPoints = 143 + maxKtScore;
   const ctfNorm = analytics?.metrics?.ctfNorm ?? DEFAULT_CTF_NORM;
+  const normInfo = formatCtfNormRange(
+    analytics?.students?.length
+      ? analytics.students.map((s) => s.ctfNorm)
+      : [analytics?.metrics?.ctfNorm],
+    ctfNorm,
+  );
 
   const escapeCSV = (str: string | number | null | undefined) =>
     `"${String(str ?? "").replace(/"/g, '""')}"`;
@@ -217,7 +223,8 @@ export const AdminAnalyticsPage = () => {
       `Общее КТ (из ${maxKtScore})`,
       "K%",
       `Итог баллов (из ${maxTotalPoints})`,
-      `Балл CTF (из ${ctfNorm})`,
+      "Балл CTF",
+      "Норматив CTF",
       "Коэфф. CTF",
       "C%",
       "Токен",
@@ -237,6 +244,7 @@ export const AdminAnalyticsPage = () => {
       (s.kPercent ?? 0).toFixed(2),
       (s.totalPoints ?? s.labScore ?? 0).toFixed(2),
       s.ctfScore,
+      s.ctfNorm ?? ctfNorm,
       (s.ctfCoeff ?? Math.min(s.ctfScore / (s.ctfNorm ?? ctfNorm), 1)).toFixed(2),
       (s.cPercent ?? s.v2 ?? 0).toFixed(2),
       escapeCSV(s.token || ""),
@@ -275,7 +283,7 @@ export const AdminAnalyticsPage = () => {
     <div className="space-y-5">
       <PageHeader
         title="Аналитика с учётом лабораторных и успеваемости"
-        subtitle={`Комплексная аналитика по регламенту курса: лабораторные работы (143 б., допуск 8/8), контрольные точки (КТ 1–4), практикум CTF (${ctfNorm} б.), посещаемость и итоговые оценки.`}
+        subtitle={`Комплексная аналитика по регламенту курса: лабораторные работы (143 б., допуск 8/8), контрольные точки (КТ 1–4), практикум CTF (${normInfo.label} б.), посещаемость и итоговые оценки.`}
         actions={
           <div className="flex flex-wrap gap-2">
             <Button variant="secondary" onClick={handleExportCsv}>
@@ -392,10 +400,12 @@ export const AdminAnalyticsPage = () => {
             <Card>
               <div className="flex flex-col gap-2">
                 <span className="text-sm font-medium text-muted-foreground">
-                  Практикум CTF (норма {ctfNorm})
+                  Практикум CTF (норма {normInfo.label})
                 </span>
                 <strong className="text-2xl font-bold leading-tight tracking-tight text-foreground tabular-nums sm:text-[28px]">
-                  {analytics.metrics.avgCtfScore.toFixed(1)} / {ctfNorm}
+                  {normInfo.singleNorm != null
+                    ? `${analytics.metrics.avgCtfScore.toFixed(1)} / ${normInfo.singleNorm}`
+                    : `${analytics.metrics.avgCtfScore.toFixed(1)} б.`}
                 </strong>
                 <Badge
                   tone="info"

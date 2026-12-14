@@ -6,7 +6,6 @@ import com.arcx.ctfplatform.academic.entity.Student;
 import com.arcx.ctfplatform.academic.entity.StudentStatus;
 import com.arcx.ctfplatform.academic.repository.AcademicGroupRepository;
 import com.arcx.ctfplatform.academic.repository.StudentRepository;
-import com.arcx.ctfplatform.academic.service.CourseSettingsService;
 import com.arcx.ctfplatform.academic.service.GradingService;
 import com.arcx.ctfplatform.academic.service.StudentScoreCalculator;
 import com.arcx.ctfplatform.attempts.entity.Attempt;
@@ -89,15 +88,8 @@ public class LeaderboardService {
     @Autowired(required = false)
     private QuizQuestionRepository quizQuestionRepository;
 
-    @Autowired(required = false)
-    private CourseSettingsService courseSettingsService;
-
     public void setQuizQuestionRepository(QuizQuestionRepository quizQuestionRepository) {
         this.quizQuestionRepository = quizQuestionRepository;
-    }
-
-    public void setCourseSettingsService(CourseSettingsService courseSettingsService) {
-        this.courseSettingsService = courseSettingsService;
     }
 
     private record Subscriber(
@@ -162,7 +154,6 @@ public class LeaderboardService {
             Map<UUID, List<ScoreAdjustment>> adjustmentsByStudent,
             Map<UUID, LabScoreService.StudentLabSummary> labSummaries,
             Optional<List<GradingScale>> preloadedScales,
-            int ctfNorm,
             Map<UUID, CompetitionView> competitionViews
     ) {
     }
@@ -1002,6 +993,7 @@ public class LeaderboardService {
                     labEligible = labSummary != null ? labSummary.isEligible() : labScoreService.isEligible(student.getId());
                 }
 
+                int studentCtfNorm = AcademicGroup.resolveStudentCtfNorm(student, context.groupMap());
                 StudentScoreCalculator.StudentMetrics metrics = StudentScoreCalculator.calculateMetrics(
                         student,
                         bLab,
@@ -1017,7 +1009,7 @@ public class LeaderboardService {
                         studentFlowId,
                         gradingService,
                         context.preloadedScales(),
-                        context.ctfNorm()
+                        studentCtfNorm
                 );
 
                 rows.add(buildComputedRow(
@@ -1111,10 +1103,6 @@ public class LeaderboardService {
         List<ScoreAdjustment> allAdjustments = scoreAdjustmentRepository.findAll();
         Map<UUID, List<ScoreAdjustment>> adjustmentsByStudent = allAdjustments.stream()
                 .collect(Collectors.groupingBy(ScoreAdjustment::getStudentId));
-
-        int ctfNorm = courseSettingsService != null
-                ? courseSettingsService.getCtfNorm()
-                : StudentScoreCalculator.DEFAULT_CTF_NORM;
 
         List<UUID> allStudentIds = allStudents.stream()
                 .map(Student::getId)
@@ -1215,6 +1203,7 @@ public class LeaderboardService {
                 labEligible = labSummary != null ? labSummary.isEligible() : labScoreService.isEligible(student.getId());
             }
 
+            int studentCtfNorm = AcademicGroup.resolveStudentCtfNorm(student, groupMap);
             StudentScoreCalculator.StudentMetrics metrics = StudentScoreCalculator.calculateSummedMetrics(
                     student,
                     bLab,
@@ -1231,7 +1220,7 @@ public class LeaderboardService {
                     studentFlowId,
                     gradingService,
                     preloadedScales,
-                    ctfNorm
+                    studentCtfNorm
             );
 
             computedRows.add(buildComputedRow(
@@ -1275,7 +1264,6 @@ public class LeaderboardService {
                 adjustmentsByStudent,
                 labSummaries,
                 preloadedScales,
-                ctfNorm,
                 new ConcurrentHashMap<>()
         );
     }

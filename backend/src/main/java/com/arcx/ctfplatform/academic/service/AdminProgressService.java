@@ -118,6 +118,7 @@ public class AdminProgressService {
             List<PromoCodeClaim> claims = claimsByStudent.getOrDefault(studentId, Collections.emptyList());
             List<ScoreAdjustment> adjustments = adjustmentsByStudent.getOrDefault(studentId, Collections.emptyList());
 
+            int studentCtfNorm = AcademicGroup.resolveStudentCtfNorm(student, groupMap);
             StudentScoreCalculator.CtfScoreResult ctfResult = StudentScoreCalculator.calculateSummedCtfScore(
                     student,
                     attempts,
@@ -128,7 +129,7 @@ public class AdminProgressService {
                     taskScope,
                     claims,
                     adjustments,
-                    StudentScoreCalculator.MAX_CTF_SCORE
+                    studentCtfNorm
             );
 
             int attemptsCount = attempts.size();
