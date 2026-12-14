@@ -31,19 +31,6 @@
   }
 }
 
-@keyframes casino-pointer-wobble {
-  0%,
-  100% {
-    transform: rotate(0deg);
-  }
-  25% {
-    transform: rotate(-10deg);
-  }
-  75% {
-    transform: rotate(7deg);
-  }
-}
-
 @keyframes casino-btn-shimmer {
   0% {
     transform: translateX(-140%) skewX(-20deg);
@@ -163,9 +150,9 @@
   animation-delay: 0.18s;
 }
 
-.casino-pointer--spinning {
-  transform-origin: 14px 2px;
-  animation: casino-pointer-wobble 0.14s ease-in-out infinite;
+.casino-pointer {
+  transform-origin: 50% 27%;
+  will-change: transform;
 }
 
 .casino-spin-btn {
@@ -238,7 +225,6 @@
   .casino-sparkle,
   .casino-bulb-even,
   .casino-bulb-odd,
-  .casino-pointer--spinning,
   .casino-spin-btn::after,
   .casino-stage--lose {
     animation: none !important;

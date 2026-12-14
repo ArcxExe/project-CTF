@@ -1,5 +1,13 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef } from "react";
 import { cn } from "@/shared/lib/cn";
+import {
+  computeSpinTargetRotation,
+  countPegCrossings,
+  evaluateSpinProgress,
+  pickLandingAngle,
+  stepPointerSpring,
+  type PointerSpringState,
+} from "../lib/wheelPhysics";
 import "./casinoWheel.css";
 
 export interface WheelSector {
@@ -16,6 +24,7 @@ interface LotteryWheelProps {
   targetIndex?: number | null;
   spinKey?: number;
   onSpinEnd?: () => void;
+  onPegPass?: (speedRatio: number) => void;
   size?: number;
   casinoMode?: boolean;
   className?: string;
@@ -90,15 +99,20 @@ export const LotteryWheel = ({
   targetIndex = null,
   spinKey = 0,
   onSpinEnd,
+  onPegPass,
   size = 340,
   casinoMode = true,
   className,
 }: LotteryWheelProps) => {
-  const [rotation, setRotation] = useState(0);
   const rotationRef = useRef(0);
+  const wheelGroupRef = useRef<SVGGElement | null>(null);
+  const pointerRef = useRef<SVGSVGElement | null>(null);
+  const rafRef = useRef<number | null>(null);
   const timerRef = useRef<number | null>(null);
   const onSpinEndRef = useRef(onSpinEnd);
   onSpinEndRef.current = onSpinEnd;
+  const onPegPassRef = useRef(onPegPass);
+  onPegPassRef.current = onPegPass;
 
   const uid = useId().replace(/:/g, "");
   const goldGradId = `gold-rim-${uid}`;
@@ -106,41 +120,124 @@ export const LotteryWheel = ({
   const glossGradId = `wheel-gloss-${uid}`;
 
   const computed = useMemo(() => computeVisualSectors(sectors), [sectors]);
+  const computedRef = useRef<ComputedSector[]>(computed);
+  computedRef.current = computed;
 
   useEffect(() => {
-    if (!spinning || targetIndex == null || targetIndex < 0 || targetIndex >= computed.length) {
-      return;
+    if (wheelGroupRef.current) {
+      wheelGroupRef.current.style.transform = `rotate(${rotationRef.current}deg)`;
+    }
+  }, []);
+
+  useEffect(() => {
+    const cleanup = () => {
+      if (rafRef.current != null) {
+        window.cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+      if (timerRef.current != null) {
+        window.clearTimeout(timerRef.current);
+        timerRef.current = null;
+      }
+    };
+
+    cleanup();
+
+    const sectorsNow = computedRef.current;
+    if (!spinning || targetIndex == null || targetIndex < 0 || targetIndex >= sectorsNow.length) {
+      if (pointerRef.current) {
+        pointerRef.current.style.transform = "rotate(0deg)";
+      }
+      return cleanup;
     }
 
-    const sector = computed[targetIndex];
-    const desiredMod = (360 - (sector.midAngle % 360) + 360) % 360;
-    const currentMod = ((rotationRef.current % 360) + 360) % 360;
-    const deltaMod = (desiredMod - currentMod + 360) % 360;
-    const extraTurns = 5 * 360;
-    const nextRotation = rotationRef.current + extraTurns + deltaMod;
-
-    rotationRef.current = nextRotation;
-    setRotation(nextRotation);
+    const sector = sectorsNow[targetIndex];
+    const landingAngle = pickLandingAngle(sector.startAngle, sector.endAngle);
+    const { targetRotation, durationMs } = computeSpinTargetRotation(
+      rotationRef.current,
+      landingAngle,
+    );
 
     const prefersReducedMotion =
       typeof window !== "undefined" &&
       typeof window.matchMedia === "function" &&
       window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-    const durationMs = prefersReducedMotion ? 150 : 4100;
-    if (timerRef.current != null) {
-      window.clearTimeout(timerRef.current);
+    if (prefersReducedMotion) {
+      rotationRef.current = targetRotation;
+      if (wheelGroupRef.current) {
+        wheelGroupRef.current.style.transition = "transform 150ms ease-out";
+        wheelGroupRef.current.style.transform = `rotate(${targetRotation}deg)`;
+      }
+      if (pointerRef.current) {
+        pointerRef.current.style.transform = "rotate(0deg)";
+      }
+      timerRef.current = window.setTimeout(() => {
+        timerRef.current = null;
+        onSpinEndRef.current?.();
+      }, 150);
+      return cleanup;
     }
-    timerRef.current = window.setTimeout(() => {
-      onSpinEndRef.current?.();
-    }, durationMs);
 
-    return () => {
-      if (timerRef.current != null) {
-        window.clearTimeout(timerRef.current);
+    if (wheelGroupRef.current) {
+      wheelGroupRef.current.style.transition = "none";
+    }
+
+    const startRotation = rotationRef.current;
+    const totalDelta = targetRotation - startRotation;
+    const pegAngles = sectorsNow.length > 1 ? sectorsNow.map((s) => s.startAngle) : [];
+
+    let startTime: number | null = null;
+    let lastTime: number | null = null;
+    let prevAngle = startRotation;
+    let pointerState: PointerSpringState = { angle: 0, velocity: 0 };
+
+    const step = (now: number) => {
+      if (startTime === null) {
+        startTime = now;
+        lastTime = now;
+      }
+      const elapsed = now - startTime;
+      const dtSec = Math.max(0, (now - (lastTime ?? now)) / 1000);
+      lastTime = now;
+
+      const t = Math.min(1, elapsed / durationMs);
+      const { progress, speedRatio } = evaluateSpinProgress(t);
+      const currentAngle = startRotation + totalDelta * progress;
+      const crossed = countPegCrossings(prevAngle, currentAngle, pegAngles);
+      prevAngle = currentAngle;
+      rotationRef.current = currentAngle;
+
+      if (wheelGroupRef.current) {
+        wheelGroupRef.current.style.transform = `rotate(${currentAngle}deg)`;
+      }
+      if (crossed > 0) {
+        onPegPassRef.current?.(speedRatio);
+      }
+
+      pointerState = stepPointerSpring(pointerState, dtSec, crossed > 0, speedRatio);
+      if (pointerRef.current) {
+        pointerRef.current.style.transform = `rotate(${pointerState.angle.toFixed(2)}deg)`;
+      }
+
+      if (t < 1) {
+        rafRef.current = window.requestAnimationFrame(step);
+      } else {
+        rafRef.current = null;
+        rotationRef.current = targetRotation;
+        if (wheelGroupRef.current) {
+          wheelGroupRef.current.style.transform = `rotate(${targetRotation}deg)`;
+        }
+        if (pointerRef.current) {
+          pointerRef.current.style.transform = "rotate(0deg)";
+        }
+        onSpinEndRef.current?.();
       }
     };
-  }, [spinKey, spinning, targetIndex, computed]);
+
+    rafRef.current = window.requestAnimationFrame(step);
+    return cleanup;
+  }, [spinKey, spinning, targetIndex]);
 
   const cx = 180;
   const cy = 180;
@@ -167,13 +264,17 @@ export const LotteryWheel = ({
     >
       {/* Casino top pointer */}
       <div
-        className={cn(
-          "relative z-10 -mb-4 flex justify-center",
-          spinning && "casino-pointer--spinning",
-        )}
+        className="relative z-10 -mb-4 flex justify-center"
         aria-hidden="true"
       >
-        <svg width="34" height="30" viewBox="0 0 28 26" className="drop-shadow-[0_4px_8px_rgba(0,0,0,0.65)]">
+        <svg
+          ref={pointerRef}
+          data-testid="lottery-wheel-pointer"
+          width="34"
+          height="30"
+          viewBox="0 0 28 26"
+          className="casino-pointer drop-shadow-[0_4px_8px_rgba(0,0,0,0.65)]"
+        >
           <defs>
             <linearGradient id={`ptr-${uid}`} x1="0" y1="0" x2="1" y2="1">
               <stop offset="0%" stopColor="#fef08a" />
@@ -235,12 +336,10 @@ export const LotteryWheel = ({
 
           {/* Rotating sectors + divider pegs */}
           <g
+            ref={wheelGroupRef}
+            data-testid="lottery-wheel-rotor"
             style={{
-              transform: `rotate(${rotation}deg)`,
               transformOrigin: `${cx}px ${cy}px`,
-              transition: spinning
-                ? "transform 4s cubic-bezier(0.15, 0.85, 0.25, 1)"
-                : "transform 0.3s ease-out",
             }}
           >
             {computed.length === 0 ? (

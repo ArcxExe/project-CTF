@@ -63,20 +63,21 @@ export function setSoundMuted(muted: boolean): void {
   }
 }
 
-export function playWheelTick(): void {
+export function playWheelTick(speedRatio = 1): void {
   if (getSoundMuted()) return;
   const ctx = getAudioContext();
   if (!ctx) return;
 
   try {
     const now = ctx.currentTime;
+    const intensity = Math.min(1, Math.max(0.25, speedRatio));
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = "triangle";
-    osc.frequency.setValueAtTime(920, now);
-    osc.frequency.exponentialRampToValueAtTime(360, now + 0.022);
+    osc.frequency.setValueAtTime(720 + 260 * intensity, now);
+    osc.frequency.exponentialRampToValueAtTime(280 + 110 * intensity, now + 0.022);
 
-    gain.gain.setValueAtTime(0.11, now);
+    gain.gain.setValueAtTime(0.065 + 0.05 * intensity, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.024);
 
     osc.connect(gain);

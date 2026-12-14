@@ -1,13 +1,13 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { AlertTriangle, Clock, Dices, Sparkles, Volume2, VolumeX } from "lucide-react";
 import { useToastStore } from "@/entities/notification/model/toastStore";
 import {
   classifySpinOutcome,
   getSoundMuted,
   playLoseSound,
+  playWheelTick,
   playWinFanfare,
   setSoundMuted,
-  startWheelTickSequence,
   type SpinOutcome,
 } from "@/features/lottery/lib/casinoAudio";
 import { LotteryEffectsOverlay } from "@/features/lottery/ui/LotteryEffectsOverlay";
@@ -96,7 +96,6 @@ const WheelPage = () => {
   const [activeEffect, setActiveEffect] = useState<SpinOutcome | null>(null);
   const [effectKey, setEffectKey] = useState(0);
   const [lastOutcome, setLastOutcome] = useState<SpinOutcome | null>(null);
-  const stopTicksRef = useRef<(() => void) | null>(null);
 
   const loadState = useCallback(async () => {
     setIsLoading(true);
@@ -119,20 +118,10 @@ const WheelPage = () => {
     void loadState();
   }, [loadState]);
 
-  useEffect(() => {
-    return () => {
-      stopTicksRef.current?.();
-    };
-  }, []);
-
   const handleToggleSound = () => {
     const next = !soundMuted;
     setSoundMutedState(next);
     setSoundMuted(next);
-    if (next) {
-      stopTicksRef.current?.();
-      stopTicksRef.current = null;
-    }
   };
 
   useEffect(() => {
@@ -238,18 +227,7 @@ const WheelPage = () => {
       setSpinKey((k) => k + 1);
       setPendingRevealState(result.state);
       setLastSpin(result.spin);
-
-      const prefersReducedMotion =
-        typeof window !== "undefined" &&
-        typeof window.matchMedia === "function" &&
-        window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      stopTicksRef.current?.();
-      stopTicksRef.current = soundMuted
-        ? null
-        : startWheelTickSequence(prefersReducedMotion ? 150 : 4000);
     } catch (error) {
-      stopTicksRef.current?.();
-      stopTicksRef.current = null;
       setIsSpinning(false);
       push({
         title: error instanceof Error ? error.message : "Не удалось прокрутить колесо",
@@ -258,9 +236,16 @@ const WheelPage = () => {
     }
   };
 
+  const handlePegPass = useCallback(
+    (speedRatio: number) => {
+      if (!soundMuted) {
+        playWheelTick(speedRatio);
+      }
+    },
+    [soundMuted],
+  );
+
   const handleWheelAnimationEnd = useCallback(() => {
-    stopTicksRef.current?.();
-    stopTicksRef.current = null;
     setIsSpinning(false);
     if (pendingRevealState) {
       setState(pendingRevealState);
@@ -440,6 +425,7 @@ const WheelPage = () => {
               targetIndex={wheelTargetIdx}
               spinKey={spinKey}
               onSpinEnd={handleWheelAnimationEnd}
+              onPegPass={handlePegPass}
             />
 
             <button

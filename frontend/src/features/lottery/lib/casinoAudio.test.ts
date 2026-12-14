@@ -36,6 +36,11 @@ describe("casinoAudio", () => {
     setSoundMuted(false);
 
     expect(() => playWheelTick()).not.toThrow();
+    expect(() => playWheelTick(0.2)).not.toThrow();
+    expect(() => playWheelTick(1)).not.toThrow();
+    setSoundMuted(true);
+    expect(() => playWheelTick(0.8)).not.toThrow();
+    setSoundMuted(false);
     expect(() => playWinFanfare(false)).not.toThrow();
     expect(() => playWinFanfare(true)).not.toThrow();
     expect(() => playLoseSound()).not.toThrow();
