@@ -144,6 +144,31 @@ export interface LotterySpinResult {
   state: StudentLotteryState;
 }
 
+export type LotteryRatingGameFilter = "ALL" | "WHEEL" | "BLACKJACK";
+
+export interface LotteryRatingRow {
+  studentId: string;
+  studentName: string;
+  groupName: string;
+  gamesCount: number;
+  wheelSpinsCount: number;
+  blackjackRoundsCount: number;
+  wonLab: number;
+  wonCtf: number;
+  wonKt: number;
+  lostLab: number;
+  lostCtf: number;
+  lostKt: number;
+  examGradesWon: number;
+  examGradeCounts: Record<string, number>;
+}
+
+export interface LotteryRatingResponse {
+  game: LotteryRatingGameFilter;
+  currentStudentId: string | null;
+  rows: LotteryRatingRow[];
+}
+
 export const REWARD_TYPE_LABELS: Record<LotteryRewardType, string> = {
   ADD_CTF: "+ Баллы CTF",
   SUB_CTF: "− Баллы CTF",

@@ -1,26 +1,45 @@
 import { useState, type ReactNode } from "react";
-import { Dices, Spade } from "lucide-react";
+import { Dices, Spade, Trophy } from "lucide-react";
 import { Button } from "@/shared/ui/Button/Button";
+import { LotteryRatingTab } from "@/features/lottery/ui/LotteryRatingTab";
 import { BlackjackTable } from "./BlackjackTable";
 import { BlackjackAdmin } from "./BlackjackAdmin";
 
+type Tab = "wheel" | "blackjack" | "rating";
+
+function readInitialTab(): Tab {
+  if (window.location.hash === "#blackjack") return "blackjack";
+  if (window.location.hash === "#rating") return "rating";
+  return "wheel";
+}
+
 export function GameTabs({ admin, children }: { admin?: boolean; children: ReactNode }) {
-  const [blackjack, setBlackjack] = useState(() => window.location.hash === "#blackjack");
-  function select(value: boolean) {
-    setBlackjack(value);
-    window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search + (value ? "#blackjack" : ""));
+  const [tab, setTab] = useState<Tab>(readInitialTab);
+  function select(value: Tab) {
+    setTab(value);
+    const hash = value === "wheel" ? "" : `#${value}`;
+    window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search + hash);
   }
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap gap-2" role="group" aria-label="Игры">
-        <Button variant={!blackjack ? "primary" : "secondary"} aria-pressed={!blackjack} onClick={() => select(false)}>
+        <Button variant={tab === "wheel" ? "primary" : "secondary"} aria-pressed={tab === "wheel"} onClick={() => select("wheel")}>
           <Dices size={17} /> Колесо фортуны
         </Button>
-        <Button variant={blackjack ? "primary" : "secondary"} aria-pressed={blackjack} onClick={() => select(true)}>
+        <Button variant={tab === "blackjack" ? "primary" : "secondary"} aria-pressed={tab === "blackjack"} onClick={() => select("blackjack")}>
           <Spade size={17} /> Блэкджек
         </Button>
+        <Button variant={tab === "rating" ? "primary" : "secondary"} aria-pressed={tab === "rating"} onClick={() => select("rating")}>
+          <Trophy size={17} /> Рейтинг
+        </Button>
       </div>
-      {blackjack ? admin ? <BlackjackAdmin /> : <BlackjackTable /> : children}
+      {tab === "blackjack" ? (
+        admin ? <BlackjackAdmin /> : <BlackjackTable />
+      ) : tab === "rating" ? (
+        <LotteryRatingTab admin={admin} />
+      ) : (
+        children
+      )}
     </div>
   );
 }

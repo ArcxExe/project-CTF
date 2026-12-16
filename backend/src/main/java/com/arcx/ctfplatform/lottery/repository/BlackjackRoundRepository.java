@@ -16,6 +16,7 @@ public interface BlackjackRoundRepository extends JpaRepository<BlackjackRound, 
     Optional<BlackjackRound> findByStudentIdAndFinishedAtIsNull(UUID studentId);
     List<BlackjackRound> findTop30ByStudentIdOrderByCreatedAtDesc(UUID studentId);
     List<BlackjackRound> findTop100ByFinishedAtIsNullOrFinishedAtAfterOrderByCreatedAtDesc(Instant cutoff);
+    List<BlackjackRound> findAllByFinishedAtIsNotNull();
 
     @Query(value = "SELECT cleared_at FROM blackjack_history_clears WHERE user_id = ?1 AND admin_view = ?2",
             nativeQuery = true)

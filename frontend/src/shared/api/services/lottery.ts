@@ -3,6 +3,8 @@ import type {
   AdminLotteryState,
   AdminLotteryUpdateRequest,
   LotteryConfig,
+  LotteryRatingGameFilter,
+  LotteryRatingResponse,
   LotterySpin,
   LotterySpinRequest,
   LotterySpinResult,
@@ -55,5 +57,13 @@ export const lotteryApi = {
       method: "POST",
       body: JSON.stringify({ targetSlot }),
     });
+  },
+
+  getRating(
+    game: LotteryRatingGameFilter = "ALL",
+    admin = false,
+  ): Promise<LotteryRatingResponse> {
+    const base = admin ? "/api/admin/lottery/rating" : "/api/lottery/rating";
+    return apiRequest<LotteryRatingResponse>(`${base}?game=${game}`);
   },
 };
