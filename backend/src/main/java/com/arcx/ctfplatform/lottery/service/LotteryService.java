@@ -263,8 +263,9 @@ public class LotteryService {
         Student student = studentRepository.findByIdWithLock(spin.getStudentId())
                 .orElseThrow(() -> new NoSuchElementException("Профиль студента не найден"));
 
+        LotteryStakeSource chosenSource = req != null ? req.targetSource() : null;
         Integer chosenSlot = req != null ? req.targetSlot() : null;
-        applyAllRemainingFallback(student, spin, chosenSlot);
+        applyAllRemainingFallback(student, spin, chosenSource, chosenSlot);
         logAdminAudit(actor,
                 spin.getRewardType().isPenalty() ? "LOTTERY_PENALTY_FORCE_APPLY" : "LOTTERY_REWARD_FORCE_APPLY",
                 "LOTTERY_SPIN:" + spin.getId(),
@@ -370,8 +371,8 @@ public class LotteryService {
 
     @Transactional
     public LotterySpinResultDto applyPendingTarget(Authentication auth, UUID spinId, LotteryApplyTargetRequest req) {
-        if (req == null || req.targetSlot() == null) {
-            throw new IllegalArgumentException("Необходимо выбрать слот (ЛР или КТ)");
+        if (req == null) {
+            throw new IllegalArgumentException("Укажите цель для применения награды");
         }
         Student student = resolveEligibleStudentWithLock(auth);
         LotterySpin spin = spinRepository.findById(spinId)
@@ -384,11 +385,13 @@ public class LotteryService {
             throw new IllegalStateException("Награда по этому прокруту уже применена");
         }
 
-        applyTargetToSpin(student, spin, req.targetSlot(), false);
+        LotteryStakeSource nativeSrc = nativeSourceFor(spin.getRewardType());
+        LotteryStakeSource effectiveSource = req.targetSource() != null ? req.targetSource() : nativeSrc;
+        applyTargetToSpin(student, spin, effectiveSource, req.targetSlot(), false);
 
         logStudentAudit(student, "LOTTERY_REWARD_APPLY", "LOTTERY_SPIN:" + spin.getId(),
-                String.format(Locale.US, "type=%s, slot=%s, delta=%.2f",
-                        spin.getRewardType(), spin.getTargetSlot(),
+                String.format(Locale.US, "type=%s, source=%s, slot=%s, delta=%.2f",
+                        spin.getRewardType(), effectiveSource, spin.getTargetSlot(),
                         spin.getAppliedDelta() != null ? spin.getAppliedDelta().doubleValue() : 0.0));
         broadcastLeaderboardUpdate();
 
@@ -420,7 +423,7 @@ public class LotteryService {
                     continue;
                 }
                 Student student = studentOpt.get();
-                applyAllRemainingFallback(student, fresh, null);
+                applyAllRemainingFallback(student, fresh, null, null);
                 logStudentAudit(student, "LOTTERY_PENALTY_AUTO_APPLY", "LOTTERY_SPIN:" + fresh.getId(),
                         String.format(Locale.US, "slot=%s, delta=%.2f",
                                 fresh.getTargetSlot(),
@@ -448,7 +451,7 @@ public class LotteryService {
         if (pending.getTargetDeadlineAt() == null || !now.isAfter(pending.getTargetDeadlineAt())) {
             return false;
         }
-        applyAllRemainingFallback(student, pending, null);
+        applyAllRemainingFallback(student, pending, null, null);
         logStudentAudit(student, "LOTTERY_PENALTY_AUTO_APPLY", "LOTTERY_SPIN:" + pending.getId(),
                 String.format(Locale.US, "slot=%s, delta=%.2f",
                         pending.getTargetSlot(),
@@ -629,37 +632,11 @@ public class LotteryService {
                 spin.setNewValue(BigDecimal.valueOf(grade));
                 spin.setAppliedAt(now);
             }
-            case ADD_LAB -> {
-                if (!hasAvailableLabCapacity(student)) {
-                    spin.setStatus(LotterySpinStatus.APPLIED);
-                    spin.setTargetSlot(null);
-                    spin.setAppliedDelta(BigDecimal.ZERO);
-                    spin.setRemainingValue(BigDecimal.ZERO);
-                    spin.setPreviousValue(BigDecimal.ZERO);
-                    spin.setNewValue(BigDecimal.ZERO);
-                    spin.setAppliedAt(now);
-                } else {
-                    spin.setStatus(LotterySpinStatus.PENDING_TARGET);
-                    spin.setRemainingValue(spin.getRewardValue());
-                    spin.setAppliedDelta(BigDecimal.ZERO);
-                    spin.setTargetDeadlineAt(null);
-                }
-            }
-            case ADD_KT -> {
-                if (!hasAvailableKtCapacity(student)) {
-                    spin.setStatus(LotterySpinStatus.APPLIED);
-                    spin.setTargetSlot(null);
-                    spin.setAppliedDelta(BigDecimal.ZERO);
-                    spin.setRemainingValue(BigDecimal.ZERO);
-                    spin.setPreviousValue(BigDecimal.ZERO);
-                    spin.setNewValue(BigDecimal.ZERO);
-                    spin.setAppliedAt(now);
-                } else {
-                    spin.setStatus(LotterySpinStatus.PENDING_TARGET);
-                    spin.setRemainingValue(spin.getRewardValue());
-                    spin.setAppliedDelta(BigDecimal.ZERO);
-                    spin.setTargetDeadlineAt(null);
-                }
+            case ADD_LAB, ADD_KT -> {
+                spin.setStatus(LotterySpinStatus.PENDING_TARGET);
+                spin.setRemainingValue(spin.getRewardValue());
+                spin.setAppliedDelta(BigDecimal.ZERO);
+                spin.setTargetDeadlineAt(null);
             }
             case SUB_LAB -> {
                 List<StudentLab> labs = studentLabRepository.findAllByStudentId(student.getId());
@@ -706,10 +683,34 @@ public class LotteryService {
         }
     }
 
-    private void applyAllRemainingFallback(Student student, LotterySpin spin, Integer firstOptionalSlot) {
+    private static LotteryStakeSource nativeSourceFor(LotteryRewardType type) {
+        if (type == null) {
+            return null;
+        }
+        return switch (type) {
+            case ADD_LAB, SUB_LAB -> LotteryStakeSource.LAB;
+            case ADD_KT, SUB_KT -> LotteryStakeSource.KT;
+            case ADD_CTF, SUB_CTF -> LotteryStakeSource.CTF;
+            case EXAM_GRADE -> null;
+        };
+    }
+
+    private record FallbackTarget(LotteryStakeSource source, Integer slot) {
+    }
+
+    private void applyAllRemainingFallback(
+            Student student,
+            LotterySpin spin,
+            LotteryStakeSource firstOptionalSource,
+            Integer firstOptionalSlot
+    ) {
+        LotteryStakeSource nextSource = firstOptionalSource;
         Integer nextSlot = firstOptionalSlot;
-        for (int iter = 0; iter < 12 && spin.getStatus() == LotterySpinStatus.PENDING_TARGET; iter++) {
-            Integer chosen = nextSlot != null ? nextSlot : selectFallbackSlot(student, spin.getRewardType());
+        for (int iter = 0; iter < 16 && spin.getStatus() == LotterySpinStatus.PENDING_TARGET; iter++) {
+            FallbackTarget chosen = (nextSource != null || nextSlot != null)
+                    ? new FallbackTarget(nextSource != null ? nextSource : nativeSourceFor(spin.getRewardType()), nextSlot)
+                    : selectFallbackTarget(student, spin.getRewardType());
+            nextSource = null;
             nextSlot = null;
             if (chosen == null) {
                 spin.setStatus(LotterySpinStatus.APPLIED);
@@ -722,117 +723,163 @@ public class LotteryService {
                 spinRepository.save(spin);
                 break;
             }
-            applyTargetToSpin(student, spin, chosen, true);
+            applyTargetToSpin(student, spin, chosen.source(), chosen.slot(), true);
         }
     }
 
-    private void applyTargetToSpin(Student student, LotterySpin spin, Integer targetSlot, boolean autoApplied) {
+    private void applyTargetToSpin(
+            Student student,
+            LotterySpin spin,
+            LotteryStakeSource targetSource,
+            Integer targetSlot,
+            boolean autoApplied
+    ) {
         LotteryRewardType type = spin.getRewardType();
         if (!type.requiresTargetSelection()) {
             throw new IllegalStateException("Для этой награды не требуется выбор цели");
         }
+        LotteryStakeSource nativeSrc = nativeSourceFor(type);
+        LotteryStakeSource effectiveSource = targetSource != null ? targetSource : nativeSrc;
+        if (effectiveSource != nativeSrc) {
+            if (type.isPenalty()) {
+                throw new IllegalArgumentException("Для штрафов перенос в другую категорию недоступен");
+            }
+            if (type == LotteryRewardType.ADD_LAB && hasAvailableLabCapacity(student)) {
+                throw new IllegalArgumentException("Сначала заполните доступные лабораторные работы до максимума");
+            }
+            if (type == LotteryRewardType.ADD_KT && hasAvailableKtCapacity(student)) {
+                throw new IllegalArgumentException("Сначала заполните доступные контрольные точки до максимума");
+            }
+        }
+
         double remaining = (spin.getRemainingValue() != null && spin.getRemainingValue().doubleValue() > 0.005)
                 ? spin.getRemainingValue().doubleValue()
                 : spin.getRewardValue().doubleValue();
         Instant now = timeProvider.now();
 
-        if (type.isLab()) {
-            if (targetSlot == null) {
-                if (type == LotteryRewardType.SUB_LAB && autoApplied) {
-                    spin.setStatus(LotterySpinStatus.APPLIED);
-                    spin.setTargetSlot(null);
-                    spin.setRemainingValue(BigDecimal.ZERO);
-                    if (spin.getAppliedDelta() == null) {
-                        spin.setAppliedDelta(BigDecimal.ZERO);
+        switch (effectiveSource) {
+            case LAB -> {
+                if (targetSlot == null) {
+                    if (type == LotteryRewardType.SUB_LAB && autoApplied) {
+                        spin.setStatus(LotterySpinStatus.APPLIED);
+                        spin.setTargetSlot(null);
+                        spin.setRemainingValue(BigDecimal.ZERO);
+                        if (spin.getAppliedDelta() == null) {
+                            spin.setAppliedDelta(BigDecimal.ZERO);
+                        }
+                        spin.setAutoApplied(true);
+                        spin.setAppliedAt(now);
+                        spinRepository.save(spin);
+                        return;
                     }
-                    spin.setAutoApplied(true);
-                    spin.setAppliedAt(now);
-                    spinRepository.save(spin);
-                    return;
+                    throw new IllegalArgumentException("Выберите лабораторную работу (от 1 до 8)");
                 }
-                throw new IllegalArgumentException("Выберите лабораторную работу (от 1 до 8)");
-            }
-            if (targetSlot < 1 || targetSlot > 8) {
-                throw new IllegalArgumentException("Некорректный номер лабораторной работы (допустимы 1–8)");
-            }
-            LabScoreService.LabSpec spec = LabScoreService.getLabSpec(targetSlot);
-            StudentLab existing = studentLabRepository.findByStudentIdAndLabNumber(student.getId(), targetSlot)
-                    .orElse(null);
-            double prev = existing != null ? roundToTwoDecimals(existing.getScore()) : 0.0;
+                if (targetSlot < 1 || targetSlot > 8) {
+                    throw new IllegalArgumentException("Некорректный номер лабораторной работы (допустимы 1–8)");
+                }
+                boolean isSub = type == LotteryRewardType.SUB_LAB;
+                LabScoreService.LabSpec spec = LabScoreService.getLabSpec(targetSlot);
+                StudentLab existing = studentLabRepository.findByStudentIdAndLabNumber(student.getId(), targetSlot)
+                        .orElse(null);
+                double prev = existing != null ? roundToTwoDecimals(existing.getScore()) : 0.0;
 
-            if (type == LotteryRewardType.ADD_LAB && spec.maxTotal() - prev <= 0.005) {
-                throw new IllegalArgumentException("ЛР " + targetSlot + " уже на максимуме");
-            }
-            if (type == LotteryRewardType.SUB_LAB && prev <= 0.005) {
-                throw new IllegalArgumentException("Нельзя списать баллы с лабораторной, у которой 0 баллов");
-            }
+                if (!isSub && spec.maxTotal() - prev <= 0.005) {
+                    throw new IllegalArgumentException("ЛР " + targetSlot + " уже на максимуме");
+                }
+                if (isSub && prev <= 0.005) {
+                    throw new IllegalArgumentException("Нельзя списать баллы с лабораторной, у которой 0 баллов");
+                }
 
-            double desired = type == LotteryRewardType.ADD_LAB
-                    ? Math.min(spec.maxTotal(), prev + remaining)
-                    : Math.max(0.0, prev - remaining);
-            double newScore = applyLabMutation(student, targetSlot, desired, type == LotteryRewardType.SUB_LAB);
-            double stepDelta = roundToTwoDecimals(newScore - prev);
-            recordStepAndUpdateSpin(student, spin, targetSlot, prev, newScore, stepDelta, remaining, autoApplied, now);
-        } else if (type.isKt()) {
-            if (targetSlot == null) {
-                if (type == LotteryRewardType.SUB_KT && autoApplied) {
-                    spin.setStatus(LotterySpinStatus.APPLIED);
-                    spin.setTargetSlot(null);
-                    spin.setRemainingValue(BigDecimal.ZERO);
-                    if (spin.getAppliedDelta() == null) {
-                        spin.setAppliedDelta(BigDecimal.ZERO);
+                double desired = isSub
+                        ? Math.max(0.0, prev - remaining)
+                        : Math.min(spec.maxTotal(), prev + remaining);
+                double newScore = applyLabMutation(student, targetSlot, desired, isSub);
+                double stepDelta = roundToTwoDecimals(newScore - prev);
+                recordStepAndUpdateSpin(
+                        student, spin, LotteryStakeSource.LAB, targetSlot,
+                        prev, newScore, stepDelta, remaining, false, autoApplied, now
+                );
+            }
+            case KT -> {
+                if (targetSlot == null) {
+                    if (type == LotteryRewardType.SUB_KT && autoApplied) {
+                        spin.setStatus(LotterySpinStatus.APPLIED);
+                        spin.setTargetSlot(null);
+                        spin.setRemainingValue(BigDecimal.ZERO);
+                        if (spin.getAppliedDelta() == null) {
+                            spin.setAppliedDelta(BigDecimal.ZERO);
+                        }
+                        spin.setAutoApplied(true);
+                        spin.setAppliedAt(now);
+                        spinRepository.save(spin);
+                        return;
                     }
-                    spin.setAutoApplied(true);
-                    spin.setAppliedAt(now);
-                    spinRepository.save(spin);
-                    return;
+                    throw new IllegalArgumentException("Выберите контрольную точку (от 1 до 4)");
                 }
-                throw new IllegalArgumentException("Выберите контрольную точку (от 1 до 4)");
-            }
-            if (targetSlot < 1 || targetSlot > 4) {
-                throw new IllegalArgumentException("Некорректный номер контрольной точки (допустимы 1–4)");
-            }
-            KtContext ktCtx = computeKtContext(student);
-            double prev = ktCtx.slotScore(targetSlot);
-            double maxKt = ktCtx.slotMax(targetSlot);
+                if (targetSlot < 1 || targetSlot > 4) {
+                    throw new IllegalArgumentException("Некорректный номер контрольной точки (допустимы 1–4)");
+                }
+                boolean isSub = type == LotteryRewardType.SUB_KT;
+                KtContext ktCtx = computeKtContext(student);
+                double prev = ktCtx.slotScore(targetSlot);
+                double maxKt = ktCtx.slotMax(targetSlot);
 
-            if (type == LotteryRewardType.ADD_KT) {
-                if (maxKt <= 0.0) {
-                    throw new IllegalArgumentException("Нельзя начислить баллы на КТ " + targetSlot + ": контрольная точка ещё не настроена");
+                if (!isSub) {
+                    if (maxKt <= 0.0) {
+                        throw new IllegalArgumentException("Нельзя начислить баллы на КТ " + targetSlot + ": контрольная точка ещё не настроена");
+                    }
+                    if (maxKt - prev <= 0.005) {
+                        throw new IllegalArgumentException("КТ " + targetSlot + " уже на максимуме");
+                    }
+                } else if (prev <= 0.005) {
+                    throw new IllegalArgumentException("Нельзя списать баллы с контрольной точки, у которой 0 баллов");
                 }
-                if (maxKt - prev <= 0.005) {
-                    throw new IllegalArgumentException("КТ " + targetSlot + " уже на максимуме");
-                }
-            }
-            if (type == LotteryRewardType.SUB_KT && prev <= 0.005) {
-                throw new IllegalArgumentException("Нельзя списать баллы с контрольной точки, у которой 0 баллов");
-            }
 
-            double desired = type == LotteryRewardType.ADD_KT
-                    ? Math.min(maxKt, prev + remaining)
-                    : Math.max(0.0, prev - remaining);
-            double newScore = roundToTwoDecimals(desired);
-            applyKtMutation(student, targetSlot, newScore);
-            double stepDelta = roundToTwoDecimals(newScore - prev);
-            recordStepAndUpdateSpin(student, spin, targetSlot, prev, newScore, stepDelta, remaining, autoApplied, now);
+                double desired = isSub
+                        ? Math.max(0.0, prev - remaining)
+                        : Math.min(maxKt, prev + remaining);
+                double newScore = roundToTwoDecimals(desired);
+                applyKtMutation(student, targetSlot, newScore);
+                double stepDelta = roundToTwoDecimals(newScore - prev);
+                recordStepAndUpdateSpin(
+                        student, spin, LotteryStakeSource.KT, targetSlot,
+                        prev, newScore, stepDelta, remaining, false, autoApplied, now
+                );
+            }
+            case CTF -> {
+                CtfContext ctx = computeCtfContext(student);
+                int addPts = Math.max(1, (int) Math.round(remaining));
+                scoreAdjustmentRepository.save(ScoreAdjustment.builder()
+                        .studentId(student.getId())
+                        .competitionId(ctx.activeCompId())
+                        .points(addPts)
+                        .reason("Выигрыш в лотерее «Додеп» (перенос остатка)")
+                        .build());
+                recordStepAndUpdateSpin(
+                        student, spin, LotteryStakeSource.CTF, null,
+                        ctx.ctfScore(), ctx.ctfScore() + addPts, addPts, remaining, true, autoApplied, now
+                );
+            }
         }
     }
 
     private void recordStepAndUpdateSpin(
             Student student,
             LotterySpin spin,
-            int targetSlot,
+            LotteryStakeSource targetSource,
+            Integer targetSlot,
             double prev,
             double newScore,
             double stepDelta,
             double remaining,
+            boolean consumeAllRemaining,
             boolean autoApplied,
             Instant now
     ) {
         List<LotteryAllocation> allocations = spin.getAllocations() != null
                 ? new ArrayList<>(spin.getAllocations())
                 : new ArrayList<>();
-        allocations.add(new LotteryAllocation(targetSlot, stepDelta, prev, newScore));
+        allocations.add(new LotteryAllocation(targetSource, targetSlot, stepDelta, prev, newScore));
         spin.setAllocations(allocations);
 
         double prevCumulative = spin.getAppliedDelta() != null ? spin.getAppliedDelta().doubleValue() : 0.0;
@@ -842,7 +889,9 @@ public class LotteryService {
         spin.setNewValue(BigDecimal.valueOf(newScore));
         spin.setAutoApplied(autoApplied);
 
-        double nextRemaining = roundToTwoDecimals(Math.max(0.0, remaining - Math.abs(stepDelta)));
+        double nextRemaining = consumeAllRemaining
+                ? 0.0
+                : roundToTwoDecimals(Math.max(0.0, remaining - Math.abs(stepDelta)));
         boolean hasMoreSlots = nextRemaining > 0.005 && hasEligibleSlots(student, spin.getRewardType());
         if (!hasMoreSlots) {
             spin.setRemainingValue(BigDecimal.ZERO);
@@ -857,8 +906,7 @@ public class LotteryService {
 
     private boolean hasEligibleSlots(Student student, LotteryRewardType type) {
         return switch (type) {
-            case ADD_LAB -> hasAvailableLabCapacity(student);
-            case ADD_KT -> hasAvailableKtCapacity(student);
+            case ADD_LAB, ADD_KT -> true;
             case SUB_LAB -> studentLabRepository.findAllByStudentId(student.getId())
                     .stream().anyMatch(l -> l != null && l.getScore() > 0.005);
             case SUB_KT -> {
@@ -937,7 +985,7 @@ public class LotteryService {
         return BigDecimal.valueOf(rounded).stripTrailingZeros().toPlainString();
     }
 
-    private Integer selectFallbackSlot(Student student, LotteryRewardType type) {
+    private FallbackTarget selectFallbackTarget(Student student, LotteryRewardType type) {
         if (type == LotteryRewardType.SUB_LAB) {
             List<StudentLab> labs = studentLabRepository.findAllByStudentId(student.getId());
             Map<Integer, Double> scores = labs.stream()
@@ -951,22 +999,21 @@ public class LotteryService {
                     bestSlot = i;
                 }
             }
-            return bestSlot > 0 ? bestSlot : null;
+            return bestSlot > 0 ? new FallbackTarget(LotteryStakeSource.LAB, bestSlot) : null;
         }
         if (type == LotteryRewardType.ADD_LAB) {
-            List<StudentLab> labs = studentLabRepository.findAllByStudentId(student.getId());
-            Map<Integer, Double> scores = labs.stream()
-                    .collect(Collectors.toMap(StudentLab::getLabNumber, StudentLab::getScore, (a, b) -> b));
-            for (int i = 1; i <= 8; i++) {
-                double max = LabScoreService.getLabSpec(i).maxTotal();
-                if (scores.getOrDefault(i, 0.0) + 1e-9 < max) {
-                    return i;
-                }
+            Integer labSlot = findFirstNonFullLab(student);
+            if (labSlot != null) {
+                return new FallbackTarget(LotteryStakeSource.LAB, labSlot);
             }
-            return 1;
+            Integer ktSlot = findFirstNonFullKt(student);
+            if (ktSlot != null) {
+                return new FallbackTarget(LotteryStakeSource.KT, ktSlot);
+            }
+            return new FallbackTarget(LotteryStakeSource.CTF, null);
         }
-        KtContext ktCtx = computeKtContext(student);
         if (type == LotteryRewardType.SUB_KT) {
+            KtContext ktCtx = computeKtContext(student);
             int bestSlot = -1;
             double bestScore = 0.0;
             for (int i = 1; i <= 4; i++) {
@@ -976,21 +1023,41 @@ public class LotteryService {
                     bestSlot = i;
                 }
             }
-            return bestSlot > 0 ? bestSlot : null;
+            return bestSlot > 0 ? new FallbackTarget(LotteryStakeSource.KT, bestSlot) : null;
         }
         if (type == LotteryRewardType.ADD_KT) {
-            for (int i = 1; i <= 4; i++) {
-                double max = ktCtx.slotMax(i);
-                if (max > 0.0 && ktCtx.slotScore(i) + 1e-9 < max) {
-                    return i;
-                }
+            Integer ktSlot = findFirstNonFullKt(student);
+            if (ktSlot != null) {
+                return new FallbackTarget(LotteryStakeSource.KT, ktSlot);
             }
-            for (int i = 1; i <= 4; i++) {
-                if (ktCtx.slotMax(i) > 0.0) {
-                    return i;
-                }
+            Integer labSlot = findFirstNonFullLab(student);
+            if (labSlot != null) {
+                return new FallbackTarget(LotteryStakeSource.LAB, labSlot);
             }
-            throw new IllegalStateException("Нет доступной настроенной контрольной точки для начисления");
+            return new FallbackTarget(LotteryStakeSource.CTF, null);
+        }
+        return null;
+    }
+
+    private Integer findFirstNonFullLab(Student student) {
+        Map<Integer, Double> scores = studentLabRepository.findAllByStudentId(student.getId()).stream()
+                .collect(Collectors.toMap(StudentLab::getLabNumber, StudentLab::getScore, (a, b) -> b));
+        for (int i = 1; i <= 8; i++) {
+            double max = LabScoreService.getLabSpec(i).maxTotal();
+            if (max - scores.getOrDefault(i, 0.0) > 0.005) {
+                return i;
+            }
+        }
+        return null;
+    }
+
+    private Integer findFirstNonFullKt(Student student) {
+        KtContext ktCtx = computeKtContext(student);
+        for (int i = 1; i <= 4; i++) {
+            double max = ktCtx.slotMax(i);
+            if (max > 0.0 && max - ktCtx.slotScore(i) > 0.005) {
+                return i;
+            }
         }
         return null;
     }

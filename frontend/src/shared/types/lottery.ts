@@ -47,10 +47,30 @@ export interface LotteryRewardInput {
 }
 
 export interface LotteryAllocation {
-  slot: number;
+  source?: LotteryStakeSource | null;
+  slot: number | null;
   delta: number;
   previousValue: number;
   newValue: number;
+}
+
+export function formatAllocationTarget(
+  allocation: LotteryAllocation,
+  fallbackRewardType: LotteryRewardType,
+): string {
+  const src: LotteryStakeSource =
+    allocation.source ??
+    (fallbackRewardType.includes("LAB")
+      ? "LAB"
+      : fallbackRewardType.includes("KT")
+        ? "KT"
+        : "CTF");
+  if (src === "CTF") {
+    return "CTF";
+  }
+  return src === "LAB"
+    ? `ЛР ${allocation.slot ?? ""}`.trim()
+    : `КТ ${allocation.slot ?? ""}`.trim();
 }
 
 export interface LotterySpin {

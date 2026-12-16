@@ -368,4 +368,109 @@ describe("ParticipantLotteryPage", () => {
       expect(lotteryApi.applyTarget).toHaveBeenCalledTimes(2);
     });
   });
+
+  it("unlocks cross-category LAB and CTF transfer when all configured KTs are maxed on ADD_KT", async () => {
+    const user = userEvent.setup();
+    const maxedKtState: StudentLotteryState = {
+      ...baseState,
+      balances: {
+        ...baseState.balances,
+        ctf: 15,
+        labs: [
+          { slot: 1, label: "ЛР 1", current: 7, max: 10, accepted: true },
+          { slot: 2, label: "ЛР 2", current: 12, max: 12, accepted: true },
+        ],
+        kts: [
+          { slot: 1, label: "КТ 1", current: 25, max: 25, selectableForAdd: true },
+          { slot: 2, label: "КТ 2", current: 0, max: 0, selectableForAdd: false },
+        ],
+      },
+      pendingSpin: {
+        id: "kt-full-1",
+        studentId: "st-1",
+        studentName: "Студент",
+        groupName: "ГР-1",
+        stakeSource: "CTF",
+        stakeSlot: null,
+        stakeAmount: 10,
+        stakeMultiplier: 1,
+        rewardId: "r-kt",
+        rewardLabel: "+5 к КТ",
+        rewardType: "ADD_KT",
+        rewardValue: 5,
+        rewardColor: "#8b5cf6",
+        status: "PENDING_TARGET",
+        targetSlot: null,
+        appliedDelta: 0,
+        previousValue: null,
+        newValue: null,
+        remainingValue: 5,
+        allocations: [],
+        targetDeadlineAt: null,
+        autoApplied: false,
+        createdAt: new Date().toISOString(),
+        appliedAt: null,
+      },
+    };
+
+    const afterLabStep = {
+      ...maxedKtState.pendingSpin!,
+      remainingValue: 2,
+      appliedDelta: 3,
+      allocations: [{ source: "LAB" as const, slot: 1, delta: 3, previousValue: 7, newValue: 10 }],
+    };
+
+    vi.mocked(lotteryApi.getStudentState).mockResolvedValue(maxedKtState);
+    vi.mocked(lotteryApi.applyTarget)
+      .mockResolvedValueOnce({
+        spin: afterLabStep,
+        rewardIndex: -1,
+        state: {
+          ...maxedKtState,
+          balances: {
+            ...maxedKtState.balances,
+            labs: [
+              { slot: 1, label: "ЛР 1", current: 10, max: 10, accepted: true },
+              { slot: 2, label: "ЛР 2", current: 12, max: 12, accepted: true },
+            ],
+          },
+          pendingSpin: afterLabStep,
+        },
+      })
+      .mockResolvedValueOnce({
+        spin: {
+          ...afterLabStep,
+          status: "APPLIED",
+          remainingValue: 0,
+          appliedDelta: 5,
+          allocations: [
+            ...afterLabStep.allocations,
+            { source: "CTF" as const, slot: null, delta: 2, previousValue: 15, newValue: 17 },
+          ],
+          appliedAt: new Date().toISOString(),
+        },
+        rewardIndex: -1,
+        state: {
+          ...maxedKtState,
+          pendingSpin: null,
+        },
+      });
+
+    render(<ParticipantLotteryPage />);
+
+    expect(
+      await screen.findByText(/Все доступные контрольные точки \(КТ\) заполнены на максимум/i),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /ЛР 1/i }));
+    await waitFor(() => {
+      expect(lotteryApi.applyTarget).toHaveBeenCalledWith("kt-full-1", 1, "LAB");
+    });
+
+    const ctfBtn = await screen.findByRole("button", { name: /Зачислить остаток в CTF \(\+2 б\.\)/i });
+    await user.click(ctfBtn);
+    await waitFor(() => {
+      expect(lotteryApi.applyTarget).toHaveBeenCalledWith("kt-full-1", null, "CTF");
+    });
+  });
 });

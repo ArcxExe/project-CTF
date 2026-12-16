@@ -8,6 +8,7 @@ import com.arcx.ctfplatform.lottery.dto.LotteryRatingGameFilter;
 import com.arcx.ctfplatform.lottery.dto.LotteryRatingResponseDto;
 import com.arcx.ctfplatform.lottery.dto.LotteryRatingRowDto;
 import com.arcx.ctfplatform.lottery.entity.BlackjackRound;
+import com.arcx.ctfplatform.lottery.entity.LotteryAllocation;
 import com.arcx.ctfplatform.lottery.entity.LotteryRewardType;
 import com.arcx.ctfplatform.lottery.entity.LotterySpin;
 import com.arcx.ctfplatform.lottery.entity.LotteryStakeSource;
@@ -179,6 +180,25 @@ public class LotteryRatingService {
                 return;
             }
 
+            List<LotteryAllocation> allocs = spin.getAllocations();
+            if (allocs != null && !allocs.isEmpty()) {
+                for (LotteryAllocation a : allocs) {
+                    if (a == null || Math.abs(a.delta()) <= 1e-9) {
+                        continue;
+                    }
+                    LotteryStakeSource src = a.source() != null ? a.source() : nativeSourceFor(type);
+                    if (src == null) {
+                        continue;
+                    }
+                    if (a.delta() > 0) {
+                        addWon(src, BigDecimal.valueOf(a.delta()));
+                    } else {
+                        addLost(src, BigDecimal.valueOf(Math.abs(a.delta())));
+                    }
+                }
+                return;
+            }
+
             BigDecimal delta = spin.getAppliedDelta();
             if (delta == null || delta.signum() == 0) {
                 return;
@@ -197,6 +217,15 @@ public class LotteryRatingService {
             } else if (type == LotteryRewardType.SUB_KT && delta.signum() < 0) {
                 lostKt = lostKt.add(delta.abs());
             }
+        }
+
+        private static LotteryStakeSource nativeSourceFor(LotteryRewardType type) {
+            return switch (type) {
+                case ADD_LAB, SUB_LAB -> LotteryStakeSource.LAB;
+                case ADD_KT, SUB_KT -> LotteryStakeSource.KT;
+                case ADD_CTF, SUB_CTF -> LotteryStakeSource.CTF;
+                case EXAM_GRADE -> null;
+            };
         }
 
         void addBlackjackRound(BlackjackRound round) {

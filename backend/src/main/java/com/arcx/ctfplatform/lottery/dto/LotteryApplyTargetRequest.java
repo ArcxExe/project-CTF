@@ -1,9 +1,12 @@
 package com.arcx.ctfplatform.lottery.dto;
 
-import jakarta.validation.constraints.NotNull;
+import com.arcx.ctfplatform.lottery.entity.LotteryStakeSource;
 
 public record LotteryApplyTargetRequest(
-        @NotNull(message = "Необходимо выбрать слот (ЛР или КТ)")
-        Integer targetSlot
+        Integer targetSlot,
+        LotteryStakeSource targetSource
 ) {
+    public LotteryApplyTargetRequest(Integer targetSlot) {
+        this(targetSlot, null);
+    }
 }

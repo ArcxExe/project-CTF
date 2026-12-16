@@ -8,6 +8,7 @@ import type {
   LotterySpin,
   LotterySpinRequest,
   LotterySpinResult,
+  LotteryStakeSource,
   StudentLotteryState,
 } from "@/shared/types/lottery";
 
@@ -52,10 +53,21 @@ export const lotteryApi = {
     });
   },
 
-  applyTarget(spinId: string, targetSlot: number): Promise<LotterySpinResult> {
+  applyTarget(
+    spinId: string,
+    targetSlot: number | null,
+    targetSource?: LotteryStakeSource,
+  ): Promise<LotterySpinResult> {
+    const payload: { targetSlot?: number; targetSource?: LotteryStakeSource } = {};
+    if (targetSlot != null) {
+      payload.targetSlot = targetSlot;
+    }
+    if (targetSource != null) {
+      payload.targetSource = targetSource;
+    }
     return apiRequest<LotterySpinResult>(`/api/lottery/spins/${spinId}/apply`, {
       method: "POST",
-      body: JSON.stringify({ targetSlot }),
+      body: JSON.stringify(payload),
     });
   },
 

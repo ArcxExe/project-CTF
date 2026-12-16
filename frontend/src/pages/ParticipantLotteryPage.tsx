@@ -18,6 +18,7 @@ import { GameTabs } from "@/features/blackjack/GameTabs";
 import {
   REWARD_TYPE_LABELS,
   STAKE_SOURCE_LABELS,
+  formatAllocationTarget,
   scaleRewardValue,
   type LotterySpin,
   type LotteryStakeSource,
@@ -53,7 +54,10 @@ function formatSpinAllocations(spin: LotterySpin): string {
   const unit = spin.rewardType.includes("LAB") ? "ЛР" : spin.rewardType.includes("KT") ? "КТ" : "CTF";
   if (spin.allocations && spin.allocations.length > 0) {
     return spin.allocations
-      .map((a) => `${unit} ${a.slot}: ${a.delta > 0 ? "+" : ""}${formatNumber(a.delta)} (${formatNumber(a.newValue)})`)
+      .map(
+        (a) =>
+          `${formatAllocationTarget(a, spin.rewardType)}: ${a.delta > 0 ? "+" : ""}${formatNumber(a.delta)} (${formatNumber(a.newValue)})`,
+      )
       .join(", ");
   }
   return `${spin.targetSlot != null ? `${unit} ${spin.targetSlot}: ` : "CTF: "}${spin.appliedDelta != null && spin.appliedDelta > 0 ? "+" : ""}${formatNumber(spin.appliedDelta)} (${formatNumber(spin.newValue)})`;
@@ -322,11 +326,13 @@ const WheelPage = () => {
     }
   }, [pendingRevealState, lastSpin, soundMuted, push]);
 
-  const handleApplyTarget = async (targetSlot: number) => {
+  const handleApplyTarget = async (targetSlot: number | null, targetSource?: LotteryStakeSource) => {
     if (!state?.pendingSpin) return;
     setIsApplyingTarget(true);
     try {
-      const result = await lotteryApi.applyTarget(state.pendingSpin.id, targetSlot);
+      const result = targetSource
+        ? await lotteryApi.applyTarget(state.pendingSpin.id, targetSlot, targetSource)
+        : await lotteryApi.applyTarget(state.pendingSpin.id, targetSlot);
       setState(result.state);
       setLastSpin(result.spin);
       if (result.spin.status === "PENDING_TARGET") {
@@ -434,7 +440,7 @@ const WheelPage = () => {
                 Ожидает выбора: {state.pendingSpin.rewardLabel}
               </div>
               <div className="text-xs text-muted-foreground">
-                Выберите лабораторную или контрольную точку, чтобы завершить прокрут.
+                Выберите цель для распределения баллов, чтобы завершить прокрут.
                 {deadlineCountdown && ` Осталось времени: ${deadlineCountdown}.`}
               </div>
             </div>
@@ -509,7 +515,9 @@ const WheelPage = () => {
                   <div className="mt-1 text-xs opacity-90">
                     {lastSpin.rewardType === "EXAM_GRADE"
                       ? `Оценка за экзамен установлена: ${formatNumber(lastSpin.newValue)}`
-                      : `Изменение: ${lastSpin.appliedDelta != null && lastSpin.appliedDelta > 0 ? "+" : ""}${formatNumber(lastSpin.appliedDelta)} (итог: ${formatNumber(lastSpin.newValue)})`}
+                      : lastSpin.allocations && lastSpin.allocations.length > 0
+                        ? formatSpinAllocations(lastSpin)
+                        : `Изменение: ${lastSpin.appliedDelta != null && lastSpin.appliedDelta > 0 ? "+" : ""}${formatNumber(lastSpin.appliedDelta)} (итог: ${formatNumber(lastSpin.newValue)})`}
                   </div>
                 )}
               </div>
@@ -740,7 +748,17 @@ const WheelPage = () => {
           const pendingRemaining =
             pendingSpin.remainingValue > 0 ? pendingSpin.remainingValue : pendingSpin.rewardValue;
           const isSub = pendingSpin.rewardType === "SUB_LAB" || pendingSpin.rewardType === "SUB_KT";
-          const unit = pendingSpin.rewardType.includes("LAB") ? "ЛР" : "КТ";
+          const nativeSource: LotteryStakeSource = pendingSpin.rewardType.includes("LAB") ? "LAB" : "KT";
+          const hasNativeLabCapacity = state.balances.labs.some((l) => l.max - l.current > 0.005);
+          const hasNativeKtCapacity = state.balances.kts.some(
+            (k) => k.selectableForAdd && k.max - k.current > 0.005,
+          );
+          const hasAnyKtConfigured = state.balances.kts.some((k) => k.selectableForAdd);
+          const crossCategoryUnlocked =
+            !isSub &&
+            ((nativeSource === "KT" && !hasNativeKtCapacity) ||
+              (nativeSource === "LAB" && !hasNativeLabCapacity));
+          const ctfAddPts = Math.max(1, Math.round(pendingRemaining));
 
           return (
             <div className="space-y-4">
@@ -757,22 +775,33 @@ const WheelPage = () => {
               {pendingSpin.allocations && pendingSpin.allocations.length > 0 && (
                 <div className="flex flex-wrap gap-1.5 text-xs">
                   {pendingSpin.allocations.map((a, idx) => (
-                    <Badge key={`${a.slot}-${idx}`} tone="neutral">
-                      {unit} {a.slot}: {a.delta > 0 ? "+" : ""}{formatNumber(a.delta)}
+                    <Badge key={`${a.source ?? "native"}-${a.slot ?? "ctf"}-${idx}`} tone="neutral">
+                      {formatAllocationTarget(a, pendingSpin.rewardType)}: {a.delta > 0 ? "+" : ""}
+                      {formatNumber(a.delta)}
                     </Badge>
                   ))}
                 </div>
               )}
 
               <div className="text-sm text-muted-foreground">
-                {pendingSpin.rewardType === "ADD_LAB" &&
-                  "Выберите лабораторную работу для начисления баллов (при достижении максимума остаток можно распределить дальше):"}
-                {pendingSpin.rewardType === "SUB_LAB" &&
-                  "Выберите лабораторную работу для списания штрафных баллов:"}
-                {pendingSpin.rewardType === "ADD_KT" &&
-                  "Выберите контрольную точку (КТ) для начисления баллов (при достижении максимума остаток можно распределить дальше):"}
-                {pendingSpin.rewardType === "SUB_KT" &&
-                  "Выберите контрольную точку (КТ) для списания штрафных баллов:"}
+                {crossCategoryUnlocked
+                  ? nativeSource === "KT"
+                    ? hasAnyKtConfigured
+                      ? "Все доступные контрольные точки (КТ) заполнены на максимум. Вы можете перенести остаток 1:1 в лабораторные работы или в баллы CTF:"
+                      : "Контрольные точки (КТ) ещё не настроены. Вы можете перенести остаток 1:1 в лабораторные работы или в баллы CTF:"
+                    : "Все лабораторные работы заполнены на максимум. Вы можете перенести остаток 1:1 в контрольные точки (КТ) или в баллы CTF:"
+                  : (
+                    <>
+                      {pendingSpin.rewardType === "ADD_LAB" &&
+                        "Выберите лабораторную работу для начисления баллов (при достижении максимума остаток можно распределить дальше):"}
+                      {pendingSpin.rewardType === "SUB_LAB" &&
+                        "Выберите лабораторную работу для списания штрафных баллов:"}
+                      {pendingSpin.rewardType === "ADD_KT" &&
+                        "Выберите контрольную точку (КТ) для начисления баллов (при достижении максимума остаток можно распределить дальше):"}
+                      {pendingSpin.rewardType === "SUB_KT" &&
+                        "Выберите контрольную точку (КТ) для списания штрафных баллов:"}
+                    </>
+                  )}
               </div>
 
               {deadlineCountdown && (
@@ -784,82 +813,187 @@ const WheelPage = () => {
                 </div>
               )}
 
-              <div className="grid gap-2 sm:grid-cols-2">
-                {pendingSpin.rewardType.includes("LAB")
-                  ? state.balances.labs.map((lab) => {
-                      const isFull = !isSub && lab.max - lab.current <= 0.005;
-                      const isZero = isSub && lab.current <= 0.005;
-                      const disabled = isApplyingTarget || isZero || isFull;
-                      const nextVal = isSub
-                        ? Math.max(0, lab.current - pendingRemaining)
-                        : Math.min(lab.max, lab.current + pendingRemaining);
-                      const stepDelta = Number((nextVal - lab.current).toFixed(2));
-                      const leftover = Number(Math.max(0, pendingRemaining - Math.abs(stepDelta)).toFixed(2));
-                      return (
-                        <Button
-                          key={lab.slot}
-                          type="button"
-                          variant="secondary"
-                          disabled={disabled}
-                          className="h-auto flex-col items-start gap-1 py-2.5 text-left"
-                          onClick={() => handleApplyTarget(lab.slot)}
-                        >
-                          <div className="flex w-full items-center justify-between text-sm font-semibold">
-                            <span>{lab.label}</span>
-                            <span>
-                              {formatNumber(lab.current)} / {formatNumber(lab.max)}
-                            </span>
-                          </div>
-                          <div className="text-xs text-muted-foreground">
-                            {isZero
-                              ? "Нет баллов для списания"
-                              : isFull
-                                ? "Уже максимум"
-                                : `Станет: ${formatNumber(nextVal)} / ${formatNumber(lab.max)}${leftover > 0 ? ` (остаток ${formatNumber(leftover)})` : ""}`}
-                          </div>
-                        </Button>
-                      );
-                    })
-                  : state.balances.kts.map((kt) => {
-                      const isFull = !isSub && kt.selectableForAdd && kt.max - kt.current <= 0.005;
-                      const isZero = isSub && kt.current <= 0.005;
-                      const disabled =
-                        isApplyingTarget ||
-                        (isSub ? isZero : !kt.selectableForAdd || isFull);
-                      const nextVal = isSub
-                        ? Math.max(0, kt.current - pendingRemaining)
-                        : Math.min(kt.max, kt.current + pendingRemaining);
-                      const stepDelta = Number((nextVal - kt.current).toFixed(2));
-                      const leftover = Number(Math.max(0, pendingRemaining - Math.abs(stepDelta)).toFixed(2));
-                      return (
-                        <Button
-                          key={kt.slot}
-                          type="button"
-                          variant="secondary"
-                          disabled={disabled}
-                          className="h-auto flex-col items-start gap-1 py-2.5 text-left"
-                          onClick={() => handleApplyTarget(kt.slot)}
-                        >
-                          <div className="flex w-full items-center justify-between text-sm font-semibold">
-                            <span>{kt.label}</span>
-                            <span>
-                              {formatNumber(kt.current)}
-                              {kt.max > 0 ? ` / ${formatNumber(kt.max)}` : ""}
-                            </span>
-                          </div>
-                          <div className="text-xs text-muted-foreground">
-                            {isZero
-                              ? "Нет баллов для списания"
-                              : !isSub && !kt.selectableForAdd
-                                ? "КТ ещё не настроена"
+              {!crossCategoryUnlocked ? (
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {pendingSpin.rewardType.includes("LAB")
+                    ? state.balances.labs.map((lab) => {
+                        const isFull = !isSub && lab.max - lab.current <= 0.005;
+                        const isZero = isSub && lab.current <= 0.005;
+                        const disabled = isApplyingTarget || isZero || isFull;
+                        const nextVal = isSub
+                          ? Math.max(0, lab.current - pendingRemaining)
+                          : Math.min(lab.max, lab.current + pendingRemaining);
+                        const stepDelta = Number((nextVal - lab.current).toFixed(2));
+                        const leftover = Number(Math.max(0, pendingRemaining - Math.abs(stepDelta)).toFixed(2));
+                        return (
+                          <Button
+                            key={lab.slot}
+                            type="button"
+                            variant="secondary"
+                            disabled={disabled}
+                            className="h-auto flex-col items-start gap-1 py-2.5 text-left"
+                            onClick={() => handleApplyTarget(lab.slot)}
+                          >
+                            <div className="flex w-full items-center justify-between text-sm font-semibold">
+                              <span>{lab.label}</span>
+                              <span>
+                                {formatNumber(lab.current)} / {formatNumber(lab.max)}
+                              </span>
+                            </div>
+                            <div className="text-xs text-muted-foreground">
+                              {isZero
+                                ? "Нет баллов для списания"
                                 : isFull
                                   ? "Уже максимум"
-                                  : `Станет: ${formatNumber(nextVal)}${kt.max > 0 ? ` / ${formatNumber(kt.max)}` : ""}${leftover > 0 ? ` (остаток ${formatNumber(leftover)})` : ""}`}
-                          </div>
-                        </Button>
-                      );
-                    })}
-              </div>
+                                  : `Станет: ${formatNumber(nextVal)} / ${formatNumber(lab.max)}${leftover > 0 ? ` (остаток ${formatNumber(leftover)})` : ""}`}
+                            </div>
+                          </Button>
+                        );
+                      })
+                    : state.balances.kts.map((kt) => {
+                        const isFull = !isSub && kt.selectableForAdd && kt.max - kt.current <= 0.005;
+                        const isZero = isSub && kt.current <= 0.005;
+                        const disabled =
+                          isApplyingTarget ||
+                          (isSub ? isZero : !kt.selectableForAdd || isFull);
+                        const nextVal = isSub
+                          ? Math.max(0, kt.current - pendingRemaining)
+                          : Math.min(kt.max, kt.current + pendingRemaining);
+                        const stepDelta = Number((nextVal - kt.current).toFixed(2));
+                        const leftover = Number(Math.max(0, pendingRemaining - Math.abs(stepDelta)).toFixed(2));
+                        return (
+                          <Button
+                            key={kt.slot}
+                            type="button"
+                            variant="secondary"
+                            disabled={disabled}
+                            className="h-auto flex-col items-start gap-1 py-2.5 text-left"
+                            onClick={() => handleApplyTarget(kt.slot)}
+                          >
+                            <div className="flex w-full items-center justify-between text-sm font-semibold">
+                              <span>{kt.label}</span>
+                              <span>
+                                {formatNumber(kt.current)}
+                                {kt.max > 0 ? ` / ${formatNumber(kt.max)}` : ""}
+                              </span>
+                            </div>
+                            <div className="text-xs text-muted-foreground">
+                              {isZero
+                                ? "Нет баллов для списания"
+                                : !isSub && !kt.selectableForAdd
+                                  ? "КТ ещё не настроена"
+                                  : isFull
+                                    ? "Уже максимум"
+                                    : `Станет: ${formatNumber(nextVal)}${kt.max > 0 ? ` / ${formatNumber(kt.max)}` : ""}${leftover > 0 ? ` (остаток ${formatNumber(leftover)})` : ""}`}
+                            </div>
+                          </Button>
+                        );
+                      })}
+                </div>
+              ) : (
+                <div className="space-y-4">
+                  {nativeSource === "KT" && hasNativeLabCapacity && (
+                    <div className="space-y-2">
+                      <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                        Лабораторные работы (ЛР)
+                      </div>
+                      <div className="grid gap-2 sm:grid-cols-2">
+                        {state.balances.labs.map((lab) => {
+                          const isFull = lab.max - lab.current <= 0.005;
+                          const nextVal = Math.min(lab.max, lab.current + pendingRemaining);
+                          const stepDelta = Number((nextVal - lab.current).toFixed(2));
+                          const leftover = Number(Math.max(0, pendingRemaining - stepDelta).toFixed(2));
+                          return (
+                            <Button
+                              key={lab.slot}
+                              type="button"
+                              variant="secondary"
+                              disabled={isApplyingTarget || isFull}
+                              className="h-auto flex-col items-start gap-1 py-2.5 text-left"
+                              onClick={() => handleApplyTarget(lab.slot, "LAB")}
+                            >
+                              <div className="flex w-full items-center justify-between text-sm font-semibold">
+                                <span>{lab.label}</span>
+                                <span>
+                                  {formatNumber(lab.current)} / {formatNumber(lab.max)}
+                                </span>
+                              </div>
+                              <div className="text-xs text-muted-foreground">
+                                {isFull
+                                  ? "Уже максимум"
+                                  : `Станет: ${formatNumber(nextVal)} / ${formatNumber(lab.max)}${leftover > 0 ? ` (остаток ${formatNumber(leftover)})` : ""}`}
+                              </div>
+                            </Button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {nativeSource === "LAB" && hasNativeKtCapacity && (
+                    <div className="space-y-2">
+                      <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                        Контрольные точки (КТ)
+                      </div>
+                      <div className="grid gap-2 sm:grid-cols-2">
+                        {state.balances.kts.map((kt) => {
+                          const isFull = kt.selectableForAdd && kt.max - kt.current <= 0.005;
+                          const disabled = isApplyingTarget || !kt.selectableForAdd || isFull;
+                          const nextVal = Math.min(kt.max, kt.current + pendingRemaining);
+                          const stepDelta = Number((nextVal - kt.current).toFixed(2));
+                          const leftover = Number(Math.max(0, pendingRemaining - stepDelta).toFixed(2));
+                          return (
+                            <Button
+                              key={kt.slot}
+                              type="button"
+                              variant="secondary"
+                              disabled={disabled}
+                              className="h-auto flex-col items-start gap-1 py-2.5 text-left"
+                              onClick={() => handleApplyTarget(kt.slot, "KT")}
+                            >
+                              <div className="flex w-full items-center justify-between text-sm font-semibold">
+                                <span>{kt.label}</span>
+                                <span>
+                                  {formatNumber(kt.current)}
+                                  {kt.max > 0 ? ` / ${formatNumber(kt.max)}` : ""}
+                                </span>
+                              </div>
+                              <div className="text-xs text-muted-foreground">
+                                {!kt.selectableForAdd
+                                  ? "КТ ещё не настроена"
+                                  : isFull
+                                    ? "Уже максимум"
+                                    : `Станет: ${formatNumber(nextVal)}${kt.max > 0 ? ` / ${formatNumber(kt.max)}` : ""}${leftover > 0 ? ` (остаток ${formatNumber(leftover)})` : ""}`}
+                              </div>
+                            </Button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="space-y-2">
+                    <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                      Баллы CTF
+                    </div>
+                    <Button
+                      type="button"
+                      variant="primary"
+                      disabled={isApplyingTarget}
+                      className="h-auto w-full flex-col items-start gap-1 py-2.5 text-left"
+                      onClick={() => handleApplyTarget(null, "CTF")}
+                    >
+                      <div className="flex w-full items-center justify-between text-sm font-semibold">
+                        <span>Зачислить остаток в CTF (+{ctfAddPts} б.)</span>
+                        <span>{formatNumber(state.balances.ctf)} б.</span>
+                      </div>
+                      <div className="text-xs opacity-90">
+                        Станет: {formatNumber(state.balances.ctf + ctfAddPts)} б.
+                      </div>
+                    </Button>
+                  </div>
+                </div>
+              )}
             </div>
           );
         })()}

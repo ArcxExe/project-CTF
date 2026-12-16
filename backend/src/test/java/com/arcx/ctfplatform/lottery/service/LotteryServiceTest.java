@@ -599,4 +599,182 @@ class LotteryServiceTest {
         assertThat(lab1.getScore()).isEqualTo(1.0);
         assertThat(expired.getAllocations()).hasSize(2);
     }
+
+    @Test
+    void addKtRequiresNativeFirstThenAllowsCrossCategoryTransferToLabAndCtf() {
+        UUID kt1TestId = UUID.randomUUID();
+        com.arcx.ctfplatform.tests.entity.Test kt1Test = com.arcx.ctfplatform.tests.entity.Test.builder()
+                .id(kt1TestId).title("КТ 1").type(TestType.CONTROL_POINT).ktNumber(1)
+                .status(TestStatus.PUBLISHED).build();
+        when(testRepository.findAll()).thenReturn(List.of(kt1Test));
+        when(quizQuestionRepository.findAllByTestIdIn(List.of(kt1TestId)))
+                .thenReturn(List.of(QuizQuestion.builder().testId(kt1TestId).points(25).build()));
+        when(quizAttemptRepository.findAllByStudentId(student.getId()))
+                .thenReturn(List.of(QuizAttempt.builder()
+                        .quizId(kt1TestId).studentId(student.getId())
+                        .status(QuizAttemptStatus.COMPLETED).score(23.0).build()));
+
+        StudentLab lab1 = StudentLab.builder().student(student).labNumber(1).score(7.0).isAccepted(true).build(); // max 10 -> cap +3
+        when(studentLabRepository.findByStudentIdAndLabNumber(student.getId(), 1)).thenReturn(Optional.of(lab1));
+
+        Attempt attempt = Attempt.builder().studentId(student.getId()).isCorrect(true).scoreAwarded(20).build();
+        when(attemptRepository.findAllByStudentId(student.getId())).thenReturn(List.of(attempt));
+
+        LotterySpin pendingKt = LotterySpin.builder()
+                .id(UUID.randomUUID()).studentId(student.getId()).stakeSource(LotteryStakeSource.CTF)
+                .stakeAmount(BigDecimal.TEN).rewardType(LotteryRewardType.ADD_KT)
+                .rewardLabel("+10 к КТ").rewardValue(BigDecimal.valueOf(10))
+                .remainingValue(BigDecimal.valueOf(10)).rewardColor("#8b5cf6")
+                .status(LotterySpinStatus.PENDING_TARGET).createdAt(fixedNow).build();
+        when(spinRepository.findById(pendingKt.getId())).thenReturn(Optional.of(pendingKt));
+
+        // While KT 1 still has capacity (23/25), cross-category transfer to LAB or CTF is rejected
+        assertThatThrownBy(() -> lotteryService.applyPendingTarget(
+                studentAuth, pendingKt.getId(), new LotteryApplyTargetRequest(1, LotteryStakeSource.LAB)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("контрольные точки до максимума");
+        assertThatThrownBy(() -> lotteryService.applyPendingTarget(
+                studentAuth, pendingKt.getId(), new LotteryApplyTargetRequest(null, LotteryStakeSource.CTF)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("контрольные точки до максимума");
+
+        // Step 1: Fill KT 1 (23 -> 25, +2, remaining 8)
+        LotterySpinResultDto step1 = lotteryService.applyPendingTarget(
+                studentAuth, pendingKt.getId(), new LotteryApplyTargetRequest(1));
+        assertThat(step1.spin().status()).isEqualTo(LotterySpinStatus.PENDING_TARGET);
+        assertThat(step1.spin().remainingValue()).isEqualTo(8.0);
+
+        // Step 2: Now all configured KTs are full -> transfer to Lab 1 (7 -> 10, +3, remaining 5)
+        LotterySpinResultDto step2 = lotteryService.applyPendingTarget(
+                studentAuth, pendingKt.getId(), new LotteryApplyTargetRequest(1, LotteryStakeSource.LAB));
+        assertThat(step2.spin().status()).isEqualTo(LotterySpinStatus.PENDING_TARGET);
+        assertThat(step2.spin().remainingValue()).isEqualTo(5.0);
+        assertThat(lab1.getScore()).isEqualTo(10.0);
+
+        // Step 3: Transfer remaining 5 to CTF -> APPLIED
+        LotterySpinResultDto step3 = lotteryService.applyPendingTarget(
+                studentAuth, pendingKt.getId(), new LotteryApplyTargetRequest(null, LotteryStakeSource.CTF));
+        assertThat(step3.spin().status()).isEqualTo(LotterySpinStatus.APPLIED);
+        assertThat(step3.spin().remainingValue()).isEqualTo(0.0);
+        assertThat(step3.spin().appliedDelta()).isEqualTo(10.0);
+        assertThat(step3.spin().allocations()).hasSize(3);
+        assertThat(step3.spin().allocations().get(0).source()).isEqualTo(LotteryStakeSource.KT);
+        assertThat(step3.spin().allocations().get(1).source()).isEqualTo(LotteryStakeSource.LAB);
+        assertThat(step3.spin().allocations().get(2).source()).isEqualTo(LotteryStakeSource.CTF);
+        assertThat(step3.spin().allocations().get(2).slot()).isNull();
+    }
+
+    @Test
+    void addKtWhenAllKtsAlreadyFullStaysPendingForCrossCategoryTransfer() {
+        UUID kt1TestId = UUID.randomUUID();
+        com.arcx.ctfplatform.tests.entity.Test kt1Test = com.arcx.ctfplatform.tests.entity.Test.builder()
+                .id(kt1TestId).title("КТ 1").type(TestType.CONTROL_POINT).ktNumber(1)
+                .status(TestStatus.PUBLISHED).build();
+        when(testRepository.findAll()).thenReturn(List.of(kt1Test));
+        when(quizQuestionRepository.findAllByTestIdIn(List.of(kt1TestId)))
+                .thenReturn(List.of(QuizQuestion.builder().testId(kt1TestId).points(25).build()));
+        when(quizAttemptRepository.findAllByStudentId(student.getId()))
+                .thenReturn(List.of(QuizAttempt.builder()
+                        .quizId(kt1TestId).studentId(student.getId())
+                        .status(QuizAttemptStatus.COMPLETED).score(25.0).build()));
+
+        Attempt attempt = Attempt.builder().studentId(student.getId()).isCorrect(true).scoreAwarded(20).build();
+        when(attemptRepository.findAllByStudentId(student.getId())).thenReturn(List.of(attempt));
+
+        LotteryReward addKt = LotteryReward.builder()
+                .id(UUID.randomUUID()).label("+5 к КТ").rewardType(LotteryRewardType.ADD_KT)
+                .rewardValue(BigDecimal.valueOf(5)).weight(BigDecimal.valueOf(100))
+                .color("#8b5cf6").sortOrder(0).active(true).build();
+        when(rewardRepository.findAllByActiveTrueOrderBySortOrderAscCreatedAtAsc()).thenReturn(List.of(addKt));
+
+        LotterySpinResultDto spinRes = lotteryService.spin(
+                studentAuth, new LotterySpinRequest(LotteryStakeSource.CTF, null, 5.0));
+        assertThat(spinRes.spin().status()).isEqualTo(LotterySpinStatus.PENDING_TARGET);
+        assertThat(spinRes.spin().remainingValue()).isEqualTo(5.0);
+    }
+
+    @Test
+    void addLabWhenAllLabsFullTransfersToKtOrCtfAndSubRejectsCrossCategory() {
+        List<StudentLab> fullLabs = java.util.stream.IntStream.rangeClosed(1, 8)
+                .mapToObj(i -> StudentLab.builder()
+                        .student(student).labNumber(i)
+                        .score(LabScoreService.getLabSpec(i).maxTotal()).isAccepted(true).build())
+                .toList();
+        when(studentLabRepository.findAllByStudentId(student.getId())).thenReturn(fullLabs);
+
+        UUID kt1TestId = UUID.randomUUID();
+        com.arcx.ctfplatform.tests.entity.Test kt1Test = com.arcx.ctfplatform.tests.entity.Test.builder()
+                .id(kt1TestId).title("КТ 1").type(TestType.CONTROL_POINT).ktNumber(1)
+                .status(TestStatus.PUBLISHED).build();
+        when(testRepository.findAll()).thenReturn(List.of(kt1Test));
+        when(quizQuestionRepository.findAllByTestIdIn(List.of(kt1TestId)))
+                .thenReturn(List.of(QuizQuestion.builder().testId(kt1TestId).points(25).build()));
+        when(quizAttemptRepository.findAllByStudentId(student.getId()))
+                .thenReturn(List.of(QuizAttempt.builder()
+                        .quizId(kt1TestId).studentId(student.getId())
+                        .status(QuizAttemptStatus.COMPLETED).score(20.0).build()));
+
+        LotterySpin pendingAddLab = LotterySpin.builder()
+                .id(UUID.randomUUID()).studentId(student.getId()).stakeSource(LotteryStakeSource.CTF)
+                .stakeAmount(BigDecimal.TEN).rewardType(LotteryRewardType.ADD_LAB)
+                .rewardLabel("+4 к ЛР").rewardValue(BigDecimal.valueOf(4))
+                .remainingValue(BigDecimal.valueOf(4)).rewardColor("#3b82f6")
+                .status(LotterySpinStatus.PENDING_TARGET).createdAt(fixedNow).build();
+        when(spinRepository.findById(pendingAddLab.getId())).thenReturn(Optional.of(pendingAddLab));
+
+        LotterySpinResultDto res = lotteryService.applyPendingTarget(
+                studentAuth, pendingAddLab.getId(), new LotteryApplyTargetRequest(1, LotteryStakeSource.KT));
+        assertThat(res.spin().status()).isEqualTo(LotterySpinStatus.APPLIED);
+        assertThat(student.getKt1()).isEqualTo(24.0);
+
+        // SUB_LAB never allows cross-category transfer
+        LotterySpin pendingSubLab = LotterySpin.builder()
+                .id(UUID.randomUUID()).studentId(student.getId()).stakeSource(LotteryStakeSource.CTF)
+                .stakeAmount(BigDecimal.TEN).rewardType(LotteryRewardType.SUB_LAB)
+                .rewardLabel("-3 к ЛР").rewardValue(BigDecimal.valueOf(3))
+                .remainingValue(BigDecimal.valueOf(3)).rewardColor("#ef4444")
+                .status(LotterySpinStatus.PENDING_TARGET).createdAt(fixedNow).build();
+        when(spinRepository.findById(pendingSubLab.getId())).thenReturn(Optional.of(pendingSubLab));
+
+        assertThatThrownBy(() -> lotteryService.applyPendingTarget(
+                studentAuth, pendingSubLab.getId(), new LotteryApplyTargetRequest(null, LotteryStakeSource.CTF)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("Для штрафов перенос в другую категорию недоступен");
+    }
+
+    @Test
+    void forceApplyFallsBackToCtfWhenAllKtsAndLabsAreFull() {
+        UUID kt1TestId = UUID.randomUUID();
+        com.arcx.ctfplatform.tests.entity.Test kt1Test = com.arcx.ctfplatform.tests.entity.Test.builder()
+                .id(kt1TestId).title("КТ 1").type(TestType.CONTROL_POINT).ktNumber(1)
+                .status(TestStatus.PUBLISHED).build();
+        when(testRepository.findAll()).thenReturn(List.of(kt1Test));
+        when(quizQuestionRepository.findAllByTestIdIn(List.of(kt1TestId)))
+                .thenReturn(List.of(QuizQuestion.builder().testId(kt1TestId).points(25).build()));
+        when(quizAttemptRepository.findAllByStudentId(student.getId()))
+                .thenReturn(List.of(QuizAttempt.builder()
+                        .quizId(kt1TestId).studentId(student.getId())
+                        .status(QuizAttemptStatus.COMPLETED).score(25.0).build()));
+
+        List<StudentLab> fullLabs = java.util.stream.IntStream.rangeClosed(1, 8)
+                .mapToObj(i -> StudentLab.builder()
+                        .student(student).labNumber(i)
+                        .score(LabScoreService.getLabSpec(i).maxTotal()).isAccepted(true).build())
+                .toList();
+        when(studentLabRepository.findAllByStudentId(student.getId())).thenReturn(fullLabs);
+
+        LotterySpin pendingKt = LotterySpin.builder()
+                .id(UUID.randomUUID()).studentId(student.getId()).stakeSource(LotteryStakeSource.CTF)
+                .stakeAmount(BigDecimal.TEN).rewardType(LotteryRewardType.ADD_KT)
+                .rewardLabel("+6 к КТ").rewardValue(BigDecimal.valueOf(6))
+                .remainingValue(BigDecimal.valueOf(6)).rewardColor("#8b5cf6")
+                .status(LotterySpinStatus.PENDING_TARGET).createdAt(fixedNow).build();
+        when(spinRepository.findById(pendingKt.getId())).thenReturn(Optional.of(pendingKt));
+
+        LotterySpinDto dto = lotteryService.forceApplyPendingSpin(pendingKt.getId(), null, adminUser);
+        assertThat(dto.status()).isEqualTo(LotterySpinStatus.APPLIED);
+        assertThat(dto.appliedDelta()).isEqualTo(6.0);
+        assertThat(dto.allocations()).hasSize(1);
+        assertThat(dto.allocations().get(0).source()).isEqualTo(LotteryStakeSource.CTF);
+    }
 }

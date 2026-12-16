@@ -8,6 +8,7 @@ import com.arcx.ctfplatform.lottery.dto.LotteryRatingGameFilter;
 import com.arcx.ctfplatform.lottery.dto.LotteryRatingResponseDto;
 import com.arcx.ctfplatform.lottery.dto.LotteryRatingRowDto;
 import com.arcx.ctfplatform.lottery.entity.BlackjackRound;
+import com.arcx.ctfplatform.lottery.entity.LotteryAllocation;
 import com.arcx.ctfplatform.lottery.entity.LotteryRewardType;
 import com.arcx.ctfplatform.lottery.entity.LotterySpin;
 import com.arcx.ctfplatform.lottery.entity.LotterySpinStatus;
@@ -217,6 +218,38 @@ class LotteryRatingServiceTest {
 
         assertThat(resp.rows().get(1).studentId()).isEqualTo(student1.getId());
         assertThat(resp.rows().get(1).wonLab()).isEqualTo(3.0);
+    }
+
+    @Test
+    void creditsCrossCategoryAllocationsToRespectiveCategories() {
+        LotterySpin crossSpin = LotterySpin.builder()
+                .id(UUID.randomUUID())
+                .studentId(student1.getId())
+                .stakeSource(LotteryStakeSource.CTF)
+                .stakeAmount(BigDecimal.TEN)
+                .rewardType(LotteryRewardType.ADD_KT)
+                .rewardLabel("+10 к КТ")
+                .rewardValue(BigDecimal.valueOf(10))
+                .status(LotterySpinStatus.APPLIED)
+                .appliedDelta(BigDecimal.valueOf(10))
+                .allocations(List.of(
+                        new LotteryAllocation(LotteryStakeSource.KT, 1, 2.0, 23.0, 25.0),
+                        new LotteryAllocation(LotteryStakeSource.LAB, 2, 3.0, 9.0, 12.0),
+                        new LotteryAllocation(LotteryStakeSource.CTF, null, 5.0, 10.0, 15.0)
+                ))
+                .createdAt(Instant.now())
+                .build();
+
+        when(spinRepository.findAll()).thenReturn(List.of(crossSpin));
+        when(studentRepository.findAllById(any())).thenReturn(List.of(student1));
+        when(academicGroupRepository.findAllById(any())).thenReturn(List.of(group1));
+
+        LotteryRatingResponseDto resp = service.getRating(LotteryRatingGameFilter.WHEEL, null);
+        assertThat(resp.rows()).hasSize(1);
+        LotteryRatingRowDto row = resp.rows().getFirst();
+        assertThat(row.wonKt()).isEqualTo(2.0);
+        assertThat(row.wonLab()).isEqualTo(3.0);
+        assertThat(row.wonCtf()).isEqualTo(5.0);
     }
 
     private static LotterySpin spin(

@@ -106,5 +106,11 @@ class LotteryControllerTest {
                         .content("{\"targetSlot\":1}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.spin.id").value(spinId.toString()));
+
+        mockMvc.perform(post("/api/lottery/spins/" + spinId + "/apply")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"targetSource\":\"CTF\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.spin.id").value(spinId.toString()));
     }
 }

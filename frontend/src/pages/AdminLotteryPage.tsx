@@ -7,6 +7,7 @@ import { GameTabs } from "@/features/blackjack/GameTabs";
 import {
   REWARD_TYPE_LABELS,
   STAKE_SOURCE_LABELS,
+  formatAllocationTarget,
   suggestRewardLabel,
   type LotteryConfig,
   type LotteryRewardInput,
@@ -649,7 +650,7 @@ const WheelPage = () => {
                           {spin.allocations
                             .map(
                               (a) =>
-                                `${spin.rewardType.includes("LAB") ? "ЛР" : "КТ"} ${a.slot}: ${a.delta > 0 ? "+" : ""}${formatNumber(a.delta)} (${formatNumber(a.newValue)})`,
+                                `${formatAllocationTarget(a, spin.rewardType)}: ${a.delta > 0 ? "+" : ""}${formatNumber(a.delta)} (${formatNumber(a.newValue)})`,
                             )
                             .join(", ")}
                         </span>
