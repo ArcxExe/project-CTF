@@ -97,6 +97,7 @@ describe("ParticipantLotteryPage", () => {
         stakeSource: "CTF",
         stakeSlot: null,
         stakeAmount: 10,
+        stakeMultiplier: 1,
         rewardId: "r2",
         rewardLabel: "−2 к ЛР",
         rewardType: "SUB_LAB",
@@ -107,6 +108,8 @@ describe("ParticipantLotteryPage", () => {
         appliedDelta: null,
         previousValue: null,
         newValue: null,
+        remainingValue: 2,
+        allocations: [],
         targetDeadlineAt: new Date(Date.now() + 300000).toISOString(),
         autoApplied: false,
         createdAt: new Date().toISOString(),
@@ -122,6 +125,7 @@ describe("ParticipantLotteryPage", () => {
         stakeSource: "CTF",
         stakeSlot: null,
         stakeAmount: 10,
+        stakeMultiplier: 1,
         rewardId: "r2",
         rewardLabel: "−2 к ЛР",
         rewardType: "SUB_LAB",
@@ -132,6 +136,8 @@ describe("ParticipantLotteryPage", () => {
         appliedDelta: -2,
         previousValue: 8,
         newValue: 6,
+        remainingValue: 0,
+        allocations: [{ slot: 1, delta: -2, previousValue: 8, newValue: 6 }],
         targetDeadlineAt: null,
         autoApplied: false,
         createdAt: new Date().toISOString(),
@@ -182,6 +188,7 @@ describe("ParticipantLotteryPage", () => {
         stakeSource: "CTF" as const,
         stakeSlot: null,
         stakeAmount: 10,
+        stakeMultiplier: 1,
         rewardId: "r1",
         rewardLabel: "+5 баллов CTF",
         rewardType: "ADD_CTF" as const,
@@ -192,6 +199,8 @@ describe("ParticipantLotteryPage", () => {
         appliedDelta: 5,
         previousValue: 15,
         newValue: 10,
+        remainingValue: 0,
+        allocations: [],
         targetDeadlineAt: null,
         autoApplied: false,
         createdAt: new Date().toISOString(),
@@ -242,5 +251,121 @@ describe("ParticipantLotteryPage", () => {
         value: originalMatchMedia,
       });
     }
+  });
+
+  it("shows live stake multiplier preview and supports step-by-step lab overflow distribution", async () => {
+    const user = userEvent.setup();
+    const stateWithCtf20: StudentLotteryState = {
+      ...baseState,
+      balances: {
+        ...baseState.balances,
+        ctf: 20,
+      },
+    };
+    vi.mocked(lotteryApi.getStudentState).mockResolvedValue(stateWithCtf20);
+
+    const step1Pending = {
+      id: "ov-1",
+      studentId: "st-1",
+      studentName: "Студент",
+      groupName: "ГР-1",
+      stakeSource: "CTF" as const,
+      stakeSlot: null,
+      stakeAmount: 20,
+      stakeMultiplier: 2,
+      rewardId: "r1",
+      rewardLabel: "+5 к ЛР (×2 → 10)",
+      rewardType: "ADD_LAB" as const,
+      rewardValue: 10,
+      rewardColor: "#3b82f6",
+      status: "PENDING_TARGET" as const,
+      targetSlot: 1,
+      appliedDelta: 2,
+      previousValue: 8,
+      newValue: 10,
+      remainingValue: 8,
+      allocations: [{ slot: 1, delta: 2, previousValue: 8, newValue: 10 }],
+      targetDeadlineAt: null,
+      autoApplied: false,
+      createdAt: new Date().toISOString(),
+      appliedAt: null,
+    };
+
+    const step2Applied = {
+      ...step1Pending,
+      status: "APPLIED" as const,
+      targetSlot: 2,
+      appliedDelta: 10,
+      previousValue: 0,
+      newValue: 8,
+      remainingValue: 0,
+      allocations: [
+        { slot: 1, delta: 2, previousValue: 8, newValue: 10 },
+        { slot: 2, delta: 8, previousValue: 0, newValue: 8 },
+      ],
+      appliedAt: new Date().toISOString(),
+    };
+
+    vi.mocked(lotteryApi.applyTarget)
+      .mockResolvedValueOnce({
+        spin: step1Pending,
+        rewardIndex: -1,
+        state: {
+          ...stateWithCtf20,
+          balances: {
+            ...stateWithCtf20.balances,
+            labs: [
+              { slot: 1, label: "ЛР 1", current: 10, max: 10, accepted: true },
+              { slot: 2, label: "ЛР 2", current: 0, max: 12, accepted: false },
+            ],
+          },
+          pendingSpin: step1Pending,
+        },
+      })
+      .mockResolvedValueOnce({
+        spin: step2Applied,
+        rewardIndex: -1,
+        state: {
+          ...stateWithCtf20,
+          pendingSpin: null,
+          history: [step2Applied],
+        },
+      });
+
+    render(<ParticipantLotteryPage />);
+
+    expect(await screen.findByText(/Множитель наград: ×1/i)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Макс" }));
+    expect(await screen.findByText(/Множитель наград: ×2/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/\+10 ЛР/i).length).toBeGreaterThan(0);
+
+    // Simulate step-by-step pending distribution starting with 10 points
+    vi.mocked(lotteryApi.getStudentState).mockResolvedValueOnce({
+      ...stateWithCtf20,
+      pendingSpin: {
+        ...step1Pending,
+        targetSlot: null,
+        appliedDelta: 0,
+        previousValue: null,
+        newValue: null,
+        remainingValue: 10,
+        allocations: [],
+      },
+    });
+    render(<ParticipantLotteryPage />);
+
+    expect(await screen.findByText(/Осталось распределить:/i)).toBeInTheDocument();
+    await user.click(screen.getAllByRole("button", { name: /ЛР 1/i }).pop()!);
+
+    // Modal stays open with remaining 8 and Lab 1 disabled ("Уже максимум")
+    await waitFor(() => {
+      expect(screen.getByText("8 б.")).toBeInTheDocument();
+    });
+    expect(screen.getByText(/Уже максимум/i)).toBeInTheDocument();
+
+    await user.click(screen.getAllByRole("button", { name: /ЛР 2/i }).pop()!);
+    await waitFor(() => {
+      expect(lotteryApi.applyTarget).toHaveBeenCalledTimes(2);
+    });
   });
 });

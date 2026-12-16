@@ -48,6 +48,7 @@ const mockAdminState: AdminLotteryState = {
       stakeSource: "CTF",
       stakeSlot: null,
       stakeAmount: 10,
+      stakeMultiplier: 1,
       rewardId: "r1",
       rewardLabel: "−3 к ЛР",
       rewardType: "SUB_LAB",
@@ -58,6 +59,8 @@ const mockAdminState: AdminLotteryState = {
       appliedDelta: null,
       previousValue: null,
       newValue: null,
+      remainingValue: 3,
+      allocations: [],
       targetDeadlineAt: new Date(Date.now() + 600000).toISOString(),
       autoApplied: false,
       createdAt: new Date().toISOString(),
@@ -82,6 +85,8 @@ describe("AdminLotteryPage", () => {
       appliedDelta: -3,
       previousValue: 8,
       newValue: 5,
+      remainingValue: 0,
+      allocations: [{ slot: 1, delta: -3, previousValue: 8, newValue: 5 }],
       autoApplied: true,
     });
   });

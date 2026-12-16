@@ -16,6 +16,7 @@ import com.arcx.ctfplatform.lottery.dto.AdminLotteryStateDto;
 import com.arcx.ctfplatform.lottery.dto.AdminLotteryToggleRequest;
 import com.arcx.ctfplatform.lottery.dto.AdminLotteryUpdateRequest;
 import com.arcx.ctfplatform.lottery.dto.LotteryApplyTargetRequest;
+import com.arcx.ctfplatform.lottery.dto.LotterySpinDto;
 import com.arcx.ctfplatform.lottery.dto.LotteryRewardInputDto;
 import com.arcx.ctfplatform.lottery.dto.LotterySpinRequest;
 import com.arcx.ctfplatform.lottery.dto.LotterySpinResultDto;
@@ -307,7 +308,8 @@ class LotteryServiceTest {
 
         LotterySpinResultDto applied = lotteryService.applyPendingTarget(
                 studentAuth, pending.getId(), new LotteryApplyTargetRequest(2));
-        assertThat(applied.spin().status()).isEqualTo(LotterySpinStatus.APPLIED);
+        assertThat(applied.spin().status()).isEqualTo(LotterySpinStatus.PENDING_TARGET);
+        assertThat(applied.spin().remainingValue()).isEqualTo(3.0);
         assertThat(applied.spin().appliedDelta()).isEqualTo(2.0);
         assertThat(applied.spin().newValue()).isEqualTo(12.0);
         assertThat(lab2.isAccepted()).isFalse();
@@ -456,9 +458,145 @@ class LotteryServiceTest {
                 .status(LotterySpinStatus.PENDING_TARGET).createdAt(fixedNow).build();
         when(spinRepository.findById(pending.getId())).thenReturn(Optional.of(pending));
 
-        var dto = lotteryService.forceApplyPendingSpin(pending.getId(), new AdminForceApplyRequest(1), adminUser);
+        LotterySpinDto dto = lotteryService.forceApplyPendingSpin(pending.getId(), new AdminForceApplyRequest(1), adminUser);
         assertThat(dto.status()).isEqualTo(LotterySpinStatus.APPLIED);
         assertThat(dto.autoApplied()).isTrue();
         assertThat(lab1.getScore()).isEqualTo(3.0);
+    }
+
+    @Test
+    void stakeMultiplierScalesCtfRewardsAndPenaltiesSymmetricallyButNotExamGrade() {
+        Attempt attempt = Attempt.builder().studentId(student.getId()).isCorrect(true).scoreAwarded(30).build();
+        when(attemptRepository.findAllByStudentId(student.getId())).thenReturn(List.of(attempt));
+
+        // minBetCtf = 5, stake = 10 -> multiplier x2.0 -> +5 becomes +10
+        LotteryReward addCtf = LotteryReward.builder()
+                .id(UUID.randomUUID()).label("+5 CTF").rewardType(LotteryRewardType.ADD_CTF)
+                .rewardValue(BigDecimal.valueOf(5)).weight(BigDecimal.valueOf(100))
+                .color("#10b981").sortOrder(0).active(true).build();
+        when(rewardRepository.findAllByActiveTrueOrderBySortOrderAscCreatedAtAsc()).thenReturn(List.of(addCtf));
+        when(scoreAdjustmentRepository.findAllByStudentId(student.getId()))
+                .thenReturn(List.of())
+                .thenReturn(List.of(ScoreAdjustment.builder().studentId(student.getId()).points(-10).build()))
+                .thenReturn(List.of(
+                        ScoreAdjustment.builder().studentId(student.getId()).points(-10).build(),
+                        ScoreAdjustment.builder().studentId(student.getId()).points(10).build()
+                ));
+
+        LotterySpinResultDto winRes = lotteryService.spin(
+                studentAuth, new LotterySpinRequest(LotteryStakeSource.CTF, null, 10.0));
+        assertThat(winRes.spin().stakeMultiplier()).isEqualTo(2.0);
+        assertThat(winRes.spin().rewardValue()).isEqualTo(10.0);
+        assertThat(winRes.spin().appliedDelta()).isEqualTo(10.0);
+        assertThat(winRes.spin().rewardLabel()).contains("×2");
+
+        // minBetCtf = 5, stake = 15 -> multiplier x3.0 -> EXAM_GRADE 5 stays 5
+        LotteryReward exam5 = LotteryReward.builder()
+                .id(UUID.randomUUID()).label("Экзамен: 5").rewardType(LotteryRewardType.EXAM_GRADE)
+                .rewardValue(BigDecimal.valueOf(5)).weight(BigDecimal.valueOf(100))
+                .color("#ec4899").sortOrder(0).active(true).build();
+        when(rewardRepository.findAllByActiveTrueOrderBySortOrderAscCreatedAtAsc()).thenReturn(List.of(exam5));
+        when(scoreAdjustmentRepository.findAllByStudentId(student.getId())).thenReturn(List.of());
+
+        LotterySpinResultDto examRes = lotteryService.spin(
+                studentAuth, new LotterySpinRequest(LotteryStakeSource.CTF, null, 15.0));
+        assertThat(examRes.spin().stakeMultiplier()).isEqualTo(3.0);
+        assertThat(examRes.spin().rewardValue()).isEqualTo(5.0);
+        assertThat(student.getExamScore()).isEqualTo(5);
+    }
+
+    @Test
+    void addLabOverflowDistributesStepByStepAcrossMultipleLabsAndRejectsFullLab() {
+        // minBetLab = 2.0, stake = 6.0 on Lab 4 -> multiplier x3.0 -> +5 becomes +15
+        StudentLab lab1 = StudentLab.builder().student(student).labNumber(1).score(8.0).isAccepted(true).build(); // max 10 -> cap +2
+        StudentLab lab2 = StudentLab.builder().student(student).labNumber(2).score(0.0).isAccepted(false).build(); // max 12 -> cap +12
+        StudentLab lab3 = StudentLab.builder().student(student).labNumber(3).score(0.0).isAccepted(false).build(); // max 12 -> +1
+        StudentLab lab4 = StudentLab.builder().student(student).labNumber(4).score(10.0).isAccepted(true).build(); // stake 6 -> becomes 4.0
+
+        when(studentLabRepository.findByStudentIdAndLabNumber(student.getId(), 1)).thenReturn(Optional.of(lab1));
+        when(studentLabRepository.findByStudentIdAndLabNumber(student.getId(), 2)).thenReturn(Optional.of(lab2));
+        when(studentLabRepository.findByStudentIdAndLabNumber(student.getId(), 3)).thenReturn(Optional.of(lab3));
+        when(studentLabRepository.findByStudentIdAndLabNumber(student.getId(), 4)).thenReturn(Optional.of(lab4));
+        when(studentLabRepository.findAllByStudentId(student.getId())).thenReturn(List.of(lab1, lab2, lab3, lab4));
+
+        LotteryReward addLab = LotteryReward.builder()
+                .id(UUID.randomUUID()).label("+5 к ЛР").rewardType(LotteryRewardType.ADD_LAB)
+                .rewardValue(BigDecimal.valueOf(5)).weight(BigDecimal.valueOf(100))
+                .color("#3b82f6").sortOrder(0).active(true).build();
+        when(rewardRepository.findAllByActiveTrueOrderBySortOrderAscCreatedAtAsc()).thenReturn(List.of(addLab));
+
+        LotterySpinResultDto spinRes = lotteryService.spin(
+                studentAuth, new LotterySpinRequest(LotteryStakeSource.LAB, 4, 6.0));
+        assertThat(spinRes.spin().stakeMultiplier()).isEqualTo(3.0);
+        assertThat(spinRes.spin().rewardValue()).isEqualTo(15.0);
+        assertThat(spinRes.spin().remainingValue()).isEqualTo(15.0);
+        assertThat(spinRes.spin().status()).isEqualTo(LotterySpinStatus.PENDING_TARGET);
+
+        LotterySpin pending = LotterySpin.builder()
+                .id(spinRes.spin().id()).studentId(student.getId()).stakeSource(LotteryStakeSource.LAB)
+                .stakeSlot(4).stakeAmount(BigDecimal.valueOf(6.0)).stakeMultiplier(BigDecimal.valueOf(3.0))
+                .rewardType(LotteryRewardType.ADD_LAB).rewardLabel("+5 к ЛР (×3 → 15)")
+                .rewardValue(BigDecimal.valueOf(15.0)).remainingValue(BigDecimal.valueOf(15.0))
+                .rewardColor("#3b82f6").status(LotterySpinStatus.PENDING_TARGET).createdAt(fixedNow).build();
+        when(spinRepository.findById(pending.getId())).thenReturn(Optional.of(pending));
+
+        // Step 1: Lab 1 (8/10 -> 10/10, +2, remaining 13, stays PENDING_TARGET)
+        LotterySpinResultDto step1 = lotteryService.applyPendingTarget(
+                studentAuth, pending.getId(), new LotteryApplyTargetRequest(1));
+        assertThat(step1.spin().status()).isEqualTo(LotterySpinStatus.PENDING_TARGET);
+        assertThat(step1.spin().remainingValue()).isEqualTo(13.0);
+        assertThat(step1.spin().appliedDelta()).isEqualTo(2.0);
+        assertThat(step1.spin().allocations()).hasSize(1);
+
+        // Selecting Lab 1 again (already 10/10) is rejected
+        assertThatThrownBy(() -> lotteryService.applyPendingTarget(
+                studentAuth, pending.getId(), new LotteryApplyTargetRequest(1)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("уже на максимуме");
+
+        // Step 2: Lab 2 (0/12 -> 12/12, +12, remaining 1, stays PENDING_TARGET)
+        LotterySpinResultDto step2 = lotteryService.applyPendingTarget(
+                studentAuth, pending.getId(), new LotteryApplyTargetRequest(2));
+        assertThat(step2.spin().status()).isEqualTo(LotterySpinStatus.PENDING_TARGET);
+        assertThat(step2.spin().remainingValue()).isEqualTo(1.0);
+        assertThat(step2.spin().appliedDelta()).isEqualTo(14.0);
+
+        // Step 3: Lab 3 (0/12 -> 1/12, +1, remaining 0 -> APPLIED)
+        LotterySpinResultDto step3 = lotteryService.applyPendingTarget(
+                studentAuth, pending.getId(), new LotteryApplyTargetRequest(3));
+        assertThat(step3.spin().status()).isEqualTo(LotterySpinStatus.APPLIED);
+        assertThat(step3.spin().remainingValue()).isEqualTo(0.0);
+        assertThat(step3.spin().appliedDelta()).isEqualTo(15.0);
+        assertThat(step3.spin().allocations()).hasSize(3);
+    }
+
+    @Test
+    void expiredSubLabPenaltyDrainsAcrossMultipleLabs() {
+        StudentLab lab1 = StudentLab.builder().student(student).labNumber(1).score(4.0).isAccepted(true).build();
+        StudentLab lab2 = StudentLab.builder().student(student).labNumber(2).score(6.0).isAccepted(true).build();
+        when(studentLabRepository.findAllByStudentId(student.getId())).thenReturn(List.of(lab1, lab2));
+        when(studentLabRepository.findByStudentIdAndLabNumber(student.getId(), 1)).thenReturn(Optional.of(lab1));
+        when(studentLabRepository.findByStudentIdAndLabNumber(student.getId(), 2)).thenReturn(Optional.of(lab2));
+
+        LotterySpin expired = LotterySpin.builder()
+                .id(UUID.randomUUID()).studentId(student.getId()).stakeSource(LotteryStakeSource.CTF)
+                .stakeAmount(BigDecimal.valueOf(15)).stakeMultiplier(BigDecimal.valueOf(3.0))
+                .rewardType(LotteryRewardType.SUB_LAB).rewardLabel("-3 к ЛР (×3 → 9)")
+                .rewardValue(BigDecimal.valueOf(9)).remainingValue(BigDecimal.valueOf(9))
+                .rewardColor("#ef4444").status(LotterySpinStatus.PENDING_TARGET)
+                .targetDeadlineAt(fixedNow.minusSeconds(30)).createdAt(fixedNow.minusSeconds(630)).build();
+
+        when(spinRepository.findAllByStatusAndTargetDeadlineAtBefore(LotterySpinStatus.PENDING_TARGET, fixedNow))
+                .thenReturn(List.of(expired));
+        when(spinRepository.findById(expired.getId())).thenReturn(Optional.of(expired));
+
+        int count = lotteryService.autoApplyExpiredPenalties();
+        assertThat(count).isEqualTo(1);
+        assertThat(expired.getStatus()).isEqualTo(LotterySpinStatus.APPLIED);
+        assertThat(expired.getRemainingValue().doubleValue()).isEqualTo(0.0);
+        assertThat(expired.getAppliedDelta().doubleValue()).isEqualTo(-9.0);
+        assertThat(lab2.getScore()).isEqualTo(0.0);
+        assertThat(lab1.getScore()).isEqualTo(1.0);
+        assertThat(expired.getAllocations()).hasSize(2);
     }
 }

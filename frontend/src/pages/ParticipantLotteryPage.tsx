@@ -18,6 +18,7 @@ import { GameTabs } from "@/features/blackjack/GameTabs";
 import {
   REWARD_TYPE_LABELS,
   STAKE_SOURCE_LABELS,
+  scaleRewardValue,
   type LotterySpin,
   type LotteryStakeSource,
   type StudentLotteryState,
@@ -48,6 +49,30 @@ function formatDateTime(iso: string | null | undefined): string {
   });
 }
 
+function formatSpinAllocations(spin: LotterySpin): string {
+  const unit = spin.rewardType.includes("LAB") ? "ЛР" : spin.rewardType.includes("KT") ? "КТ" : "CTF";
+  if (spin.allocations && spin.allocations.length > 0) {
+    return spin.allocations
+      .map((a) => `${unit} ${a.slot}: ${a.delta > 0 ? "+" : ""}${formatNumber(a.delta)} (${formatNumber(a.newValue)})`)
+      .join(", ");
+  }
+  return `${spin.targetSlot != null ? `${unit} ${spin.targetSlot}: ` : "CTF: "}${spin.appliedDelta != null && spin.appliedDelta > 0 ? "+" : ""}${formatNumber(spin.appliedDelta)} (${formatNumber(spin.newValue)})`;
+}
+
+function formatScaledDisplayLabel(
+  label: string,
+  type: LotterySpin["rewardType"],
+  baseValue: number,
+  multiplier: number,
+): string {
+  if (type === "EXAM_GRADE" || multiplier <= 1.005) {
+    return label;
+  }
+  const scaled = scaleRewardValue(type, baseValue, multiplier);
+  const sign = type.startsWith("SUB_") ? "−" : "+";
+  const target = type.includes("CTF") ? "CTF" : type.includes("LAB") ? "ЛР" : "КТ";
+  return `${sign}${formatNumber(scaled)} ${target}`;
+}
 function formatRemainingTime(deadlineIso: string | null | undefined, nowMs: number): string | null {
   if (!deadlineIso) return null;
   const target = new Date(deadlineIso).getTime();
@@ -96,6 +121,7 @@ const WheelPage = () => {
   const [activeEffect, setActiveEffect] = useState<SpinOutcome | null>(null);
   const [effectKey, setEffectKey] = useState(0);
   const [lastOutcome, setLastOutcome] = useState<SpinOutcome | null>(null);
+  const [frozenSectors, setFrozenSectors] = useState<Array<{ id: string; label: string; weight: number; color: string }> | null>(null);
 
   const loadState = useCallback(async () => {
     setIsLoading(true);
@@ -199,6 +225,24 @@ const WheelPage = () => {
   };
 
   const parsedAmount = Number(stakeAmount);
+  const stakeMultiplier = useMemo(() => {
+    if (!selectedOption || !Number.isFinite(parsedAmount) || parsedAmount <= 0 || selectedOption.minBet <= 0) {
+      return 1;
+    }
+    return Math.max(1, Number((parsedAmount / selectedOption.minBet).toFixed(2)));
+  }, [selectedOption, parsedAmount]);
+
+  const liveWheelSectors = useMemo(
+    () =>
+      (state?.rewards ?? []).map((r) => ({
+        id: r.id,
+        label: formatScaledDisplayLabel(r.label, r.rewardType, r.rewardValue, stakeMultiplier),
+        weight: r.weight,
+        color: r.color,
+      })),
+    [state?.rewards, stakeMultiplier],
+  );
+
   const canSpin =
     Boolean(state?.config.enabled) &&
     !state?.blackjackActive &&
@@ -214,6 +258,7 @@ const WheelPage = () => {
   const handleSpin = async () => {
     if (!selectedOption || !canSpin) return;
     setIsSpinning(true);
+    setFrozenSectors(liveWheelSectors);
     setLastSpin(null);
     setLastOutcome(null);
     setActiveEffect(null);
@@ -229,6 +274,7 @@ const WheelPage = () => {
       setLastSpin(result.spin);
     } catch (error) {
       setIsSpinning(false);
+      setFrozenSectors(null);
       push({
         title: error instanceof Error ? error.message : "Не удалось прокрутить колесо",
         variant: "error",
@@ -247,6 +293,7 @@ const WheelPage = () => {
 
   const handleWheelAnimationEnd = useCallback(() => {
     setIsSpinning(false);
+    setFrozenSectors(null);
     if (pendingRevealState) {
       setState(pendingRevealState);
       setPendingRevealState(null);
@@ -282,11 +329,19 @@ const WheelPage = () => {
       const result = await lotteryApi.applyTarget(state.pendingSpin.id, targetSlot);
       setState(result.state);
       setLastSpin(result.spin);
-      setIsTargetModalOpen(false);
-      push({
-        title: `Награда применена: ${result.spin.rewardLabel}`,
-        variant: result.spin.rewardType.startsWith("SUB_") ? "info" : "success",
-      });
+      if (result.spin.status === "PENDING_TARGET") {
+        const verb = result.spin.rewardType.startsWith("SUB_") ? "списать" : "распределить";
+        push({
+          title: `Начислено! Осталось ${verb}: ${formatNumber(result.spin.remainingValue)} б.`,
+          variant: "info",
+        });
+      } else {
+        setIsTargetModalOpen(false);
+        push({
+          title: `Награда применена: ${result.spin.rewardLabel}`,
+          variant: result.spin.rewardType.startsWith("SUB_") ? "info" : "success",
+        });
+      }
     } catch (error) {
       push({
         title: error instanceof Error ? error.message : "Не удалось применить награду",
@@ -415,12 +470,7 @@ const WheelPage = () => {
             </div>
 
             <LotteryWheel
-              sectors={state.rewards.map((r) => ({
-                id: r.id,
-                label: r.label,
-                weight: r.weight,
-                color: r.color,
-              }))}
+              sectors={frozenSectors ?? liveWheelSectors}
               spinning={isSpinning}
               targetIndex={wheelTargetIdx}
               spinKey={spinKey}
@@ -544,10 +594,13 @@ const WheelPage = () => {
                         Макс
                       </Button>
                     </div>
-                    <div className="flex flex-wrap justify-between gap-2 text-xs text-muted-foreground">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
                       <span>
                         Доступно: <strong className="text-foreground">{formatNumber(selectedOption.current)}</strong>
                       </span>
+                      <Badge tone={stakeMultiplier > 1 ? "warning" : "neutral"}>
+                        Множитель наград: ×{formatNumber(stakeMultiplier)}
+                      </Badge>
                       <span>
                         Останется после ставки:{" "}
                         <strong className="text-foreground">{formatNumber(remainingAfterStake)}</strong>
@@ -560,29 +613,50 @@ const WheelPage = () => {
           </Card>
 
           <Card>
-            <h2 className="mb-3 text-base font-semibold text-foreground">Возможные награды</h2>
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-base font-semibold text-foreground">Возможные награды</h2>
+              {stakeMultiplier > 1 && (
+                <Badge tone="warning">С учётом ×{formatNumber(stakeMultiplier)}</Badge>
+              )}
+            </div>
             <div className="space-y-2">
-              {state.rewards.map((reward) => (
-                <div
-                  key={reward.id}
-                  className="flex items-center justify-between gap-3 rounded-sm border border-border px-3 py-2 text-sm"
-                >
-                  <div className="flex min-w-0 items-center gap-2.5">
-                    <span
-                      className="h-3 w-3 shrink-0 rounded-full"
-                      style={{ backgroundColor: reward.color }}
-                      aria-hidden="true"
-                    />
-                    <span className="truncate font-medium text-foreground">{reward.label}</span>
+              {state.rewards.map((reward) => {
+                const scaledLabel = formatScaledDisplayLabel(
+                  reward.label,
+                  reward.rewardType,
+                  reward.rewardValue,
+                  stakeMultiplier,
+                );
+                const isScaled = reward.rewardType !== "EXAM_GRADE" && stakeMultiplier > 1.005;
+                return (
+                  <div
+                    key={reward.id}
+                    className="flex items-center justify-between gap-3 rounded-sm border border-border px-3 py-2 text-sm"
+                  >
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <span
+                        className="h-3 w-3 shrink-0 rounded-full"
+                        style={{ backgroundColor: reward.color }}
+                        aria-hidden="true"
+                      />
+                      <div className="min-w-0">
+                        <div className="truncate font-medium text-foreground">{scaledLabel}</div>
+                        {isScaled && (
+                          <div className="text-[11px] text-muted-foreground">
+                            База: {reward.label}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-2">
+                      <span className="hidden text-xs text-muted-foreground sm:inline">
+                        {REWARD_TYPE_LABELS[reward.rewardType]}
+                      </span>
+                      <Badge tone="neutral">{formatNumber(reward.probabilityPercent)}%</Badge>
+                    </div>
                   </div>
-                  <div className="flex shrink-0 items-center gap-2">
-                    <span className="hidden text-xs text-muted-foreground sm:inline">
-                      {REWARD_TYPE_LABELS[reward.rewardType]}
-                    </span>
-                    <Badge tone="neutral">{formatNumber(reward.probabilityPercent)}%</Badge>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </Card>
         </div>
@@ -615,16 +689,21 @@ const WheelPage = () => {
                     <td className="py-2 pr-3 whitespace-nowrap">
                       {STAKE_SOURCE_LABELS[spin.stakeSource]}
                       {spin.stakeSlot != null ? ` ${spin.stakeSlot}` : ""}: −{formatNumber(spin.stakeAmount)}
+                      {spin.stakeMultiplier > 1 && (
+                        <span className="ml-1.5 text-xs font-semibold text-amber-500">
+                          ×{formatNumber(spin.stakeMultiplier)}
+                        </span>
+                      )}
                     </td>
                     <td className="py-2 pr-3 font-medium" style={{ color: spin.rewardColor }}>
                       {spin.rewardLabel}
                     </td>
                     <td className="py-2 pr-3 text-xs">
                       {spin.status === "PENDING_TARGET"
-                        ? "Ожидает выбора цели"
+                        ? `Осталось распределить: ${formatNumber(spin.remainingValue > 0 ? spin.remainingValue : spin.rewardValue)}`
                         : spin.rewardType === "EXAM_GRADE"
                           ? `Экзамен: ${formatNumber(spin.newValue)}`
-                          : `${spin.targetSlot != null ? `${spin.rewardType.includes("LAB") ? "ЛР" : "КТ"} ${spin.targetSlot}: ` : "CTF: "}${spin.appliedDelta != null && spin.appliedDelta > 0 ? "+" : ""}${formatNumber(spin.appliedDelta)} (${formatNumber(spin.newValue)})`}
+                          : formatSpinAllocations(spin)}
                     </td>
                     <td className="py-2">
                       <Badge tone={spin.status === "PENDING_TARGET" ? "warning" : "success"}>
@@ -656,98 +735,134 @@ const WheelPage = () => {
           }
         }}
       >
-        {state.pendingSpin && (
-          <div className="space-y-4">
-            <div className="text-sm text-muted-foreground">
-              {state.pendingSpin.rewardType === "ADD_LAB" &&
-                "Выберите лабораторную работу для начисления баллов (не выше максимума ЛР):"}
-              {state.pendingSpin.rewardType === "SUB_LAB" &&
-                "Выберите лабораторную работу для списания штрафных баллов:"}
-              {state.pendingSpin.rewardType === "ADD_KT" &&
-                "Выберите контрольную точку (КТ) для начисления баллов (не выше максимума КТ):"}
-              {state.pendingSpin.rewardType === "SUB_KT" &&
-                "Выберите контрольную точку (КТ) для списания штрафных баллов:"}
-            </div>
+        {state.pendingSpin && (() => {
+          const pendingSpin = state.pendingSpin;
+          const pendingRemaining =
+            pendingSpin.remainingValue > 0 ? pendingSpin.remainingValue : pendingSpin.rewardValue;
+          const isSub = pendingSpin.rewardType === "SUB_LAB" || pendingSpin.rewardType === "SUB_KT";
+          const unit = pendingSpin.rewardType.includes("LAB") ? "ЛР" : "КТ";
 
-            {deadlineCountdown && (
-              <div className="flex items-center gap-2 rounded-sm border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-warning">
-                <Clock className="h-4 w-4 shrink-0" aria-hidden="true" />
-                <span>
-                  Если не выбрать в течение <strong>{deadlineCountdown}</strong>, штраф спишется автоматически с работы с наибольшим баллом.
+          return (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-sm border border-primary/30 bg-primary/5 px-3 py-2">
+                <span className="text-sm text-foreground">
+                  {isSub ? "Осталось списать:" : "Осталось распределить:"}{" "}
+                  <strong className="text-primary">{formatNumber(pendingRemaining)} б.</strong>
                 </span>
+                {pendingSpin.stakeMultiplier > 1 && (
+                  <Badge tone="warning">×{formatNumber(pendingSpin.stakeMultiplier)}</Badge>
+                )}
               </div>
-            )}
 
-            <div className="grid gap-2 sm:grid-cols-2">
-              {state.pendingSpin.rewardType.includes("LAB")
-                ? state.balances.labs.map((lab) => {
-                    const isSub = state.pendingSpin!.rewardType === "SUB_LAB";
-                    const disabled = isApplyingTarget || (isSub && lab.current <= 0);
-                    const deltaVal = state.pendingSpin!.rewardValue;
-                    const nextVal = isSub
-                      ? Math.max(0, lab.current - deltaVal)
-                      : Math.min(lab.max, lab.current + deltaVal);
-                    return (
-                      <Button
-                        key={lab.slot}
-                        type="button"
-                        variant="secondary"
-                        disabled={disabled}
-                        className="h-auto flex-col items-start gap-1 py-2.5 text-left"
-                        onClick={() => handleApplyTarget(lab.slot)}
-                      >
-                        <div className="flex w-full items-center justify-between text-sm font-semibold">
-                          <span>{lab.label}</span>
-                          <span>
-                            {formatNumber(lab.current)} / {formatNumber(lab.max)}
-                          </span>
-                        </div>
-                        <div className="text-xs text-muted-foreground">
-                          {isSub && lab.current <= 0
-                            ? "Нет баллов для списания"
-                            : `Станет: ${formatNumber(nextVal)} / ${formatNumber(lab.max)}`}
-                        </div>
-                      </Button>
-                    );
-                  })
-                : state.balances.kts.map((kt) => {
-                    const isSub = state.pendingSpin!.rewardType === "SUB_KT";
-                    const disabled =
-                      isApplyingTarget ||
-                      (isSub ? kt.current <= 0 : !kt.selectableForAdd);
-                    const deltaVal = state.pendingSpin!.rewardValue;
-                    const nextVal = isSub
-                      ? Math.max(0, kt.current - deltaVal)
-                      : Math.min(kt.max, kt.current + deltaVal);
-                    return (
-                      <Button
-                        key={kt.slot}
-                        type="button"
-                        variant="secondary"
-                        disabled={disabled}
-                        className="h-auto flex-col items-start gap-1 py-2.5 text-left"
-                        onClick={() => handleApplyTarget(kt.slot)}
-                      >
-                        <div className="flex w-full items-center justify-between text-sm font-semibold">
-                          <span>{kt.label}</span>
-                          <span>
-                            {formatNumber(kt.current)}
-                            {kt.max > 0 ? ` / ${formatNumber(kt.max)}` : ""}
-                          </span>
-                        </div>
-                        <div className="text-xs text-muted-foreground">
-                          {isSub && kt.current <= 0
-                            ? "Нет баллов для списания"
-                            : !isSub && !kt.selectableForAdd
-                              ? "КТ ещё не настроена"
-                              : `Станет: ${formatNumber(nextVal)}${kt.max > 0 ? ` / ${formatNumber(kt.max)}` : ""}`}
-                        </div>
-                      </Button>
-                    );
-                  })}
+              {pendingSpin.allocations && pendingSpin.allocations.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 text-xs">
+                  {pendingSpin.allocations.map((a, idx) => (
+                    <Badge key={`${a.slot}-${idx}`} tone="neutral">
+                      {unit} {a.slot}: {a.delta > 0 ? "+" : ""}{formatNumber(a.delta)}
+                    </Badge>
+                  ))}
+                </div>
+              )}
+
+              <div className="text-sm text-muted-foreground">
+                {pendingSpin.rewardType === "ADD_LAB" &&
+                  "Выберите лабораторную работу для начисления баллов (при достижении максимума остаток можно распределить дальше):"}
+                {pendingSpin.rewardType === "SUB_LAB" &&
+                  "Выберите лабораторную работу для списания штрафных баллов:"}
+                {pendingSpin.rewardType === "ADD_KT" &&
+                  "Выберите контрольную точку (КТ) для начисления баллов (при достижении максимума остаток можно распределить дальше):"}
+                {pendingSpin.rewardType === "SUB_KT" &&
+                  "Выберите контрольную точку (КТ) для списания штрафных баллов:"}
+              </div>
+
+              {deadlineCountdown && (
+                <div className="flex items-center gap-2 rounded-sm border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-warning">
+                  <Clock className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span>
+                    Если не выбрать в течение <strong>{deadlineCountdown}</strong>, штраф спишется автоматически с работы с наибольшим баллом.
+                  </span>
+                </div>
+              )}
+
+              <div className="grid gap-2 sm:grid-cols-2">
+                {pendingSpin.rewardType.includes("LAB")
+                  ? state.balances.labs.map((lab) => {
+                      const isFull = !isSub && lab.max - lab.current <= 0.005;
+                      const isZero = isSub && lab.current <= 0.005;
+                      const disabled = isApplyingTarget || isZero || isFull;
+                      const nextVal = isSub
+                        ? Math.max(0, lab.current - pendingRemaining)
+                        : Math.min(lab.max, lab.current + pendingRemaining);
+                      const stepDelta = Number((nextVal - lab.current).toFixed(2));
+                      const leftover = Number(Math.max(0, pendingRemaining - Math.abs(stepDelta)).toFixed(2));
+                      return (
+                        <Button
+                          key={lab.slot}
+                          type="button"
+                          variant="secondary"
+                          disabled={disabled}
+                          className="h-auto flex-col items-start gap-1 py-2.5 text-left"
+                          onClick={() => handleApplyTarget(lab.slot)}
+                        >
+                          <div className="flex w-full items-center justify-between text-sm font-semibold">
+                            <span>{lab.label}</span>
+                            <span>
+                              {formatNumber(lab.current)} / {formatNumber(lab.max)}
+                            </span>
+                          </div>
+                          <div className="text-xs text-muted-foreground">
+                            {isZero
+                              ? "Нет баллов для списания"
+                              : isFull
+                                ? "Уже максимум"
+                                : `Станет: ${formatNumber(nextVal)} / ${formatNumber(lab.max)}${leftover > 0 ? ` (остаток ${formatNumber(leftover)})` : ""}`}
+                          </div>
+                        </Button>
+                      );
+                    })
+                  : state.balances.kts.map((kt) => {
+                      const isFull = !isSub && kt.selectableForAdd && kt.max - kt.current <= 0.005;
+                      const isZero = isSub && kt.current <= 0.005;
+                      const disabled =
+                        isApplyingTarget ||
+                        (isSub ? isZero : !kt.selectableForAdd || isFull);
+                      const nextVal = isSub
+                        ? Math.max(0, kt.current - pendingRemaining)
+                        : Math.min(kt.max, kt.current + pendingRemaining);
+                      const stepDelta = Number((nextVal - kt.current).toFixed(2));
+                      const leftover = Number(Math.max(0, pendingRemaining - Math.abs(stepDelta)).toFixed(2));
+                      return (
+                        <Button
+                          key={kt.slot}
+                          type="button"
+                          variant="secondary"
+                          disabled={disabled}
+                          className="h-auto flex-col items-start gap-1 py-2.5 text-left"
+                          onClick={() => handleApplyTarget(kt.slot)}
+                        >
+                          <div className="flex w-full items-center justify-between text-sm font-semibold">
+                            <span>{kt.label}</span>
+                            <span>
+                              {formatNumber(kt.current)}
+                              {kt.max > 0 ? ` / ${formatNumber(kt.max)}` : ""}
+                            </span>
+                          </div>
+                          <div className="text-xs text-muted-foreground">
+                            {isZero
+                              ? "Нет баллов для списания"
+                              : !isSub && !kt.selectableForAdd
+                                ? "КТ ещё не настроена"
+                                : isFull
+                                  ? "Уже максимум"
+                                  : `Станет: ${formatNumber(nextVal)}${kt.max > 0 ? ` / ${formatNumber(kt.max)}` : ""}${leftover > 0 ? ` (остаток ${formatNumber(leftover)})` : ""}`}
+                          </div>
+                        </Button>
+                      );
+                    })}
+              </div>
             </div>
-          </div>
-        )}
+          );
+        })()}
       </Modal>
     </div>
   );

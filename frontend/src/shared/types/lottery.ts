@@ -46,6 +46,13 @@ export interface LotteryRewardInput {
   sortOrder?: number;
 }
 
+export interface LotteryAllocation {
+  slot: number;
+  delta: number;
+  previousValue: number;
+  newValue: number;
+}
+
 export interface LotterySpin {
   id: string;
   studentId: string;
@@ -54,6 +61,7 @@ export interface LotterySpin {
   stakeSource: LotteryStakeSource;
   stakeSlot: number | null;
   stakeAmount: number;
+  stakeMultiplier: number;
   rewardId: string | null;
   rewardLabel: string;
   rewardType: LotteryRewardType;
@@ -64,6 +72,8 @@ export interface LotterySpin {
   appliedDelta: number | null;
   previousValue: number | null;
   newValue: number | null;
+  remainingValue: number;
+  allocations: LotteryAllocation[];
   targetDeadlineAt: string | null;
   autoApplied: boolean;
   createdAt: string;
@@ -149,6 +159,21 @@ export const STAKE_SOURCE_LABELS: Record<LotteryStakeSource, string> = {
   LAB: "Лабораторная",
   KT: "Тест (КТ)",
 };
+
+export function scaleRewardValue(
+  type: LotteryRewardType,
+  baseValue: number,
+  multiplier: number,
+): number {
+  const safeMult = Number.isFinite(multiplier) && multiplier > 1 ? multiplier : 1;
+  if (type === "EXAM_GRADE") {
+    return baseValue;
+  }
+  if (type === "ADD_CTF" || type === "SUB_CTF") {
+    return Math.max(1, Math.round(baseValue * safeMult));
+  }
+  return Number((baseValue * safeMult).toFixed(2));
+}
 
 export function suggestRewardLabel(type: LotteryRewardType, value: number): string {
   const formatted = Number.isInteger(value) ? String(value) : String(Number(value.toFixed(2)));

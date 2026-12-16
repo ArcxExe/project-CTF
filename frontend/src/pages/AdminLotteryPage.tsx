@@ -619,6 +619,11 @@ const WheelPage = () => {
                       {STAKE_SOURCE_LABELS[spin.stakeSource]}
                       {spin.stakeSlot != null ? ` ${spin.stakeSlot}` : ""}:{" "}
                       <span className="font-semibold">−{formatNumber(spin.stakeAmount)}</span>
+                      {spin.stakeMultiplier > 1 && (
+                        <span className="ml-1.5 text-xs font-semibold text-amber-500">
+                          ×{formatNumber(spin.stakeMultiplier)}
+                        </span>
+                      )}
                     </td>
                     <td className="py-2.5 pr-3">
                       <span
@@ -634,9 +639,20 @@ const WheelPage = () => {
                     </td>
                     <td className="py-2.5 pr-3 text-xs">
                       {spin.status === "PENDING_TARGET" ? (
-                        <span className="text-warning">Ожидает выбора студента</span>
+                        <span className="text-warning">
+                          Ожидает выбора (осталось {formatNumber(spin.remainingValue > 0 ? spin.remainingValue : spin.rewardValue)})
+                        </span>
                       ) : spin.rewardType === "EXAM_GRADE" ? (
                         <span>Экзамен: {formatNumber(spin.newValue)}</span>
+                      ) : spin.allocations && spin.allocations.length > 0 ? (
+                        <span>
+                          {spin.allocations
+                            .map(
+                              (a) =>
+                                `${spin.rewardType.includes("LAB") ? "ЛР" : "КТ"} ${a.slot}: ${a.delta > 0 ? "+" : ""}${formatNumber(a.delta)} (${formatNumber(a.newValue)})`,
+                            )
+                            .join(", ")}
+                        </span>
                       ) : (
                         <span>
                           {spin.targetSlot != null

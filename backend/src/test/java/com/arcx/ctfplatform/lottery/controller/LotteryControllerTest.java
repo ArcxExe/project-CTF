@@ -85,9 +85,10 @@ class LotteryControllerTest {
         StudentLotteryBalancesDto balances = new StudentLotteryBalancesDto(20, List.of(), List.of(), null);
         LotterySpinDto spin = new LotterySpinDto(
                 spinId, UUID.randomUUID(), "Иванов Иван", "ГР-1",
-                LotteryStakeSource.CTF, null, 10.0, UUID.randomUUID(),
+                LotteryStakeSource.CTF, null, 10.0, 1.0, UUID.randomUUID(),
                 "+3 к ЛР", LotteryRewardType.ADD_LAB, 3.0, "#3b82f6",
                 LotterySpinStatus.PENDING_TARGET, null, null, null, null,
+                3.0, List.of(),
                 null, false, Instant.now(), null);
         StudentLotteryStateDto state = new StudentLotteryStateDto(cfg, List.of(), balances, spin, List.of(spin), Instant.now(), false);
         when(lotteryService.spin(any(), any())).thenReturn(new LotterySpinResultDto(spin, 0, state));

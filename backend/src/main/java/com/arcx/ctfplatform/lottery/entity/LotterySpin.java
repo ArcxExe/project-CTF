@@ -17,7 +17,11 @@ import lombok.Setter;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 @Entity
 @Table(name = "lottery_spins")
@@ -45,6 +49,10 @@ public class LotterySpin {
 
     @Column(name = "stake_amount", nullable = false, precision = 8, scale = 2)
     private BigDecimal stakeAmount;
+
+    @Column(name = "stake_multiplier", nullable = false, precision = 10, scale = 2)
+    @Builder.Default
+    private BigDecimal stakeMultiplier = BigDecimal.ONE;
 
     @Column(name = "reward_id")
     private UUID rewardId;
@@ -78,6 +86,15 @@ public class LotterySpin {
 
     @Column(name = "new_value", precision = 8, scale = 2)
     private BigDecimal newValue;
+
+    @Column(name = "remaining_value", nullable = false, precision = 8, scale = 2)
+    @Builder.Default
+    private BigDecimal remainingValue = BigDecimal.ZERO;
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "allocations", columnDefinition = "jsonb", nullable = false)
+    @Builder.Default
+    private List<LotteryAllocation> allocations = new ArrayList<>();
 
     @Column(name = "target_deadline_at")
     private Instant targetDeadlineAt;
