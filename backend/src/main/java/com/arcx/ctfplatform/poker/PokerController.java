@@ -9,6 +9,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
+import java.util.UUID;
 
 @RestController
 @RequiredArgsConstructor
@@ -65,7 +66,10 @@ class PokerAdminController {
     }
 
     @GetMapping("/history")
-    public List<PokerStore.Item> history(@RequestParam(defaultValue = "0") int page) {
-        return store.adminHistory(Math.max(0, page));
+    public List<PokerStore.Item> history(@RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "ALL") PokerStore.Journal journal,
+            @RequestParam(required = false) UUID groupId, @RequestParam(required = false) UUID studentId,
+            @RequestParam(required = false) PokerStore.Kind kind, @RequestParam(defaultValue = "false") boolean oldest) {
+        return store.adminHistory(Math.max(0, page), journal, groupId, studentId, kind, oldest);
     }
 }

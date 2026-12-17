@@ -153,6 +153,10 @@ export const router = createBrowserRouter([
     ],
   },
   {
+    path: "/participant/poker",
+    element: <RoleGuard allowedRoles={["participant"]}>{withSuspense(<PokerPage />)}</RoleGuard>,
+  },
+  {
     path: "/participant",
     element: (
       <RoleGuard allowedRoles={["participant"]}>
@@ -173,7 +177,6 @@ export const router = createBrowserRouter([
       { path: "materials", element: withSuspense(<ParticipantMaterialsPage />) },
       { path: "promo-code", element: withSuspense(<PromoCodePage />) },
       { path: "lottery", element: withSuspense(<ParticipantLotteryPage />) },
-      { path: "poker", element: withSuspense(<PokerPage />) },
     ],
   },
   {

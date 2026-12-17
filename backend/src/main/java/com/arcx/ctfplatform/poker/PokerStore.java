@@ -25,6 +25,9 @@ class PokerStore {
     record Account(PokerWallet wallet, UUID room) {}
     record Item(String student, String groupName, Instant at, String event, long delta, long balance, Object detail) {}
     record Group(UUID id, String name) {}
+    record HistoryPlayer(UUID id, String name, UUID groupId, String groupName) {}
+    enum Journal { ALL, HANDS, EXCHANGES }
+    enum Kind { HAND, PRACTICE, DEPOSIT, RETURN, PROFIT }
     record Leader(String name, String groupName, long hands, long net) {}
 
     private String write(Object data) {
@@ -76,17 +79,33 @@ class PokerStore {
                 student, page * 50L);
     }
 
+    List<HistoryPlayer> historyPlayers() {
+        return db.query("""
+                select s.id,concat_ws(' ',s.last_name,s.first_name,s.middle_name),s.group_id,g.name
+                from students s left join academic_groups g on g.id=s.group_id
+                where exists(select 1 from poker_ledger l where l.student_id=s.id)
+                order by 2,s.id
+                """, (r,i) -> new HistoryPlayer(r.getObject(1, UUID.class),r.getString(2),
+                        r.getObject(3, UUID.class),r.getString(4)));
+    }
     List<Item> adminHistory(int page) {
+        return adminHistory(page, Journal.ALL, null, null, null, false);
+    }
+    List<Item> adminHistory(int page, Journal journal, UUID groupId, UUID studentId, Kind kind, boolean oldest) {
+        String order = oldest ? "asc" : "desc";
+        String event = kind == null ? null : kind.name();
         // All seats are settled in one transaction, so PostgreSQL now() is identical for the hand.
         // Older records only have a table title. Group before pagination, keeping exchanges separate.
         return db.query("""
                 with batches as (
-                    select max(id) as last_id, array_agg(id) as ids
-                    from poker_ledger
-                    group by event, created_at,
+                    select max(e.id) as last_id, array_agg(e.id) as ids
+                    from poker_ledger e join students st on st.id=e.student_id
+                    where (?='ALL' or (event in ('HAND','PRACTICE')) = ?) and (?::text is null or event=?)
+                    group by event, e.created_at,
                         case when event in ('HAND','PRACTICE') then coalesce(detail->>'tableId',detail->>'title')
-                             else id::text end, detail->>'hand'
-                    order by last_id desc limit 50 offset ?
+                             else e.id::text end, detail->>'hand'
+                    having bool_or((?::uuid is null or st.group_id=?) and (?::uuid is null or st.id=?))
+                    order by last_id %s limit 50 offset ?
                 )
                 select concat_ws(' ',s.last_name,s.first_name,s.middle_name),g.name,l.created_at,l.event,l.delta,l.balance,
                     case when l.event in ('HAND','PRACTICE') then jsonb_build_object(
@@ -101,12 +120,12 @@ class PokerStore {
                     else l.detail end
                 from batches b join poker_ledger l on l.id=b.last_id
                 join students s on s.id=l.student_id left join academic_groups g on g.id=s.group_id
-                order by b.last_id desc
-                """, (r,i) -> {
+                order by b.last_id %s
+                """.formatted(order,order), (r,i) -> {
                     boolean hand = Set.of("HAND", "PRACTICE").contains(r.getString(4));
                     return new Item(hand ? null : r.getString(1), hand ? null : r.getString(2), r.getTimestamp(3).toInstant(),
                             r.getString(4), hand ? 0 : r.getLong(5), hand ? 0 : r.getLong(6), read(r.getString(7),Object.class));
-                }, page * 50L);
+                }, journal.name(),journal == Journal.HANDS, event,event,groupId,groupId,studentId,studentId,page * 50L);
     }
     List<Leader> leaders() {
         return db.query("""
@@ -131,6 +150,9 @@ class PokerStore {
     Holdem.Table table(UUID id, boolean lock) {
         return db.query("select state from poker_tables where id=?" + (lock ? " for update" : ""),
                 (r,i) -> readTable(r.getString(1)), id).stream().findFirst().orElse(null);
+    }
+    void saveWaitingSeat(Holdem.Table t) {
+        db.update("update poker_tables set state=?::jsonb where id=?", write(t), t.id);
     }
     void markClosing(UUID id) {
         db.update("update poker_tables set state=jsonb_set(state,'{closing}','true') where id=?", id);

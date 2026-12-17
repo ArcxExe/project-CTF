@@ -7,7 +7,7 @@ const base: Player = { name: "Саша", stack: 0, bet: 0, paid: 300, won: 0, re
   leaving: false, last: "", bank: 60, cards: [1,15], rank: "Старшая карта", awardIndex: -1, slot: 0, dealt: true };
 const outcome: Play = {
   room: { id: "abc", title: "Стол", practice: false, groupOnly: false, blind: 10, seconds: 30,
-    count: 2, capacity: 2, live: false, version: 6 },
+    count: 2, capacity: 2, live: false, version: 6, locked: false },
   players: [base, { ...base, slot: 1, name: "Анна", stack: 600, won: 600, cards: [0,13], rank: "Пара", awardIndex: 0 }],
   me: 0, dealer: 0, hand: 1, turn: -1, deadline: 0, street: "Ривер", board: [38,21,11,30,18], pot: 600,
   call: 0, minimum: 10, maximum: 0, mayRaise: false, closing: false, log: [], rebuyMax: 90,

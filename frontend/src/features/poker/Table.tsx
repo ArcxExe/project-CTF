@@ -99,7 +99,7 @@ export function Table({ play: p, serverTime, busy, send, history }: Props) {
   return <section className="pk-frame" aria-label="Покерный стол" data-layout={layout}>
     <header className="pk-toolbar">
       <div>
-        <b>{room.title} <span className="pk-long">· {room.groupOnly ? "Группа" : "Открытый"}</span></b>
+        <b>{room.title} <span className="pk-long">· {room.locked ? "Приватный" : room.groupOnly ? "Группа" : "Открытый"}</span></b>
         <p>{room.practice ? "Тренировка" : "На фишки"} · <span className="pk-long">Блайнды </span>{room.blind/2}/{room.blind} · {players.length}/{room.capacity}<span className="pk-long"> мест</span></p>
       </div>
       <div className="pk-tools">

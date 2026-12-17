@@ -1,6 +1,8 @@
 package com.arcx.ctfplatform.poker;
 
 import com.arcx.ctfplatform.academic.entity.Student;
+import com.arcx.ctfplatform.academic.entity.AcademicGroup;
+import com.arcx.ctfplatform.academic.repository.AcademicGroupRepository;
 import com.arcx.ctfplatform.academic.repository.StudentRepository;
 import com.arcx.ctfplatform.students.entity.lab.StudentLab;
 import com.arcx.ctfplatform.students.entity.lab.LabScore;
@@ -49,6 +51,7 @@ class PokerPostgresTest {
     @Autowired PokerStore store;
     @Autowired UserRepository users;
     @Autowired StudentRepository students;
+    @Autowired AcademicGroupRepository groups;
     @Autowired StudentLabRepository labs;
     @Autowired LabScoreRepository totals;
     @Autowired ScoreAdjustmentRepository adjustments;
@@ -271,6 +274,70 @@ class PokerPostgresTest {
     }
 
     @Test
+    void passwordIsNeverExposedAndWrongPasswordDoesNotReserveASeat() throws Exception {
+        var a = student("host"); var b = student("guest");
+        game.command(a,new Command(CREATE,null,0,300,3,true,false,null,null,"тест-1234"));
+        var r = game.state(b).rooms().getFirst();
+        assertThat(r.locked()).isTrue();
+        var hash = store.table(r.id(),false).passwordHash;
+        assertThat(hash).isNotBlank().isNotEqualTo("тест-1234");
+        assertThat(json.writeValueAsString(List.of(game.admin(),game.state(a),game.state(b))))
+                .doesNotContain("тест-1234",hash,"passwordHash");
+        assertThatThrownBy(() -> game.command(b,new Command(JOIN,r.id(),r.version(),300,0,false,false,null,null,"wrong")))
+                .hasMessageContaining("пароль");
+        assertThat(game.access(b).seated()).isFalse();
+        assertThat(store.table(r.id(),false).seats).hasSize(1);
+    }
+
+    @Test
+    void joinMidHandFillsAnEarlierSeatWithoutChangingPlayOrChargingTheNewcomer() {
+        var a = student("chair"); var b = student("first"); var c = student("second"); var d = student("incoming");
+        game.command(a,new Command(CREATE,null,0,300,3,true,false,null,null,"guestcode"));
+        var r = game.state(b).rooms().getFirst();
+        var join = new Command(JOIN,r.id(),r.version(),300,0,false,false,null,null,"guestcode");
+        game.command(b,join); game.command(c,join); game.command(a,move(a,LEAVE));
+        game.command(b,move(b,READY)); game.command(c,move(c,READY));
+        var before = game.state(b).play();
+        var fold = move(b,FOLD);
+        game.command(d,join);
+        var after = game.state(d).play();
+        assertThat(after.turn()).isEqualTo(before.turn()+1);
+        assertThat(after.dealer()).isEqualTo(before.dealer()+1);
+        assertThat(after.deadline()).isEqualTo(before.deadline());
+        assertThat(after.pot()).isEqualTo(before.pot());
+        assertThat(after.players().getFirst().dealt()).isFalse();
+        assertThat(after.players()).allMatch(p -> p.cards().isEmpty());
+        game.command(b,fold);
+        assertThat(game.history(d,0)).isEmpty();
+        assertThat(game.state(d).play().players().getFirst().stack()).isEqualTo(300);
+        for (var p : List.of(b,c,d)) game.command(p,move(p,READY));
+        assertThat(game.state(d).play().players().getFirst().cards()).hasSize(2);
+    }
+
+    @Test
+    void journalsSeparateOperationsAndKeepTheWholeTableWhenFilteringOnePlayer() {
+        var a = student("alpha"); var b = student("beta");
+        var group = groups.saveAndFlush(AcademicGroup.builder().name("104").build());
+        var first = students.findByUserId(((User)a.getPrincipal()).getId()).orElseThrow();
+        first.setAcademicGroup(group);
+        students.saveAndFlush(first);
+        var second = students.findByUserId(((User)b.getPrincipal()).getId()).orElseThrow();
+        for (var id : List.of(first.getId(),second.getId())) {
+            store.log(id,"HAND",0,new PokerWallet(),Map.of("title","Table","hand",1));
+            store.log(id,"DEPOSIT",10,new PokerWallet(),Map.of("title","CTF"));
+        }
+        store.log(first.getId(),"RETURN",-10,new PokerWallet(),Map.of("title","CTF"));
+        var hands = store.adminHistory(0,PokerStore.Journal.HANDS,group.getId(),first.getId(),null,false);
+        assertThat(hands).hasSize(1);
+        assertThat(json.valueToTree(hands.getFirst().detail()).get("players").size()).isEqualTo(2);
+        assertThat(store.adminHistory(0,PokerStore.Journal.HANDS,group.getId(),second.getId(),null,false)).isEmpty();
+        assertThat(store.adminHistory(0,PokerStore.Journal.EXCHANGES,group.getId(),null,null,true))
+                .extracting(PokerStore.Item::event).containsExactly("DEPOSIT","RETURN");
+        assertThat(store.adminHistory(0,PokerStore.Journal.EXCHANGES,null,null,PokerStore.Kind.RETURN,false)).hasSize(1);
+        assertThat(game.admin().historyStudents()).hasSize(2);
+    }
+
+    @Test
     void shortSeatSkipsBlindsAndHistoryAndCanRebuyForNextHand() {
         var a = student("busted"); var b = student("first"); var c = student("second");
         for (var p : List.of(a,b,c)) exchange.exchange(p,deposit(true));
@@ -292,7 +359,7 @@ class PokerPostgresTest {
         game.command(c,move(c,FOLD));
         var first = game.state(a).play();
         assertThat(first.players().getFirst().stack()).isZero();
-        var ready = new Command(READY,id,first.room().version(),0,0,false,false,first.hand(),true);
+        var ready = new Command(READY,id,first.room().version(),0,0,false,false,first.hand(),true,null);
         game.command(b,ready);
         game.command(c,ready);
         var skipped = game.state(a).play();

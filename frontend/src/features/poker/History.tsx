@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
 import { Button } from "@/shared/ui/Button/Button";
-import { ChevronRight, Trophy, Users } from "lucide-react";
+import { ChevronRight, RotateCcw, Trophy, Users } from "lucide-react";
 import { Modal } from "@/shared/ui/Modal/Modal";
-import { poker, message, signed, type Entry, type Leader, type Participant } from "./api";
+import { Card } from "@/shared/ui/Card/Card";
+import { StudentSearch } from "@/features/lottery/ui/StudentSearch";
+import { poker, message, signed, type Admin, type Entry, type Leader, type Participant } from "./api";
 import { Cards } from "./Table";
 
 const labels = { HAND: "Раздача", PRACTICE: "Тренировка", DEPOSIT: "Взнос", RETURN: "Возврат", PROFIT: "Вывод выигрыша" };
@@ -58,7 +60,53 @@ function HandModal({ entry, close }: { entry: Entry; close: () => void }) {
   </Modal>;
 }
 
-export function History({ admin = false }: { admin?: boolean }) {
+const defaults = { groupId: "", studentId: "", kind: "", oldest: "false" };
+
+export function AdminJournal({ journal, data }: { journal: "HANDS" | "EXCHANGES"; data: Admin }) {
+  const [filters, set] = useState(defaults);
+  const { groupId, studentId, kind, oldest } = filters;
+  const players = data.historyStudents.filter(p => !groupId || groupId === p.groupId);
+  const hands = journal === "HANDS";
+  const title = hands ? "История раздач" : "История обменов";
+  const query = new URLSearchParams({ journal, oldest });
+  if (groupId) query.set("groupId", groupId);
+  if (studentId) query.set("studentId", studentId);
+  if (kind) query.set("kind", kind);
+  const choose = (id: string) => set({ ...filters, studentId: id });
+  return <Card className="min-w-0 space-y-4">
+    <div className="flex items-center justify-between gap-2">
+      <h2 className="font-semibold">{title}</h2>
+      <Button size="sm" variant="secondary" onClick={() => set(defaults)}><RotateCcw size={14}/> Сбросить</Button>
+    </div>
+    <div className="grid gap-2 sm:grid-cols-2" role="group" aria-label={title}>
+      <select className="ui-input" aria-label="Группа" value={groupId}
+        onChange={e => set({ ...filters, groupId: e.target.value, studentId: "" })}>
+        <option value="">Все группы</option>
+        {data.groups.map(g => <option key={g.id} value={g.id}>{g.name}</option>)}
+      </select>
+      <select className="ui-input" aria-label="Порядок по времени" value={oldest}
+        onChange={e => set({ ...filters, oldest: e.target.value })}>
+        <option value="false">Сначала новые</option><option value="true">Сначала старые</option>
+      </select>
+      <div className="flex min-w-0 gap-2 sm:col-span-2">
+        <select className="ui-input min-w-0 flex-1" aria-label="Студент" value={studentId} onChange={e => choose(e.target.value)}>
+          <option value="">Все студенты</option>
+          {players.map(p => <option key={p.id} value={p.id}>{p.name} · {p.groupName ?? "Без группы"}</option>)}
+        </select>
+        <StudentSearch players={players} selected={studentId} group={data.groups.find(g => g.id === groupId)?.name} onSelect={choose}/>
+      </div>
+      <select className="ui-input sm:col-span-2" aria-label="Тип записи" value={kind}
+        onChange={e => set({ ...filters, kind: e.target.value })}>
+        <option value="">{hands ? "Все раздачи" : "Все обмены"}</option>
+        {(hands ? ["HAND","PRACTICE"] as const : ["DEPOSIT","RETURN","PROFIT"] as const).map(k =>
+          <option key={k} value={k}>{k === "HAND" ? "На фишки" : labels[k]}</option>)}
+      </select>
+    </div>
+    <History key={query.toString()} admin query={query.toString()} refresh={data.historyStudents} />
+  </Card>;
+}
+
+export function History({ admin = false, query = "", refresh }: { admin?: boolean; query?: string; refresh?: Admin["historyStudents"] }) {
   const [selected, select] = useState<Entry>();
   const [page, setPage] = useState(0);
   const [rows, setRows] = useState<Entry[]>();
@@ -66,13 +114,14 @@ export function History({ admin = false }: { admin?: boolean }) {
   useEffect(() => {
     let active = true;
     setRows(undefined); setError("");
-    poker.history(admin, page).then(data => { if (active) setRows(data); }).catch(e => { if (active) setError(message(e)); });
+    poker.history(admin, page, query).then(data => { if (active) setRows(data); }).catch(e => { if (active) setError(message(e)); });
     return () => { active = false; };
-  }, [page, admin]);
+  }, [page, admin, query, refresh]);
   if (error) return <p role="alert">{error}</p>;
   if (!rows) return <p>Загрузка…</p>;
   return <div className="space-y-3 text-sm">
     {!rows.length && <p>Записей пока нет.</p>}
+    <div className={admin ? "max-h-[70vh] space-y-3 overflow-y-auto pr-1" : "space-y-3"}>
     {rows.map((row,i) => {
       const { student, groupName, at, detail, event, delta, balance } = row;
       if (admin && detail.players) return <button type="button" key={i} onClick={() => select(row)}
@@ -110,6 +159,7 @@ export function History({ admin = false }: { admin?: boolean }) {
           {detail.log.map((l,j) => <p key={j}>{l}</p>)}</details>}
       </div>);
     })}
+    </div>
     {selected && <HandModal entry={selected} close={() => select(undefined)} />}
     <div className="flex justify-between">
       <Button variant="secondary" disabled={!page} onClick={() => setPage(page-1)}>Назад</Button>

@@ -1,0 +1,82 @@
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { afterEach, expect, it, vi } from "vitest";
+import { poker, type Admin, type State } from "./api";
+import { AdminJournal } from "./History";
+import PokerPage from "./PokerPage";
+
+const state: State = {
+  access: { enabled: true, seated: false, balance: 600 }, practiceOnly: false, grouped: true,
+  blind: 10, seconds: 30, serverTime: 1, version: 5, play: null,
+  rooms: [{ id: "one", title: "Стол A", capacity: 3, count: 2, practice: false, groupOnly: false,
+    version: 7, locked: true, live: true, blind: 10, seconds: 30 }],
+};
+
+afterEach(() => { vi.restoreAllMocks(); });
+
+function lobby() {
+  vi.spyOn(poker, "state").mockResolvedValue(state);
+  const move = vi.spyOn(poker, "move").mockResolvedValue(state);
+  render(<MemoryRouter><PokerPage /></MemoryRouter>);
+  return move;
+}
+
+it("requires a password for private creation and submits it with the selected group", async () => {
+  const move = lobby();
+  fireEvent.click(await screen.findByText("Создать стол"));
+  fireEvent.click(screen.getByLabelText("Приватный стол"));
+  fireEvent.click(screen.getByLabelText("Только для моей группы"));
+  const submit = screen.getByText("Создать и сесть за стол");
+  const input = screen.getByLabelText("Пароль стола");
+  fireEvent.change(input, { target: { value: "123" } });
+  expect(submit).toBeDisabled();
+  fireEvent.change(input, { target: { value: "мой стол" } });
+  fireEvent.click(submit);
+  await waitFor(() => expect(move).toHaveBeenCalledWith(expect.objectContaining({
+    move: "CREATE", groupOnly: true, password: "мой стол", amount: 200,
+  })));
+});
+
+it("allows joining a live table and retrying without losing the buy-in", async () => {
+  const move = lobby().mockRejectedValueOnce(new Error("Неверный пароль стола"));
+  fireEvent.click(await screen.findByText("Занять место"));
+  expect(screen.getByRole("dialog")).toHaveTextContent("со следующей раздачи");
+  const submit = screen.getByText("Сесть за стол");
+  expect(submit).toBeDisabled();
+  fireEvent.change(screen.getByRole("spinbutton"), { target: { value: "300" } });
+  fireEvent.change(screen.getByLabelText("Пароль стола"), { target: { value: "wrong" } });
+  fireEvent.click(submit);
+  expect(await screen.findByRole("alert")).toHaveTextContent("Неверный пароль стола");
+  fireEvent.change(screen.getByLabelText("Пароль стола"), { target: { value: "correct" } });
+  fireEvent.click(submit);
+  await waitFor(() => expect(move).toHaveBeenLastCalledWith(expect.objectContaining({
+    move: "JOIN", id: "one", amount: 300, password: "correct",
+  })));
+});
+
+it("filters and searches each admin journal independently", async () => {
+  const history = vi.spyOn(poker, "history").mockResolvedValue([]);
+  const data: Admin = {
+    config: { revision: 1, settings: { enabled: true, practiceOnly: false, groups: [], seconds: 30,
+      blind: 10, ctf: 10, lab: 100, kt: 100 } },
+    rooms: [], groups: [{ id: "group", name: "104" }], historyStudents: [
+      { id: "anna", name: "Анна", groupId: "group", groupName: "104" },
+      { id: "oleg", name: "Олег", groupId: null, groupName: null },
+    ],
+  };
+  render(<><AdminJournal journal="HANDS" data={data}/><AdminJournal journal="EXCHANGES" data={data}/></>);
+  const hands = within(screen.getByRole("group", { name: "История раздач" }));
+  const exchanges = within(screen.getByRole("group", { name: "История обменов" }));
+  fireEvent.change(hands.getByLabelText("Группа"), { target: { value: "group" } });
+  expect(hands.queryByText(/Олег/)).toBeNull();
+  fireEvent.click(hands.getByLabelText("Найти студента"));
+  const search = screen.getByRole("searchbox");
+  fireEvent.change(search, { target: { value: "анн" } });
+  fireEvent.keyDown(search, { key: "Enter" });
+  expect(history).toHaveBeenCalledWith(true, 0, "journal=HANDS&oldest=false&groupId=group&studentId=anna");
+  fireEvent.change(exchanges.getByLabelText("Тип записи"), { target: { value: "RETURN" } });
+  fireEvent.change(exchanges.getByLabelText("Порядок по времени"), { target: { value: "true" } });
+  expect(history).toHaveBeenCalledWith(true, 0, "journal=EXCHANGES&oldest=true&kind=RETURN");
+  expect(hands.getByLabelText("Студент")).toHaveValue("anna");
+  await waitFor(() => expect(screen.getAllByText("Записей пока нет.")).toHaveLength(2));
+});

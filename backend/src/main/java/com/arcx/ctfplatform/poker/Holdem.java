@@ -116,6 +116,7 @@ final class Holdem {
     static class Table {
         public UUID id = UUID.randomUUID(), groupId;
         public String title;
+        public String passwordHash;
         public boolean practice, live, showdown, closing;
         public int capacity, blind, seconds, hand, street, dealer = -1, turn = -1;
         public long version, price, increment, deadline, updated;
@@ -133,6 +134,7 @@ final class Holdem {
             while (index < seats.size() && seats.get(index).slot == index) index++;
             seat.slot = index;
             if (index <= dealer) dealer++;
+            if (index <= turn) turn++;
             seats.add(index, seat);
         }
         void remove(Seat seat) {

@@ -6,7 +6,7 @@ export type Lot = Pick<Target, "source" | "slot" | "rate"> & { id: string; funde
 export type Wallet = { revision: number; version: number; canDeposit: boolean; balance: number; profit: number; lots: Lot[]; targets: Target[]; competition: string | null };
 export type Room = {
   id: string; title: string; practice: boolean; groupOnly: boolean; blind: number;
-  seconds: number; count: number; capacity: number; live: boolean; version: number;
+  seconds: number; count: number; capacity: number; live: boolean; version: number; locked: boolean;
 };
 export type Player = {
   name: string; stack: number; bet: number; paid: number; won: number; ready: boolean;
@@ -28,13 +28,14 @@ export type State = {
 export type Command = {
   move: "CREATE" | "JOIN" | "LEAVE" | "REBUY" | "READY" | "FOLD" | "CHECK" | "CALL" | "ALL_IN" | "RAISE";
   amount?: number; capacity?: number; practice?: boolean; groupOnly?: boolean; id?: string; version?: number;
-  hand?: number; ready?: boolean;
+  hand?: number; ready?: boolean; password?: string;
 };
 export type Settings = {
   enabled: boolean; ctf: number; lab: number; kt: number; blind: number; seconds: number;
   groups: string[]; practiceOnly: boolean;
 };
-export type Admin = { config: { revision: number; settings: Settings }; groups: { id: string; name: string }[]; rooms: Room[] };
+export type Admin = { config: { revision: number; settings: Settings }; groups: { id: string; name: string }[];
+  rooms: Room[]; historyStudents: import("@/shared/types/lottery").GameHistoryInfo["players"] };
 type HandStats = {
   slot?: number; cards?: number[]; rank?: string; actions?: string[]; folded?: boolean;
   start?: number; paid?: number; won?: number; end?: number; winner?: boolean;
@@ -56,7 +57,8 @@ export const poker = {
   move: (body: Command) => apiRequest<State>(url, { method: "POST", body: JSON.stringify(body) }),
   wallet: () => apiRequest<Wallet>(url + "/wallet"),
   transfer: (body: object) => apiRequest<void>(url + "/wallet", { method: "POST", body: JSON.stringify(body) }),
-  history: (admin: boolean, page: number) => apiRequest<Entry[]>((admin ? adminUrl : url) + "/history?page=" + page),
+  history: (admin: boolean, page: number, query = "") =>
+    apiRequest<Entry[]>((admin ? adminUrl : url) + "/history?page=" + page + (admin && query ? "&" + query : "")),
   leaders: () => apiRequest<Leader[]>(url + "/leaders"),
   admin: () => apiRequest<Admin>(adminUrl),
   configure: (config: Admin["config"]) => apiRequest<Admin>(adminUrl, { method: "PUT", body: JSON.stringify(config) }),

@@ -7,9 +7,11 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.nio.charset.StandardCharsets;
 import java.util.*;
 
 import static com.arcx.ctfplatform.poker.Holdem.*;
@@ -22,19 +24,21 @@ public class PokerService {
     private final PokerStore store;
     private final LotteryService scores;
     private final TimeProvider time;
+    private final PasswordEncoder passwords;
 
     enum Move { CREATE, JOIN, LEAVE, REBUY, READY, FOLD, CHECK, CALL, RAISE, ALL_IN }
     record Command(@NotNull Move move, UUID id, long version, long amount, int capacity, boolean practice,
-                   boolean groupOnly, Integer hand, Boolean ready) {
+                   boolean groupOnly, Integer hand, Boolean ready, String password) {
         Command(Move move, UUID id, long version, long amount, int capacity, boolean practice, boolean groupOnly) {
-            this(move, id, version, amount, capacity, practice, groupOnly, null, null);
+            this(move, id, version, amount, capacity, practice, groupOnly, null, null, null);
         }
     }
     record Change(long revision, @Valid @NotNull Settings settings) {}
     record Room(UUID id, String title, boolean practice, boolean groupOnly, int blind, int seconds,
-                int count, int capacity, boolean live, long version) {
+                int count, int capacity, boolean live, long version, boolean locked) {
         Room(Table t) {
-            this(t.id, t.title, t.practice, t.groupId != null, t.blind, t.seconds, t.seats.size(), t.capacity, t.live, t.version);
+            this(t.id, t.title, t.practice, t.groupId != null, t.blind, t.seconds, t.seats.size(), t.capacity, t.live,
+                    t.version, t.passwordHash != null);
         }
     }
     record Player(String name, long stack, long bet, long paid, long won, boolean ready, boolean folded,
@@ -50,13 +54,14 @@ public class PokerService {
     record Access(boolean enabled, boolean seated, long balance) {}
     record State(Access access, boolean practiceOnly, boolean grouped, int blind, int seconds,
                  long serverTime, long version, List<Room> rooms, Play play) {}
-    record Admin(Config config, List<Group> groups, List<Room> rooms) {}
+    record Admin(Config config, List<Group> groups, List<Room> rooms, List<HistoryPlayer> historyStudents) {}
 
     long now() { return time.now().toEpochMilli(); }
     public void reset(List<UUID> ids) { if (!ids.isEmpty()) store.reset(ids); }
 
     Admin admin() {
-        return new Admin(store.config(false), store.groups(), store.rooms().stream().map(Room::new).toList());
+        return new Admin(store.config(false), store.groups(), store.rooms().stream().map(Room::new).toList(),
+                store.historyPlayers());
     }
     void configure(UUID actor, Change change) {
         var old = store.config(true);
@@ -126,15 +131,35 @@ public class PokerService {
         return store.leaders();
     }
 
+    private boolean validPassword(String password) {
+        return password != null && !password.isBlank() && password.codePointCount(0,password.length()) >= 4
+                && password.getBytes(StandardCharsets.UTF_8).length <= 72;
+    }
+
+    // Passwords are immutable. Check before locking so verification cannot delay a live turn.
+    private Table joinTarget(UUID id, Student student, Settings cfg, String password) {
+        Table preview = store.table(id, false);
+        if (preview == null || !visible(preview, student, cfg) || preview.seats.size() >= preview.capacity)
+            throw new IllegalStateException("Стол недоступен");
+        if (preview.passwordHash != null && (!validPassword(password) || !passwords.matches(password, preview.passwordHash)))
+            throw new IllegalArgumentException("Неверный пароль стола");
+        var locked = store.table(id, true);
+        if (locked == null || !Objects.equals(locked.passwordHash, preview.passwordHash))
+            throw new IllegalStateException("Стол недоступен");
+        return locked;
+    }
+
     void command(Authentication auth, Command c) {
         var cfg = store.config(false).settings();
         Student s = scores.resolveEligibleStudentWithLock(auth);
         boolean create = c.move == Move.CREATE;
-        Table t = create ? new Table() : c.id == null ? null : store.table(c.id, true);
+        boolean join = c.move == Move.JOIN;
+        Table t = create ? new Table() : c.id == null ? null
+                : join ? joinTarget(c.id, s, cfg, c.password) : store.table(c.id, true);
         // Ready clicks by different players can legitimately share the same lobby snapshot.
         boolean sameHandReady = t != null && !t.live && c.move == Move.READY && c.ready != null
                 && Objects.equals(c.hand, t.hand) && c.version < t.version;
-        if (t == null || (!create && t.version != c.version && !sameHandReady))
+        if (t == null || (!create && !join && t.version != c.version && !sameHandReady))
             throw new IllegalStateException("Стол изменился. Проверьте состояние игры");
         long now = now();
         if (create || c.move == Move.JOIN) {
@@ -147,12 +172,19 @@ public class PokerService {
                 t.capacity = c.capacity; t.practice = c.practice; t.groupId = c.groupOnly ? s.getGroupId() : null;
                 t.blind = cfg.blind(); t.seconds = cfg.seconds(); t.title = "Стол " + t.id.toString().substring(0, 5).toUpperCase(Locale.ROOT);
             }
-            if (!visible(t, s, cfg) || t.live || t.seats.size() >= t.capacity)
+            if (!visible(t, s, cfg) || t.seats.size() >= t.capacity)
                 throw new IllegalStateException("Стол недоступен");
+            if (create && c.password != null) {
+                if (!validPassword(c.password))
+                    throw new IllegalArgumentException("Пароль должен содержать от 4 символов и не более 72 байт");
+                t.passwordHash = passwords.encode(c.password);
+            }
             if (c.amount < t.blind * 20L || c.amount > t.blind * 100L || !t.practice && c.amount > account.wallet().balance())
                 throw new IllegalArgumentException("Проверьте баланс и сумму входа (20–100 больших блайндов)");
             t.sit(new Seat(s.getId(), s.getFullName(), c.amount));
-            store.store(t, now);
+            // A waiting seat has no cards or blinds. Preserve the active player's action version.
+            if (t.live) store.saveWaitingSeat(t);
+            else store.store(t, now);
             store.save(s.getId(), account.wallet(), t.id);
             return;
         }

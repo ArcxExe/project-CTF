@@ -4,7 +4,7 @@ import { Button } from "@/shared/ui/Button/Button";
 import { Card } from "@/shared/ui/Card/Card";
 import { PageHeader } from "@/shared/ui/PageHeader/PageHeader";
 import { Input } from "@/shared/ui/Input/Input";
-import { History } from "./History";
+import { AdminJournal } from "./History";
 import { message, poker, type Admin, type Settings } from "./api";
 
 const fields = [
@@ -60,9 +60,11 @@ export default function PokerAdmin() {
         {saved && <span role="status">Сохранено</span>}{error && <span role="alert" className="text-danger">{error}</span>}</div>
     </form></Card>
     <Card className="space-y-3"><h2 className="font-semibold">Открытые столы · {data.rooms.length}</h2>
-      {data.rooms.map(r => <p className="text-sm" key={r.id}>{r.title} · {r.practice ? "Тренировка" : "На фишки"} · {r.count}/{r.capacity} · {r.live ? "Игра" : "Ожидание"}</p>)}
+      {data.rooms.map(r => <p className="text-sm" key={r.id}>{r.title} {r.locked && "· Приватный"} · {r.practice ? "Тренировка" : "На фишки"} · {r.count}/{r.capacity} · {r.live ? "Игра" : "Ожидание"}</p>)}
     </Card>
-    <Card className="space-y-4"><h2 className="font-semibold">Раздачи и обмены студентов</h2>
-      {!busy && <History admin />}</Card>
+    <div className="grid items-start gap-4 xl:grid-cols-2">
+      <AdminJournal journal="HANDS" data={data} />
+      <AdminJournal journal="EXCHANGES" data={data} />
+    </div>
   </div>;
 }
