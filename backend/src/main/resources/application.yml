@@ -43,3 +43,5 @@ app:
     jwt:
       secret: ${JWT_SECRET}
       access-token-ttl: ${JWT_ACCESS_TOKEN_TTL:3600000}
+  ai:
+    encryption-key: ${AI_SETTINGS_ENCRYPTION_KEY:}
