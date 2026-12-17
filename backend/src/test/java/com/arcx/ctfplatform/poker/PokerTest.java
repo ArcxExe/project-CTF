@@ -98,6 +98,25 @@ class PokerTest {
         assertThat(t.seats.getFirst().stack).isEqualTo(195);
     }
     @Test
+    void timeoutFoldsEvenWhenCheckingIsFreeAndTheOthersContinue() {
+        var t = table(200,200,200);
+        t.act(t.seats.get(0).id, Action.CALL, 0, 0);
+        t.act(t.seats.get(1).id, Action.CALL, 0, 0);
+        var bb = t.seats.get(2);
+        assertThat(t.call(bb)).isZero();
+        t.timeout(t.deadline);
+        assertThat(bb.folded).isTrue();
+        assertThat(bb.leaving).isFalse();
+        assertThat(bb.bank).isZero();
+        assertThat(t.board).hasSize(3);
+        assertThat(t.live).isTrue();
+        assertThat(t.turn).isEqualTo(1);
+        t.act(t.seats.get(1).id, Action.FOLD, 0, t.deadline - 1);
+        assertThat(t.live).isFalse();
+        assertThat(t.seats).hasSize(3);
+    }
+
+    @Test
     void conservesChipsAndTerminates() {
         Random rng = new Random(39);
         for (int i = 0; i < 500; i++) {

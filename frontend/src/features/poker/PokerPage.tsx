@@ -51,7 +51,7 @@ export default function PokerPage() {
   const send = (cmd: Command) => {
     if (!busy) void refresh({ id: play?.room.id, version: play?.room.version ?? data.version, ...cmd });
   };
-  return <div className="space-y-5">
+  return <div className={play ? "space-y-2 sm:space-y-5" : "space-y-5"}>
     <a href="/participant/lottery" className="inline-flex items-center gap-2 text-sm text-muted-foreground"><ArrowLeft size={15} /> Додеп</a>
     {!play && <PageHeader title="Техасский холдем" subtitle="Безлимитная игра · 2–6 игроков" actions={<>
       <Button variant="secondary" onClick={() => open("leaders")}><Trophy size={16} /> Рейтинг</Button>

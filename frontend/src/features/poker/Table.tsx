@@ -66,9 +66,17 @@ export function Table({ play: p, serverTime, busy, send, history }: Props) {
   const self = players[me];
   const mine = me === turn;
   const finished = hand > 0 && !room.live;
-  const deal = useDeal(p.board.length, finished, self.cards.length > 0);
+  const deal = useDeal(p.board.length, finished, self.dealt);
   const waiting = finished && !deal.result;
-  const short = finished && self.stack < room.blind;
+  const skipping = room.live && !self.dealt;
+  const short = (!room.live || skipping) && self.stack < room.blind;
+  const eligible = players.filter(s => s.stack >= room.blind);
+  const readyCount = eligible.filter(s => s.ready).length;
+  const dealt = players.filter(s => s.dealt);
+  const seatPositions = positions[room.capacity];
+  const occupied = players.map(s => seatPositions[s.slot]);
+  const layout = !hand ? "waiting" : occupied.some(pos => pos === 0 || pos === 5) ? "full"
+    : occupied.some(pos => pos === 1 || pos === 4) ? "arc" : "pair";
   const showdown = awards.some(a => a.cards.length > 0);
   const award = deal.result ? awards[selected] : undefined;
   const combo = deal.dealing || waiting ? null : award ? award.combination : p.combination;
@@ -86,20 +94,20 @@ export function Table({ play: p, serverTime, busy, send, history }: Props) {
   const seconds = Math.max(0, Math.ceil((p.deadline - now) / 1000));
   const active = players[turn];
   const bank = active && Math.min(active.bank, seconds);
-  const exit = () => room.live ? setDialog("leave") : send({ move: "LEAVE" });
+  const exit = () => room.live && self.dealt ? setDialog("leave") : send({ move: "LEAVE" });
 
-  return <section className="pk-frame" aria-label="Покерный стол">
+  return <section className="pk-frame" aria-label="Покерный стол" data-layout={layout}>
     <header className="pk-toolbar">
       <div>
-        <b>{room.title} · {room.practice ? "Тренировка" : "На фишки"}</b>
-        <p>Блайнды {room.blind/2} / {room.blind} · {players.length} из {room.capacity} мест · {room.groupOnly ? "Группа" : "Открытый"}</p>
+        <b>{room.title} <span className="pk-long">· {room.groupOnly ? "Группа" : "Открытый"}</span></b>
+        <p>{room.practice ? "Тренировка" : "На фишки"} · <span className="pk-long">Блайнды </span>{room.blind/2}/{room.blind} · {players.length}/{room.capacity}<span className="pk-long"> мест</span></p>
       </div>
       <div className="pk-tools">
         <button type="button" aria-label="Ходы раздачи" title="Ходы раздачи" disabled={!p.log.length || waiting}
           onClick={() => setDialog("log")}><ScrollText size={17} /></button>
         <button type="button" aria-label="История" title="История" disabled={waiting} onClick={history}><History size={17} /></button>
-        <button type="button" disabled={busy || self.leaving} onClick={exit}>
-          <LogOut size={16} /> {self.leaving ? "Выход после раздачи" : "Выйти из-за стола"}</button>
+        <button type="button" aria-label={self.leaving ? "Выход после раздачи" : "Выйти из-за стола"} disabled={busy || self.leaving} onClick={exit}>
+          <LogOut size={16} /><span className="pk-long">{self.leaving ? "Выход после раздачи" : "Выйти из-за стола"}</span></button>
       </div>
     </header>
     {p.closing && <p className="text-center text-sm" role="status">После этой раздачи стол закроется. Остаток фишек сохранится.</p>}
@@ -114,20 +122,22 @@ export function Table({ play: p, serverTime, busy, send, history }: Props) {
             {combo && <span className="pk-combo">{combo.rank}</span>}
           </div>
         </> : <><span className="pk-suits">♠ ♥ ♦ ♣</span><b>Техасский холдем</b>
-          <span className="pk-tag">{players.length === 1 ? "Ждём соперников" : "Готовы " + players.filter(s => s.ready).length + " / " + players.length}</span></>}
+          <span className="pk-tag">{players.length === 1 ? "Ждём соперников" : "Готовы " + readyCount + " / " + eligible.length}</span></>}
       </div>
+      {!hand && seatPositions.map((pos,slot) => !occupied.includes(pos) &&
+        <div key={slot} className={"pk-vacancy pk-pos-" + pos}>Место {slot+1}</div>)}
       {players.map((s,i) => {
-        const pos = positions[room.capacity][s.slot];
+        const pos = occupied[i];
         const winner = deal.result && s.awardIndex >= 0;
         const showHand = i === me || deal.reveal;
-        const label = s.leaving ? "Выходит" : waiting ? (s.folded ? "Пас" : "В игре")
+        const label = s.leaving ? "Выходит" : room.live && !s.dealt ? "Пропуск" : waiting && s.dealt ? (s.folded ? "Пас" : "В игре")
           : s.ready ? "Готов" : room.live ? s.last || "В игре" : s.stack < room.blind && i !== me && deal.rebuy ? "Нужны фишки"
           : s.cards.length ? (s.rank || (s.folded ? "Пас" : "Итог")) + " " + signed(s.won - s.paid) : "Ожидает";
         return <div key={s.slot} data-seat={s.slot + 1} className={["pk-player", "pk-pos-" + pos, i === me ? "pk-self" : "", i === turn ? "pk-current" : "",
           winner ? "pk-winner" : "", s.folded && !s.ready ? "pk-out" : ""].join(" ")}>
-          {hand > 0 && (s.cards.length > 0 || room.live || waiting) &&
+          {s.dealt && (s.cards.length > 0 || room.live || waiting) &&
             <Cards count={2} cards={showHand ? s.cards : []} down highlights={i === showing ? combo?.cards : []}
-              order={(i - p.dealer - 1 + players.length) % players.length} seats={players.length} />}
+              order={(dealt.indexOf(s) - dealt.indexOf(players[p.dealer]) - 1 + dealt.length) % dealt.length} seats={dealt.length} />}
           {room.live && s.bet > 0 && <div className="pk-bet"><Chips amount={s.bet} /></div>}
           <div className="pk-info">
             <div className="pk-name">{winner && <Trophy size={13} />}{p.dealer === i && <b title="Баттон">D</b>}
@@ -140,11 +150,13 @@ export function Table({ play: p, serverTime, busy, send, history }: Props) {
     </div>
     <footer className="pk-dock">
       {room.live ? <>
-        <div className="pk-row" role="status">
+        <div className="pk-row pk-time" role="status">
           <b>{mine ? "Ваш ход" : "Ходит " + active.name}</b>
-          <span>Ставка <Chips amount={self.bet} /> · В банке {self.paid}</span>
-          <span title="После окончания резерва сработает чек или пас и выход со стола"><Timer size={16} /> {seconds - bank} с · Резерв {bank} с</span>
+          {!skipping && <span className="pk-long">Ставка <Chips amount={self.bet} /> · В банке {self.paid}</span>}
+          <span title="После окончания резерва — пас. Место остаётся за игроком"><Timer size={16} /> {seconds - bank} с · Резерв {bank} с</span>
         </div>
+        {skipping && <p className="pk-skip">Вы пропускаете раздачу. {short ? "Можно пополнить фишки уже сейчас." : "Подтвердите готовность перед следующей раздачей."}</p>}
+        {skipping && short && !p.closing && <Rebuy play={p} send={send} busy={busy} />}
         {mine && !self.leaving && <Actions key={room.version} play={p} send={send} busy={busy || !seconds || deal.dealing} />}
       </> : waiting ? <p role="status">{deal.dealing ? "Открываем общие карты…" : showdown ? "Показываем карты…" : "Подводим итог…"}</p> : <>
         {award && <div className="pk-results" role="status">
@@ -154,10 +166,11 @@ export function Table({ play: p, serverTime, busy, send, history }: Props) {
           {showing === -1 && award.cards.length > 0 && <Cards count={2} cards={award.cards} highlights={combo?.cards} />}
           {self.cards.length > 0 && <span>Ваш итог <b>{signed(self.won - self.paid)} ф.</b></span>}
         </div>}
-        {short ? deal.rebuy && <Rebuy play={p} send={send} busy={busy} /> :
-          <div className="pk-row">
-            <span>{players.some(s => s.stack < room.blind) ? "Ждём пополнения" : "Для игры нужны двое и готовность всех участников"}</span>
-            <button className="pk-main" disabled={busy} onClick={() => send({ move: "READY" })}>
+        {short ? (!self.dealt || deal.rebuy) && <Rebuy play={p} send={send} busy={busy} /> :
+          <div className="pk-row pk-ready">
+            <span>{eligible.length < 2 ? "Нужен ещё один игрок" : "Готовы " + readyCount + " из " + eligible.length}
+              {eligible.length < players.length && " · Без фишек пропускают"}</span>
+            <button className="pk-main" disabled={busy} onClick={() => send({ move: "READY", hand, ready: !self.ready })}>
               {self.ready ? "Отменить готовность" : "Я готов"}</button>
           </div>}
       </>}
@@ -204,7 +217,7 @@ function Actions({ play: p, send, busy }: Controls) {
       {presets.map(([label, multiplier]) => {
         const target = Math.round(p.pot * multiplier);
         return <button key={label} type="button" disabled={busy || target < p.minimum || target > p.maximum}
-          aria-pressed={target === amount} onClick={() => setAmount(target)}>{label} · {target}</button>;
+          aria-pressed={target === amount} onClick={() => setAmount(target)}>{label}<span className="pk-long"> · {target}</span></button>;
       })}
     </div>}
     <div className="pk-actions">

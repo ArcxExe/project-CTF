@@ -38,6 +38,12 @@
 .pk-pos-5 {left:89%; top:25%}
 .pk-pos-6 {left:50%; top:79%}
 .pk-self .pk-name span {color:#89f3d6}
+.pk-vacancy {
+  position:absolute; transform:translate(-50%,-50%); text-align:center; color:#d0ebe1;
+  padding:7px 14px; font-size:12px; border-radius:14px; border:1px dashed #a5d8c666;
+  background:#012a27aa; white-space:nowrap;
+}
+.pk-skip {color:#ffe1a3; font-size:13px}
 .pk-bet {position:absolute; bottom:calc(100% + 7px); left:50%; transform:translateX(-50%); background:#062f2fda; padding:2px 7px; border-radius:20px}
 .pk-pos-0 .pk-bet,.pk-pos-5 .pk-bet {bottom:43%}
 .pk-pos-0 .pk-bet {left:calc(100% + 5px); transform:none}
@@ -123,25 +129,60 @@
   .pk-results > span {margin-left:0}
 }
 @container (max-width:680px) {
-  .pk-felt {height:clamp(650px,128cqi,736px)}
-  .pk-dealer {width:min(29cqi,118px)}
-  .pk-player {width:30cqi; --card:clamp(34px,12cqi,51px)}
+  .pk-toolbar,.pk-dock {padding:9px 10px; gap:7px; font-size:13px}
+  .pk-toolbar {flex-wrap:nowrap}
+  .pk-toolbar p {font-size:11px}
+  .pk-toolbar .pk-tools {flex-wrap:nowrap; gap:4px}
+  .pk-toolbar button {padding:0; width:36px; min-height:36px}
+  .pk-toolbar button:last-child {color:#ffc3bb}
+  .pk-toolbar .pk-long,.pk-time .pk-long,.pk-presets .pk-long {display:none}
+  .pk-ready {flex-wrap:nowrap}
+  .pk-ready span {font-size:12px}
+  .pk-ready button {min-width:32%; max-width:48%; padding-block:6px; flex-shrink:0}
+  .pk-time {flex-wrap:nowrap}
+  .pk-time b {display:block; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+  .pk-time span {flex-shrink:0; font-size:11px}
+  .pk-felt {height:clamp(558px,130cqi,660px)}
+  [data-layout="waiting"] .pk-felt {height:clamp(318px,51svh,430px)}
+  [data-layout="pair"] .pk-felt {height:clamp(375px,100cqi,482px)}
+  [data-layout="arc"] .pk-felt {height:clamp(470px,118cqi,572px)}
+  .pk-dealer {width:clamp(78px,22cqi,105px); line-height:1}
+  .pk-dealer span {font-size:9px; padding:2px 8px}
+  .pk-player {width:29cqi; --card:clamp(32px,11.5cqi,48px)}
+  .pk-info {padding:4px 3px; line-height:1.28; border-radius:9px}
+  .pk-status {white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+  .pk-vacancy {font-size:11px; padding:5px 10px}
   .pk-pos-0,.pk-pos-1 {left:17%}
   .pk-pos-4,.pk-pos-5 {left:83%}
-  .pk-pos-0,.pk-pos-5 {top:17%}
-  .pk-pos-1,.pk-pos-4 {top:62%}
-  .pk-pos-2,.pk-pos-3,.pk-pos-6 {top:86%}
+  .pk-pos-0,.pk-pos-5 {top:15%}
+  .pk-pos-1,.pk-pos-4 {top:61%}
+  .pk-pos-2,.pk-pos-3,.pk-pos-6 {top:85%}
   .pk-pos-2 {left:31%}
   .pk-pos-3 {left:69%}
-  .pk-center {--card:min(15cqi,58px); top:37%; gap:6px}
+  .pk-center {--card:min(14.5cqi,58px); top:37%; gap:5px}
+  .pk-tag {font-size:10px}
+  [data-layout="waiting"] .pk-center {top:42%; gap:4px; width:74%; font-size:16px}
+  [data-layout="waiting"] .pk-pos-0,[data-layout="waiting"] .pk-pos-5 {top:22%}
+  [data-layout="waiting"] :is(.pk-pos-1,.pk-pos-4) {top:63%}
+  [data-layout="waiting"] :is(.pk-pos-2,.pk-pos-3,.pk-pos-6) {top:82%}
+  [data-layout="pair"] .pk-center {top:41%}
+  [data-layout="pair"] .pk-player {top:81%; width:35cqi; --card:clamp(37px,13cqi,52px)}
+  [data-layout="pair"] .pk-pos-2 {left:28%}
+  [data-layout="pair"] .pk-pos-3 {left:72%}
+  [data-layout="arc"] .pk-center {top:32%}
+  [data-layout="arc"] :is(.pk-pos-1,.pk-pos-4) {top:59%}
   .pk-pos-1 .pk-bet,.pk-pos-4 .pk-bet {bottom:42%; transform:none}
   .pk-pos-1 .pk-bet {left:calc(100% + 3px)}
   .pk-pos-4 .pk-bet {left:auto; right:calc(100% + 3px)}
   .pk-pos-0 .pk-bet,.pk-pos-5 .pk-bet {bottom:10%}
   .pk-player .pk-pile:not(:first-child) {margin-left:-9px}
   .pk-bet {padding:2px 4px}
-  .pk-presets {display:grid; grid-template-columns:1fr 1fr}
-  .pk-presets span {display:none}
+  .pk-presets {display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:4px}
+  .pk-presets > span {display:none}
+  .pk-frame .pk-presets button {font-size:11px; padding:4px 1px; min-height:32px}
+  .pk-actions,.pk-raise {gap:5px}
+  .pk-actions button,.pk-actions input[type="number"] {min-height:37px; padding-block:5px}
+  .pk-actions input[type="number"],.pk-rebuy input[type="number"] {font-size:16px}
 }
 @container (max-width:480px) {
   .pk-pos-0 .pk-bet,.pk-pos-5 .pk-bet,.pk-pos-1 .pk-bet,.pk-pos-4 .pk-bet {

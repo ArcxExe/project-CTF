@@ -10,7 +10,7 @@ export type Room = {
 };
 export type Player = {
   name: string; stack: number; bet: number; paid: number; won: number; ready: boolean;
-  folded: boolean; leaving: boolean; last: string; bank: number; cards: number[]; rank: string; awardIndex: number; slot: number;
+  folded: boolean; leaving: boolean; last: string; bank: number; cards: number[]; rank: string; awardIndex: number; slot: number; dealt: boolean;
 };
 export type Combination = { rank: string; cards: number[] };
 export type Award = { name: string; amount: number; cards: number[]; combination: Combination | null };
@@ -28,6 +28,7 @@ export type State = {
 export type Command = {
   move: "CREATE" | "JOIN" | "LEAVE" | "REBUY" | "READY" | "FOLD" | "CHECK" | "CALL" | "ALL_IN" | "RAISE";
   amount?: number; capacity?: number; practice?: boolean; groupOnly?: boolean; id?: string; version?: number;
+  hand?: number; ready?: boolean;
 };
 export type Settings = {
   enabled: boolean; ctf: number; lab: number; kt: number; blind: number; seconds: number;

@@ -4,7 +4,7 @@ import { type Play, type Player } from "./api";
 import { Table } from "./Table";
 
 const base: Player = { name: "Саша", stack: 0, bet: 0, paid: 300, won: 0, ready: false, folded: false,
-  leaving: false, last: "", bank: 60, cards: [1,15], rank: "Старшая карта", awardIndex: -1, slot: 0 };
+  leaving: false, last: "", bank: 60, cards: [1,15], rank: "Старшая карта", awardIndex: -1, slot: 0, dealt: true };
 const outcome: Play = {
   room: { id: "abc", title: "Стол", practice: false, groupOnly: false, blind: 10, seconds: 30,
     count: 2, capacity: 2, live: false, version: 6 },
@@ -23,6 +23,37 @@ afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 const advance = (ms: number) => act(() => { vi.advanceTimersByTime(ms); });
 const count = (selector: string) => document.querySelectorAll(selector).length;
+it("keeps rebuy available during a skipped hand without drawing cards or offering a move", () => {
+  const send = vi.fn();
+  const idle = { ...base, cards: [], dealt: false, paid: 0, rank: "", slot: 0 };
+  const others = [1,2].map(slot => ({ ...base, slot, stack: 290, cards: [], paid: 10 }));
+  const live = { ...outcome, board: [], turn: 1, dealer: 1, deadline: 20000, awards: [],
+    room: { ...outcome.room, count: 3, capacity: 3, live: true }, players: [idle,...others] };
+  const { rerender } = render(draw(live,send));
+  expect(count(".pk-self .pk-card")).toBe(0);
+  expect(count(".pk-player .pk-card")).toBe(4);
+  expect(screen.queryByText("Пас")).toBeNull();
+  fireEvent.click(screen.getByText("Пополнить"));
+  expect(send).toHaveBeenCalledWith({ move: "REBUY", amount: 90 });
+  rerender(draw({ ...live, players: [{ ...idle, stack: 90 },...others] },send));
+  expect(screen.getByText(/Подтвердите готовность/)).toBeInTheDocument();
+  expect(screen.queryByText("Я готов")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Выйти из-за стола" }));
+  expect(send).toHaveBeenCalledWith({ move: "LEAVE" });
+});
+
+it("counts funded players, shows open seats and sends explicit readiness", () => {
+  const send = vi.fn();
+  const seats = [0,1,2].map(slot => ({ ...base, slot, stack: slot === 2 ? 0 : 300, ready: slot === 1,
+    cards: [], dealt: false, paid: 0, rank: "" }));
+  render(draw({ ...outcome, hand: 0, dealer: -1, players: seats, board: [], awards: [],
+    room: { ...outcome.room, capacity: 6, count: 3 } }, send));
+  expect(count('[data-layout="waiting"] .pk-vacancy')).toBe(3);
+  expect(screen.getByText("Готовы 1 / 2")).toBeInTheDocument();
+  fireEvent.click(screen.getByText("Я готов"));
+  expect(send).toHaveBeenCalledWith({ move: "READY", hand: 0, ready: true });
+});
+
 it("keeps physical positions for both viewers and previews double pot without sending a bet", () => {
   const send = vi.fn();
   const live = { ...outcome, turn: 0, board: [], pot: 35, minimum: 25, maximum: 300, call: 5, deadline: 10000,
@@ -33,7 +64,7 @@ it("keeps physical positions for both viewers and previews double pot without se
   expect(count(".pk-player")).toBe(2);
   expect(count(".pk-bet .pk-chips")).toBe(2);
   expect(count(".pk-pos-2.pk-self")).toBe(1);
-  fireEvent.click(screen.getByText("2× банк · 70"));
+  fireEvent.click(screen.getByText("2× банк"));
   expect(screen.getByRole("spinbutton")).toHaveValue(70);
   expect(send).not.toHaveBeenCalled();
   fireEvent.click(screen.getByText("Повысить"));

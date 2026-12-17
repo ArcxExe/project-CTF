@@ -24,7 +24,12 @@ public class PokerService {
     private final TimeProvider time;
 
     enum Move { CREATE, JOIN, LEAVE, REBUY, READY, FOLD, CHECK, CALL, RAISE, ALL_IN }
-    record Command(@NotNull Move move, UUID id, long version, long amount, int capacity, boolean practice, boolean groupOnly) {}
+    record Command(@NotNull Move move, UUID id, long version, long amount, int capacity, boolean practice,
+                   boolean groupOnly, Integer hand, Boolean ready) {
+        Command(Move move, UUID id, long version, long amount, int capacity, boolean practice, boolean groupOnly) {
+            this(move, id, version, amount, capacity, practice, groupOnly, null, null);
+        }
+    }
     record Change(long revision, @Valid @NotNull Settings settings) {}
     record Room(UUID id, String title, boolean practice, boolean groupOnly, int blind, int seconds,
                 int count, int capacity, boolean live, long version) {
@@ -33,7 +38,8 @@ public class PokerService {
         }
     }
     record Player(String name, long stack, long bet, long paid, long won, boolean ready, boolean folded,
-                  boolean leaving, String last, int bank, List<Integer> cards, String rank, int awardIndex, int slot) {}
+                  boolean leaving, String last, int bank, List<Integer> cards, String rank, int awardIndex, int slot,
+                  boolean dealt) {}
     private record HandRecord(UUID tableId, String title, int hand, List<Integer> board, List<String> log,
                               int slot, List<Integer> cards, String rank, List<String> actions, boolean folded,
                               long start, long paid, long won, long end, boolean winner) {}
@@ -79,14 +85,14 @@ public class PokerService {
         return t.showdown && !seat.folded && !seat.cards.isEmpty() ? RANKS.get(t.value(seat) / 759375) : "";
     }
     private long rebuyMax(Table t, Seat own, long balance) {
-        if (t.live || t.closing || own.stack >= t.blind) return 0;
+        if (t.live && own.dealt() || t.closing || own.stack >= t.blind) return 0;
         long cap = t.blind * 100L;
         return Math.max(0, (t.practice ? cap : Math.min(cap, balance)) - own.stack);
     }
     private Play play(Table t, Seat own, long balance) {
         var players = t.seats.stream().map(s -> new Player(s.name, s.stack, s.bet, s.paid, s.won, s.ready, s.folded,
                 s.leaving, s.last, s.bank, s == own || t.showdown && !s.folded ? s.cards : List.of(),
-                rankName(t, s), s.awardIndex, s.slot)).toList();
+                rankName(t, s), s.awardIndex, s.slot, s.dealt())).toList();
         return new Play(new Room(t), players, t.seats.indexOf(own), t.dealer, t.turn, t.deadline, t.hand,
                 STREETS.get(t.street), t.board, t.seats.stream().mapToLong(s -> s.paid).sum(),
                 t.call(own), t.minimum(), own.stack + own.bet, t.mayRaise(own), t.closing, t.log,
@@ -125,7 +131,10 @@ public class PokerService {
         Student s = scores.resolveEligibleStudentWithLock(auth);
         boolean create = c.move == Move.CREATE;
         Table t = create ? new Table() : c.id == null ? null : store.table(c.id, true);
-        if (t == null || (!create && t.version != c.version))
+        // Ready clicks by different players can legitimately share the same lobby snapshot.
+        boolean sameHandReady = t != null && !t.live && c.move == Move.READY && c.ready != null
+                && Objects.equals(c.hand, t.hand) && c.version < t.version;
+        if (t == null || (!create && t.version != c.version && !sameHandReady))
             throw new IllegalStateException("Стол изменился. Проверьте состояние игры");
         long now = now();
         if (create || c.move == Move.JOIN) {
@@ -153,7 +162,7 @@ public class PokerService {
         int hand = t.hand;
         switch (c.move) {
             case REBUY -> {
-                if (live || !visible(t, s, cfg) || own.stack >= t.blind)
+                if (live && own.dealt() || !visible(t, s, cfg) || own.stack >= t.blind)
                     throw new IllegalStateException("Пополнение недоступно");
                 var account = store.account(s.getId(), true);
                 if (!t.id.equals(account.room()) || c.amount < t.blind - own.stack
@@ -165,11 +174,10 @@ public class PokerService {
             case READY -> {
                 if (live || !visible(t, s, cfg)) throw new IllegalStateException("Стол недоступен");
                 if (own.stack < t.blind) throw new IllegalStateException("Сначала пополните фишки за столом");
-                own.ready = !own.ready;
-                if (t.seats.size() >= 2 && t.seats.stream().allMatch(p -> p.ready)) t.start(now);
+                own.ready = c.ready == null ? !own.ready : c.ready;
             }
             case LEAVE -> {
-                if (live) {
+                if (live && own.dealt()) {
                     own.leaving = true;
                     if (t.seats.get(t.turn) == own) { t.deadline = now; t.timeout(now); }
                 } else detach(t, own);
@@ -179,6 +187,7 @@ public class PokerService {
                 t.act(own.id, Action.valueOf(c.move.name()), c.amount, now);
             }
         }
+        if ((c.move == Move.READY || c.move == Move.LEAVE) && t.readyToStart()) t.start(now);
         finish(t, live || t.hand != hand, now);
     }
 
@@ -195,6 +204,10 @@ public class PokerService {
         while (t.live && t.deadline <= now) t.timeout(now);
         if (started && !t.live) {
             for (Seat seat : List.copyOf(t.seats)) {
+                if (!seat.dealt()) {
+                    if (t.closing) detach(t, seat);
+                    continue;
+                }
                 var a = store.account(seat.id, true);
                 if (!t.id.equals(a.room())) throw new IllegalStateException("Место не найдено");
                 var w = a.wallet();

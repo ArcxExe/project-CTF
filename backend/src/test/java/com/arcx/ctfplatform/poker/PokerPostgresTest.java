@@ -271,6 +271,81 @@ class PokerPostgresTest {
     }
 
     @Test
+    void shortSeatSkipsBlindsAndHistoryAndCanRebuyForNextHand() {
+        var a = student("busted"); var b = student("first"); var c = student("second");
+        for (var p : List.of(a,b,c)) exchange.exchange(p,deposit(true));
+        game.command(a,new Command(CREATE,null,1,300,3,false,false));
+        for (var p : List.of(b,c)) {
+            var r = game.state(p).rooms().getFirst();
+            game.command(p,new Command(JOIN,r.id(),r.version(),400,0,false,false));
+        }
+        for (var p : List.of(a,b,c)) game.command(p,move(p,READY));
+        var id = game.state(a).play().room().id();
+        var t = store.table(id,true);
+        t.seats.get(0).cards = List.of(1,15);
+        t.seats.get(1).cards = List.of(0,13);
+        t.seats.get(2).cards = List.of(4,26);
+        t.deck = new ArrayList<>(List.of(18,10,30,6,11,21,38,27));
+        store.store(t,game.now());
+        game.command(a,move(a,ALL_IN));
+        game.command(b,move(b,CALL));
+        game.command(c,move(c,FOLD));
+        var first = game.state(a).play();
+        assertThat(first.players().getFirst().stack()).isZero();
+        var ready = new Command(READY,id,first.room().version(),0,0,false,false,first.hand(),true);
+        game.command(b,ready);
+        game.command(c,ready);
+        var skipped = game.state(a).play();
+        assertThat(skipped.room().live()).isTrue();
+        assertThat(skipped.dealer()).isEqualTo(1);
+        assertThat(skipped.turn()).isEqualTo(1);
+        assertThat(skipped.players()).extracting(Player::paid).containsExactly(0L,5L,10L);
+        assertThat(skipped.players().getFirst().dealt()).isFalse();
+        assertThat(skipped.players().getFirst().cards()).isEmpty();
+        assertThat(skipped.rebuyMax()).isEqualTo(300);
+        game.command(a,new Command(REBUY,id,skipped.room().version(),200,0,false,false));
+        assertThat(game.state(a).play().players().getFirst().dealt()).isFalse();
+        game.command(b,move(b,FOLD));
+        assertThat(game.state(a).play().room().live()).isFalse();
+        assertThat(game.state(a).play().players().getFirst().stack()).isEqualTo(200);
+        assertThat(game.access(a).balance()).isEqualTo(300);
+        assertThat(game.history(a,0)).hasSize(2);
+        assertThat(game.history(b,0)).hasSize(3);
+        for (var p : List.of(b,c,a)) game.command(p,move(p,READY));
+        assertThat(game.state(a).play().players().getFirst().cards()).hasSize(2);
+    }
+
+    @Test
+    void leavingStartsRemainingReadyPlayersAndSkippingSeatCanExitMidHand() {
+        var a = student("waiting"); var b = student("left"); var c = student("right");
+        game.command(a,new Command(CREATE,null,0,300,3,true,false));
+        for (var p : List.of(b,c)) {
+            var r = game.state(p).rooms().getFirst();
+            game.command(p,new Command(JOIN,r.id(),r.version(),300,0,false,false));
+            game.command(p,move(p,READY));
+        }
+        game.command(a,move(a,LEAVE));
+        assertThat(game.state(b).play().room().live()).isTrue();
+        game.command(b,move(b,FOLD));
+        var room = game.state(a).rooms().getFirst();
+        game.command(a,new Command(JOIN,room.id(),room.version(),300,0,false,false));
+        var t = store.table(room.id(),true);
+        t.seats.getFirst().stack = 3;
+        store.store(t,game.now());
+        for (var p : List.of(b,c)) game.command(p,move(p,READY));
+        var before = game.state(c).play();
+        game.command(a,move(a,LEAVE));
+        var after = game.state(c).play();
+        assertThat(game.state(a).play()).isNull();
+        assertThat(after.turn()).isEqualTo(before.turn()-1);
+        assertThat(after.dealer()).isEqualTo(before.dealer()-1);
+        assertThat(after.deadline()).isEqualTo(before.deadline());
+        assertThat(after.pot()).isEqualTo(before.pot());
+        game.command(c,move(c,FOLD));
+        assertThat(game.state(b).play().room().live()).isFalse();
+    }
+
+    @Test
     void practiceAndExpiryNeverAffectBalance() {
         var a = student("alice"); var b = student("bob");
         game.command(a,new Command(CREATE,null,0,300,2,true,false));
@@ -281,7 +356,12 @@ class PokerPostgresTest {
         t.deadline = 0;
         store.store(t,0);
         game.expire(room.id());
-        assertThat(game.state(a).play()).isNull();
+        var after = game.state(a).play();
+        assertThat(after.room().live()).isFalse();
+        assertThat(after.players().getFirst().folded()).isTrue();
+        assertThat(after.players().getFirst().leaving()).isFalse();
+        game.command(a,move(a,READY)); game.command(b,move(b,READY));
+        assertThat(game.state(a).play().room().live()).isTrue();
         assertThat(game.access(b).balance()).isZero();
         assertThat(store.leaders()).isEmpty();
     }

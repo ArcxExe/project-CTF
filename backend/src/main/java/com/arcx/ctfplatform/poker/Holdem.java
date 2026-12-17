@@ -103,7 +103,10 @@ final class Holdem {
         Seat(UUID id, String name, long stack) {
             this.id = id; this.name = name; this.stack = stack;
         }
-        boolean canAct() { return !folded && stack > 0; }
+        // Cards fix membership for the whole hand, regardless of an all-in or a later rebuy.
+        boolean dealt() { return !cards.isEmpty(); }
+        boolean inPlay() { return dealt() && !folded; }
+        boolean canAct() { return inPlay() && stack > 0; }
         void pay(long chips) {
             if (chips < 0 || chips > stack) throw new IllegalArgumentException("Недостаточно фишек");
             stack -= chips; paid += chips; bet += chips;
@@ -133,15 +136,30 @@ final class Holdem {
             seats.add(index, seat);
         }
         void remove(Seat seat) {
-            if (live) throw new IllegalStateException("Идёт раздача");
+            if (live && seat.dealt()) throw new IllegalStateException("Идёт раздача");
             int pos = seats.indexOf(seat);
             if (pos <= dealer) dealer--;
+            if (pos < turn) turn--;
             seats.remove(pos);
         }
+        boolean readyToStart() {
+            if (live || closing) return false;
+            int count = 0;
+            for (Seat s : seats) {
+                if (s.stack < blind) continue;
+                if (!s.ready) return false;
+                count++;
+            }
+            return count >= 2;
+        }
         void start(long now) {
-            if (live || seats.size() < 2 || !seats.stream().allMatch(s -> s.ready && s.stack >= blind))
-                throw new IllegalStateException("Стол не готов");
-            dealer = (dealer + 1) % seats.size();
+            if (!readyToStart()) throw new IllegalStateException("Стол не готов");
+            var playing = new ArrayList<Integer>();
+            for (int offset = 1; offset <= seats.size(); offset++) {
+                int index = (dealer + offset) % seats.size();
+                if (seats.get(index).stack >= blind) playing.add(index);
+            }
+            dealer = playing.getFirst();
             hand++; live = true; showdown = false; street = 0; price = increment = blind;
             log.clear(); board.clear(); awards.clear();
             deck = new ArrayList<>(IntStream.range(0, 52).boxed().toList());
@@ -152,10 +170,10 @@ final class Holdem {
                 s.actions.clear();
                 s.start = s.stack; s.won = s.paid = s.bet = 0; s.actedAt = -1; s.cards.clear(); s.last = "";
             }
-            for (int i = 0; i < seats.size() * 2; i++)
-                seats.get((dealer + 1 + i) % seats.size()).cards.add(deck.removeLast());
-            int sb = seats.size() == 2 ? dealer : (dealer + 1) % seats.size();
-            int bb = (sb + 1) % seats.size();
+            for (int i = 0; i < playing.size() * 2; i++)
+                seats.get(playing.get((i + 1) % playing.size())).cards.add(deck.removeLast());
+            int sb = playing.size() == 2 ? dealer : playing.get(1);
+            int bb = playing.get(playing.size() == 2 ? 1 : 2);
             post(sb, blind / 2, "МБ");
             post(bb, blind, "ББ");
             advance(bb, now);
@@ -211,7 +229,7 @@ final class Holdem {
         }
         void advance(int after, long now) {
             while (true) {
-                if (seats.stream().filter(s -> !s.folded).count() == 1) { settle(); return; }
+                if (seats.stream().filter(Seat::inPlay).count() == 1) { settle(); return; }
                 long active = seats.stream().filter(Seat::canAct).count();
                 for (int j = 1; j <= seats.size(); j++) {
                     int i = (after + j) % seats.size();
@@ -237,8 +255,7 @@ final class Holdem {
         void timeout(long now) {
             if (!live || now < deadline) return;
             Seat s = seats.get(turn);
-            s.leaving = true;
-            act(s.id, call(s) > 0 ? Action.FOLD : Action.CHECK, 0, now);
+            act(s.id, s.leaving && call(s) == 0 ? Action.CHECK : Action.FOLD, 0, now);
         }
         int value(Seat s) {
             var cards = new ArrayList<>(board);
@@ -247,7 +264,7 @@ final class Holdem {
         }
         void settle() {
             live = false; turn = -1; deadline = 0; deck.clear();
-            showdown = seats.stream().filter(s -> !s.folded).count() > 1;
+            showdown = seats.stream().filter(Seat::inPlay).count() > 1;
             // Split each contribution layer separately. Odd chips go clockwise after the button.
             long prev = 0;
             var prizes = new LinkedHashMap<Seat, Long>();
@@ -261,7 +278,7 @@ final class Holdem {
                 int top = -1;
                 for (int i = 1; i <= seats.size(); i++) {
                     Seat s = seats.get((dealer + i) % seats.size());
-                    if (s.folded || s.paid < level) continue;
+                    if (!s.inPlay() || s.paid < level) continue;
                     int v = showdown ? value(s) : 0;
                     if (v > top) { winners.clear(); top = v; }
                     if (v == top) winners.add(s);
@@ -284,7 +301,7 @@ final class Holdem {
                 s.stack += s.won;
                 if (s.won > 0) log.add(s.name + " · Получено " + s.won);
             }
-            if (seats.stream().mapToLong(s -> s.stack - s.start).sum() != 0)
+            if (seats.stream().filter(Seat::dealt).mapToLong(s -> s.stack - s.start).sum() != 0)
                 throw new IllegalStateException("Нарушен баланс банка");
         }
     }
