@@ -35,18 +35,36 @@ public interface AiHttpTransport {
         @Override
         public HttpResult postJson(String url, Map<String, String> headers, String jsonBody, Duration requestTimeout) {
             Duration timeout = requestTimeout != null ? requestTimeout : DEFAULT_REQUEST_TIMEOUT;
+            URI uri;
             try {
-                HttpRequest.Builder builder = HttpRequest.newBuilder()
-                        .uri(URI.create(url))
-                        .timeout(timeout)
-                        .header("Content-Type", "application/json")
-                        .POST(HttpRequest.BodyPublishers.ofString(jsonBody, StandardCharsets.UTF_8));
-                if (headers != null) {
-                    headers.forEach(builder::setHeader);
-                }
+                uri = URI.create(url);
+            } catch (IllegalArgumentException ex) {
+                throw new AiLlmException("Invalid LLM provider request URL", 400);
+            }
 
+            HttpRequest.Builder builder = HttpRequest.newBuilder()
+                    .uri(uri)
+                    .timeout(timeout)
+                    .header("Content-Type", "application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString(jsonBody, StandardCharsets.UTF_8));
+            if (headers != null) {
+                try {
+                    headers.forEach(builder::setHeader);
+                } catch (IllegalArgumentException ex) {
+                    throw new AiLlmException("Invalid LLM provider request header", 400);
+                }
+            }
+
+            HttpRequest request;
+            try {
+                request = builder.build();
+            } catch (IllegalArgumentException ex) {
+                throw new AiLlmException("Invalid LLM provider request configuration", 400);
+            }
+
+            try {
                 HttpResponse<String> response = httpClient.send(
-                        builder.build(),
+                        request,
                         HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8)
                 );
                 return new HttpResult(response.statusCode(), response.body());
@@ -57,8 +75,6 @@ public interface AiHttpTransport {
                 throw new AiLlmException("LLM provider request was interrupted", 504, ex);
             } catch (IOException ex) {
                 throw new AiLlmException("LLM provider network error: " + ex.getMessage(), 502, ex);
-            } catch (IllegalArgumentException ex) {
-                throw new AiLlmException("Invalid LLM provider request URL", 400, ex);
             }
         }
     }

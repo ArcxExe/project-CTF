@@ -48,6 +48,9 @@ public class AiLlmClient {
         }
 
         String apiKey = request.apiKey().trim();
+        if (containsControlChars(apiKey)) {
+            throw new IllegalArgumentException("LLM API key contains invalid control characters");
+        }
         String model = resolveModel(request.provider(), request.model());
         ProviderRequest providerRequest = buildProviderRequest(request, apiKey, model);
 
@@ -60,7 +63,11 @@ public class AiLlmClient {
                     REQUEST_TIMEOUT
             );
         } catch (AiLlmException ex) {
-            throw new AiLlmException(sanitizeError(ex.getMessage(), apiKey), ex.getHttpStatus(), ex);
+            String sanitized = sanitizeError(ex.getMessage(), apiKey);
+            throw new AiLlmException(
+                    sanitized.isEmpty() ? "LLM provider request failed" : sanitized,
+                    ex.getHttpStatus()
+            );
         }
 
         if (result == null) {
@@ -298,6 +305,16 @@ public class AiLlmClient {
         } catch (JsonProcessingException ex) {
             throw new IllegalStateException("Failed to serialize LLM request payload", ex);
         }
+    }
+
+    private static boolean containsControlChars(String value) {
+        for (int i = 0; i < value.length(); i++) {
+            char ch = value.charAt(i);
+            if (ch == '\r' || ch == '\n' || Character.isISOControl(ch)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static String resolveModel(AiProvider provider, String rawModel) {

@@ -271,4 +271,56 @@ class AiLlmClientTest {
             assertEquals(AiLlmClient.class, wired.getClass());
         }
     }
+
+    @Test
+    void sanitizesApiKeyAndDropsCauseWhenTransportThrowsAiLlmException() {
+        String secret = "sk-or-transport-secret-777";
+        AiHttpTransport transport = (url, headers, body, timeout) -> {
+            throw new AiLlmException("Upstream failure for Bearer " + secret, 502);
+        };
+        AiLlmClient client = new AiLlmClient(transport, objectMapper);
+
+        AiLlmException ex = assertThrows(AiLlmException.class, () ->
+                client.complete(new AiLlmRequest(
+                        AiProvider.OPENROUTER,
+                        null,
+                        secret,
+                        "deepseek/deepseek-chat",
+                        List.of(new AiLlmMessage("user", "hi"))
+                )));
+
+        assertFalse(ex.getMessage().contains(secret));
+        assertTrue(ex.getMessage().contains("[REDACTED]"));
+        assertNull(ex.getCause());
+        assertEquals(502, ex.getHttpStatus());
+    }
+
+    @Test
+    void rejectsControlCharactersInApiKeyAndHeaderErrorsDoNotLeakSecret() {
+        String dirtyKey = "sk-or-line1\r\nline2";
+        AiLlmClient client = new AiLlmClient((url, headers, body, timeout) ->
+                new AiHttpTransport.HttpResult(200, "{}"), objectMapper);
+
+        IllegalArgumentException argEx = assertThrows(IllegalArgumentException.class, () ->
+                client.complete(new AiLlmRequest(
+                        AiProvider.OPENROUTER,
+                        null,
+                        dirtyKey,
+                        "deepseek/deepseek-chat",
+                        List.of(new AiLlmMessage("user", "hi"))
+                )));
+        assertFalse(argEx.getMessage().contains("sk-or-"));
+
+        AiHttpTransport defaultTransport = new AiHttpTransport.DefaultAiHttpTransport();
+        AiLlmException headerEx = assertThrows(AiLlmException.class, () ->
+                defaultTransport.postJson(
+                        "https://openrouter.ai/api/v1/chat/completions",
+                        Map.of("Authorization", "Bearer " + dirtyKey),
+                        "{}",
+                        Duration.ofSeconds(5)
+                ));
+        assertEquals(400, headerEx.getHttpStatus());
+        assertFalse(headerEx.getMessage().contains("sk-or-"));
+        assertNull(headerEx.getCause());
+    }
 }
