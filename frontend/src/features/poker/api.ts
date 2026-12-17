@@ -1,0 +1,53 @@
+import { apiRequest } from "@/shared/api/client";
+
+export type Source = "CTF" | "LAB" | "KT";
+export type Target = { source: Source; slot: number | null; label: string; current: number; max: number; accepted: boolean; rate: number };
+export type Lot = Pick<Target, "source" | "slot" | "rate"> & { id: string; funded: number; lost: number; originalMax: number; competition: string | null };
+export type Wallet = { revision: number; version: number; canDeposit: boolean; balance: number; profit: number; lots: Lot[]; targets: Target[]; competition: string | null };
+export type Room = {
+  id: string; title: string; practice: boolean; groupOnly: boolean; blind: number;
+  seconds: number; count: number; capacity: number; live: boolean; version: number;
+};
+export type Player = {
+  name: string; stack: number; bet: number; paid: number; won: number; ready: boolean;
+  folded: boolean; leaving: boolean; last: string; bank: number; cards: number[]; rank: string;
+};
+export type Play = {
+  room: Room; players: Player[]; me: number; dealer: number; turn: number; deadline: number; hand: number;
+  street: string; board: number[]; pot: number; call: number; minimum: number; maximum: number;
+  mayRaise: boolean; closing: boolean; log: string[];
+};
+export type Access = { enabled: boolean; seated: boolean; balance: number };
+export type State = {
+  access: Access; practiceOnly: boolean; grouped: boolean; blind: number; seconds: number;
+  serverTime: number; version: number; rooms: Room[]; play: Play | null;
+};
+export type Command = {
+  move: "CREATE" | "JOIN" | "LEAVE" | "READY" | "FOLD" | "CHECK" | "CALL" | "ALL_IN" | "RAISE";
+  amount?: number; capacity?: number; practice?: boolean; groupOnly?: boolean; id?: string; version?: number;
+};
+export type Settings = {
+  enabled: boolean; ctf: number; lab: number; kt: number; blind: number; seconds: number;
+  groups: string[]; practiceOnly: boolean;
+};
+export type Admin = { config: { revision: number; settings: Settings }; groups: { id: string; name: string }[]; rooms: Room[] };
+export type Entry = {
+  student: string; groupName: string; at: string; event: "HAND" | "PRACTICE" | "DEPOSIT" | "RETURN" | "PROFIT";
+  delta: number; balance: number; detail: { title: string; hand?: number; points?: number; rate?: number; rank?: string; board?: number[]; log?: string[] };
+};
+export type Leader = { name: string; groupName: string; hands: number; net: number };
+export const message = (error: unknown) => error instanceof Error ? error.message : "Не удалось обновить данные";
+export const signed = (n: number) => (n > 0 ? "+" : "") + n.toLocaleString("ru-RU");
+const url = "/api/poker";
+const adminUrl = "/api/admin/poker";
+export const poker = {
+  access: () => apiRequest<Access>(url + "/access"),
+  state: () => apiRequest<State>(url),
+  move: (body: Command) => apiRequest<State>(url, { method: "POST", body: JSON.stringify(body) }),
+  wallet: () => apiRequest<Wallet>(url + "/wallet"),
+  transfer: (body: object) => apiRequest<void>(url + "/wallet", { method: "POST", body: JSON.stringify(body) }),
+  history: (admin: boolean, page: number) => apiRequest<Entry[]>((admin ? adminUrl : url) + "/history?page=" + page),
+  leaders: () => apiRequest<Leader[]>(url + "/leaders"),
+  admin: () => apiRequest<Admin>(adminUrl),
+  configure: (config: Admin["config"]) => apiRequest<Admin>(adminUrl, { method: "PUT", body: JSON.stringify(config) }),
+};

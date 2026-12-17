@@ -1,0 +1,198 @@
+package com.arcx.ctfplatform.poker;
+
+import com.arcx.ctfplatform.academic.entity.Student;
+import com.arcx.ctfplatform.common.time.TimeProvider;
+import com.arcx.ctfplatform.lottery.service.LotteryService;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.*;
+import lombok.RequiredArgsConstructor;
+import org.springframework.security.core.Authentication;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.*;
+
+import static com.arcx.ctfplatform.poker.Holdem.*;
+import static com.arcx.ctfplatform.poker.PokerStore.*;
+
+@Service
+@RequiredArgsConstructor
+@Transactional
+public class PokerService {
+    private final PokerStore store;
+    private final LotteryService scores;
+    private final TimeProvider time;
+
+    enum Move { CREATE, JOIN, LEAVE, READY, FOLD, CHECK, CALL, RAISE, ALL_IN }
+    record Command(@NotNull Move move, UUID id, long version, long amount, int capacity, boolean practice, boolean groupOnly) {}
+    record Change(long revision, @Valid @NotNull Settings settings) {}
+    record Room(UUID id, String title, boolean practice, boolean groupOnly, int blind, int seconds,
+                int count, int capacity, boolean live, long version) {
+        Room(Table t) {
+            this(t.id, t.title, t.practice, t.groupId != null, t.blind, t.seconds, t.seats.size(), t.capacity, t.live, t.version);
+        }
+    }
+    record Player(String name, long stack, long bet, long paid, long won, boolean ready, boolean folded,
+                  boolean leaving, String last, int bank, List<Integer> cards, String rank) {}
+    record Play(Room room, List<Player> players, int me, int dealer, int turn, long deadline, int hand,
+                String street, List<Integer> board, long pot, long call, long minimum, long maximum,
+                boolean mayRaise, boolean closing, List<String> log) {}
+    record Access(boolean enabled, boolean seated, long balance) {}
+    record State(Access access, boolean practiceOnly, boolean grouped, int blind, int seconds,
+                 long serverTime, long version, List<Room> rooms, Play play) {}
+    record Admin(Config config, List<Group> groups, List<Room> rooms) {}
+
+    long now() { return time.now().toEpochMilli(); }
+    public void reset(List<UUID> ids) { if (!ids.isEmpty()) store.reset(ids); }
+
+    Admin admin() {
+        return new Admin(store.config(false), store.groups(), store.rooms().stream().map(Room::new).toList());
+    }
+    void configure(UUID actor, Change change) {
+        var old = store.config(true);
+        Settings next = change.settings();
+        if (old.revision() != change.revision) throw new IllegalStateException("Настройки изменились. Обновите страницу");
+        if (next.blind() % 2 != 0) throw new IllegalArgumentException("Большой блайнд должен быть чётным");
+        if (!store.groups().stream().map(Group::id).toList().containsAll(next.groups()))
+            throw new IllegalArgumentException("Группа не найдена");
+        store.configure(actor, next);
+        // The exclusive config lock excludes moves. Never change the rules or seats during a hand.
+        for (var t : store.rooms()) {
+            if (!next.enabled() || (!t.practice && next.practiceOnly())
+                    || t.seats.stream().anyMatch(s -> !next.allows(store.groupOf(s.id)))) {
+                t.closing = true;
+                if (t.live) store.markClosing(t.id);
+                else { release(t); store.store(t, now()); }
+            }
+        }
+    }
+
+    private boolean visible(Table t, Student s, Settings cfg) {
+        return !t.closing && (t.practice || !cfg.practiceOnly()) && cfg.allows(s.getGroupId())
+                && (t.groupId == null || t.groupId.equals(s.getGroupId()));
+    }
+    private String rankName(Table t, Seat seat) {
+        return t.showdown && !seat.folded && !seat.cards.isEmpty() ? RANKS.get(t.value(seat) / 759375) : "";
+    }
+    private Play play(Table t, Seat own) {
+        var players = t.seats.stream().map(s -> new Player(s.name, s.stack, s.bet, s.paid, s.won, s.ready, s.folded,
+                s.leaving, s.last, s.bank, s == own || t.showdown && !s.folded ? s.cards : List.of(), rankName(t, s))).toList();
+        return new Play(new Room(t), players, t.seats.indexOf(own), t.dealer, t.turn, t.deadline, t.hand,
+                STREETS.get(t.street), t.board, t.seats.stream().mapToLong(s -> s.paid).sum(),
+                t.call(own), t.minimum(), own.stack + own.bet, t.mayRaise(own), t.closing, t.log);
+    }
+    Access access(Authentication auth) {
+        var cfg = store.config(false).settings();
+        var s = scores.resolveEligibleStudentWithLock(auth);
+        var a = store.account(s.getId(), false);
+        return new Access(cfg.allows(s.getGroupId()), a.room() != null, a.wallet().balance());
+    }
+    State state(Authentication auth) {
+        var cfg = store.config(false).settings();
+        var s = scores.resolveEligibleStudentWithLock(auth);
+        var a = store.account(s.getId(), false);
+        Table t = a.room() == null ? null : store.table(a.room(), false);
+        Seat seat = t == null ? null : t.find(s.getId());
+        var access = new Access(cfg.allows(s.getGroupId()), seat != null, a.wallet().balance());
+        var rooms = seat == null && access.enabled() ? store.rooms().stream().filter(r -> visible(r, s, cfg))
+                .map(Room::new).toList() : List.<Room>of();
+        return new State(access, cfg.practiceOnly(), s.getGroupId() != null, cfg.blind(), cfg.seconds(), now(),
+                a.wallet().version, rooms, seat == null ? null : play(t, seat));
+    }
+
+    List<Item> history(Authentication auth, int page) {
+        var s = scores.resolveEligibleStudentWithLock(auth);
+        return store.history(s.getId(), Math.max(0, page));
+    }
+    List<Leader> leaders(Authentication auth) {
+        if (!access(auth).enabled()) throw new IllegalStateException("Покер закрыт");
+        return store.leaders();
+    }
+
+    void command(Authentication auth, Command c) {
+        var cfg = store.config(false).settings();
+        Student s = scores.resolveEligibleStudentWithLock(auth);
+        boolean create = c.move == Move.CREATE;
+        Table t = create ? new Table() : c.id == null ? null : store.table(c.id, true);
+        if (t == null || (!create && t.version != c.version))
+            throw new IllegalStateException("Стол изменился. Проверьте состояние игры");
+        long now = now();
+        if (create || c.move == Move.JOIN) {
+            var account = store.account(s.getId(), true);
+            if (account.room() != null) throw new IllegalStateException("Вы уже за столом");
+            if (create) {
+                if (c.capacity < 2 || c.capacity > 6 || c.groupOnly && s.getGroupId() == null
+                        || account.wallet().version != c.version)
+                    throw new IllegalArgumentException("Проверьте параметры стола и баланс");
+                t.capacity = c.capacity; t.practice = c.practice; t.groupId = c.groupOnly ? s.getGroupId() : null;
+                t.blind = cfg.blind(); t.seconds = cfg.seconds(); t.title = "Стол " + t.id.toString().substring(0, 5).toUpperCase(Locale.ROOT);
+            }
+            if (!visible(t, s, cfg) || t.live || t.seats.size() >= t.capacity)
+                throw new IllegalStateException("Стол недоступен");
+            if (c.amount < t.blind * 20L || c.amount > t.blind * 100L || !t.practice && c.amount > account.wallet().balance())
+                throw new IllegalArgumentException("Проверьте баланс и сумму входа (20–100 больших блайндов)");
+            t.seats.add(new Seat(s.getId(), s.getFullName(), c.amount));
+            store.store(t, now);
+            store.save(s.getId(), account.wallet(), t.id);
+            return;
+        }
+        Seat own = t.find(s.getId());
+        if (own == null) throw new IllegalStateException("Вы не за столом");
+        boolean live = t.live;
+        int hand = t.hand;
+        switch (c.move) {
+            case READY -> {
+                if (live || !visible(t, s, cfg)) throw new IllegalStateException("Стол недоступен");
+                own.ready = !own.ready;
+                if (t.seats.size() >= 2 && t.seats.stream().allMatch(p -> p.ready)) t.start(now);
+            }
+            case LEAVE -> {
+                if (live) {
+                    own.leaving = true;
+                    if (t.seats.get(t.turn) == own) { t.deadline = now; t.timeout(now); }
+                } else detach(t, own);
+            }
+            default -> {
+                if (!live || now >= t.deadline || own.leaving) throw new IllegalStateException("Время хода истекло");
+                t.act(own.id, Action.valueOf(c.move.name()), c.amount, now);
+            }
+        }
+        finish(t, live || t.hand != hand, now);
+    }
+
+    private void detach(Table t, Seat s) {
+        t.remove(s);
+        var account = store.account(s.id, true);
+        store.save(s.id, account.wallet(), null);
+    }
+    private void release(Table t) {
+        for (Seat s : List.copyOf(t.seats)) detach(t, s);
+    }
+    // The stack is reserved by exclusive table membership. Only settle its net change, once per hand.
+    private void finish(Table t, boolean started, long now) {
+        while (t.live && t.deadline <= now) t.timeout(now);
+        if (started && !t.live) {
+            for (Seat seat : List.copyOf(t.seats)) {
+                var a = store.account(seat.id, true);
+                if (!t.id.equals(a.room())) throw new IllegalStateException("Место не найдено");
+                var w = a.wallet();
+                long net = seat.stack - seat.start;
+                if (!t.practice) w.settle(net);
+                store.log(seat.id, t.practice ? "PRACTICE" : "HAND", net, w,
+                        Map.of("title", t.title, "hand", t.hand, "board", t.board, "rank", rankName(t, seat), "log", t.log));
+                if (seat.leaving || t.closing || seat.stack < t.blind) t.remove(seat);
+                store.save(seat.id, w, t.find(seat.id) == null ? null : t.id);
+            }
+        }
+        store.store(t, now);
+    }
+
+    void expire(UUID id) {
+        store.config(false);
+        var t = store.table(id, true);
+        long now = now();
+        if (t == null) return;
+        if (t.live && t.deadline <= now) finish(t, true, now);
+        else if (!t.live && t.updated + 300000 <= now) { release(t); store.store(t, now); }
+    }
+}

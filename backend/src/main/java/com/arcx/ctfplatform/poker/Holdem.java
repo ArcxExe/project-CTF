@@ -1,0 +1,234 @@
+package com.arcx.ctfplatform.poker;
+
+import java.util.*;
+import java.security.SecureRandom;
+import java.util.stream.IntStream;
+
+/** Cards share the blackjack renderer's encoding: four suits, ace through king. */
+final class Holdem {
+    private static final SecureRandom RNG = new SecureRandom();
+    static final List<String> RANKS = List.of("Старшая карта", "Пара", "Две пары", "Тройка", "Стрит",
+            "Флеш", "Фулл-хаус", "Каре", "Стрит-флеш");
+    enum Action { FOLD, CHECK, CALL, RAISE, ALL_IN }
+    static final List<String> STREETS = List.of("Префлоп", "Флоп", "Тёрн", "Ривер");
+
+    // Base 15 leaves one digit per kicker. Compare the best five of up to seven cards.
+    private static int rank(int kind, int... values) {
+        int n = kind;
+        for (int i = 0; i < 5; i++) n = n * 15 + (i < values.length ? values[i] : 0);
+        return n;
+    }
+    static int best(List<Integer> cards) {
+        int best = 0;
+        for (int i = 0; i < cards.size(); i++)
+            for (int j = i+1; j < cards.size(); j++)
+                for (int k = j+1; k < cards.size(); k++)
+                    for (int l = k+1; l < cards.size(); l++)
+                        for (int m = l+1; m < cards.size(); m++)
+                            best = Math.max(best, five(cards.get(i), cards.get(j), cards.get(k), cards.get(l), cards.get(m)));
+        return best;
+    }
+    private static int five(int... cards) {
+        int[] count = new int[15];
+        boolean flush = true;
+        for (int c : cards) {
+            count[c % 13 == 0 ? 14 : c % 13 + 1]++;
+            flush &= c / 13 == cards[0] / 13;
+        }
+        int quad = 0, trips = 0, pair = 0, low = 0, n = 0;
+        int[] singles = new int[5];
+        for (int r = 14; r >= 2; r--) {
+            switch (count[r]) {
+                case 4 -> quad = r;
+                case 3 -> trips = r;
+                case 2 -> { if (pair == 0) pair = r; else low = r; }
+                case 1 -> singles[n++] = r;
+            }
+        }
+        if (n == 5) {
+            int high = singles[0] - singles[4] == 4 ? singles[0]
+                    : singles[0] == 14 && singles[1] == 5 && singles[4] == 2 ? 5 : 0;
+            if (high > 0) return rank(flush ? 8 : 4, high);
+            return rank(flush ? 5 : 0, singles);
+        }
+        if (quad > 0) return rank(7, quad, singles[0]);
+        if (trips > 0 && pair > 0) return rank(6, trips, pair);
+        if (trips > 0) return rank(3, trips, singles[0], singles[1]);
+        if (low > 0) return rank(2, pair, low, singles[0]);
+        return rank(1, pair, singles[0], singles[1], singles[2]);
+    }
+
+    static class Seat {
+        public UUID id;
+        public String name;
+        public long stack, start, paid, bet, won, actedAt = -1;
+        public int bank = 60;
+        public boolean ready, folded, leaving;
+        public List<Integer> cards = new ArrayList<>();
+        public String last = "";
+        public Seat() {}
+        Seat(UUID id, String name, long stack) {
+            this.id = id; this.name = name; this.stack = stack;
+        }
+        boolean canAct() { return !folded && stack > 0; }
+        void pay(long chips) {
+            if (chips < 0 || chips > stack) throw new IllegalArgumentException("Недостаточно фишек");
+            stack -= chips; paid += chips; bet += chips;
+        }
+    }
+
+    static class Table {
+        public UUID id = UUID.randomUUID(), groupId;
+        public String title;
+        public boolean practice, live, showdown, closing;
+        public int capacity, blind, seconds, hand, street, dealer = -1, turn = -1;
+        public long version, price, increment, deadline, updated;
+        public List<Seat> seats = new ArrayList<>();
+        public List<Integer> deck = new ArrayList<>(), board = new ArrayList<>();
+        public List<String> log = new ArrayList<>();
+
+        Seat find(UUID player) {
+            return seats.stream().filter(s -> s.id.equals(player)).findFirst().orElse(null);
+        }
+        void remove(Seat seat) {
+            if (live) throw new IllegalStateException("Идёт раздача");
+            int pos = seats.indexOf(seat);
+            if (pos <= dealer) dealer--;
+            seats.remove(pos);
+        }
+        void start(long now) {
+            if (live || seats.size() < 2 || !seats.stream().allMatch(s -> s.ready && s.stack > 0))
+                throw new IllegalStateException("Стол не готов");
+            dealer = (dealer + 1) % seats.size();
+            hand++; live = true; showdown = false; street = 0; price = increment = blind;
+            log.clear(); board.clear();
+            deck = new ArrayList<>(IntStream.range(0, 52).boxed().toList());
+            Collections.shuffle(deck, RNG);
+            for (Seat s : seats) {
+                s.ready = s.folded = false;
+                s.start = s.stack; s.won = s.paid = s.bet = 0; s.actedAt = -1; s.cards.clear(); s.last = "";
+            }
+            for (int i = 0; i < seats.size() * 2; i++)
+                seats.get((dealer + 1 + i) % seats.size()).cards.add(deck.removeLast());
+            int sb = seats.size() == 2 ? dealer : (dealer + 1) % seats.size();
+            int bb = (sb + 1) % seats.size();
+            post(sb, blind / 2, "МБ");
+            post(bb, blind, "ББ");
+            advance(bb, now);
+        }
+        void post(int i, long chips, String label) {
+            Seat s = seats.get(i);
+            s.pay(Math.min(chips, s.stack));
+            s.last = label + " " + s.bet;
+            log.add(s.name + " · " + s.last);
+        }
+        long minimum() { return price == 0 ? blind : price + increment; }
+        boolean mayRaise(Seat s) {
+            return (s.actedAt < 0 || price - s.actedAt >= increment)
+                    && seats.stream().anyMatch(a -> a != s && a.canAct());
+        }
+        long call(Seat s) { return Math.min(s.stack, Math.max(0, price - s.bet)); }
+        void act(UUID player, Action action, long amount, long now) {
+            if (!live || !seats.get(turn).id.equals(player)) throw new IllegalStateException("Сейчас ход другого игрока");
+            Seat s = seats.get(turn);
+            long due = call(s);
+            if (action == Action.ALL_IN) {
+                amount = s.bet + s.stack;
+                action = amount <= price ? Action.CALL : Action.RAISE;
+            }
+            switch (action) {
+                case FOLD -> { s.folded = true; s.last = "Пас"; }
+                case CHECK -> {
+                    if (due != 0) throw new IllegalArgumentException("Нужно уравнять ставку");
+                    s.last = "Чек";
+                }
+                case CALL -> {
+                    if (due == 0) throw new IllegalArgumentException("Ставки нет");
+                    s.pay(due); s.last = "Колл " + due;
+                }
+                case RAISE -> {
+                    long max = s.bet + s.stack;
+                    if (!mayRaise(s) || amount <= price || amount > max || (amount < minimum() && amount != max))
+                        throw new IllegalArgumentException("Недопустимый размер повышения");
+                    increment = Math.max(increment, amount - price);
+                    s.pay(amount - s.bet);
+                    s.last = (price == 0 ? "Ставка " : "Рейз до ") + amount;
+                    price = amount;
+                }
+                default -> throw new IllegalArgumentException("Неизвестный ход");
+            }
+            if (s.stack == 0) s.last = "Ва-банк " + s.bet;
+            log.add(s.name + " · " + s.last);
+            s.actedAt = price;
+            s.bank = (int) Math.max(0, Math.min(s.bank, (deadline - now) / 1000));
+            advance(turn, now);
+        }
+        void advance(int after, long now) {
+            while (true) {
+                if (seats.stream().filter(s -> !s.folded).count() == 1) { settle(); return; }
+                long active = seats.stream().filter(Seat::canAct).count();
+                for (int j = 1; j <= seats.size(); j++) {
+                    int i = (after + j) % seats.size();
+                    Seat s = seats.get(i);
+                    if (s.canAct() && (s.bet < price || (s.actedAt < 0 && active > 1))) {
+                        turn = i;
+                        deadline = now + (s.leaving ? 0 : (seconds + s.bank) * 1000L);
+                        return;
+                    }
+                }
+                if (street == 3) { settle(); return; }
+                street++;
+                log.add(STREETS.get(street));
+                deck.removeLast();
+                for (int i = 0; i < (street == 1 ? 3 : 1); i++) board.add(deck.removeLast());
+                price = 0; increment = blind; after = dealer;
+                for (Seat s : seats) {
+                    s.bet = 0; s.actedAt = -1;
+                    if (s.canAct()) s.last = "";
+                }
+            }
+        }
+        void timeout(long now) {
+            if (!live || now < deadline) return;
+            Seat s = seats.get(turn);
+            s.leaving = true;
+            act(s.id, call(s) > 0 ? Action.FOLD : Action.CHECK, 0, now);
+        }
+        int value(Seat s) {
+            var cards = new ArrayList<>(board);
+            cards.addAll(s.cards);
+            return best(cards);
+        }
+        void settle() {
+            live = false; turn = -1; deadline = 0; deck.clear();
+            showdown = seats.stream().filter(s -> !s.folded).count() > 1;
+            // Split each contribution layer separately. Odd chips go clockwise after the button.
+            long prev = 0;
+            for (long level : seats.stream().mapToLong(s -> s.paid).distinct().sorted().toArray()) {
+                if (level == 0) continue;
+                var payers = seats.stream().filter(s -> s.paid >= level).toList();
+                long pot = (level - prev) * payers.size();
+                prev = level;
+                if (payers.size() == 1) { payers.getFirst().won += pot; continue; }
+                var winners = new ArrayList<Seat>();
+                int top = -1;
+                for (int i = 1; i <= seats.size(); i++) {
+                    Seat s = seats.get((dealer + i) % seats.size());
+                    if (s.folded || s.paid < level) continue;
+                    int v = showdown ? value(s) : 0;
+                    if (v > top) { winners.clear(); top = v; }
+                    if (v == top) winners.add(s);
+                }
+                if (winners.isEmpty()) throw new IllegalStateException("Не определён победитель");
+                for (Seat s : winners) s.won += pot / winners.size();
+                for (int i = 0; i < pot % winners.size(); i++) winners.get(i).won++;
+            }
+            for (Seat s : seats) {
+                s.stack += s.won;
+                if (s.won > 0) log.add(s.name + " · Получено " + s.won);
+            }
+            if (seats.stream().mapToLong(s -> s.stack - s.start).sum() != 0)
+                throw new IllegalStateException("Нарушен баланс банка");
+        }
+    }
+}

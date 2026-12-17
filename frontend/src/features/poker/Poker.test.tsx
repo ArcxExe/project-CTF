@@ -1,0 +1,51 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, expect, it, vi } from "vitest";
+import { poker, type Target } from "./api";
+import { Exchange, quote } from "./Exchange";
+import { PokerLink } from "./PokerLink";
+import { Cards } from "./Table";
+
+const lab: Target = { source: "LAB", slot: 1, label: "ЛР 1", current: 8, max: 10, accepted: true, rate: 100 };
+afterEach(() => { vi.restoreAllMocks(); });
+
+it("uses the threshold only for an accepted lab and requires whole chips", () => {
+  expect(quote(lab, 4, true, 100, 0).risk).toBe(false);
+  expect(quote(lab, 4.01, true, 100, 0).risk).toBe(true);
+  expect(quote({ ...lab, accepted: false }, 5, true, 100, 0).risk).toBe(false);
+  expect(quote(lab, 0.01, true, 25, 0).valid).toBe(false);
+  expect(quote(lab, 3, false, 100, 500).valid).toBe(false);
+  expect(quote(lab, 1, false, 100, 99).valid).toBe(false);
+});
+
+it("requires fresh consent when a risky amount changes", async () => {
+  vi.spyOn(poker, "wallet").mockResolvedValue({ revision: 1, version: 2, competition: null, balance: 0, profit: 0,
+    canDeposit: true, targets: [lab], lots: [] });
+  const submit = vi.spyOn(poker, "transfer").mockResolvedValue();
+  render(<Exchange close={() => {}} onDone={() => {}} />);
+  const amount = await screen.findByRole("spinbutton");
+  const button = screen.getByRole("button", { name: "Обменять баллы на фишки" });
+  fireEvent.change(amount, { target: { value: "5" } });
+  expect(button).toBeDisabled();
+  fireEvent.click(screen.getByRole("checkbox"));
+  expect(button).toBeEnabled();
+  fireEvent.change(amount, { target: { value: "6" } });
+  expect(button).toBeDisabled();
+  fireEvent.click(screen.getByRole("checkbox"));
+  fireEvent.click(button);
+  await waitFor(() => expect(submit).toHaveBeenCalledWith(expect.objectContaining({ points: 6, confirmed: true, expected: 8, slot: 1 })));
+});
+
+it("hides the game while keeping refunds available", async () => {
+  vi.spyOn(poker, "access").mockResolvedValue({ enabled: false, seated: false, balance: 40 });
+  render(<PokerLink />);
+  expect(await screen.findByText("Вернуть фишки")).toBeInTheDocument();
+  expect(screen.queryByText("Покер")).toBeNull();
+});
+
+it("draws blackjack backs without exposing a rank", () => {
+  const { container, rerender } = render(<Cards count={2} cards={[]} down />);
+  expect(container.querySelectorAll(".bj-back")).toHaveLength(2);
+  expect(screen.queryByRole("img")).toBeNull();
+  rerender(<Cards count={2} cards={[0, 51]} />);
+  expect(screen.getAllByRole("img")).toHaveLength(2);
+});

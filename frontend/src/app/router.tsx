@@ -42,6 +42,8 @@ const AdminAnalyticsPage = lazy(() =>
 const AdminMaterialsPage = lazy(() =>
   import("@/pages/AdminMaterialsPage").then((m) => ({ default: m.AdminMaterialsPage })),
 );
+const PokerPage = lazy(() => import("@/features/poker/PokerPage"));
+const PokerAdmin = lazy(() => import("@/features/poker/PokerAdmin"));
 const AdminLotteryPage = lazy(() =>
   import("@/pages/AdminLotteryPage").then((m) => ({ default: m.AdminLotteryPage })),
 );
@@ -143,6 +145,7 @@ export const router = createBrowserRouter([
       { path: "rating", element: withSuspense(<AdminRatingPage />) },
       { path: "promo-codes", element: withSuspense(<AdminPromoCodesPage />) },
       { path: "lottery", element: withSuspense(<AdminLotteryPage />) },
+      { path: "poker", element: withSuspense(<PokerAdmin />) },
       { path: "labs", element: withSuspense(<AdminLabsPage />) },
       { path: "materials", element: withSuspense(<AdminMaterialsPage />) },
       { path: "grading-scales", element: withSuspense(<AdminGradingScalePage />) },
@@ -170,6 +173,7 @@ export const router = createBrowserRouter([
       { path: "materials", element: withSuspense(<ParticipantMaterialsPage />) },
       { path: "promo-code", element: withSuspense(<PromoCodePage />) },
       { path: "lottery", element: withSuspense(<ParticipantLotteryPage />) },
+      { path: "poker", element: withSuspense(<PokerPage />) },
     ],
   },
   {

@@ -1,0 +1,203 @@
+package com.arcx.ctfplatform.poker;
+
+import com.arcx.ctfplatform.academic.entity.Student;
+import com.arcx.ctfplatform.academic.repository.StudentRepository;
+import com.arcx.ctfplatform.students.entity.lab.StudentLab;
+import com.arcx.ctfplatform.students.entity.lab.LabScore;
+import com.arcx.ctfplatform.students.repository.lab.LabScoreRepository;
+import com.arcx.ctfplatform.modifiers.repository.ScoreAdjustmentRepository;
+import com.arcx.ctfplatform.modifiers.entity.ScoreAdjustment;
+import com.arcx.ctfplatform.students.repository.lab.StudentLabRepository;
+import com.arcx.ctfplatform.users.entity.*;
+import com.arcx.ctfplatform.users.repository.UserRepository;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.*;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.Authentication;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.util.*;
+
+import static com.arcx.ctfplatform.lottery.entity.LotteryStakeSource.LAB;
+import static com.arcx.ctfplatform.lottery.entity.LotteryStakeSource.CTF;
+import static com.arcx.ctfplatform.lottery.entity.LotteryStakeSource.KT;
+import static com.arcx.ctfplatform.poker.PokerService.*;
+import static com.arcx.ctfplatform.poker.PokerService.Move.*;
+import static org.assertj.core.api.Assertions.*;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+@EnabledIfEnvironmentVariable(named = "BLACKJACK_TEST_PORT", matches = "[0-9]+")
+@SpringBootTest(properties = {
+        "spring.datasource.url=jdbc:postgresql://127.0.0.1:${BLACKJACK_TEST_PORT}/ctf_blackjack_test",
+        "spring.datasource.username=ctf_user", "spring.datasource.password=blackjack-local-test-only",
+        "app.security.jwt.secret=YmxhY2tqYWNrLXRlc3Qtb25seS1ub3QtYS1yZWFsLXNlY3JldA=="
+})
+@Transactional
+@AutoConfigureMockMvc
+class PokerPostgresTest {
+    @Autowired MockMvc mvc;
+    @Autowired PokerService game;
+    @Autowired PokerExchange exchange;
+    @Autowired PokerStore store;
+    @Autowired UserRepository users;
+    @Autowired StudentRepository students;
+    @Autowired StudentLabRepository labs;
+    @Autowired LabScoreRepository totals;
+    @Autowired ScoreAdjustmentRepository adjustments;
+    @Autowired ObjectMapper json;
+
+    void configure(boolean enabled, int lab) {
+        game.configure(UUID.randomUUID(), new Change(store.config(false).revision(),
+                new PokerStore.Settings(enabled,10,lab,100,10,30,Set.of(),false)));
+    }
+    Authentication student(String name) {
+        User u = users.save(User.builder().username(name).email(name+"@test.invalid").passwordHash("unused")
+                .role(Role.STUDENT).status(UserStatus.ACTIVE).build());
+        Student s = students.save(Student.builder().userId(u.getId()).studentCode(name).kt1(8).build());
+        labs.saveAndFlush(StudentLab.builder().student(s).labNumber(1).score(8).rawScore(6).defenseScore(2)
+                .maxRawScore(8).maxDefenseScore(2).isAccepted(true).build());
+        return new UsernamePasswordAuthenticationToken(u, null, u.getAuthorities());
+    }
+    PokerExchange.Transfer deposit(boolean confirmed) {
+        return new PokerExchange.Transfer(1,0,true,null,LAB,1,BigDecimal.valueOf(6),BigDecimal.valueOf(8),confirmed);
+    }
+    @BeforeEach
+    void enable() { configure(true,100); }
+
+    @Test
+    void ctfAndManualKtRoundTrip() {
+        var a = student("otherpoints");
+        var id = students.findByUserId(((User)a.getPrincipal()).getId()).orElseThrow().getId();
+        adjustments.saveAndFlush(ScoreAdjustment.builder().studentId(id).points(60).reason("test").build());
+        exchange.exchange(a,new PokerExchange.Transfer(1,0,true,null,CTF,null,BigDecimal.TEN,BigDecimal.valueOf(60),false));
+        exchange.exchange(a,new PokerExchange.Transfer(1,1,true,null,KT,1,BigDecimal.TWO,BigDecimal.valueOf(8),false));
+        var w = exchange.wallet(a);
+        assertThat(w.balance()).isEqualTo(300);
+        assertThat(w.targets().getFirst().current()).isEqualTo(50);
+        exchange.exchange(a,new PokerExchange.Transfer(1,2,false,w.lots().get(1).id,KT,1,BigDecimal.TWO,BigDecimal.valueOf(6),false));
+        exchange.exchange(a,new PokerExchange.Transfer(1,3,false,w.lots().getFirst().id,CTF,null,BigDecimal.TEN,BigDecimal.valueOf(50),false));
+        assertThat(exchange.wallet(a).targets().getFirst().current()).isEqualTo(60);
+        assertThat(exchange.wallet(a).balance()).isZero();
+    }
+
+    @Test
+    void teacherEditPreventsAutomaticCreditAndManualTotalSurvives() {
+        var a = student("manual");
+        var s = students.findByUserId(((User)a.getPrincipal()).getId()).orElseThrow();
+        totals.saveAndFlush(LabScore.builder().student(s).manualScoreOverride(true).score(24).build());
+        exchange.exchange(a,deposit(true));
+        var w = exchange.wallet(a);
+        var lab = labs.findByStudentIdAndLabNumber(s.getId(),1).orElseThrow();
+        lab.setScore(1);
+        labs.saveAndFlush(lab);
+        exchange.exchange(a,new PokerExchange.Transfer(1,1,false,w.lots().getFirst().id,LAB,1,BigDecimal.valueOf(6),BigDecimal.ONE,false));
+        assertThat(lab.isAccepted()).isFalse();
+        assertThat(totals.findByStudentId(s.getId()).orElseThrow().getScore()).isEqualTo(24);
+    }
+
+    @Test
+    void disabledCannotSitEvenUsingDirectCommand() {
+        var a = student("restricted");
+        configure(false,100);
+        assertThat(game.state(a).access().enabled()).isFalse();
+        assertThatThrownBy(() -> game.command(a,new Command(CREATE,null,0,200,2,true,false)))
+                .hasMessageContaining("недоступен");
+    }
+
+    @Test
+    void apiUsesStudentRoleAndNeverSendsDeckOrOpponentsCards() throws Exception {
+        var a = student("first"); var b = student("second");
+        var actor = users.saveAndFlush(User.builder().username("pokeradmin").email("pokeradmin@test.invalid")
+                .passwordHash("unused").role(Role.ADMIN).status(UserStatus.ACTIVE).build());
+        var admin = new UsernamePasswordAuthenticationToken(actor,null,actor.getAuthorities());
+        mvc.perform(get("/api/admin/poker").with(authentication(a))).andExpect(status().isForbidden());
+        mvc.perform(get("/api/admin/poker").with(authentication(admin)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.config.settings.enabled").value(true));
+        mvc.perform(post("/api/poker").with(authentication(a)).contentType("application/json")
+                .content("{\"move\":\"CREATE\",\"capacity\":2,\"practice\":true,\"amount\":300}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.play.me").value(0));
+        var r = game.state(b).rooms().getFirst();
+        game.command(b,new Command(JOIN,r.id(),r.version(),300,0,false,false));
+        game.command(a,move(a,READY));
+        mvc.perform(post("/api/poker").with(authentication(b)).contentType("application/json")
+                .content(json.writeValueAsBytes(move(b,READY)))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.play.room.live").value(true))
+                .andExpect(jsonPath("$.play.players[0].cards").isEmpty())
+                .andExpect(jsonPath("$.play.players[1].cards.length()").value(2))
+                .andExpect(jsonPath("$..deck").doesNotExist());
+        mvc.perform(get("/api/poker").with(authentication(a))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.play.players[0].cards.length()").value(2))
+                .andExpect(jsonPath("$.play.players[1].cards").isEmpty());
+    }
+
+    @Test
+    void confirmationRequired() {
+        var a = student("risk");
+        assertThatThrownBy(() -> exchange.exchange(a, deposit(false))).hasMessageContaining("зачёт");
+        assertThat(game.access(a).balance()).isZero();
+    }
+    @Test
+    void originalRateAndCreditRestoredAfterDisable() {
+        var a = student("returner");
+        exchange.exchange(a, deposit(true));
+        configure(false,50);
+        var w = exchange.wallet(a);
+        assertThat(w.targets().get(1).accepted()).isFalse();
+        assertThat(w.canDeposit()).isFalse();
+        exchange.exchange(a, new PokerExchange.Transfer(2,1,false,w.lots().getFirst().id,LAB,1,
+                BigDecimal.valueOf(6),BigDecimal.TWO,false));
+        var id = students.findByUserId(((User)a.getPrincipal()).getId()).orElseThrow().getId();
+        assertThat(labs.findByStudentIdAndLabNumber(id,1).orElseThrow().isAccepted()).isTrue();
+        assertThat(game.access(a).balance()).isZero();
+    }
+    Command move(Authentication a, Move m) {
+        Room r = game.state(a).play().room();
+        return new Command(m,r.id(),r.version(),0,0,false,false);
+    }
+    @Test
+    void multiplayerPrivacyDrainAndSettlement() throws Exception {
+        var a = student("one"); var b = student("two");
+        exchange.exchange(a,deposit(true)); exchange.exchange(b,deposit(true));
+        game.command(a,new Command(CREATE,null,1,400,6,false,false));
+        var room = game.state(b).rooms().getFirst();
+        game.command(b,new Command(JOIN,room.id(),room.version(),400,0,false,false));
+        game.command(a,move(a,READY)); game.command(b,move(b,READY));
+        var play = game.state(a).play();
+        assertThat(play.players().get(0).cards()).hasSize(2);
+        assertThat(play.players().get(1).cards()).isEmpty();
+        assertThat(game.state(b).play().players().get(0).cards()).isEmpty();
+        assertThat(json.writeValueAsString(game.admin())).doesNotContain("deck","cards","players");
+        configure(false,200);
+        assertThat(game.state(a).play().closing()).isTrue();
+        var fold = move(a,FOLD);
+        game.command(a,fold);
+        assertThat(game.access(a)).isEqualTo(new Access(false,false,595));
+        assertThat(game.access(b)).isEqualTo(new Access(false,false,605));
+        assertThat(game.history(a,0)).hasSize(2);
+        assertThat(store.leaders()).hasSize(2);
+        assertThatThrownBy(() -> game.command(a,fold)).isInstanceOf(IllegalStateException.class);
+    }
+    @Test
+    void practiceAndExpiryNeverAffectBalance() {
+        var a = student("alice"); var b = student("bob");
+        game.command(a,new Command(CREATE,null,0,300,2,true,false));
+        var room = game.state(b).rooms().getFirst();
+        game.command(b,new Command(JOIN,room.id(),room.version(),300,0,false,false));
+        game.command(a,move(a,READY)); game.command(b,move(b,READY));
+        var t = store.table(room.id(),true);
+        t.deadline = 0;
+        store.store(t,0);
+        game.expire(room.id());
+        assertThat(game.state(a).play()).isNull();
+        assertThat(game.access(b).balance()).isZero();
+        assertThat(store.leaders()).isEmpty();
+    }
+}

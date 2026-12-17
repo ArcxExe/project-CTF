@@ -1,0 +1,124 @@
+package com.arcx.ctfplatform.poker;
+
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.validation.constraints.*;
+import lombok.RequiredArgsConstructor;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Repository;
+
+import java.time.Instant;
+import java.util.*;
+
+@Repository
+@RequiredArgsConstructor
+class PokerStore {
+    private final JdbcTemplate db;
+    private final ObjectMapper json;
+
+    record Settings(boolean enabled, @Min(1) @Max(10000) int ctf, @Min(1) @Max(10000) int lab,
+                    @Min(1) @Max(10000) int kt, @Min(2) @Max(1000) int blind,
+                    @Min(10) @Max(120) int seconds, @NotNull Set<@NotNull UUID> groups, boolean practiceOnly) {
+        boolean allows(UUID group) { return enabled && (groups.isEmpty() || group != null && groups.contains(group)); }
+    }
+    record Config(long revision, Settings settings) {}
+    record Account(PokerWallet wallet, UUID room) {}
+    record Item(String student, String groupName, Instant at, String event, long delta, long balance, Object detail) {}
+    record Group(UUID id, String name) {}
+    record Leader(String name, String groupName, long hands, long net) {}
+
+    private String write(Object data) {
+        try { return json.writeValueAsString(data); }
+        catch (JsonProcessingException e) { throw new IllegalStateException("Ошибка сохранения покера", e); }
+    }
+    private <T> T read(String data, Class<T> type) {
+        try { return json.readValue(data, type); }
+        catch (JsonProcessingException e) { throw new IllegalStateException("Ошибка загрузки покера", e); }
+    }
+    Config config(boolean exclusive) {
+        return db.queryForObject("select revision,config from poker_settings where id=1 " +
+                (exclusive ? "for update" : "for share"), (rs,i) -> new Config(rs.getLong(1), read(rs.getString(2), Settings.class)));
+    }
+    void configure(UUID actor, Settings settings) {
+        db.update("update poker_settings set revision=revision+1, config=?::jsonb where id=1", write(settings));
+        db.update("insert into poker_settings_log(actor,config) values (?,?::jsonb)", actor, write(settings));
+    }
+    UUID groupOf(UUID student) {
+        return db.queryForObject("select group_id from students where id=?", UUID.class, student);
+    }
+    List<Group> groups() {
+        return db.query("select id,name from academic_groups order by name",
+                (rs,i) -> new Group(rs.getObject(1, UUID.class), rs.getString(2)));
+    }
+    Account account(UUID id, boolean lock) {
+        if (lock) db.update("insert into poker_wallets(student_id,wallet) values (?, '{}'::jsonb) on conflict do nothing", id);
+        var rows = db.query("select wallet,room from poker_wallets where student_id=?" + (lock ? " for update" : ""),
+                (rs,i) -> new Account(read(rs.getString(1), PokerWallet.class), rs.getObject(2, UUID.class)), id);
+        return rows.isEmpty() ? new Account(new PokerWallet(), null) : rows.getFirst();
+    }
+    void save(UUID student, PokerWallet wallet, UUID room) {
+        wallet.version++;
+        if (db.update("update poker_wallets set wallet=?::jsonb,room=? where student_id=?", write(wallet), room, student) != 1)
+            throw new IllegalStateException("Кошелёк не найден");
+    }
+    void log(UUID id, String event, long delta, PokerWallet w, Object detail) {
+        db.update("insert into poker_ledger(student_id,event,delta,balance,detail) values (?,?,?,?,?::jsonb)",
+                id, event, delta, w.balance(), write(detail));
+    }
+    List<Item> history(UUID student, int page) {
+        return db.query("""
+                select concat_ws(' ',s.last_name,s.first_name,s.middle_name),g.name,l.created_at,l.event,l.delta,l.balance,l.detail
+                from poker_ledger l join students s on s.id=l.student_id left join academic_groups g on g.id=s.group_id
+                """ + (student == null ? "" : " where l.student_id=? ") + " order by l.id desc limit 50 offset ?",
+                (r,i) -> new Item(r.getString(1),r.getString(2),r.getTimestamp(3).toInstant(),r.getString(4),
+                        r.getLong(5),r.getLong(6),read(r.getString(7),Object.class)),
+                student == null ? new Object[]{page * 50L} : new Object[]{student,page * 50L});
+    }
+    List<Leader> leaders() {
+        return db.query("""
+                select concat_ws(' ',s.last_name,s.first_name),g.name,count(*),sum(l.delta)
+                from poker_ledger l join students s on s.id=l.student_id left join academic_groups g on g.id=s.group_id
+                where l.event='HAND' group by s.id,g.name order by sum(l.delta) desc, s.id limit 100
+                """, (r,i) -> new Leader(r.getString(1),r.getString(2),r.getLong(3),r.getLong(4)));
+    }
+    List<UUID> expired(long now) {
+        return db.queryForList("select id from poker_tables where expires<=? order by expires limit 100", UUID.class, now);
+    }
+    List<Holdem.Table> rooms() {
+        return db.query("select state from poker_tables order by id", (r,i) -> read(r.getString(1), Holdem.Table.class));
+    }
+    Holdem.Table table(UUID id, boolean lock) {
+        return db.query("select state from poker_tables where id=?" + (lock ? " for update" : ""),
+                (r,i) -> read(r.getString(1), Holdem.Table.class), id).stream().findFirst().orElse(null);
+    }
+    void markClosing(UUID id) {
+        db.update("update poker_tables set state=jsonb_set(state,'{closing}','true') where id=?", id);
+    }
+    void store(Holdem.Table t, long now) {
+        if (t.seats.isEmpty()) {
+            db.update("delete from poker_tables where id=?", t.id);
+            return;
+        }
+        t.version++; t.updated = now;
+        db.update("""
+                insert into poker_tables(id,state,expires) values (?,?::jsonb,?)
+                on conflict(id) do update set state=excluded.state,expires=excluded.expires
+                """, t.id, write(t), t.live ? t.deadline : now + 300000);
+    }
+    void reset(List<UUID> ids) {
+        config(true);
+        Set<UUID> reset = new HashSet<>(ids);
+        for (var t : rooms()) {
+            if (t.seats.stream().noneMatch(s -> reset.contains(s.id))) continue;
+            if (t.live) throw new IllegalStateException("Дождитесь завершения активных покерных раздач перед сбросом");
+            for (var seat : List.copyOf(t.seats)) if (reset.contains(seat.id)) {
+                t.remove(seat);
+                db.update("update poker_wallets set room=null where student_id=?", seat.id);
+            }
+            store(t, t.updated);
+        }
+        for (String table : List.of("poker_ledger", "poker_wallets"))
+            db.batchUpdate("delete from " + table + " where student_id=?", ids, 500,
+                    (ps, id) -> ps.setObject(1, id));
+    }
+}
