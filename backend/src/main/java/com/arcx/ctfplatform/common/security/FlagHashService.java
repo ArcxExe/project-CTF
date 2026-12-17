@@ -1,6 +1,8 @@
 package com.arcx.ctfplatform.common.security;
 
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.env.Environment;
+import org.springframework.core.env.Profiles;
 import org.springframework.stereotype.Service;
 
 import javax.crypto.Mac;
@@ -19,9 +21,16 @@ public class FlagHashService {
 
     public FlagHashService(
             @Value("${app.security.flag-pepper:}") String flagPepper,
-            @Value("${app.security.jwt.secret}") String jwtSecret
+            @Value("${app.security.jwt.secret}") String jwtSecret,
+            Environment environment
     ) {
-        String material = (flagPepper != null && !flagPepper.isBlank()) ? flagPepper.trim() : jwtSecret;
+        String trimmedPepper = flagPepper != null ? flagPepper.trim() : "";
+        boolean prodProfile = environment != null && environment.acceptsProfiles(Profiles.of("prod"));
+        if (prodProfile && trimmedPepper.isBlank()) {
+            throw new IllegalStateException(
+                    "FLAG_PEPPER must be set for the prod profile (separate from JWT_SECRET)");
+        }
+        String material = !trimmedPepper.isBlank() ? trimmedPepper : jwtSecret;
         if (material == null || material.isBlank()) {
             throw new IllegalStateException("FLAG_PEPPER or JWT_SECRET must be configured for flag hashing");
         }

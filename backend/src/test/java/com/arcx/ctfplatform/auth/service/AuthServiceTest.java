@@ -26,6 +26,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -38,6 +39,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -80,6 +82,7 @@ class AuthServiceTest {
         LoginRequest request = new LoginRequest("student1@test.local", "password123");
 
         when(userRepository.findByEmail("student1@test.local")).thenReturn(Optional.of(user));
+        stubLockedUserReload(user);
         when(passwordEncoder.matches("password123", user.getPasswordHash())).thenReturn(true);
         when(studentRepository.findByUserId(user.getId())).thenReturn(Optional.empty());
         when(jwtService.generateAccessToken(user)).thenReturn("token-by-email");
@@ -98,6 +101,7 @@ class AuthServiceTest {
 
         when(userRepository.findByEmail("student1")).thenReturn(Optional.empty());
         when(userRepository.findByUsername("student1")).thenReturn(Optional.of(user));
+        stubLockedUserReload(user);
         when(passwordEncoder.matches("password123", user.getPasswordHash())).thenReturn(true);
         when(studentRepository.findByUserId(user.getId())).thenReturn(Optional.empty());
         when(jwtService.generateAccessToken(user)).thenReturn("token-by-username");
@@ -174,6 +178,7 @@ class AuthServiceTest {
         LoginRequest request = new LoginRequest("student@ctf.local", "password");
 
         when(userRepository.findByEmail("student@ctf.local")).thenReturn(Optional.of(demoUser));
+        stubLockedUserReload(demoUser);
         when(passwordEncoder.matches("password", "encoded-password")).thenReturn(true);
         when(studentRepository.findByUserId(demoUserId)).thenReturn(Optional.empty());
         when(jwtService.generateAccessToken(demoUser)).thenReturn("token-without-autoprofile");
@@ -201,6 +206,18 @@ class AuthServiceTest {
             User u = inv.getArgument(0);
             u.setId(restoredUserId);
             return u;
+        });
+        when(userRepository.findByIdForUpdate(restoredUserId)).thenAnswer(inv -> {
+            User u = User.builder()
+                    .id(restoredUserId)
+                    .email("student@ctf.local")
+                    .username("student")
+                    .passwordHash("encoded-demo-password")
+                    .role(Role.STUDENT)
+                    .status(UserStatus.ACTIVE)
+                    .passwordChangedAt(Instant.now())
+                    .build();
+            return Optional.of(u);
         });
         when(passwordEncoder.matches("password", "encoded-demo-password")).thenReturn(true);
         when(studentRepository.findByUserId(restoredUserId)).thenReturn(Optional.empty());
@@ -239,6 +256,7 @@ class AuthServiceTest {
         LoginRequest request = new LoginRequest("student@ctf.local", "password");
 
         when(userRepository.findByEmail("student@ctf.local")).thenReturn(Optional.of(demoUser));
+        stubLockedUserReload(demoUser);
         when(passwordEncoder.matches("password", "encoded-password")).thenReturn(true);
         when(studentRepository.findByUserId(demoUserId)).thenReturn(Optional.empty());
         when(studentRepository.findByStudentCode("STU-0001")).thenReturn(Optional.empty());
@@ -465,6 +483,33 @@ class AuthServiceTest {
         verify(userRepository).save(lockedAdmin);
     }
 
+    @Test
+    void loginShouldTemporarilyLockAccountAfterRepeatedBadPasswords() {
+        User user = activeUser();
+        LoginRequest request = new LoginRequest("student1@test.local", "wrong");
+
+        when(userRepository.findByEmail("student1@test.local")).thenReturn(Optional.of(user));
+        stubLockedUserReload(user);
+        when(passwordEncoder.matches("wrong", user.getPasswordHash())).thenReturn(false);
+
+        for (int i = 0; i < AuthService.MAX_FAILED_LOGIN_ATTEMPTS; i++) {
+            assertThatThrownBy(() -> authService.login(request))
+                    .isInstanceOf(BadCredentialsException.class);
+        }
+
+        assertThat(user.getFailedLoginAttempts()).isEqualTo(AuthService.MAX_FAILED_LOGIN_ATTEMPTS);
+        assertThat(user.getLoginLockedUntil()).isNotNull();
+
+        assertThatThrownBy(() -> authService.login(request))
+                .isInstanceOf(BadCredentialsException.class);
+        verify(passwordEncoder, times(AuthService.MAX_FAILED_LOGIN_ATTEMPTS))
+                .matches("wrong", user.getPasswordHash());
+    }
+
+    private void stubLockedUserReload(User user) {
+        when(userRepository.findByIdForUpdate(user.getId())).thenReturn(Optional.of(user));
+    }
+
     private User activeUser() {
         return User.builder()
                 .id(UUID.fromString("11111111-1111-1111-1111-111111111111"))
@@ -473,6 +518,7 @@ class AuthServiceTest {
                 .passwordHash("encoded-password")
                 .role(Role.STUDENT)
                 .status(UserStatus.ACTIVE)
+                .passwordChangedAt(Instant.parse("2026-01-01T00:00:00Z"))
                 .build();
     }
 }

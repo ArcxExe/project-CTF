@@ -31,6 +31,7 @@ import com.arcx.ctfplatform.tests.service.QuizService;
 import com.arcx.ctfplatform.users.entity.User;
 import com.arcx.ctfplatform.users.repository.UserRepository;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
@@ -38,7 +39,8 @@ import org.springframework.web.multipart.MultipartFile;
 @Service
 public class AttemptService {
 
-    private static final int MAX_WRONG_ATTEMPTS_PER_MINUTE = 5;
+    private final int maxWrongFlagAttemptsPerMinute;
+    private final int maxWrongFlagAttemptsPerHour;
 
     private final StudentRepository studentRepository;
     private final CtfTaskRepository ctfTaskRepository;
@@ -63,7 +65,7 @@ public class AttemptService {
             LeaderboardService leaderboardService
     ) {
         this(studentRepository, ctfTaskRepository, attemptRepository, competitionRepository,
-                fileStorageService, userRepository, leaderboardService, null, null);
+                fileStorageService, userRepository, leaderboardService, null, null, 5, 25);
     }
 
     public AttemptService(
@@ -77,7 +79,7 @@ public class AttemptService {
             TestRepository testRepository
     ) {
         this(studentRepository, ctfTaskRepository, attemptRepository, competitionRepository,
-                fileStorageService, userRepository, leaderboardService, testRepository, null);
+                fileStorageService, userRepository, leaderboardService, testRepository, null, 5, 25);
     }
 
     @Autowired
@@ -90,8 +92,12 @@ public class AttemptService {
             UserRepository userRepository,
             LeaderboardService leaderboardService,
             @Autowired(required = false) TestRepository testRepository,
-            @Autowired(required = false) QuizAttemptRepository quizAttemptRepository
+            @Autowired(required = false) QuizAttemptRepository quizAttemptRepository,
+            @Value("${app.security.flag-submit.max-wrong-per-minute:5}") int maxWrongFlagAttemptsPerMinute,
+            @Value("${app.security.flag-submit.max-wrong-per-hour:25}") int maxWrongFlagAttemptsPerHour
     ) {
+        this.maxWrongFlagAttemptsPerMinute = Math.max(1, maxWrongFlagAttemptsPerMinute);
+        this.maxWrongFlagAttemptsPerHour = Math.max(this.maxWrongFlagAttemptsPerMinute, maxWrongFlagAttemptsPerHour);
         this.studentRepository = studentRepository;
         this.ctfTaskRepository = ctfTaskRepository;
         this.attemptRepository = attemptRepository;
@@ -124,12 +130,7 @@ public class AttemptService {
             throw new IllegalArgumentException("First Blood Only challenge has already been solved");
         }
 
-        Instant oneMinuteAgo = Instant.now().minusSeconds(60);
-        long recentWrongAttempts = attemptRepository.countByTaskIdAndStudentIdAndIsCorrectFalseAndSubmittedAtAfter(
-                task.getId(), student.getId(), oneMinuteAgo);
-        if (recentWrongAttempts >= MAX_WRONG_ATTEMPTS_PER_MINUTE) {
-            throw new IllegalStateException("Too many wrong attempts. Please wait before trying again.");
-        }
+        ensureFlagSubmitRateLimit(task.getId(), student.getId());
 
         boolean isCorrect = matchesStoredFlag(task, submittedFlag);
         boolean isFirstBlood = isCorrect && !anyCorrectAlready;
@@ -367,6 +368,20 @@ public class AttemptService {
     private void checkIfAlreadySolved(UUID taskId, UUID studentId) {
         if (attemptRepository.existsByTaskIdAndStudentIdAndIsCorrect(taskId, studentId, true)) {
             throw new IllegalArgumentException("Challenge already solved");
+        }
+    }
+
+    private void ensureFlagSubmitRateLimit(UUID taskId, UUID studentId) {
+        Instant now = Instant.now();
+        long wrongLastMinute = attemptRepository.countByTaskIdAndStudentIdAndIsCorrectFalseAndSubmittedAtAfter(
+                taskId, studentId, now.minusSeconds(60));
+        if (wrongLastMinute >= maxWrongFlagAttemptsPerMinute) {
+            throw new IllegalStateException("Too many wrong attempts. Please wait before trying again.");
+        }
+        long wrongLastHour = attemptRepository.countByTaskIdAndStudentIdAndIsCorrectFalseAndSubmittedAtAfter(
+                taskId, studentId, now.minusSeconds(3600));
+        if (wrongLastHour >= maxWrongFlagAttemptsPerHour) {
+            throw new IllegalStateException("Too many wrong attempts. Please wait before trying again.");
         }
     }
 
