@@ -12,6 +12,7 @@ import {
 } from "@/features/lottery/lib/casinoAudio";
 import { LotteryEffectsOverlay } from "@/features/lottery/ui/LotteryEffectsOverlay";
 import { LotteryWheel } from "@/features/lottery/ui/LotteryWheel";
+import { SpinOutcomeBadge } from "@/features/lottery/ui/SpinOutcomeBadge";
 import "@/features/lottery/ui/casinoWheel.css";
 import { lotteryApi } from "@/shared/api/services/lottery";
 import { GameTabs } from "@/features/blackjack/GameTabs";
@@ -685,6 +686,7 @@ const WheelPage = () => {
                   <th className="py-2 pr-3 font-semibold">Ставка</th>
                   <th className="py-2 pr-3 font-semibold">Награда</th>
                   <th className="py-2 pr-3 font-semibold">Результат</th>
+                  <th className="py-2 pr-3 font-semibold">Исход</th>
                   <th className="py-2 font-semibold">Статус</th>
                 </tr>
               </thead>
@@ -713,6 +715,7 @@ const WheelPage = () => {
                           ? `Экзамен: ${formatNumber(spin.newValue)}`
                           : formatSpinAllocations(spin)}
                     </td>
+                    <td className="py-2 pr-3"><SpinOutcomeBadge spin={spin} /></td>
                     <td className="py-2">
                       <Badge tone={spin.status === "PENDING_TARGET" ? "warning" : "success"}>
                         {spin.status === "PENDING_TARGET"

@@ -245,6 +245,9 @@ describe("ParticipantLotteryPage", () => {
       await user.click(screen.getByRole("button", { name: /Крутить колесо/i }));
       expect(await screen.findByTestId("lottery-lose-overlay")).toBeInTheDocument();
       expect(screen.getByText(/Не повезло: −3 балла CTF/i)).toBeInTheDocument();
+      expect(screen.getByRole("columnheader", { name: "Исход" })).toBeInTheDocument();
+      expect(screen.getByRole("row", { name: /−3 балла CTF.*Проигрыш/ })).toBeInTheDocument();
+      expect(screen.getByRole("row", { name: /\+5 баллов CTF.*Победа/ })).toBeInTheDocument();
     } finally {
       Object.defineProperty(window, "matchMedia", {
         writable: true,

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { ArrowDown, ArrowUp, Dices, Plus, Power, Save, Trash2 } from "lucide-react";
 import { useToastStore } from "@/entities/notification/model/toastStore";
 import { LotteryWheel } from "@/features/lottery/ui/LotteryWheel";
+import { SpinOutcomeBadge } from "@/features/lottery/ui/SpinOutcomeBadge";
 import { lotteryApi } from "@/shared/api/services/lottery";
 import { GameTabs } from "@/features/blackjack/GameTabs";
 import {
@@ -603,6 +604,7 @@ const WheelPage = () => {
                   <th className="py-2.5 pr-3 font-semibold">Ставка</th>
                   <th className="py-2.5 pr-3 font-semibold">Выпало</th>
                   <th className="py-2.5 pr-3 font-semibold">Применение</th>
+                  <th className="py-2.5 pr-3 font-semibold">Исход</th>
                   <th className="py-2.5 font-semibold">Статус</th>
                 </tr>
               </thead>
@@ -664,6 +666,7 @@ const WheelPage = () => {
                         </span>
                       )}
                     </td>
+                    <td className="py-2.5 pr-3"><SpinOutcomeBadge spin={spin} /></td>
                     <td className="py-2.5">
                       {spin.status === "PENDING_TARGET" ? (
                         <Button

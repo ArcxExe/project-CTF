@@ -114,5 +114,7 @@ describe("AdminLotteryPage", () => {
       expect(lotteryApi.forceApplySpin).toHaveBeenCalledWith("spin-1");
     });
     expect(await screen.findByText("Авто-списание")).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "Исход" })).toBeInTheDocument();
+    expect(screen.getByRole("cell", { name: "Проигрыш" })).toBeInTheDocument();
   });
 });
