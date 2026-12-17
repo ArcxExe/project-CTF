@@ -40,7 +40,7 @@ function Cards({ cards, count, faceDown = false }: { cards: number[]; count: num
 export function Board({ round, frame }: { round?: Round; frame?: Frame }) {
   const live = round?.delta === null;
   const result = round && !live && !frame;
-  const noCredit = result && round.delta === 0 && round.hands.every(h =>
+  const noCredit = result && !round.remaining && round.delta === 0 && round.hands.every(h =>
     h.outcome === "WIN" || h.outcome === "BLACKJACK");
   return (
     <div className="bj-felt rounded-md px-3 py-5 text-center text-white" aria-live="polite" aria-busy={!!frame}>
@@ -71,7 +71,7 @@ export function Board({ round, frame }: { round?: Round; frame?: Frame }) {
       {result && round.delta !== null && (
         <div className="mt-3">
           <Badge className="border-white/20 bg-black/25 text-white">
-            Итог по баллам · {score(round.delta)}
+            {round.remaining > 0 ? "Начислено" : "Итог по баллам"} · {score(round.delta)}
           </Badge>
           {noCredit && <p className="mt-2 text-xs text-amber-100">Баллы не начислены — достигнут максимум.</p>}
         </div>

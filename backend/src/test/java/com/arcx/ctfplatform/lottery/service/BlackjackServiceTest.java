@@ -8,6 +8,7 @@ import com.arcx.ctfplatform.lottery.dto.BlackjackDto.Deal;
 import com.arcx.ctfplatform.lottery.dto.BlackjackDto.Move;
 import com.arcx.ctfplatform.lottery.dto.BlackjackDto.Settings;
 import com.arcx.ctfplatform.lottery.dto.BlackjackDto.State;
+import com.arcx.ctfplatform.lottery.dto.BlackjackDto.Transfer;
 import com.arcx.ctfplatform.lottery.dto.StudentLotteryBalancesDto;
 import com.arcx.ctfplatform.lottery.entity.BlackjackConfig;
 import com.arcx.ctfplatform.lottery.entity.BlackjackConfig.Limit;
@@ -103,6 +104,35 @@ class BlackjackServiceTest {
         limits.put(LAB, new Limit(true, BigDecimal.TWO, BigDecimal.TEN));
         limits.put(KT, new Limit(true, BigDecimal.TWO, BigDecimal.TEN));
         return limits;
+    }
+
+    @Test
+    void transferValidatesVersionAndSourceBeforeCreditingKt() {
+        BlackjackRound win = new BlackjackRound();
+        win.setId(UUID.randomUUID());
+        win.setVersion(3);
+        win.setFinishedAt(now);
+        win.setStakeSource(LAB);
+        win.setStakeSlot(1);
+        win.setDelta(BigDecimal.ZERO);
+        win.setRemaining(BigDecimal.TWO);
+        win.setStake(BigDecimal.TWO);
+        win.setBoard(BlackjackEngine.initial(List.of(), List.of(9, 6), List.of(0, 10)));
+        when(rounds.findTop30ByStudentIdOrderByCreatedAtDesc(student.getId())).thenReturn(List.of(win));
+        var balances = new StudentLotteryBalancesDto(0, List.of(),
+                List.of(new StudentLotteryBalancesDto.KtBalanceDto(1, "КТ 1", 9.5, 10, true)), null);
+        when(lottery.buildBalances(eq(student), any())).thenReturn(balances);
+        when(lottery.buildBalances(student)).thenReturn(balances);
+        assertThatThrownBy(() -> service.deal(auth, new Deal(LAB, 1, BigDecimal.TWO, win.getId(), false)))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("остаток");
+        assertThatThrownBy(() -> service.transfer(auth, new Transfer(win.getId(), 2, KT, 1)))
+                .isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> service.transfer(auth, new Transfer(win.getId(), 3, KT, 2)))
+                .isInstanceOf(IllegalArgumentException.class);
+        var result = service.transfer(auth, new Transfer(win.getId(), 3, KT, 1));
+        verify(lottery).applyKtMutation(student, 1, 10);
+        assertThat(result.overflow().remaining()).isEqualByComparingTo("1.50");
+        assertThat(win.getDelta()).isEqualByComparingTo("0.50");
     }
 
     @Test

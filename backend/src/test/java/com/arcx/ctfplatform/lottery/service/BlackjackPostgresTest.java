@@ -6,6 +6,7 @@ import com.arcx.ctfplatform.lottery.dto.BlackjackDto.*;
 import com.arcx.ctfplatform.lottery.entity.BlackjackRound;
 import com.arcx.ctfplatform.lottery.entity.LotteryStakeSource;
 import com.arcx.ctfplatform.students.entity.lab.StudentLab;
+import com.arcx.ctfplatform.students.service.lab.LabScoreService;
 import com.arcx.ctfplatform.lottery.repository.BlackjackRoundRepository;
 import com.arcx.ctfplatform.modifiers.entity.ScoreAdjustment;
 import com.arcx.ctfplatform.modifiers.repository.ScoreAdjustmentRepository;
@@ -79,6 +80,38 @@ class BlackjackPostgresTest {
     }
 
     @Test
+    void overflowSurvivesClearFillsLastLabAndTransfersRemainderOnce() {
+        Student student = createStudent();
+        User user = users.findById(student.getUserId()).orElseThrow();
+        var auth = new UsernamePasswordAuthenticationToken(user, null, user.getAuthorities());
+        for (int i = 1; i <= 8; i++) {
+            var spec = LabScoreService.getLabSpec(i);
+            em.persist(StudentLab.builder().student(student).labNumber(i)
+                    .maxRawScore(spec.maxRawScore()).maxDefenseScore(spec.maxDefenseScore())
+                    .score(spec.maxTotal() - (i == 2 ? 1 : 0)).build());
+        }
+        var win = settle(student, LotteryStakeSource.LAB, 6);
+        assertThat(win.getDelta()).isZero();
+        em.clear();
+        var first = game.clearHistory(auth).overflow();
+        assertThat(first.remaining()).isEqualByComparingTo("2");
+        assertThat(first.targets()).extracting(Target::slot).containsExactly(2);
+        var second = game.transfer(auth, new Transfer(first.id(), first.version(), LotteryStakeSource.LAB, 2));
+        assertThat(second.overflow().remaining()).isEqualByComparingTo("1");
+        assertThat(second.overflow().targets()).extracting(Target::source).contains(LotteryStakeSource.CTF);
+        em.clear();
+        var transfer = new Transfer(first.id(), second.overflow().version(), LotteryStakeSource.CTF, null);
+        var result = game.transfer(auth, transfer);
+        assertThat(result.overflow()).isNull();
+        assertThat(result.balances().ctf()).isEqualTo(second.balances().ctf() + 1);
+        em.clear();
+        var saved = rounds.findById(first.id()).orElseThrow();
+        assertThat(saved.getDelta()).isEqualByComparingTo("2");
+        assertThat(saved.getTransfers()).hasSize(2);
+        assertThatThrownBy(() -> game.transfer(auth, transfer)).isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
     void pushPreservesLabAndKtAndWinRespectsLabCap() {
         Student student = createStudent();
         StudentLab lab = StudentLab.builder().student(student).labNumber(1).score(9).rawScore(7)
@@ -90,7 +123,9 @@ class BlackjackPostgresTest {
         assertThat(lab.isAccepted()).isTrue();
         assertThat(settle(student, LotteryStakeSource.KT, 7).getDelta()).isZero();
         assertThat(student.isKt1ManualOverride()).isFalse();
-        assertThat(settle(student, LotteryStakeSource.LAB, 6).getDelta()).isEqualByComparingTo("1");
+        var win = settle(student, LotteryStakeSource.LAB, 6);
+        assertThat(win.getDelta()).isEqualByComparingTo("1");
+        assertThat(win.getRemaining()).isEqualByComparingTo("1");
         assertThat(lab.getScore()).isEqualTo(10);
         assertThat(settle(student, LotteryStakeSource.KT, 8).getDelta()).isEqualByComparingTo("-2");
         assertThat(student.getKt1()).isEqualTo(6);

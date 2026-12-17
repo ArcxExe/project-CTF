@@ -231,6 +231,11 @@ public class LotteryRatingService {
         void addBlackjackRound(BlackjackRound round) {
             blackjackRoundsCount++;
             BigDecimal delta = round.getDelta();
+            for (var transfer : round.getTransfers()) {
+                BigDecimal amount = BigDecimal.valueOf(transfer.delta());
+                addWon(transfer.source(), amount);
+                delta = delta.subtract(amount);
+            }
             LotteryStakeSource source = round.getStakeSource();
             if (delta == null || delta.signum() == 0 || source == null) {
                 return;

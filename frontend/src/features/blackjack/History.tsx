@@ -35,7 +35,7 @@ export function History({ entries, admin, busy, onClear }: HistoryProps) {
   const complete = entries.filter(e => e.round.delta !== null);
   const hands = complete.flatMap(e => e.round.hands);
   const wonHands = hands.filter(h => h.outcome === "WIN" || h.outcome === "BLACKJACK").length;
-  const wins = complete.filter(e => e.round.delta! > 0).length;
+  const wins = complete.filter(e => e.round.delta! > 0 || e.round.remaining > 0).length;
   const losses = complete.filter(e => e.round.delta! < 0).length;
   const predetermined = entries.filter(e => e.predetermined === true).length;
   const random = entries.filter(e => e.predetermined === false).length;
@@ -93,6 +93,10 @@ export function History({ entries, admin, busy, onClear }: HistoryProps) {
               <td className="pr-5">{r.hands.map(h => h.outcome ? names[h.outcome] : "В игре").join(" / ")}</td>
               <td className={r.delta === null || !r.delta ? "" : r.delta > 0 ? "text-success" : "text-danger"}>
                 {r.delta === null ? "—" : score(r.delta)}
+                {r.transfers.map((t, i) => <div key={i} className="text-xs text-muted-foreground">
+                  {sourceLabel(t)} · {score(t.delta)}
+                </div>)}
+                {r.remaining > 0 && <div className="text-xs text-warning">Остаток · {r.remaining.toLocaleString("ru-RU")}</div>}
               </td>
             </tr>
           ))}</tbody>

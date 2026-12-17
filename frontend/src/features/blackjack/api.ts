@@ -2,6 +2,13 @@ import { apiRequest } from "@/shared/api/client";
 import type { LotteryStakeSource, StudentLotteryBalances } from "@/shared/types/lottery";
 
 export type Source = LotteryStakeSource;
+interface Destination { source: Source; slot: number | null }
+interface Overflow extends Destination {
+  id: string;
+  version: number;
+  remaining: number;
+  targets: (Destination & { amount: number })[];
+}
 export type Limit = { enabled: boolean; min: number; max: number };
 export type Limits = Record<Source, Limit>;
 export type Action = "HIT" | "STAND" | "DOUBLE" | "SPLIT";
@@ -20,6 +27,8 @@ export interface Round {
   createdAt: string;
   deadline: string;
   delta: number | null;
+  remaining: number;
+  transfers: (Destination & { delta: number })[];
 }
 export interface State {
   enabled: boolean;
@@ -30,6 +39,7 @@ export interface State {
   current: Round | null;
   lastRoundId: string | null;
   history: Round[];
+  overflow: Overflow | null;
 }
 export interface Settings {
   enabled: boolean;
@@ -58,6 +68,8 @@ const url = "/api/lottery/blackjack";
 const adminUrl = "/api/admin/lottery/blackjack";
 export const blackjackApi = {
   state: () => apiRequest<State>(url),
+  transfer: ({ id, version }: Overflow, { source, slot }: Destination) =>
+    apiRequest<State>(url + "/transfer", { method: "POST", body: JSON.stringify({ id, version, source, slot }) }),
   clearHistory: () => apiRequest<State>(url + "/history", { method: "DELETE" }),
   deal: (deal: Deal) => apiRequest<State>(url + "/deal", { method: "POST", body: JSON.stringify(deal) }),
   move: ({ id, version }: Round, action: Action) =>

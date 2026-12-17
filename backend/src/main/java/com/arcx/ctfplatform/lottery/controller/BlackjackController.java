@@ -30,6 +30,11 @@ public class BlackjackController {
         return blackjack.deal(auth, request);
     }
 
+    @PostMapping("/api/lottery/blackjack/transfer")
+    public State transfer(Authentication auth, @Valid @RequestBody Transfer request) {
+        return blackjack.transfer(auth, request);
+    }
+
     @PostMapping("/api/lottery/blackjack/move")
     public State move(Authentication auth, @Valid @RequestBody Move request) {
         return blackjack.move(auth, request);

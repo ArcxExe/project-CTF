@@ -30,6 +30,9 @@ public class BlackjackRound {
     private Instant deadline;
     private Instant finishedAt;
     private BigDecimal delta;
+    private BigDecimal remaining = BigDecimal.ZERO;
+    @JdbcTypeCode(SqlTypes.JSON)
+    private List<LotteryAllocation> transfers = List.of();
 
     @JdbcTypeCode(SqlTypes.JSON)
     private Board board;

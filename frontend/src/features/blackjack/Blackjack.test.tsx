@@ -7,10 +7,11 @@ import { dealSequence } from "./dealSequence";
 
 vi.mock("./api", () => ({
   blackjackApi: { state: vi.fn(), deal: vi.fn(), move: vi.fn(), admin: vi.fn(), configure: vi.fn(),
-    clearHistory: vi.fn(), clearAdminHistory: vi.fn() },
+    clearHistory: vi.fn(), clearAdminHistory: vi.fn(), transfer: vi.fn() },
 }));
 
 const base: State = {
+  overflow: null,
   enabled: true,
   limits: {
     CTF: { enabled: true, min: 10, max: 100 },
@@ -21,6 +22,7 @@ const base: State = {
   pendingSpin: false, dealerAlwaysWins: false, current: null, lastRoundId: null, history: [],
 };
 const round: Round = {
+  remaining: 0, transfers: [],
   id: "r", version: 0, source: "CTF", slot: null, stake: 10, dealer: [9], dealerTotal: 10,
   hands: [{ cards: [7, 10], total: 18, stake: 10, outcome: null }],
   turn: 0, actions: ["HIT", "STAND", "DOUBLE"], createdAt: new Date().toISOString(),
@@ -33,6 +35,26 @@ afterEach(() => {
 });
 
 describe("Блэкджек", () => {
+  it("resumes distribution without history and only offers a new deal after the last transfer", async () => {
+    const lab = { source: "LAB" as const, slot: 2, amount: 1 };
+    const kt = { source: "KT" as const, slot: 3, amount: 0.5 };
+    const overflow = { id: "r", version: 2, source: "LAB" as const, slot: 1, remaining: 1.5, targets: [lab] };
+    vi.mocked(blackjackApi.state).mockResolvedValue({ ...base, overflow });
+    vi.mocked(blackjackApi.transfer).mockResolvedValueOnce({ ...base,
+      overflow: { ...overflow, remaining: 0.5, version: 3, targets: [kt, { source: "CTF", slot: null, amount: 1 }] },
+    }).mockResolvedValueOnce(base);
+    const user = userEvent.setup();
+    render(<GameTabs>Колесо</GameTabs>);
+    await user.click(screen.getByText("Блэкджек"));
+    const first = await screen.findByRole("button", { name: "ЛР 2 · +1" });
+    expect(screen.queryByText("Раздать карты")).toBeNull();
+    await user.click(first);
+    expect(blackjackApi.transfer).toHaveBeenCalledWith(overflow, lab);
+    expect(await screen.findByRole("button", { name: "CTF · +1" })).toBeEnabled();
+    await user.click(screen.getByRole("button", { name: "КТ 3 · +0,5" }));
+    expect(await screen.findByText("Раздать карты")).toBeEnabled();
+  });
+
   it("shows the notice before betting, validates amounts and reveals the dealer only after stand", async () => {
     vi.mocked(blackjackApi.state).mockResolvedValue(base);
     vi.mocked(blackjackApi.deal).mockResolvedValue({ ...base, current: round });

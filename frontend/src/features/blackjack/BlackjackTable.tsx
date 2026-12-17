@@ -9,7 +9,7 @@ import { PageHeader } from "@/shared/ui/PageHeader/PageHeader";
 import { blackjackApi, type Action, type Source, type State } from "./api";
 import { Board } from "./Cards";
 import { dealSequence, type Frame } from "./dealSequence";
-import { History, sourceLabel } from "./History";
+import { History, score, sourceLabel } from "./History";
 
 const moves: Record<Action, string> = { HIT: "Взять карту", STAND: "Хватит", DOUBLE: "Удвоить", SPLIT: "Разделить" };
 
@@ -55,7 +55,7 @@ export function BlackjackTable() {
       if (!data.current) {
         const last = data.history[0];
         const change = last?.delta ?? 0;
-        if (change > 0) playWinFanfare(last?.hands[0]?.outcome === "BLACKJACK");
+        if (change > 0 || data.overflow) playWinFanfare(last?.hands[0]?.outcome === "BLACKJACK");
         else if (change < 0) playLoseSound();
       }
     }, frames[0]?.wait ?? 0);
@@ -95,13 +95,18 @@ export function BlackjackTable() {
     setPlayback({ data, frames: dealSequence(previous, target, reduced) });
   }
 
-  async function submit(request: () => Promise<State>) {
+  async function submit(request: () => Promise<State>, animate = true) {
     if (busy) return;
     setBusy(true);
     setError("");
-    setShowResult(false);
+    if (animate) setShowResult(false);
     try {
-      present(await request(), current ?? null);
+      const data = await request();
+      if (animate) present(data, current ?? null);
+      else {
+        setState(data);
+        setBusy(false);
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : "Не удалось выполнить ход");
       // The server may have committed the action before the connection was interrupted.
@@ -121,6 +126,7 @@ export function BlackjackTable() {
     ) : <Loader label="Загрузка стола…" />;
   }
   const options = choices(state);
+  const { overflow } = state;
   const latest = state.history[0];
   const visible = frame?.round ?? current ?? (showResult ? latest : undefined);
   const preferred = selected || (latest && sourceLabel(latest));
@@ -155,6 +161,25 @@ export function BlackjackTable() {
           {error && <p role="alert" className="text-sm text-danger">{error}</p>}
         </Card>
         <Card className="space-y-4">
+          {overflow ? <>
+            <h2 className="font-semibold">Распределите выигрыш</h2>
+            <p role="status" className="text-sm">
+              {sourceLabel(overflow)} · Осталось распределить <strong>{overflow.remaining.toLocaleString("ru-RU")} б.</strong>
+            </p>
+            <p className="text-sm text-muted-foreground">
+              {overflow.targets.some(t => t.source === "CTF")
+                ? "Исходная категория заполнена. Можно перенести остаток в другую категорию. Для CTF он округляется до целого, минимум 1 балл."
+                : "Выберите работу в той же категории. Если весь остаток не поместится, выберите следующую."}
+            </p>
+            <div className="grid grid-cols-2 gap-2">
+              {overflow.targets.map(t => (
+                <Button key={sourceLabel(t)} variant="secondary" disabled={busy}
+                  onClick={() => submit(() => blackjackApi.transfer(overflow, t), false)}>
+                  {sourceLabel(t)} · {score(t.amount)}
+                </Button>
+              ))}
+            </div>
+          </> : <>
           <h2 className="font-semibold">{current ? "Правила раздачи" : "Ставка в баллах"}</h2>
           <p className="text-sm text-muted-foreground">
             Вероятность выигрыша настраивается преподавателем и может быть близка к нулю или равна нулю.
@@ -178,7 +203,7 @@ export function BlackjackTable() {
             <div className="space-y-1 text-xs text-muted-foreground">
               <p>От {option.limit.min} до {option.limit.max} за раздачу · Шаг {option.step.toLocaleString("ru-RU")}</p>
               <p>Доступно {option.current} {option.max != null && "из " + option.max}</p>
-              {option.max != null && <p>Выигрыш ограничен максимумом. Можно получить до {Math.max(0, option.max - option.current).toLocaleString("ru-RU")} балл.</p>}
+              {option.max != null && <p>Сверх максимума баллы можно перенести на другие работы. Когда категория заполнена, доступны другие категории и CTF.</p>}
               {option.source === "LAB" && <p className="text-warning">Проигрыш может снять зачёт лабораторной при результате ниже 40%.</p>}
               {option.source === "KT" && <p>Изменение баллов фиксирует ручную оценку КТ.</p>}
               {!valid && <p className="text-danger">{option.current < option.limit.min ? "Недостаточно баллов." : "Проверьте сумму и шаг ставки."}</p>}
@@ -188,6 +213,7 @@ export function BlackjackTable() {
               expectedDealerAlwaysWins: state.dealerAlwaysWins,
             }))}>{busy ? "Раздача…" : "Раздать карты"}</Button>
           </>)}
+          </>}
           <div className="space-y-2 border-t border-border pt-4 text-sm text-muted-foreground">
             <p>Победа +1 ставка, блэкджек +1,5 ставки, ничья без изменения баллов. При проигрыше ставка списывается.</p>
             <p>52 карты. Туз даёт 1 или 11. Дилер останавливается на любых 17. Через 10 минут без хода игра завершится действием «Хватит».</p>

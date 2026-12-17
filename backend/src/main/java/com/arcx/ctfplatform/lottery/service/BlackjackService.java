@@ -26,6 +26,7 @@ import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.EnumMap;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -135,6 +136,7 @@ public class BlackjackService {
         }
         if (pending(student)) throw new IllegalStateException("Сначала примените результат колеса");
         List<BlackjackRound> history = rounds.findTop30ByStudentIdOrderByCreatedAtDesc(student.getId());
+        if (unallocated(history) != null) throw new IllegalStateException("Сначала распределите остаток выигрыша");
         if (!Objects.equals(request.previousRoundId(), history.isEmpty() ? null : history.getFirst().getId())
                 || history.stream().anyMatch(r -> r.getFinishedAt() == null)) {
             throw new IllegalStateException("Раздача уже изменилась. Обновите страницу");
@@ -163,6 +165,68 @@ public class BlackjackService {
         r.setBoard(BlackjackEngine.deal(random, r.getDealerEdge()));
         save(student, r, balance, "DEAL");
         return snapshot(student, finished(r.getBoard()) ? lottery.buildBalances(student) : balances);
+    }
+
+    // A new deal cannot start until the previous payout is fully allocated.
+    private BlackjackRound unallocated(List<BlackjackRound> rows) {
+        return rows.stream().filter(r -> r.getRemaining().signum() > 0).findFirst().orElse(null);
+    }
+
+    private Overflow overflow(BlackjackRound r, StudentLotteryBalancesDto balances) {
+        if (r == null) return null;
+        BigDecimal left = r.getRemaining();
+        List<Target> targets = new ArrayList<>();
+        for (var lab : balances.labs()) {
+            addTarget(targets, LAB, lab.slot(), new Balance(lab.current(), lab.max()), left);
+        }
+        for (var kt : balances.kts()) {
+            addTarget(targets, KT, kt.slot(),
+                    new Balance(kt.current(), Math.min(kt.max(), KtScoreCalculator.MAX_MANUAL_KT_SCORE)), left);
+        }
+        if (targets.stream().anyMatch(t -> t.source() == r.getStakeSource())) {
+            targets.removeIf(t -> t.source() != r.getStakeSource());
+        } else {
+            // Match the wheel: CTF takes the entire remainder in whole points.
+            targets.add(new Target(CTF, null, left.setScale(0, RoundingMode.HALF_UP).max(BigDecimal.ONE)));
+        }
+        return new Overflow(r.getId(), r.getVersion(), r.getStakeSource(), r.getStakeSlot(), left, targets);
+    }
+
+    private void addTarget(List<Target> targets, LotteryStakeSource source, int slot, Balance balance, BigDecimal left) {
+        BigDecimal amount = balance.max().subtract(balance.current()).min(left).setScale(2, RoundingMode.HALF_UP);
+        if (amount.signum() > 0) targets.add(new Target(source, slot, amount));
+    }
+
+    public State transfer(Authentication auth, Transfer request) {
+        Student student = lottery.resolveEligibleStudentWithLock(auth);
+        BlackjackRound r = unallocated(rounds.findTop30ByStudentIdOrderByCreatedAtDesc(student.getId()));
+        if (r == null || !r.getId().equals(request.id()) || r.getVersion() != request.version()) {
+            throw new IllegalStateException("Остаток уже изменился. Обновите страницу");
+        }
+        var context = lottery.computeCtfContext(student);
+        var balances = lottery.buildBalances(student, context);
+        Target target = overflow(r, balances).targets().stream()
+                .filter(t -> t.source() == request.source() && Objects.equals(t.slot(), request.slot()))
+                .findFirst().orElseThrow(() -> new IllegalArgumentException("Выберите доступную цель переноса"));
+        BigDecimal previous = balance(target.source(), target.slot(), balances).current();
+        BigDecimal next = previous.add(target.amount());
+        switch (target.source()) {
+            case LAB -> lottery.applyLabMutation(student, target.slot(), next.doubleValue(), false);
+            case KT -> lottery.applyKtMutation(student, target.slot(), next.doubleValue());
+            case CTF -> adjustments.save(ScoreAdjustment.builder().studentId(student.getId())
+                    .competitionId(context.activeCompId()).points(target.amount().intValueExact())
+                    .reason("Блэкджек «Додеп» (перенос остатка)").build());
+        }
+        var transfers = new ArrayList<>(r.getTransfers());
+        transfers.add(new LotteryAllocation(target.source(), target.slot(), target.amount().doubleValue(),
+                previous.doubleValue(), next.doubleValue()));
+        r.setTransfers(transfers);
+        r.setDelta(r.getDelta().add(target.amount()));
+        r.setRemaining(target.source() == CTF ? BigDecimal.ZERO : r.getRemaining().subtract(target.amount()));
+        rounds.saveAndFlush(r);
+        lottery.logStudentAudit(student, "BLACKJACK_TRANSFER", "BLACKJACK:" + r.getId(), target.toString());
+        lottery.broadcastLeaderboardUpdate();
+        return snapshot(student);
     }
 
     public State move(Authentication auth, Move request) {
@@ -204,14 +268,17 @@ public class BlackjackService {
     }
 
     private Balance balance(BlackjackRound r, StudentLotteryBalancesDto balances) {
-        Integer slot = r.getStakeSlot();
-        if (r.getStakeSource() == CTF && slot == null) return new Balance(balances.ctf(), Integer.MAX_VALUE);
+        return balance(r.getStakeSource(), r.getStakeSlot(), balances);
+    }
+
+    private Balance balance(LotteryStakeSource source, Integer slot, StudentLotteryBalancesDto balances) {
+        if (source == CTF && slot == null) return new Balance(balances.ctf(), Integer.MAX_VALUE);
         if (slot != null && slot > 0) {
-            if (r.getStakeSource() == LAB && slot <= balances.labs().size()) {
+            if (source == LAB && slot <= balances.labs().size()) {
                 StudentLotteryBalancesDto.LabBalanceDto lab = balances.labs().get(slot - 1);
                 return new Balance(lab.current(), lab.max());
             }
-            if (r.getStakeSource() == KT && slot <= balances.kts().size()) {
+            if (source == KT && slot <= balances.kts().size()) {
                 StudentLotteryBalancesDto.KtBalanceDto kt = balances.kts().get(slot - 1);
                 return new Balance(kt.current(), Math.min(kt.max(), KtScoreCalculator.MAX_MANUAL_KT_SCORE));
             }
@@ -233,6 +300,9 @@ public class BlackjackService {
             BigDecimal room = balance.max().subtract(balance.current()).max(BigDecimal.ZERO);
             BigDecimal delta = net.min(room).max(balance.current().negate()).setScale(2, RoundingMode.HALF_UP);
             r.setDelta(delta);
+            if (net.signum() > 0 && r.getStakeSource() != CTF) {
+                r.setRemaining(net.subtract(delta).max(BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP));
+            }
             // Apply only the net result. A push must never change lab acceptance or KT overrides.
             if (delta.signum() != 0) {
                 double target = balance.current().add(delta).doubleValue();
@@ -269,7 +339,7 @@ public class BlackjackService {
                 .filter(r -> r.getFinishedAt() != null && r.getFinishedAt().isAfter(cutoff))
                 .map(r -> view(r, false)).toList();
         return new State(c.isEnabled(), c.getLimits(), balances, pending(student), dealerAlwaysWins,
-                current, lastRoundId, history);
+                current, lastRoundId, history, overflow(unallocated(rows), balances));
     }
 
     private Round view(BlackjackRound r, boolean canIncrease) {
@@ -280,6 +350,7 @@ public class BlackjackService {
                 r.getStake().multiply(BigDecimal.valueOf(hand.multiplier())), done ? outcome(board, hand) : null)).toList();
         return new Round(r.getId(), r.getVersion(), r.getStakeSource(), r.getStakeSlot(),
                 r.getStake().multiply(BigDecimal.valueOf(units(board))), visible, total(visible), hands,
-                board.turn(), actions(board, canIncrease), r.getCreatedAt(), r.getDeadline(), r.getDelta());
+                board.turn(), actions(board, canIncrease), r.getCreatedAt(), r.getDeadline(), r.getDelta(),
+                r.getRemaining(), r.getTransfers());
     }
 }
