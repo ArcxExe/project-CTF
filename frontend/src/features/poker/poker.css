@@ -4,6 +4,8 @@
   border-radius:18px;
   overflow:hidden;
   color:#f6fcfa;
+  font-variant-numeric:tabular-nums;
+  box-shadow:inset 0 0 0 1px #ffffff18;
 }
 .pk-felt {
   height:clamp(490px,60cqi,630px);
@@ -32,7 +34,8 @@
 }
 .pk-suits {color:#f0cf91; letter-spacing:.12em; font-size:1.5em}
 .pk-tag {font-size:12px; color:#d6eee4; text-transform:uppercase; letter-spacing:.08em}
-.pk-pot {display:flex; align-items:center; gap:6px; font-size:14px; padding:4px 14px; color:#ffe3a8; background:#072e2c; border-radius:50px}
+.pk-pot {display:flex; align-items:center; gap:6px; font-size:clamp(11px,2cqi,14px); padding:5px 12px; color:#ffe3a8; background:#072e2c; border-radius:50px; max-width:94cqi}
+.pk-pot span {border-left:1px solid #ffe3a847; padding-left:7px; color:#fff6df}
 .pk-player { width:clamp(94px,16cqi,168px); font-size:clamp(11px,1.5cqi,14px); --card:clamp(28px,4cqi,46px) }
 .pk-pos-0 {left:50%; top:83%; --card:clamp(42px,6.3cqi,65px)}
 .pk-pos-1 {left:12%; top:69%}
@@ -43,7 +46,12 @@
 .pk-cards { display:flex; gap:clamp(2px,.5cqi,6px); justify-content:center }
 .pk-player .pk-cards {margin-bottom:4px}
 .pk-card { width:var(--card); height:calc(var(--card) * 1.4); position:relative; border-radius:7%; background:#032e283d; outline:1px dashed #d6ffe42e }
-.pk-card svg {transform:none; box-shadow:0 3px 7px #00141c66}
+.pk-card {perspective:800px}
+.pk-deal,.pk-turn {position:absolute; inset:0; border-radius:inherit}
+.pk-turn {transform-style:preserve-3d; box-shadow:0 3px 7px #00141c66}
+.pk-turn .bj-face,.pk-face-up {transform:rotateY(180deg)}
+.pk-turn .bj-back {transform:none}
+.pk-card.pk-highlight {box-shadow:0 0 0 2px #ffda7b,0 0 16px #ffcf5380; transform:translateY(-3px)}
 .pk-info {padding:6px; border-radius:12px; border:1px solid #ffffff38; background:#0a2328; box-shadow:0 6px 16px #0116146e; line-height:1.4}
 .pk-name {display:flex; align-items:center; justify-content:center; gap:4px; font-weight:600}
 .pk-name b {font-size:10px; min-width:15px; border-radius:100%; color:#211701; background:#ffdf95}
@@ -52,9 +60,51 @@
 .pk-status {color:#aecebf; font-size:.9em}
 .pk-current .pk-info {border-color:#ffda8a; box-shadow:0 0 0 3px #ffda8a45; background:#183d37}
 .pk-out {opacity:.68}
+.pk-winner .pk-info {border-color:#fad683; background:#2c3929; color:#ffdf95; box-shadow:0 0 16px #ffd36145}
+.pk-toolbar,.pk-dock {font-size:14px; background:#03171dc9; padding:14px clamp(12px,2.6cqi,26px)}
+.pk-toolbar,.pk-row,.pk-rebuy,.pk-results,.pk-actions,.pk-tools,.pk-raise {
+  display:flex; align-items:center; gap:8px; flex-wrap:wrap;
+}
+.pk-toolbar,.pk-row,.pk-rebuy {justify-content:space-between}
+.pk-toolbar {border-bottom:1px solid #ffffff20}
+.pk-toolbar p,.pk-rebuy p,.pk-row span {color:#bdd5ce; font-size:13px}
+.pk-dock {border-top:1px solid #ffffff20; display:grid; gap:12px}
+.pk-dock b,.pk-row span,.pk-tools button,.pk-main {display:inline-flex; align-items:center; gap:6px}
+.pk-row b,.pk-results b,.pk-rebuy b {color:#ffe1a3}
+.pk-frame button,.pk-frame input[type="number"] {
+  padding:8px 14px; border:1px solid #ffffff35; background:#ffffff0d;
+  border-radius:10px; color:inherit; font:inherit; font-weight:600; min-height:40px;
+}
+.pk-frame button {justify-content:center; transition:filter .16s,background-color .16s}
+.pk-frame button:hover:not(:disabled) {filter:brightness(1.15); border-color:#ffe1a3}
+.pk-frame button:disabled {opacity:.5; cursor:not-allowed}
+.pk-frame :focus-visible {outline:2px solid #fff2bf; outline-offset:2px}
+.pk-frame .pk-main {background:#f5d491; border-color:#ffe2a0; color:#112b27}
+.pk-frame .pk-all-in {background:#872b44; border-color:#ec819c80}
+.pk-frame input[type="number"] {width:88px; min-width:0; padding-inline:8px; color-scheme:dark; background:#00181d}
+.pk-tools button {padding:8px 11px}
+.pk-actions > button {flex:1 0 auto}
+.pk-raise {flex:4 1 294px; flex-wrap:nowrap}
+.pk-raise input[type="range"] {flex:1; min-width:46px; width:0; accent-color:#f7d28e}
+.pk-results {--card:36px; animation:pk-fade .3s ease-out}
+.pk-results > span {margin-left:auto}
+.pk-results button {font-size:13px; min-height:34px; padding:5px 9px; overflow-wrap:anywhere}
+.pk-results button[aria-pressed="true"] {border-color:#ffdc8e90; background:#ffd68c14; color:#ffe1a3}
+.pk-rebuy {border-top:1px solid #ffffff24; padding-top:12px}
 @media (prefers-reduced-motion:no-preference) {
-  .pk-card svg {animation:pk-deal .23s ease-out both}
-  @keyframes pk-deal {from {opacity:0; transform:translateY(-8px) rotate(-5deg)}}
+  .pk-deal {animation:pk-deal .31s cubic-bezier(.2,.75,.35,1) both}
+  .pk-turn {transition:transform .39s cubic-bezier(.3,.03,.24,1)}
+  .pk-card {transition:box-shadow .28s ease,transform .28s ease}
+  .pk-rebuy {animation:pk-fade .3s ease-out}
+  @keyframes pk-deal {from {opacity:0; transform:translate(-32%,-55%) rotate(-11deg) scale(.88)}}
+  @keyframes pk-fade {from {opacity:0; transform:translateY(6px)}}
+}
+@container (max-width:650px) {
+  .pk-raise {order:1; flex-basis:100%}
+  .pk-tools {gap:5px}
+  .pk-toolbar,.pk-dock {font-size:13px}
+  .pk-frame button {padding-inline:9px}
+  .pk-results > span {margin-left:0}
 }
 @container (max-width:610px) {
   .pk-felt {height:535px}
@@ -67,4 +117,12 @@
   .pk-pos-0 {top:84%; width:36cqi}
   .pk-pos-3 {top:14%}
   .pk-center {--card:min(15cqi,56px); gap:8px}
+}
+@container (max-width:350px) {
+  .pk-frame input[type="number"] {width:68px}
+  .pk-frame button {padding-inline:6px}
+  .pk-tools,.pk-actions,.pk-raise {gap:4px}
+  .pk-player {--card:26px}
+  .pk-pos-0 {--card:38px}
+  .pk-pot {font-size:10px; padding-inline:7px}
 }

@@ -18,15 +18,45 @@ final class Holdem {
         for (int i = 0; i < 5; i++) n = n * 15 + (i < values.length ? values[i] : 0);
         return n;
     }
-    static int best(List<Integer> cards) {
+    record Combination(String rank, List<Integer> cards) {}
+    record Award(String name, long amount, List<Integer> cards, Combination combination) {}
+
+    static int best(List<Integer> cards) { return best(cards, null); }
+    private static int best(List<Integer> cards, List<Integer> selected) {
         int best = 0;
         for (int i = 0; i < cards.size(); i++)
             for (int j = i+1; j < cards.size(); j++)
                 for (int k = j+1; k < cards.size(); k++)
                     for (int l = k+1; l < cards.size(); l++)
-                        for (int m = l+1; m < cards.size(); m++)
-                            best = Math.max(best, five(cards.get(i), cards.get(j), cards.get(k), cards.get(l), cards.get(m)));
+                        for (int m = l+1; m < cards.size(); m++) {
+                            int[] hand = {cards.get(i), cards.get(j), cards.get(k), cards.get(l), cards.get(m)};
+                            int value = five(hand);
+                            if (value <= best) continue;
+                            best = value;
+                            if (selected != null) {
+                                selected.clear();
+                                for (int card : hand) selected.add(card);
+                            }
+                        }
         return best;
+    }
+    static Combination combination(List<Integer> board, List<Integer> pocket) {
+        if (board.size() < 3 || pocket.size() != 2) return null;
+        var cards = new ArrayList<>(board);
+        cards.addAll(pocket);
+        var selected = new ArrayList<Integer>(5);
+        int kind = best(cards, selected) / 759375;
+        // Kickers break ties, but aren't part of the pair, trips or quads being highlighted.
+        if (kind == 0) {
+            int high = Collections.max(selected, Comparator.comparingInt(c -> (c + 12) % 13));
+            return new Combination(RANKS.get(kind), List.of(high));
+        }
+        if (kind <= 3 || kind == 7) {
+            int[] counts = new int[13];
+            for (int card : selected) counts[card % 13]++;
+            selected.removeIf(card -> counts[card % 13] == 1);
+        }
+        return new Combination(RANKS.get(kind), selected);
     }
     private static int five(int... cards) {
         int[] count = new int[15];
@@ -63,6 +93,7 @@ final class Holdem {
         public String name;
         public long stack, start, paid, bet, won, actedAt = -1;
         public int bank = 60;
+        public int awardIndex = -1;
         public boolean ready, folded, leaving;
         public List<Integer> cards = new ArrayList<>();
         public String last = "";
@@ -86,6 +117,7 @@ final class Holdem {
         public List<Seat> seats = new ArrayList<>();
         public List<Integer> deck = new ArrayList<>(), board = new ArrayList<>();
         public List<String> log = new ArrayList<>();
+        public List<Award> awards = new ArrayList<>();
 
         Seat find(UUID player) {
             return seats.stream().filter(s -> s.id.equals(player)).findFirst().orElse(null);
@@ -97,15 +129,16 @@ final class Holdem {
             seats.remove(pos);
         }
         void start(long now) {
-            if (live || seats.size() < 2 || !seats.stream().allMatch(s -> s.ready && s.stack > 0))
+            if (live || seats.size() < 2 || !seats.stream().allMatch(s -> s.ready && s.stack >= blind))
                 throw new IllegalStateException("Стол не готов");
             dealer = (dealer + 1) % seats.size();
             hand++; live = true; showdown = false; street = 0; price = increment = blind;
-            log.clear(); board.clear();
+            log.clear(); board.clear(); awards.clear();
             deck = new ArrayList<>(IntStream.range(0, 52).boxed().toList());
             Collections.shuffle(deck, RNG);
             for (Seat s : seats) {
                 s.ready = s.folded = false;
+                s.awardIndex = -1;
                 s.start = s.stack; s.won = s.paid = s.bet = 0; s.actedAt = -1; s.cards.clear(); s.last = "";
             }
             for (int i = 0; i < seats.size() * 2; i++)
@@ -204,6 +237,7 @@ final class Holdem {
             showdown = seats.stream().filter(s -> !s.folded).count() > 1;
             // Split each contribution layer separately. Odd chips go clockwise after the button.
             long prev = 0;
+            var prizes = new LinkedHashMap<Seat, Long>();
             for (long level : seats.stream().mapToLong(s -> s.paid).distinct().sorted().toArray()) {
                 if (level == 0) continue;
                 var payers = seats.stream().filter(s -> s.paid >= level).toList();
@@ -220,8 +254,18 @@ final class Holdem {
                     if (v == top) winners.add(s);
                 }
                 if (winners.isEmpty()) throw new IllegalStateException("Не определён победитель");
-                for (Seat s : winners) s.won += pot / winners.size();
-                for (int i = 0; i < pot % winners.size(); i++) winners.get(i).won++;
+                for (int i = 0; i < winners.size(); i++) {
+                    long share = pot / winners.size() + (i < pot % winners.size() ? 1 : 0);
+                    prizes.merge(winners.get(i), share, Long::sum);
+                }
+            }
+            // Retain public results when a winner leaves before opponents receive the final state.
+            for (var entry : prizes.entrySet()) {
+                Seat s = entry.getKey();
+                s.won += entry.getValue();
+                s.awardIndex = awards.size();
+                awards.add(new Award(s.name, entry.getValue(), showdown ? List.copyOf(s.cards) : List.of(),
+                        showdown ? combination(board, s.cards) : null));
             }
             for (Seat s : seats) {
                 s.stack += s.won;

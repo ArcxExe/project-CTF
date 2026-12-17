@@ -1,0 +1,92 @@
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { type Play, type Player } from "./api";
+import { Table } from "./Table";
+
+const base: Player = { name: "Саша", stack: 0, bet: 0, paid: 300, won: 0, ready: false, folded: false,
+  leaving: false, last: "", bank: 60, cards: [1,15], rank: "Старшая карта", awardIndex: -1 };
+const outcome: Play = {
+  room: { id: "abc", title: "Стол", practice: false, groupOnly: false, blind: 10, seconds: 30,
+    count: 2, capacity: 2, live: false, version: 6 },
+  players: [base, { ...base, name: "Анна", stack: 600, won: 600, cards: [0,13], rank: "Пара", awardIndex: 0 }],
+  me: 0, dealer: 0, hand: 1, turn: -1, deadline: 0, street: "Ривер", board: [38,21,11,30,18], pot: 600,
+  call: 0, minimum: 10, maximum: 0, mayRaise: false, closing: false, log: [], rebuyMax: 90,
+  combination: { rank: "Старшая карта", cards: [38] },
+  awards: [{ name: "Анна", amount: 600, cards: [0,13], combination: { rank: "Пара", cards: [0,13] } }],
+};
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.stubGlobal("matchMedia", () => ({ matches: false }));
+});
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
+
+const advance = (ms: number) => act(() => { vi.advanceTimersByTime(ms); });
+const count = (selector: string) => document.querySelectorAll(selector).length;
+function draw(play: Play, send = vi.fn()) {
+  return <Table play={play} busy={false} serverTime={0} send={send} history={vi.fn()} />;
+}
+
+it("deals three backs in order, flips them, then shows each later street, winner and rebuy", () => {
+  const send = vi.fn();
+  const { rerender } = render(draw(outcome, send));
+  const check = (placed: number, open: number) => {
+    const nodes = [...document.querySelectorAll(".pk-center .pk-card")];
+    expect(nodes.map(el => !!el.querySelector(".bj-back"))).toEqual(nodes.map((_,i) => i < placed));
+    expect(nodes.map(el => !!el.querySelector(".bj-face"))).toEqual(nodes.map((_,i) => i < open));
+    expect(screen.queryByText("Победитель")).toBeNull();
+  };
+  advance(0); check(1,0);
+  advance(170); check(2,0);
+  advance(170); check(3,0);
+  advance(340); check(3,1);
+  rerender(draw({ ...outcome }, send));
+  advance(210); check(3,2);
+  advance(210); check(3,3);
+  advance(420); advance(0); check(4,3);
+  advance(340); check(4,4);
+  advance(420); advance(0); check(5,4);
+  advance(340); check(5,5);
+  expect(count(".pk-pos-3 .bj-face")).toBe(0);
+  advance(420);
+  expect(count(".pk-pos-3 .bj-face")).toBe(2);
+  expect(screen.queryByText("Победитель")).toBeNull();
+  advance(850);
+  expect(screen.getByText("Победитель")).toBeInTheDocument();
+  expect(count(".pk-pos-3 .pk-highlight")).toBe(2);
+  expect(screen.queryByText("Пополнить")).toBeNull();
+  advance(1700);
+  expect(screen.queryByText("Я готов")).toBeNull();
+  fireEvent.click(screen.getByText("Пополнить"));
+  expect(send).toHaveBeenCalledWith({ move: "REBUY", amount: 90 });
+});
+
+it("keeps the result and explicit exit available with an empty wallet", () => {
+  vi.stubGlobal("matchMedia", () => ({ matches: true }));
+  const send = vi.fn();
+  render(draw({ ...outcome, rebuyMax: 0 }, send));
+  advance(850); advance(1700);
+  expect(screen.getByText("Победитель")).toBeInTheDocument();
+  expect(screen.getByText(/На общем балансе/)).toBeInTheDocument();
+  expect(screen.queryByText("Пополнить")).toBeNull();
+  expect(send).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText("Выйти"));
+  expect(send).toHaveBeenCalledWith({ move: "LEAVE" });
+});
+
+it("highlights only the local combination during play and never replays the flop on later streets", () => {
+  const flop = { ...outcome, room: { ...outcome.room, live: true }, players: [base, { ...base, cards: [] }],
+    awards: [], board: [38,21,11], turn: 1, deadline: 30000, combination: { rank: "Старшая карта", cards: [38] } };
+  const { rerender } = render(draw(flop));
+  for (const ms of [0,170,170,340,210,210,420]) advance(ms);
+  expect(count(".pk-center .pk-highlight")).toBe(1);
+  expect(count(".pk-pos-3 .bj-face")).toBe(0);
+  const first = document.querySelector(".pk-center .bj-face");
+  rerender(draw({ ...flop, board: [38,21,11,30] }));
+  advance(0);
+  expect(document.querySelector(".pk-center .bj-face")).toBe(first);
+  expect(count(".pk-center .bj-face")).toBe(3);
+  expect(count(".pk-center .bj-back")).toBe(4);
+  advance(340);
+  expect(count(".pk-center .bj-face")).toBe(4);
+});

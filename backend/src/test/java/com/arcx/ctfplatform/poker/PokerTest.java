@@ -47,6 +47,32 @@ class PokerTest {
         assertThat(c.stack).isZero();
     }
     @Test
+    void highlightsOnlyMadeCardsFromTheBestFive() {
+        var board = List.of(0, 13, 11, 5, 30);
+        assertThat(combination(board, List.of(8, 9)).cards()).containsExactly(0, 11, 5, 8, 9);
+        assertThat(combination(board, List.of(8, 22)).cards()).containsExactly(0, 13);
+        assertThat(combination(board, List.of(26, 39)).cards()).containsExactly(0, 13, 26, 39);
+        assertThat(combination(board, List.of(24, 37)).cards()).containsExactlyInAnyOrder(0, 13, 11, 24, 37);
+        assertThat(combination(List.of(0, 14, 2, 3, 4), List.of(9, 11)).cards()).containsExactly(0, 3, 4, 9, 11);
+        assertThat(combination(List.of(0, 14, 2, 3, 4), List.of(22, 35)).cards()).containsExactly(0, 14, 2, 3, 4);
+        assertThat(combination(List.of(0, 14, 6), List.of(20, 12)).cards()).containsExactly(0);
+    }
+
+    @Test
+    void splitPotExcludesUncalledChips() {
+        var t = table(200, 100);
+        var first = t.seats.getFirst();
+        t.act(first.id, Action.ALL_IN, 0, 0);
+        first.cards = List.of(16, 21);
+        t.seats.getLast().cards = List.of(25, 38);
+        t.deck = new ArrayList<>(List.of(0, 7, 12, 6, 11, 10, 9, 5));
+        t.act(t.seats.getLast().id, Action.CALL, 0, 0);
+        assertThat(t.awards).extracting(Award::amount).containsExactly(100L,100L);
+        assertThat(first.stack).isEqualTo(200);
+        assertThat(t.awards.getFirst().combination().cards()).containsExactlyInAnyOrderElementsOf(t.board);
+    }
+
+    @Test
     void headsUpAndTimeout() {
         var t = table(200,200);
         assertThat(t.turn).isEqualTo(t.dealer);
@@ -54,6 +80,8 @@ class PokerTest {
         t.timeout(90000);
         assertThat(t.live).isFalse();
         assertThat(t.showdown).isFalse();
+        assertThat(t.awards.getFirst().cards()).isEmpty();
+        assertThat(t.awards.getFirst().combination()).isNull();
         assertThat(t.seats.getFirst().stack).isEqualTo(195);
     }
     @Test

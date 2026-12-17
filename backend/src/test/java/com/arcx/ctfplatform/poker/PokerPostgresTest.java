@@ -186,6 +186,52 @@ class PokerPostgresTest {
         assertThatThrownBy(() -> game.command(a,fold)).isInstanceOf(IllegalStateException.class);
     }
     @Test
+    void bustedSeatSeesWinnerAndRebuysOnlyFromUnreservedBalance() {
+        var a = student("rebuy"); var b = student("winner");
+        exchange.exchange(a,deposit(true)); exchange.exchange(b,deposit(true));
+        game.command(a,new Command(CREATE,null,1,400,2,false,false));
+        var room = game.state(b).rooms().getFirst();
+        game.command(b,new Command(JOIN,room.id(),room.version(),400,0,false,false));
+        game.command(a,move(a,READY)); game.command(b,move(b,READY));
+        var t = store.table(room.id(),true);
+        t.seats.getFirst().cards = List.of(1, 15);
+        t.seats.getLast().cards = List.of(0, 13);
+        t.deck = new ArrayList<>(List.of(18, 10, 30, 6, 11, 21, 38, 27));
+        store.store(t,game.now());
+        game.command(a,move(a,ALL_IN)); game.command(b,move(b,CALL));
+        var play = game.state(a).play();
+        assertThat(play.players().getFirst().stack()).isZero();
+        assertThat(play.players().getLast().cards()).containsExactly(0, 13);
+        assertThat(play.awards().getFirst().amount()).isEqualTo(800);
+        assertThat(play.awards().getFirst().combination().cards()).containsExactly(0,13);
+        assertThat(play.rebuyMax()).isEqualTo(200);
+        game.command(b,move(b,LEAVE));
+        play = game.state(a).play();
+        assertThat(play.awards().getFirst().cards()).containsExactly(0,13);
+        var rebuy = new Command(REBUY,room.id(),play.room().version(),150,0,false,false);
+        game.command(a,rebuy);
+        assertThat(game.state(a).play().players().getFirst().stack()).isEqualTo(150);
+        assertThat(game.access(a).balance()).isEqualTo(200);
+        assertThat(game.history(a,0)).hasSize(2);
+        assertThatThrownBy(() -> game.command(a,rebuy)).isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    void lowStackCannotReserveMoreThanFreeChips() {
+        var a = student("low");
+        exchange.exchange(a,deposit(true));
+        game.command(a,new Command(CREATE,null,1,600,2,false,false));
+        var r = game.state(a).play().room();
+        var t = store.table(r.id(), true);
+        t.seats.getFirst().stack = 4;
+        store.store(t,game.now());
+        var play = game.state(a).play();
+        assertThat(play.rebuyMax()).isEqualTo(596);
+        var tooMuch = new Command(REBUY,r.id(),play.room().version(),597,0,false,false);
+        assertThatThrownBy(() -> game.command(a,tooMuch)).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
     void practiceAndExpiryNeverAffectBalance() {
         var a = student("alice"); var b = student("bob");
         game.command(a,new Command(CREATE,null,0,300,2,true,false));

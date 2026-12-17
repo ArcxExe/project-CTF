@@ -53,14 +53,15 @@ export default function PokerPage() {
   };
   return <div className="space-y-5">
     <a href="/participant/lottery" className="inline-flex items-center gap-2 text-sm text-muted-foreground"><ArrowLeft size={15} /> Додеп</a>
-    <PageHeader title="Техасский холдем" subtitle="Безлимитная игра · 2–6 игроков" actions={<>
-      {!play && <Button variant="secondary" onClick={() => open("leaders")}><Trophy size={16} /> Рейтинг</Button>}
+    {!play && <PageHeader title="Техасский холдем" subtitle="Безлимитная игра · 2–6 игроков" actions={<>
+      <Button variant="secondary" onClick={() => open("leaders")}><Trophy size={16} /> Рейтинг</Button>
       <Button variant="secondary" onClick={() => open("history")}><Clock size={16} /> История</Button>
-      {!play && (!data.practiceOnly || access.balance > 0) && <Button onClick={() => open("wallet")}><WalletCards size={17} /> {access.balance} ф. · Обмен</Button>}
-    </>} />
+      {(!data.practiceOnly || access.balance > 0) && <Button onClick={() => open("wallet")}><WalletCards size={17} /> {access.balance} ф. · Обмен</Button>}
+    </>} />}
     {offline && <p role="alert" className="text-danger">{offline} · Повторяем подключение…</p>}
     {error && <p role="alert" className="text-danger">{error}</p>}
-    {play ? <Table play={play} serverTime={data.serverTime} busy={busy || !!offline} send={send} /> : <>
+    {play ? <Table key={play.room.id + ":" + play.hand} play={play} serverTime={data.serverTime}
+      busy={busy || !!offline} send={send} history={() => open("history")} /> : <>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div><h2 className="text-lg font-semibold">Игровые столы</h2>
           <p className="text-sm text-muted-foreground">{data.practiceOnly ? "Доступны только тренировки." : "Тренировки не влияют на баллы и рейтинг."} Сесть за стол можно между раздачами.</p></div>
