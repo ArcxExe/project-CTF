@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { Timer, LogOut, Trophy, History, ScrollText, Plus } from "lucide-react";
+import { Timer, LogOut, Trophy, History, ScrollText, Plus, Minus, Users, CircleDot, Wallet, Coins } from "lucide-react";
 import { Chips, Dealer, Felt } from "./Felt";
 import { Face, Back } from "@/features/blackjack/CardArt";
 import "@/features/blackjack/cards.css";
@@ -9,8 +9,13 @@ import { type Command, type Play, signed } from "./api";
 import { useDeal } from "./useDeal";
 import "./poker.css";
 
-// Map the shared seat order onto the arc, independently of the current viewer.
-const positions = [[], [], [2,3], [1,6,4], [2,3,4,1], [1,6,4,5,0], [2,3,4,5,0,1]];
+// Walk the same ring in every view. Opposite seats use the slot order to break the tie.
+function seatPosition(slot: number, viewer: number, capacity: number) {
+  if (slot === viewer) return 6;
+  const delta = slot - viewer;
+  const offset = Math.abs(delta) * 2 > capacity ? delta - Math.sign(delta) * capacity : delta;
+  return offset > 0 ? 2 + offset : 3 + offset;
+}
 const presets = [["½ банка", .5], ["¾ банка", .75], ["Банк", 1], ["2× банк", 2]] as const;
 
 function DealtCard({ children, delay }: { children: ReactNode; delay: number }) {
@@ -73,10 +78,8 @@ export function Table({ play: p, serverTime, busy, send, history }: Props) {
   const eligible = players.filter(s => s.stack >= room.blind);
   const readyCount = eligible.filter(s => s.ready).length;
   const dealt = players.filter(s => s.dealt);
-  const seatPositions = positions[room.capacity];
+  const seatPositions = Array.from({ length: room.capacity }, (_, slot) => seatPosition(slot, self.slot, room.capacity));
   const occupied = players.map(s => seatPositions[s.slot]);
-  const layout = !hand ? "waiting" : occupied.some(pos => pos === 0 || pos === 5) ? "full"
-    : occupied.some(pos => pos === 1 || pos === 4) ? "arc" : "pair";
   const showdown = awards.some(a => a.cards.length > 0);
   const award = deal.result ? awards[selected] : undefined;
   const combo = deal.dealing || waiting ? null : award ? award.combination : p.combination;
@@ -94,9 +97,11 @@ export function Table({ play: p, serverTime, busy, send, history }: Props) {
   const seconds = Math.max(0, Math.ceil((p.deadline - now) / 1000));
   const active = players[turn];
   const bank = active && Math.min(active.bank, seconds);
+  const reserve = seconds === bank;
+  const timeLeft = reserve ? bank / 60 : (seconds - bank) / room.seconds;
   const exit = () => room.live && self.dealt ? setDialog("leave") : send({ move: "LEAVE" });
 
-  return <section className="pk-frame" aria-label="Покерный стол" data-layout={layout}>
+  return <section className="pk-frame" aria-label="Покерный стол" data-layout={hand ? "playing" : "waiting"}>
     <header className="pk-toolbar">
       <div>
         <b>{room.title} <span className="pk-long">· {room.locked ? "Приватный" : room.groupOnly ? "Группа" : "Открытый"}</span></b>
@@ -138,12 +143,17 @@ export function Table({ play: p, serverTime, busy, send, history }: Props) {
           {s.dealt && (s.cards.length > 0 || room.live || waiting) &&
             <Cards count={2} cards={showHand ? s.cards : []} down highlights={i === showing ? combo?.cards : []}
               order={(dealt.indexOf(s) - dealt.indexOf(players[p.dealer]) - 1 + dealt.length) % dealt.length} seats={dealt.length} />}
-          {room.live && s.bet > 0 && <div className="pk-bet"><Chips amount={s.bet} /></div>}
+          {room.live && s.bet > 0 && <div className="pk-bet" title={label}>
+            <span>{label.replace(/ (до )?\d+$/, "")}</span><Chips amount={s.bet} />
+          </div>}
           <div className="pk-info">
             <div className="pk-name">{winner && <Trophy size={13} />}{p.dealer === i && <b title="Баттон">D</b>}
               <span title={s.name}>{i === me ? "Вы" : s.name}</span></div>
             <strong>{(waiting ? s.stack - s.won : s.stack).toLocaleString("ru-RU")} ф.</strong>
-            <div className="pk-status">{label}</div>
+            <div className="pk-status" title={label}>{label}</div>
+            {room.live && i === turn && <div className="pk-clock" aria-hidden="true">
+              <div style={{ width: Math.min(100, timeLeft * 100) + "%" }} />
+            </div>}
           </div>
         </div>;
       })}
@@ -152,12 +162,22 @@ export function Table({ play: p, serverTime, busy, send, history }: Props) {
       {room.live ? <>
         <div className="pk-row pk-time" role="status">
           <b>{mine ? "Ваш ход" : "Ходит " + active.name}</b>
-          {!skipping && <span className="pk-long">Ставка <Chips amount={self.bet} /> · В банке {self.paid}</span>}
-          <span title="После окончания резерва — пас. Место остаётся за игроком"><Timer size={16} /> {seconds - bank} с · Резерв {bank} с</span>
+          {mine && <span className="pk-long">Вложено <Chips amount={self.paid} /></span>}
+          <span className={reserve ? "pk-reserve" : ""} title="После окончания резерва — пас. Место остаётся за игроком">
+            <Timer size={16} /> {seconds - bank} с · Резерв {bank} с
+          </span>
         </div>
-        {skipping && <p className="pk-skip">Вы пропускаете раздачу. {short ? "Можно пополнить фишки уже сейчас." : "Подтвердите готовность перед следующей раздачей."}</p>}
-        {skipping && short && !p.closing && <Rebuy play={p} send={send} busy={busy} />}
-        {mine && !self.leaving && <Actions key={room.version} play={p} send={send} busy={busy || !seconds || deal.dealing} />}
+        {skipping ? <>
+          <p className="pk-skip">Вы пропускаете раздачу. {short ? "Можно пополнить фишки уже сейчас." : "Подтвердите готовность перед следующей раздачей."}</p>
+          {short && !p.closing && <Rebuy play={p} send={send} busy={busy} />}
+        </> : mine && !self.leaving ?
+          <Actions key={room.version} play={p} send={send} busy={busy || !seconds || deal.dealing} /> :
+          <div className="pk-summary">
+            <div><Wallet size={17}/>Ваш стек<strong>{self.stack.toLocaleString("ru-RU")}</strong></div>
+            <div><CircleDot size={17}/>Ставка<strong>{self.bet.toLocaleString("ru-RU")}</strong></div>
+            <div><Coins size={17}/>Вложено<strong>{self.paid.toLocaleString("ru-RU")}</strong></div>
+            <p>{self.leaving ? "Выход после раздачи" : self.folded ? "Вы сбросили карты" : !self.stack ? "Вы пошли ва-банк" : "Ждём хода соперника"}</p>
+          </div>}
       </> : waiting ? <p role="status">{deal.dealing ? "Открываем общие карты…" : showdown ? "Показываем карты…" : "Подводим итог…"}</p> : <>
         {award && <div className="pk-results" role="status">
           <b><Trophy size={17} /> {awards.length > 1 ? "Банк разделён" : "Победитель"}</b>
@@ -168,7 +188,7 @@ export function Table({ play: p, serverTime, busy, send, history }: Props) {
         </div>}
         {short ? (!self.dealt || deal.rebuy) && <Rebuy play={p} send={send} busy={busy} /> :
           <div className="pk-row pk-ready">
-            <span>{eligible.length < 2 ? "Нужен ещё один игрок" : "Готовы " + readyCount + " из " + eligible.length}
+            <span><Users size={18}/>{eligible.length < 2 ? "Нужен ещё один игрок" : "Готовы " + readyCount + " из " + eligible.length}
               {eligible.length < players.length && " · Без фишек пропускают"}</span>
             <button className="pk-main" disabled={busy} onClick={() => send({ move: "READY", hand, ready: !self.ready })}>
               {self.ready ? "Отменить готовность" : "Я готов"}</button>
@@ -211,28 +231,40 @@ function Rebuy({ play: p, busy, send }: Controls) {
 function Actions({ play: p, send, busy }: Controls) {
   const [amount, setAmount] = useState(p.minimum);
   const raise = p.mayRaise && p.maximum >= p.minimum;
-  return <>
-    {raise && <div className="pk-presets" role="group" aria-label="Быстрый размер ставки">
-      <span>Ставка до</span>
-      {presets.map(([label, multiplier]) => {
-        const target = Math.round(p.pot * multiplier);
-        return <button key={label} type="button" disabled={busy || target < p.minimum || target > p.maximum}
-          aria-pressed={target === amount} onClick={() => setAmount(target)}>{label}<span className="pk-long"> · {target}</span></button>;
-      })}
-    </div>}
+  const valid = Number.isInteger(amount) && amount >= p.minimum && amount <= p.maximum;
+  const clamp = (n: number) => Math.min(p.maximum, Math.max(p.minimum, Math.round(n)));
+  const chosen = clamp(amount);
+  const canPush = p.mayRaise && p.call < p.players[p.me].stack;
+  return <div className={"pk-controls" + (raise ? "" : " pk-limited")}>
+    {raise && <>
+      <div className="pk-presets" role="group" aria-label="Быстрый размер ставки">
+        {presets.map(([label, multiplier]) => {
+          const target = Math.round(p.pot * multiplier);
+          return <button key={label} type="button" disabled={busy || target < p.minimum || target > p.maximum}
+            aria-pressed={target === amount} onClick={() => setAmount(target)}>{label}{target < 10000 && <span className="pk-long"> · {target}</span>}</button>;
+        })}
+      </div>
+      <div className="pk-raise">
+        <label htmlFor="pk-amount">Ставка до</label>
+        <button type="button" aria-label="Уменьшить на блайнд" disabled={busy || chosen <= p.minimum}
+          onClick={() => setAmount(clamp(chosen - p.room.blind))}><Minus size={16}/></button>
+        <input type="number" id="pk-amount" inputMode="numeric" min={p.minimum} max={p.maximum}
+          aria-invalid={!valid} disabled={busy} value={amount || ""} onChange={e => setAmount(+e.target.value)} />
+        <button type="button" aria-label="Увеличить на блайнд" disabled={busy || chosen >= p.maximum}
+          onClick={() => setAmount(clamp(chosen + p.room.blind))}><Plus size={16}/></button>
+      </div>
+      <div className="pk-slider">
+        <input type="range" aria-label="Размер повышения" aria-orientation="vertical" min={p.minimum} max={p.maximum}
+          disabled={busy || p.minimum === p.maximum} value={chosen} onChange={e => setAmount(+e.target.value)} />
+      </div>
+    </>}
     <div className="pk-actions">
-    <button disabled={busy} onClick={() => send({ move: "FOLD" })}>Пас</button>
-    <button className="pk-main" disabled={busy} onClick={() => send({ move: p.call ? "CALL" : "CHECK" })}>
-      {p.call ? (p.call === p.players[p.me].stack ? "Ва-банк " : "Колл ") + p.call : "Чек"}</button>
-    {raise && <div className="pk-raise">
-      <input type="range" aria-label="Размер повышения" min={p.minimum} max={p.maximum} value={amount}
-        onChange={e => setAmount(+e.target.value)} />
-      <input type="number" aria-label="Ставка до" min={p.minimum} max={p.maximum} value={amount || ""}
-        onChange={e => setAmount(+e.target.value)} />
-      <button disabled={busy || !Number.isInteger(amount) || amount < p.minimum || amount > p.maximum}
-        onClick={() => send({ move: "RAISE", amount })}>Повысить</button>
-    </div>}
-    {p.mayRaise && p.call < p.players[p.me].stack && <button className="pk-all-in" disabled={busy}
-      onClick={() => send({ move: "ALL_IN" })}>Ва-банк</button>}
-  </div></>;
+      <button className="pk-fold" disabled={busy} onClick={() => send({ move: "FOLD" })}>Пас</button>
+      <button className="pk-call" disabled={busy} onClick={() => send({ move: p.call ? "CALL" : "CHECK" })}>
+        {p.call ? <>{p.call === p.players[p.me].stack ? "Ва-банк" : "Колл"} <strong>{p.call}</strong></> : "Чек"}</button>
+      {raise && <button className="pk-main" disabled={busy || !valid} onClick={() => send({ move: "RAISE", amount })}>
+        Повысить <strong>{valid ? amount : "—"}</strong></button>}
+      {canPush && <button className="pk-all-in" disabled={busy} onClick={() => send({ move: "ALL_IN" })}>Ва-банк</button>}
+    </div>
+  </div>;
 }

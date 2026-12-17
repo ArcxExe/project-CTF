@@ -30,6 +30,8 @@
 }
 .club-nav { padding: 20px 0; font-size: 14px; font-weight: 550 }
 .club-nav a { margin-right: auto; color: var(--text-secondary); min-height: 40px }
+.club-shell:has(.pk-frame) {padding-bottom:8px}
+.club-shell:has(.pk-frame) .club-nav {padding:4px 10px}
 .club-nav button, .club-room button {
   border-radius: 11px; border: 1px solid var(--border); padding: 10px 16px; background: #ffffff05;
 }

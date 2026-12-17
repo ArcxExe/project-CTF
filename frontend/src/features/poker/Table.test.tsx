@@ -54,7 +54,7 @@ it("counts funded players, shows open seats and sends explicit readiness", () =>
   expect(send).toHaveBeenCalledWith({ move: "READY", hand: 0, ready: true });
 });
 
-it("keeps physical positions for both viewers and previews double pot without sending a bet", () => {
+it("centers each viewer, mirrors adjacent seats and previews double pot without betting", () => {
   const send = vi.fn();
   const live = { ...outcome, turn: 0, board: [], pot: 35, minimum: 25, maximum: 300, call: 5, deadline: 10000,
     room: { ...outcome.room, live: true, capacity: 6 }, mayRaise: true, awards: [],
@@ -63,15 +63,48 @@ it("keeps physical positions for both viewers and previews double pot without se
   expect(count(".pk-dealer")).toBe(1);
   expect(count(".pk-player")).toBe(2);
   expect(count(".pk-bet .pk-chips")).toBe(2);
-  expect(count(".pk-pos-2.pk-self")).toBe(1);
+  expect(count(".pk-pos-6.pk-self")).toBe(1);
+  expect(count('.pk-pos-3[data-seat="2"]')).toBe(1);
   fireEvent.click(screen.getByText("2× банк"));
   expect(screen.getByRole("spinbutton")).toHaveValue(70);
+  const slider = screen.getByRole("slider", { name: "Размер повышения" });
+  expect(slider).toHaveAttribute("aria-orientation", "vertical");
+  expect(slider).toHaveValue("70");
+  fireEvent.change(slider, { target: { value: "300" } });
+  expect(screen.getByRole("spinbutton")).toHaveValue(300);
+  expect(screen.getByLabelText("Увеличить на блайнд")).toBeDisabled();
+  fireEvent.click(screen.getByLabelText("Уменьшить на блайнд"));
+  expect(slider).toHaveValue("290");
+  fireEvent.change(screen.getByRole("spinbutton"), { target: { value: "20" } });
+  expect(screen.getByText("Повысить")).toBeDisabled();
+  expect(slider).toHaveValue("25");
+  fireEvent.change(screen.getByRole("spinbutton"), { target: { value: "70" } });
+  expect(slider).toHaveValue("70");
   expect(send).not.toHaveBeenCalled();
   fireEvent.click(screen.getByText("Повысить"));
   expect(send).toHaveBeenCalledWith({ move: "RAISE", amount: 70 });
   rerender(draw({ ...live, me: 1 }));
-  expect(count(".pk-pos-3.pk-self")).toBe(1);
+  expect(count(".pk-pos-6.pk-self")).toBe(1);
   expect(count('.pk-pos-2[data-seat="1"]')).toBe(1);
+  expect(screen.queryByRole("slider")).toBeNull();
+  expect(screen.getByText("Ждём хода соперника")).toBeInTheDocument();
+});
+
+it("preserves circular seat order and the dealer for every viewer at tables of 2 to 6", () => {
+  const { rerender } = render(draw(outcome));
+  for (let capacity = 2; capacity <= 6; capacity++) {
+    const players = Array.from({ length: capacity }, (_, slot) => ({ ...base, slot, stack: 100 }));
+    for (let me = 0; me < capacity; me++) {
+      rerender(draw({ ...outcome, players, me, room: { ...outcome.room, count: capacity, capacity } }));
+      const slots = [6,3,4,5,0,1,2].flatMap(pos => {
+        const seat = document.querySelector(".pk-pos-" + pos)?.getAttribute("data-seat");
+        return seat ? [Number(seat) - 1] : [];
+      });
+      expect(slots).toEqual(players.map((_, i) => (me + i) % capacity));
+      expect(count('.pk-self.pk-pos-6')).toBe(1);
+      expect(count('[data-seat="1"] [title="Баттон"]')).toBe(1);
+    }
+  }
 });
 function draw(play: Play, send = vi.fn()) {
   return <Table play={play} busy={false} serverTime={0} send={send} history={vi.fn()} />;
