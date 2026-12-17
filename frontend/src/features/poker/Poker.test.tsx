@@ -29,6 +29,19 @@ it("shows the student's own cards even if the hand ended before the flop", async
     student: "Кирилл", groupName: "", balance: 0, delta: 5, detail: { hand: 2, title: "Стол B", board: [], cards: [10,11] } }]);
   render(<History />);
   expect(await screen.findAllByRole("img")).toHaveLength(2);
+  expect(screen.getByText("До флопа")).toBeVisible();
+});
+
+it.each([3, 4, 5])("shows the student's pocket and %i community cards outside the action log", async length => {
+  vi.spyOn(poker, "history").mockResolvedValue([{ at: "2026-12-17T13:30:00Z", event: "HAND",
+    student: "Кирилл", groupName: "", balance: 0, delta: 5, detail: { hand: 2, title: "Стол B",
+      board: [0,1,2,3,4].slice(0, length), cards: [10,11], log: ["Чек"] } }]);
+  render(<History />);
+  expect(await screen.findByText("На столе")).toBeVisible();
+  expect(screen.getByText("Ваши карты")).toBeVisible();
+  expect(screen.getAllByRole("img")).toHaveLength(length + 2);
+  fireEvent.click(screen.getByText("Ходы"));
+  expect(screen.getAllByRole("img")).toHaveLength(length + 2);
 });
 
 it("uses the threshold only for an accepted lab and requires whole chips", () => {

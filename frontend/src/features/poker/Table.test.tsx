@@ -23,6 +23,47 @@ afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 const advance = (ms: number) => act(() => { vi.advanceTimersByTime(ms); });
 const count = (selector: string) => document.querySelectorAll(selector).length;
+it("keeps poker muted across hands and visits without muting other games", () => {
+  localStorage.removeItem("poker_sound_muted");
+  const wheel = localStorage.getItem("lottery_sound_muted");
+  const table = render(draw(outcome));
+  fireEvent.click(screen.getByLabelText("Выключить звук"));
+  table.rerender(draw({ ...outcome, hand: 2 }));
+  expect(screen.getByLabelText("Включить звук")).toBeVisible();
+  table.unmount();
+  render(draw(outcome));
+  fireEvent.click(screen.getByLabelText("Включить звук"));
+  expect(screen.getByLabelText("Выключить звук")).toBeVisible();
+  expect(localStorage.getItem("lottery_sound_muted")).toBe(wheel);
+  localStorage.removeItem("poker_sound_muted");
+});
+
+it("sounds a turn and a bet once across repeated polls and stops audio on mute", () => {
+  const start = vi.fn();
+  const close = vi.fn().mockResolvedValue(undefined);
+  const node = { connect: () => node, frequency: { value: 0 }, start, stop: vi.fn(),
+    gain: { setValueAtTime: vi.fn(), linearRampToValueAtTime: vi.fn(), exponentialRampToValueAtTime: vi.fn() } };
+  vi.stubGlobal("AudioContext", class {
+    state = "running"; currentTime = 0; close = close;
+    createOscillator = () => node;
+    createGain = () => node;
+  });
+  const live = { ...outcome, room: { ...outcome.room, live: true }, board: [], awards: [], turn: 1, deadline: 80000 };
+  const { rerender } = render(draw(live));
+  fireEvent.pointerDown(screen.getByLabelText("Покерный стол"));
+  const next = { ...live, turn: 0, pot: 630 };
+  rerender(draw(next));
+  expect(start).toHaveBeenCalledTimes(5);
+  rerender(draw({ ...next }));
+  advance(1000);
+  expect(start).toHaveBeenCalledTimes(5);
+  fireEvent.click(screen.getByLabelText("Выключить звук"));
+  expect(close).toHaveBeenCalledOnce();
+  rerender(draw({ ...live, pot: 660 }));
+  expect(start).toHaveBeenCalledTimes(5);
+  localStorage.removeItem("poker_sound_muted");
+});
+
 it("keeps rebuy available during a skipped hand without drawing cards or offering a move", () => {
   const send = vi.fn();
   const idle = { ...base, cards: [], dealt: false, paid: 0, rank: "", slot: 0 };

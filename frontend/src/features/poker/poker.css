@@ -52,6 +52,12 @@
   padding:7px 14px; font-size:12px; border-radius:14px; border:1px dashed #a5d8c666;
   background:#012a27aa; white-space:nowrap;
 }
+/* Empty seats and seated players share the same anchors inside the padded rail. */
+[data-layout=waiting] :is(.pk-pos-0,.pk-pos-5) {top:23%}
+[data-layout=waiting] .pk-pos-1 {left:16%}
+[data-layout=waiting] .pk-pos-4 {left:84%}
+[data-layout=waiting] :is(.pk-pos-2,.pk-pos-3) {top:69%}
+[data-layout=waiting] .pk-pos-6 {top:79%}
 .pk-skip {color:#ffe1a3; font-size:13px}
 .pk-bet {
   position:absolute; left:50%; transform:translateX(-50%); bottom:calc(100% + 7px);
@@ -202,22 +208,12 @@
   .pk-felt {height:clamp(440px,calc(100svh - 300px),620px)}
   .pk-dealer {width:clamp(78px,22cqi,108px); line-height:1}
   .pk-dealer span {font-size:9px; padding:2px 8px}
-  .pk-player,.pk-player:is(.pk-pos-0,.pk-pos-5) {width:min(29cqi,135px); font-size:11px; --card:min(10cqi,6.2cqh,42px)}
-  .pk-self {--card:clamp(39px,min(13cqi,6.5svh),58px); width:min(33cqi,160px)}
+  .pk-player {font-size:11px; --card:min(6cqi,9cqh)}
+  .pk-self {--card:min(8cqi,11cqh)}
   .pk-info {padding:4px 3px; line-height:1.23; border-radius:9px}
   .pk-vacancy {font-size:11px; padding:5px 10px}
-  .pk-pos-0,.pk-pos-1,.pk-pos-2 {left:16.5%}
-  .pk-pos-3,.pk-pos-4,.pk-pos-5 {left:83.5%}
-  .pk-pos-0,.pk-pos-5 {top:11%}
-  .pk-pos-1,.pk-pos-4 {top:21%}
-  .pk-felt:has(.pk-pos-0) .pk-pos-1,.pk-felt:has(.pk-pos-5) .pk-pos-4 {top:32.5%}
-  .pk-pos-2,.pk-pos-3 {top:77%}
-  .pk-pos-6 {top:84%}
-  .pk-center {--card:min(13cqi,9cqh,56px); top:54.5%; gap:5px}
-  .pk-felt:not(:has(.pk-pos-0,.pk-pos-5)) .pk-center {top:46%}
-  .pk-tag {position:absolute; bottom:calc(100% + 8px); font-size:10px; white-space:nowrap}
-  [data-layout=waiting] .pk-center {top:48%; gap:4px; width:74%; font-size:16px}
-  [data-layout=waiting] .pk-tag {position:static}
+  .pk-center {--card:min(6.1cqi,9cqh); gap:5px}
+  .pk-tag {font-size:10px; white-space:nowrap}
   .pk-player .pk-bet {
     top:auto; bottom:5px; left:50%; right:auto; transform:translateX(-50%); z-index:1;
     padding:0; background:none; line-height:1; font-size:11px;
@@ -249,12 +245,45 @@
   .pk-rebuy input[type="number"] {font-size:16px}
   .pk-results > span {margin-left:0}
 }
+@container (max-width:560px) {
+  .pk-player,.pk-player:is(.pk-pos-0,.pk-pos-5) {width:min(29cqi,135px); --card:min(10cqi,6.2cqh,42px)}
+  .pk-self {--card:clamp(36px,min(13cqi,6.5svh),58px); width:min(33cqi,160px)}
+  [data-layout=waiting] .pk-center {top:52%; gap:2px; font-size:clamp(13px,4cqi,16px); white-space:nowrap}
+  [data-layout=waiting] :is(.pk-pos-2,.pk-pos-3) {top:67%}
+  [data-layout=waiting] .pk-pos-6 {top:82%}
+  [data-layout=waiting] .pk-player:not(.pk-self) {width:min(26cqi,132px)}
+  [data-layout=waiting] :is(.pk-pos-0,.pk-pos-5) {top:24%}
+  [data-layout=waiting] :is(.pk-pos-1,.pk-pos-4) {top:39%}
+  [data-layout=waiting] .pk-pos-1 {left:21%}
+  [data-layout=waiting] .pk-pos-4 {left:79%}
+  [data-layout=waiting] .pk-pos-2 {left:25%}
+  [data-layout=waiting] .pk-pos-3 {left:75%}
+  [data-layout=playing] :is(.pk-pos-0,.pk-pos-1,.pk-pos-2) {left:16.5%}
+  [data-layout=playing] :is(.pk-pos-3,.pk-pos-4,.pk-pos-5) {left:83.5%}
+  [data-layout=playing] :is(.pk-pos-0,.pk-pos-5) {top:11%}
+  [data-layout=playing] :is(.pk-pos-1,.pk-pos-4) {top:21%}
+  [data-layout=playing] .pk-felt:has(.pk-pos-0) .pk-pos-1,
+  [data-layout=playing] .pk-felt:has(.pk-pos-5) .pk-pos-4 {top:32.5%}
+  [data-layout=playing] :is(.pk-pos-2,.pk-pos-3) {top:77%}
+  [data-layout=playing] .pk-pos-6 {top:84%}
+  [data-layout=playing] .pk-center {--card:min(13cqi,9cqh,56px); top:54.5%}
+  [data-layout=playing] .pk-felt:not(:has(.pk-pos-0,.pk-pos-5)) .pk-center {top:46%}
+  [data-layout=playing] .pk-tag {position:absolute; bottom:calc(100% + 8px)}
+}
+@container (max-width:560px) and (max-height:500px) {
+  [data-layout=waiting] .pk-suits {display:none}
+  [data-layout=waiting] .pk-dealer {width:min(19cqi,79px)}
+  [data-layout=waiting] .pk-center {top:53%}
+}
 @container (max-width:365px) {
   .pk-frame button {padding-inline:4px}
   .pk-actions button,.pk-presets button {font-size:10.5px; padding:0}
   .pk-player {font-size:10px}
   .pk-pot {font-size:10px; padding-inline:7px}
   .pk-rebuy input[type="number"] {width:68px}
+  .pk-toolbar button {width:32px}
+  .pk-toolbar {padding-inline:6px}
+  .pk-toolbar p {font-size:10px}
 }
 @media (max-height:745px) and (max-width:804px) {
   .club-shell:has(.pk-frame) {padding-bottom:0}

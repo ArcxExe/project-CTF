@@ -144,18 +144,27 @@ export function History({ admin = false, query = "", refresh }: { admin?: boolea
             <p className="text-xs text-muted-foreground">{new Date(at).toLocaleString("ru-RU")}</p>
             {admin && <p className="font-medium">{student} · {groupName || "Без группы"}</p>}
             <b>{labels[event]}</b> · {detail.title} {detail.hand ? "№ " + detail.hand : "· " + detail.points + " б. × " + detail.rate}
-            {detail.hand && <div className="mt-2 flex flex-wrap items-center gap-3 [--card:42px]">
-              {detail.cards?.length ? <Cards cards={detail.cards} count={2} /> : <span className="text-xs text-muted-foreground">Карты не сохранились</span>}
-              <span>{[detail.folded && "Пас", detail.rank].filter(Boolean).join(" · ")}</span>
-            </div>}
           </div>
           <div className="text-right">
             <b className={delta < 0 ? "text-danger" : "text-emerald-500"}>{signed(delta)} ф.</b>
             <div className="text-xs text-muted-foreground">Баланс {balance}</div>
           </div>
         </div>
+        {detail.hand != null && <div className="my-2">
+          <div className="flex flex-wrap items-start gap-x-5 gap-y-2 [--card:clamp(28px,9vw,42px)]">
+            <div>
+              <p className="mb-1 text-xs text-muted-foreground">Ваши карты</p>
+              {detail.cards?.length ? <Cards cards={detail.cards} count={detail.cards.length} /> : "Карты не сохранились"}
+            </div>
+            <div>
+              <p className="mb-1 text-xs text-muted-foreground">На столе</p>
+              {detail.board?.length ? <Cards cards={detail.board} count={detail.board.length} />
+                : <span className="text-xs text-muted-foreground">{detail.board ? "До флопа" : "Карты не сохранились"}</span>}
+            </div>
+          </div>
+          {(detail.folded || detail.rank) && <p className="mt-2">{[detail.folded && "Пас", detail.rank].filter(Boolean).join(" · ")}</p>}
+        </div>}
         {detail.log && <details className="mt-1"><summary className="cursor-pointer text-primary">Ходы</summary>
-          {!!detail.board?.length && <div className="my-2 [--card:42px]"><Cards cards={detail.board} count={detail.board.length}/></div>}
           {detail.log.map((l,j) => <p key={j}>{l}</p>)}</details>}
       </div>);
     })}

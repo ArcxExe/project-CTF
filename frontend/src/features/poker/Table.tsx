@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { Timer, LogOut, Trophy, History, ScrollText, Plus, Minus, Users, CircleDot, Wallet, Coins } from "lucide-react";
+import { Timer, LogOut, Trophy, History, ScrollText, Plus, Minus, Users, CircleDot, Wallet, Coins, Volume2, VolumeX } from "lucide-react";
 import { Chips, Dealer, Felt } from "./Felt";
 import { Face, Back } from "@/features/blackjack/CardArt";
 import "@/features/blackjack/cards.css";
@@ -7,6 +7,7 @@ import { Button } from "@/shared/ui/Button/Button";
 import { Modal } from "@/shared/ui/Modal/Modal";
 import { type Command, type Play, signed } from "./api";
 import { useDeal } from "./useDeal";
+import { usePokerAudio, useTableCues } from "./usePokerAudio";
 import "./poker.css";
 
 // Walk the same ring in every view. Opposite seats use the slot order to break the tie.
@@ -63,7 +64,12 @@ export function Cards({ cards, count, down, placed = count, open = count, highli
 type Controls = { play: Play; busy: boolean; send: (c: Command) => void };
 type Props = Controls & { serverTime: number; history: () => void };
 
-export function Table({ play: p, serverTime, busy, send, history }: Props) {
+export function Table(props: Props) {
+  const audio = usePokerAudio();
+  return <Hand key={props.play.hand} {...props} audio={audio} />;
+}
+
+function Hand({ play: p, serverTime, busy, send, history, audio }: Props & { audio: ReturnType<typeof usePokerAudio> }) {
   const [dialog, setDialog] = useState<"leave" | "log" | null>(null);
   const [selected, select] = useState(0);
   const [now, setNow] = useState(serverTime);
@@ -72,6 +78,8 @@ export function Table({ play: p, serverTime, busy, send, history }: Props) {
   const mine = me === turn;
   const finished = hand > 0 && !room.live;
   const deal = useDeal(p.board.length, finished, self.dealt);
+  useTableCues(p, deal, audio.play);
+  const soundLabel = audio.muted ? "Включить звук" : "Выключить звук";
   const waiting = finished && !deal.result;
   const skipping = room.live && !self.dealt;
   const short = (!room.live || skipping) && self.stack < room.blind;
@@ -101,13 +109,17 @@ export function Table({ play: p, serverTime, busy, send, history }: Props) {
   const timeLeft = reserve ? bank / 60 : (seconds - bank) / room.seconds;
   const exit = () => room.live && self.dealt ? setDialog("leave") : send({ move: "LEAVE" });
 
-  return <section className="pk-frame" aria-label="Покерный стол" data-layout={hand ? "playing" : "waiting"}>
+  return <section className="pk-frame" aria-label="Покерный стол" data-layout={hand ? "playing" : "waiting"}
+    onPointerDownCapture={audio.unlock} onClickCapture={audio.unlock} onKeyDownCapture={audio.unlock}>
     <header className="pk-toolbar">
       <div>
         <b>{room.title} <span className="pk-long">· {room.locked ? "Приватный" : room.groupOnly ? "Группа" : "Открытый"}</span></b>
         <p>{room.practice ? "Тренировка" : "На фишки"} · <span className="pk-long">Блайнды </span>{room.blind/2}/{room.blind} · {players.length}/{room.capacity}<span className="pk-long"> мест</span></p>
       </div>
       <div className="pk-tools">
+        <button type="button" aria-label={soundLabel} title={soundLabel} onClick={audio.toggle}>
+          {audio.muted ? <VolumeX size={17}/> : <Volume2 size={17}/>}
+        </button>
         <button type="button" aria-label="Ходы раздачи" title="Ходы раздачи" disabled={!p.log.length || waiting}
           onClick={() => setDialog("log")}><ScrollText size={17} /></button>
         <button type="button" aria-label="История" title="История" disabled={waiting} onClick={history}><History size={17} /></button>

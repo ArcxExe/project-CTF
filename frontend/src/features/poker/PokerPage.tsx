@@ -59,7 +59,7 @@ export default function PokerPage() {
       <ClubNav data={data} open={show} />
       {offline && <p role="alert" className="text-danger">{offline} · Повторяем подключение…</p>}
       {error && !buyIn && <p role="alert" className="text-danger">{error}</p>}
-      {play ? <Table key={play.room.id + ":" + play.hand} play={play} serverTime={data.serverTime}
+      {play ? <Table key={play.room.id} play={play} serverTime={data.serverTime}
         busy={busy || !!offline} send={send} history={() => show("history")} />
         : <Lobby data={data} busy={busy || !!offline} open={show} />}
     </div>
