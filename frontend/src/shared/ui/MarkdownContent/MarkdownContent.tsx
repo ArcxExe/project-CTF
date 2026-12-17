@@ -14,6 +14,7 @@ export interface MarkdownContentProps {
 }
 
 const SAFE_URL_PATTERN = /^((https?:|mailto:)|\/|#)/i;
+const SAFE_IMAGE_URL_PATTERN = /^(?:https?:\/\/|\/(?!\/))/i;
 
 function extractText(node: ReactNode): string {
   if (typeof node === "string" || typeof node === "number") {
@@ -117,6 +118,62 @@ const CodeBlock = ({ children }: { children?: ReactNode }) => {
   );
 };
 
+const MarkdownImage = ({
+  src,
+  alt,
+  title,
+}: {
+  src?: string;
+  alt?: string;
+  title?: string;
+}) => {
+  const trimmedSrc = src?.trim() ?? "";
+  const altText = alt?.trim() ?? "";
+  const isSafeSrc = Boolean(trimmedSrc) && SAFE_IMAGE_URL_PATTERN.test(trimmedSrc);
+  const [hasError, setHasError] = useState(false);
+
+  useEffect(() => {
+    setHasError(false);
+  }, [trimmedSrc]);
+
+  if (!isSafeSrc) {
+    return (
+      <span className="md-image md-image--fallback" role="note">
+        <span>
+          {altText ? `Изображение недоступно: ${altText}` : "Некорректная ссылка на изображение"}
+        </span>
+      </span>
+    );
+  }
+
+  if (hasError) {
+    return (
+      <span className="md-image md-image--fallback" role="note">
+        <span>
+          {altText ? `Не удалось загрузить изображение: ${altText}` : "Не удалось загрузить изображение"}
+        </span>
+        <span className="md-image__fallback-url">{trimmedSrc}</span>
+      </span>
+    );
+  }
+
+  return (
+    <span className="md-image">
+      <img
+        className="md-image__img"
+        src={trimmedSrc}
+        alt={altText}
+        title={title}
+        loading="lazy"
+        decoding="async"
+        referrerPolicy="no-referrer"
+        onError={() => setHasError(true)}
+      />
+      {altText && <span className="md-image__caption">{altText}</span>}
+    </span>
+  );
+};
+
 const markdownComponents: Components = {
   a: ({ href, children }) => {
     const trimmed = href?.trim() ?? "";
@@ -132,6 +189,7 @@ const markdownComponents: Components = {
     }
     return <a href={trimmed}>{children}</a>;
   },
+  img: ({ src, alt, title }) => <MarkdownImage src={src} alt={alt} title={title} />,
   pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
   table: ({ children }) => (
     <div className="md-table-wrap overflow-x-auto">
