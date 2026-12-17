@@ -14,6 +14,7 @@ import com.arcx.ctfplatform.attempts.repository.AttemptRepository;
 import com.arcx.ctfplatform.challenges.entity.CtfTask;
 import com.arcx.ctfplatform.challenges.entity.TaskType;
 import com.arcx.ctfplatform.challenges.repository.CtfTaskRepository;
+import com.arcx.ctfplatform.common.security.FlagHashService;
 import com.arcx.ctfplatform.common.storage.FileStorageService;
 import com.arcx.ctfplatform.common.visibility.AudienceScope;
 import com.arcx.ctfplatform.competitions.entity.Competition;
@@ -48,6 +49,9 @@ public class AttemptService {
     private final LeaderboardService leaderboardService;
     private final TestRepository testRepository;
     private final QuizAttemptRepository quizAttemptRepository;
+
+    @Autowired(required = false)
+    private FlagHashService flagHashService;
 
     public AttemptService(
             StudentRepository studentRepository,
@@ -127,7 +131,7 @@ public class AttemptService {
             throw new IllegalStateException("Too many wrong attempts. Please wait before trying again.");
         }
 
-        boolean isCorrect = task.getFlag() != null && submittedFlag != null && task.getFlag().equals(submittedFlag);
+        boolean isCorrect = matchesStoredFlag(task, submittedFlag);
         boolean isFirstBlood = isCorrect && !anyCorrectAlready;
         
         int firstBloodReward = (task.getMaxScore() != null && task.getMaxScore() > 0) ? task.getMaxScore() : task.getBaseScore();
@@ -364,5 +368,21 @@ public class AttemptService {
         if (attemptRepository.existsByTaskIdAndStudentIdAndIsCorrect(taskId, studentId, true)) {
             throw new IllegalArgumentException("Challenge already solved");
         }
+    }
+
+    private boolean matchesStoredFlag(CtfTask task, String submittedFlag) {
+        String stored = task.getFlag();
+        if (stored == null || submittedFlag == null) {
+            return false;
+        }
+        if (flagHashService == null) {
+            return stored.equals(submittedFlag);
+        }
+        boolean matched = flagHashService.matches(submittedFlag, stored);
+        if (matched && !flagHashService.isHashed(stored)) {
+            task.setFlag(flagHashService.hash(submittedFlag));
+            ctfTaskRepository.save(task);
+        }
+        return matched;
     }
 }

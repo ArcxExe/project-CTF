@@ -3,6 +3,7 @@ package com.arcx.ctfplatform.challenges.service;
 import com.arcx.ctfplatform.challenges.entity.CtfTask;
 import com.arcx.ctfplatform.challenges.entity.TaskType;
 import com.arcx.ctfplatform.challenges.repository.CtfTaskRepository;
+import com.arcx.ctfplatform.common.security.FlagHashService;
 import com.arcx.ctfplatform.common.util.SimpleXlsxUtil;
 import com.arcx.ctfplatform.competitions.entity.Competition;
 import com.arcx.ctfplatform.competitions.repository.CompetitionRepository;
@@ -59,6 +60,7 @@ public class CtfTaskImportService {
 
     private final CtfTaskRepository ctfTaskRepository;
     private final CompetitionRepository competitionRepository;
+    private final FlagHashService flagHashService;
 
     public record TaskImportResultDto(
             boolean dryRun,
@@ -447,7 +449,7 @@ public class CtfTaskImportService {
         target.setMaxScore(change.points());
         target.setFirstBloodOnly(change.firstBloodOnly());
         target.setTaskType(TaskType.FLAG);
-        target.setFlag(change.flag());
+        target.setFlag(flagHashService.hashIfNeeded(change.flag()));
         target.setBankId(change.bankId());
         target.setPool(change.pool());
         target.setWave(change.wave());

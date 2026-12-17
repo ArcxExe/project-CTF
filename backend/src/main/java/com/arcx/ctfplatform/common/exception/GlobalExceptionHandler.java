@@ -321,7 +321,15 @@ public class GlobalExceptionHandler {
             case "Invalid file name" -> "Некорректное имя файла";
             case "Unsupported file extension. Allowed extensions: .pdf, .zip, .txt" ->
                     "Недопустимое расширение файла. Разрешены: .pdf, .zip, .txt";
+            case "Uploaded file is too large" -> "Файл больше допустимого размера";
+            case "File content does not match its extension" ->
+                    "Содержимое файла не соответствует расширению";
+            case "Archive contains a forbidden entry" ->
+                    "В архиве есть запрещённый файл или некорректный путь";
+            case "Archive is too large when unpacked" ->
+                    "Архив слишком большой в распакованном виде";
             case "Invalid file path" -> "Некорректный путь к файлу";
+            case "Некорректный CSRF-токен" -> "Некорректный CSRF-токен";
             case "Material not found" -> "Материал не найден";
             case "Material file not found on disk" -> "Файл материала не найден на сервере";
             case "Unsupported material file extension" -> "Недопустимый формат файла материала";

@@ -31,6 +31,7 @@ import com.arcx.ctfplatform.challenges.entity.CtfTask;
 import com.arcx.ctfplatform.challenges.entity.TaskType;
 import com.arcx.ctfplatform.challenges.repository.CtfTaskRepository;
 import com.arcx.ctfplatform.common.config.IMapping;
+import com.arcx.ctfplatform.common.security.FlagHashService;
 import com.arcx.ctfplatform.common.visibility.AudienceScope;
 import com.arcx.ctfplatform.competitions.entity.Competition;
 import com.arcx.ctfplatform.competitions.entity.CompetitionStatus;
@@ -61,6 +62,9 @@ public class CtfTaskService {
 
     @Autowired(required = false)
     private StudentTaskOpenRepository studentTaskOpenRepository;
+
+    @Autowired
+    private FlagHashService flagHashService;
 
     public void setAttemptRepository(AttemptRepository attemptRepository) {
         this.attemptRepository = attemptRepository;
@@ -249,7 +253,7 @@ public class CtfTaskService {
         task.setMaxScore(request.maxScore() != null && request.maxScore() > 0 ? request.maxScore() : request.baseScore());
         task.setFirstBloodOnly(Boolean.TRUE.equals(request.isFirstBloodOnly()));
         task.setTaskType(effectiveType);
-        task.setFlag(request.flag() != null ? request.flag() : "");
+        task.setFlag(hashFlagForStorage(request.flag()));
         if (request.attachments() != null) {
             Map<String, Object> att = new HashMap<>();
             att.put("files", new ArrayList<>(request.attachments()));
@@ -300,7 +304,7 @@ public class CtfTaskService {
             task.setFirstBloodOnly(request.isFirstBloodOnly());
         }
         task.setTaskType(effectiveType);
-        task.setFlag(request.flag() != null ? request.flag() : "");
+        task.setFlag(hashFlagForStorage(request.flag()));
         if (request.attachments() != null) {
             Map<String, Object> att = new HashMap<>();
             att.put("files", new ArrayList<>(request.attachments()));
@@ -330,17 +334,34 @@ public class CtfTaskService {
     public String getTaskFlag(UUID id) {
         CtfTask task = ctfTaskRepository.findById(id)
                 .orElseThrow(() -> new IllegalArgumentException("Task not found"));
-        return task.getFlag();
+        String stored = task.getFlag();
+        if (flagHashService != null && flagHashService.isHashed(stored)) {
+            return "";
+        }
+        return stored;
     }
 
     @Transactional(readOnly = true)
     public Map<String, String> getTaskAdminSecrets(UUID id) {
         CtfTask task = ctfTaskRepository.findById(id)
                 .orElseThrow(() -> new IllegalArgumentException("Task not found"));
-        return Map.of(
-                "flag", task.getFlag() != null ? task.getFlag() : "",
-                "solutionInternal", task.getSolutionInternal() != null ? task.getSolutionInternal() : ""
-        );
+        String stored = task.getFlag();
+        boolean hashed = flagHashService != null && flagHashService.isHashed(stored);
+        Map<String, String> secrets = new HashMap<>();
+        secrets.put("flag", hashed ? "" : (stored != null ? stored : ""));
+        secrets.put("flagHashed", Boolean.toString(hashed || (stored != null && !stored.isBlank())));
+        secrets.put("solutionInternal", task.getSolutionInternal() != null ? task.getSolutionInternal() : "");
+        return secrets;
+    }
+
+    private String hashFlagForStorage(String rawFlag) {
+        if (rawFlag == null || rawFlag.isBlank()) {
+            return "";
+        }
+        if (flagHashService == null) {
+            return rawFlag;
+        }
+        return flagHashService.hashIfNeeded(rawFlag);
     }
 
     @Transactional

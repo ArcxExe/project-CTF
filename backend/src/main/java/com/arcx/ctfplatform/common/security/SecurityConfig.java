@@ -32,6 +32,7 @@ public class SecurityConfig {
 
     private final AuthRateLimitFilter authRateLimitFilter;
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
+    private final CsrfProtectingFilter csrfProtectingFilter;
     private final ObjectMapper objectMapper;
     private final TimeProvider timeProvider;
 
@@ -61,7 +62,8 @@ public class SecurityConfig {
                         )
                 )
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
-                .addFilterBefore(authRateLimitFilter, JwtAuthenticationFilter.class);
+                .addFilterBefore(authRateLimitFilter, JwtAuthenticationFilter.class)
+                .addFilterAfter(csrfProtectingFilter, JwtAuthenticationFilter.class);
 
         return http.build();
     }

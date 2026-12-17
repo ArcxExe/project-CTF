@@ -31,23 +31,34 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     private final JwtService jwtService;
     private final CustomUserDetailsService userDetailsService;
     private final SseTicketService sseTicketService;
+    private final AuthCookieService authCookieService;
 
     public JwtAuthenticationFilter(
             JwtService jwtService,
             CustomUserDetailsService userDetailsService
     ) {
-        this(jwtService, userDetailsService, null);
+        this(jwtService, userDetailsService, null, null);
+    }
+
+    public JwtAuthenticationFilter(
+            JwtService jwtService,
+            CustomUserDetailsService userDetailsService,
+            SseTicketService sseTicketService
+    ) {
+        this(jwtService, userDetailsService, sseTicketService, null);
     }
 
     @Autowired
     public JwtAuthenticationFilter(
             JwtService jwtService,
             CustomUserDetailsService userDetailsService,
-            @Autowired(required = false) SseTicketService sseTicketService
+            @Autowired(required = false) SseTicketService sseTicketService,
+            @Autowired(required = false) AuthCookieService authCookieService
     ) {
         this.jwtService = jwtService;
         this.userDetailsService = userDetailsService;
         this.sseTicketService = sseTicketService;
+        this.authCookieService = authCookieService;
     }
 
     @Override
@@ -60,6 +71,9 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         String jwtToken = null;
         if (authHeader != null && authHeader.startsWith("Bearer ")) {
             jwtToken = authHeader.substring(7).trim();
+        }
+        if ((jwtToken == null || jwtToken.isEmpty()) && authCookieService != null) {
+            jwtToken = authCookieService.readCookie(request, AuthCookieService.ACCESS_COOKIE).orElse(null);
         }
 
         if (jwtToken != null && !jwtToken.isEmpty()) {

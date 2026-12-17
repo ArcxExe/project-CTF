@@ -41,7 +41,14 @@ class CtfTaskImportServiceTest {
 
     @BeforeEach
     void setUp() {
-        importService = new CtfTaskImportService(ctfTaskRepository, competitionRepository);
+        importService = new CtfTaskImportService(
+                ctfTaskRepository,
+                competitionRepository,
+                new com.arcx.ctfplatform.common.security.FlagHashService(
+                        "test-pepper",
+                        "Y3RmLWRldi1zZWNyZXQta2V5LWNoYW5nZS1tZS1iZWZvcmUtcHJvZA=="
+                )
+        );
     }
 
     @Test
