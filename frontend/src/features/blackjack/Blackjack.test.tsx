@@ -1,8 +1,9 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { blackjackApi, type Round, type State } from "./api";
 import { GameTabs } from "./GameTabs";
+import { History } from "./History";
 import { dealSequence } from "./dealSequence";
 
 vi.mock("./api", () => ({
@@ -35,6 +36,41 @@ afterEach(() => {
 });
 
 describe("Блэкджек", () => {
+  it("shows split outcomes, transfers and pending credit in the student's history", () => {
+    const split: Round = {
+      ...round, delta: 1, remaining: 2, dealerTotal: 19,
+      hands: [{ ...round.hands[0], total: 20, outcome: "WIN" }, { ...round.hands[0], total: 19, outcome: "PUSH" }],
+      transfers: [{ source: "KT", slot: 2, delta: 1 }],
+      source: "LAB", slot: 1,
+    };
+    render(<History entries={[{ round: split }]} busy={false} onClear={vi.fn()} />);
+    const table = within(screen.getByRole("table", { name: "История раздач" }));
+    expect(table.getAllByRole("columnheader").map(h => h.textContent))
+      .toEqual(["Дата", "Ставка", "Очки", "Баллы", "Исход", "Статус"]);
+    expect(table.getByText("1 · Победа")).toBeInTheDocument();
+    expect(table.getByText("2 · Ничья")).toBeInTheDocument();
+    expect(table.getByText("КТ 2 · +1")).toBeInTheDocument();
+    expect(table.getByText("К распределению")).toBeInTheDocument();
+    expect(table.queryByText(/Преимущество/)).toBeNull();
+  });
+
+  it("keeps the hidden dealer score private and distinguishes applied rounds in admin history", () => {
+    render(<History admin busy={false} onClear={vi.fn()} entries={[
+      { student: "Иван Иванов (S-01)", dealerEdge: 30, predetermined: false, round },
+      { student: "Пётр", dealerEdge: 30, predetermined: true, round: {
+        ...round, id: "done", delta: -10, dealerTotal: 21, hands: [{ ...round.hands[0], outcome: "LOSS" }],
+      } },
+    ]} />);
+    expect(screen.getByText("Всего записей: 2")).toBeInTheDocument();
+    const [, active, finished] = screen.getAllByRole("row");
+    expect(active).toHaveTextContent("Иван Иванов");
+    expect(within(active).getByText("S-01")).toBeInTheDocument();
+    expect(active).toHaveTextContent("Дилер · —");
+    expect(active).toHaveTextContent("В игре");
+    expect(finished).toHaveTextContent("Проигрыш");
+    expect(finished).toHaveTextContent("Применено");
+  });
+
   it("resumes distribution without history and only offers a new deal after the last transfer", async () => {
     const lab = { source: "LAB" as const, slot: 2, amount: 1 };
     const kt = { source: "KT" as const, slot: 3, amount: 0.5 };
