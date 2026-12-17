@@ -2,6 +2,7 @@ package com.arcx.ctfplatform.challenges.service;
 
 import com.arcx.ctfplatform.challenges.entity.CtfTask;
 import com.arcx.ctfplatform.challenges.repository.CtfTaskRepository;
+import com.arcx.ctfplatform.common.security.FlagHashService;
 import com.arcx.ctfplatform.common.util.SimpleXlsxUtil;
 import com.arcx.ctfplatform.competitions.entity.Competition;
 import com.arcx.ctfplatform.competitions.repository.CompetitionRepository;
@@ -38,10 +39,15 @@ class CtfTaskImportServiceTest {
     private CompetitionRepository competitionRepository;
 
     private CtfTaskImportService importService;
+    private FlagHashService flagHashService;
 
     @BeforeEach
     void setUp() {
-        importService = new CtfTaskImportService(ctfTaskRepository, competitionRepository);
+        flagHashService = new FlagHashService(
+                "test-pepper",
+                "Y3RmLWRldi1zZWNyZXQta2V5LWNoYW5nZS1tZS1iZWZvcmUtcHJvZA=="
+        );
+        importService = new CtfTaskImportService(ctfTaskRepository, competitionRepository, flagHashService);
     }
 
     @Test
@@ -99,7 +105,8 @@ class CtfTaskImportServiceTest {
         assertThat(lin001.getDifficulty()).isEqualTo("easy");
         assertThat(lin001.getBaseScore()).isEqualTo(3);
         assertThat(lin001.isFirstBloodOnly()).isTrue();
-        assertThat(lin001.getFlag()).isEqualTo("CTF{read_only}");
+        assertThat(flagHashService.isHashed(lin001.getFlag())).isTrue();
+        assertThat(flagHashService.matches("CTF{read_only}", lin001.getFlag())).isTrue();
         assertThat(lin001.getBankId()).isEqualTo("GLOBAL");
         assertThat(lin001.getPool()).isEqualTo("MAIN");
         assertThat(lin001.getWave()).isEqualTo(1);
@@ -191,7 +198,8 @@ class CtfTaskImportServiceTest {
         assertThat(saved.getTaskCode()).isEqualTo("IR-013");
         assertThat(saved.getDifficulty()).isEqualTo("hard");
         assertThat(saved.getBaseScore()).isEqualTo(18);
-        assertThat(saved.getFlag()).isEqualTo("CTF{203_0_113_24_payroll_q4_198_51_100_88}");
+        assertThat(flagHashService.isHashed(saved.getFlag())).isTrue();
+        assertThat(flagHashService.matches("CTF{203_0_113_24_payroll_q4_198_51_100_88}", saved.getFlag())).isTrue();
         assertThat(saved.getDescription()).contains("Артефакт 1. Политика доступа");
         assertThat(saved.getDescription()).contains("Артефакт 4. База данных и сетевой шлюз (UTC)");
         assertThat(saved.getDescription()).contains("\n\n");
@@ -268,7 +276,8 @@ class CtfTaskImportServiceTest {
         assertThat(realResult.linkedToCompetitionCount()).isEqualTo(1);
         assertThat(existing.getId()).isEqualTo(existingId);
         assertThat(existing.getTitle()).isEqualTo("Updated Linux");
-        assertThat(existing.getFlag()).isEqualTo("CTF{new_flag}");
+        assertThat(flagHashService.isHashed(existing.getFlag())).isTrue();
+        assertThat(flagHashService.matches("CTF{new_flag}", existing.getFlag())).isTrue();
         assertThat(competition.getTasks()).hasSize(1);
         assertThat(competition.getTasks().iterator().next().getTaskCode()).isEqualTo("lin-001");
     }
@@ -376,7 +385,8 @@ class CtfTaskImportServiceTest {
         assertThat(saved.getTitle()).isEqualTo("Права аудитора");
         assertThat(saved.getBaseScore()).isEqualTo(3);
         assertThat(saved.isFirstBloodOnly()).isTrue();
-        assertThat(saved.getFlag()).isEqualTo("CTF{read_only}");
+        assertThat(flagHashService.isHashed(saved.getFlag())).isTrue();
+        assertThat(flagHashService.matches("CTF{read_only}", saved.getFlag())).isTrue();
     }
 
     @Test

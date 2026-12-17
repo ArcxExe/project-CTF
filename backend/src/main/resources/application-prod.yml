@@ -1,0 +1,10 @@
+springdoc:
+  api-docs:
+    enabled: ${SPRINGDOC_ENABLED:false}
+  swagger-ui:
+    enabled: ${SPRINGDOC_ENABLED:false}
+
+app:
+  security:
+    cookie:
+      secure: ${COOKIE_SECURE:true}

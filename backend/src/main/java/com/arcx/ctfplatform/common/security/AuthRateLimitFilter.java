@@ -98,13 +98,60 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
         }
     }
 
-    private String resolveClientIp(HttpServletRequest request) {
-        String realIp = request.getHeader("X-Real-IP");
-        if (realIp != null && !realIp.isBlank()) {
-            return realIp.trim();
-        }
+    String resolveClientIp(HttpServletRequest request) {
         String remoteAddr = request.getRemoteAddr();
+        if (remoteAddr != null && !remoteAddr.isBlank() && isTrustedProxy(remoteAddr)) {
+            String realIp = request.getHeader("X-Real-IP");
+            if (realIp != null && !realIp.isBlank()) {
+                return realIp.trim();
+            }
+            String forwarded = request.getHeader("X-Forwarded-For");
+            if (forwarded != null && !forwarded.isBlank()) {
+                String[] parts = forwarded.split(",");
+                for (int i = parts.length - 1; i >= 0; i--) {
+                    String candidate = parts[i].trim();
+                    if (!candidate.isEmpty()) {
+                        return candidate;
+                    }
+                }
+            }
+        }
         return remoteAddr != null && !remoteAddr.isBlank() ? remoteAddr : "unknown";
+    }
+
+    /**
+     * Trust X-Forwarded-* / X-Real-IP only when the immediate peer is loopback or RFC1918
+     * (Docker / local reverse proxy). Untrusted peers cannot spoof the rate-limit bucket.
+     */
+    static boolean isTrustedProxy(String remoteAddr) {
+        if (remoteAddr == null || remoteAddr.isBlank()) {
+            return false;
+        }
+        String ip = remoteAddr.trim();
+        String lower = ip.toLowerCase(java.util.Locale.ROOT);
+        if (lower.startsWith("::ffff:")) {
+            ip = ip.substring(7);
+        } else if (lower.startsWith("0:0:0:0:0:ffff:")) {
+            ip = ip.substring(15);
+        }
+        if ("127.0.0.1".equals(ip) || "::1".equals(ip) || "0:0:0:0:0:0:0:1".equals(ip) || "localhost".equalsIgnoreCase(ip)) {
+            return true;
+        }
+        if (ip.startsWith("10.") || ip.startsWith("192.168.")) {
+            return true;
+        }
+        if (ip.startsWith("172.")) {
+            String[] parts = ip.split("\\.");
+            if (parts.length >= 2) {
+                try {
+                    int second = Integer.parseInt(parts[1]);
+                    return second >= 16 && second <= 31;
+                } catch (NumberFormatException ignored) {
+                    return false;
+                }
+            }
+        }
+        return false;
     }
 
     private void writeTooManyRequests(HttpServletRequest request, HttpServletResponse response) throws IOException {

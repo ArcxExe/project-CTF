@@ -281,7 +281,7 @@ class CourseMaterialServiceTest {
     @DisplayName("updateMaterial keeps file on metadata update and replaces file when new file provided")
     void updateMaterialAndDeleteMaterial() throws Exception {
         MockMultipartFile initialPdf = new MockMultipartFile(
-                "file", "lec1.pdf", "application/pdf", "v1".getBytes(StandardCharsets.UTF_8)
+                "file", "lec1.pdf", "application/pdf", "%PDF-1.4 v1".getBytes(StandardCharsets.UTF_8)
         );
         when(materialRepository.save(any(CourseMaterial.class))).thenAnswer(inv -> {
             CourseMaterial m = inv.getArgument(0);

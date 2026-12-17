@@ -122,6 +122,7 @@ const AdminTasksManagerPage = () => {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingTask, setEditingTask] = useState<Challenge | null>(null);
   const [previousFlag, setPreviousFlag] = useState<string>("");
+  const [isFlagHashed, setIsFlagHashed] = useState(false);
   const [isLoadingSecrets, setIsLoadingSecrets] = useState(false);
   // Monotonic id of the latest getFlag() request; stale responses are ignored (issue #128).
   const secretsRequestRef = useRef(0);
@@ -275,6 +276,7 @@ const AdminTasksManagerPage = () => {
       resetCustomFieldModes();
       setEditingTask(null);
       setPreviousFlag("");
+      setIsFlagHashed(false);
       setIsModalOpen(false);
     } catch (error) {
       push({
@@ -311,6 +313,7 @@ const AdminTasksManagerPage = () => {
     setIsCustomBank(Boolean(bankVal) && !banks.includes(bankVal));
     setIsCustomWave(Boolean(waveVal) && !waveOptions.includes(Number(waveVal)));
     setPreviousFlag("");
+    setIsFlagHashed(false);
     setIsModalOpen(true);
 
     const requestId = ++secretsRequestRef.current;
@@ -319,6 +322,7 @@ const AdminTasksManagerPage = () => {
     try {
       const response = await adminChallengesApi.getFlag(task.id);
       if (requestId !== secretsRequestRef.current) return;
+      setIsFlagHashed(Boolean(response.flagHashed));
       setPreviousFlag(response.flag);
       setForm((current) => ({
         ...current,
@@ -457,6 +461,7 @@ const AdminTasksManagerPage = () => {
                 setIsLoadingSecrets(false);
                 setEditingTask(null);
                 setPreviousFlag("");
+                setIsFlagHashed(false);
                 setForm(emptyTaskForm);
                 resetCustomFieldModes();
                 setIsModalOpen(true);
@@ -987,12 +992,23 @@ const AdminTasksManagerPage = () => {
 
           <Input
             label="Флаг (рекомендуемый шаблон CTF{...}, произвольный формат также допускается)"
-            placeholder={editingTask ? "Введите флаг повторно для сохранения изменений" : "CTF{example}"}
+            placeholder={
+              editingTask
+                ? isFlagHashed
+                  ? "Флаг уже сохранён (хеш). Оставьте пустым, чтобы не менять"
+                  : "Введите флаг повторно для сохранения изменений"
+                : "CTF{example}"
+            }
             value={form.flag}
             onChange={(event) => setForm((current) => ({ ...current, flag: event.target.value }))}
             disabled={isLoadingSecrets}
-            required
+            required={!editingTask || !isFlagHashed}
           />
+          {editingTask && isFlagHashed && !form.flag.trim() && (
+            <div className="text-xs text-muted-foreground">
+              Флаг сохранён в защищённом виде (хеш). Оставьте поле пустым, чтобы сохранить текущий флаг, или введите новый для замены.
+            </div>
+          )}
           {form.flag.trim().length > 0 &&
             (!form.flag.trim().startsWith("CTF{") || !form.flag.trim().endsWith("}")) && (
               <div className="rounded-sm border border-amber-500/30 bg-amber-500/[0.12] px-3 py-2 text-xs leading-relaxed text-warning">
@@ -1027,6 +1043,7 @@ const AdminTasksManagerPage = () => {
                 setIsModalOpen(false);
                 setEditingTask(null);
                 setPreviousFlag("");
+                setIsFlagHashed(false);
                 setForm(emptyTaskForm);
                 resetCustomFieldModes();
               }}

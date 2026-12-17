@@ -205,8 +205,10 @@ export const adminChallengesApi = {
     return toChallenge(response);
   },
 
-  async getFlag(id: string): Promise<{ flag: string; solutionInternal?: string }> {
-    return await apiRequest<{ flag: string; solutionInternal?: string }>(`/api/challenges/${id}/flag`);
+  async getFlag(id: string): Promise<{ flag: string; flagHashed?: boolean; solutionInternal?: string }> {
+    return await apiRequest<{ flag: string; flagHashed?: boolean; solutionInternal?: string }>(
+      `/api/challenges/${id}/flag`,
+    );
   },
 
   async importTasks(

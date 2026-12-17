@@ -165,7 +165,13 @@ class JwtAuthenticationFilterTest {
     void writeErrorResponseSkipsCommittedResponse() throws Exception {
         ObjectMapper mapper = new ObjectMapper().findAndRegisterModules();
         TimeProvider tp = new TimeProvider(Clock.systemUTC());
-        SecurityConfig config = new SecurityConfig(mock(AuthRateLimitFilter.class), filter, mapper, tp);
+        SecurityConfig config = new SecurityConfig(
+                mock(AuthRateLimitFilter.class),
+                filter,
+                mock(CsrfProtectingFilter.class),
+                mapper,
+                tp
+        );
 
         HttpServletRequest req = new MockHttpServletRequest("GET", "/api/leaderboard/live");
         HttpServletResponse committedResp = mock(HttpServletResponse.class);

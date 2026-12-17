@@ -4,9 +4,10 @@ import type { AuthPayload, BackendRole, User, UserStatus } from "@/shared/types/
 
 /** Matches backend AuthResponse record (auth/dto/AuthResponse.java) */
 interface BackendAuthResponse {
-  accessToken: string;
-  tokenType: string;
-  expiresInMillis: number;
+  accessToken?: string;
+  csrfToken?: string;
+  tokenType?: string;
+  expiresInMillis?: number;
   userId: string;
   email: string;
   username?: string;
@@ -91,15 +92,9 @@ export const authApi = {
       }),
     });
 
-    if (!auth.accessToken) {
-      throw new Error("Сервер не вернул токен авторизации");
-    }
-
-    authTokenStorage.set(auth.accessToken);
-
     try {
       return {
-        token: auth.accessToken,
+        token: auth.csrfToken ?? "",
         user: await this.getCurrentUser(),
       };
     } catch (error) {
@@ -111,7 +106,7 @@ export const authApi = {
         throw error;
       }
       return {
-        token: auth.accessToken,
+        token: auth.csrfToken ?? "",
         user: toUserFromAuth(auth, "active"),
       };
     }
@@ -128,15 +123,9 @@ export const authApi = {
       }),
     });
 
-    if (!auth.accessToken) {
-      throw new Error("Сервер не вернул токен авторизации");
-    }
-
-    authTokenStorage.set(auth.accessToken);
-
     try {
       return {
-        token: auth.accessToken,
+        token: auth.csrfToken ?? "",
         user: await this.getCurrentUser(),
       };
     } catch (error) {
@@ -148,10 +137,14 @@ export const authApi = {
         throw error;
       }
       return {
-        token: auth.accessToken,
+        token: auth.csrfToken ?? "",
         user: toUserFromAuth(auth, "pending_verification"),
       };
     }
+  },
+
+  async logout(): Promise<void> {
+    await apiRequest<void>("/api/auth/logout", { method: "POST" });
   },
 
   async getCurrentUser(): Promise<User> {

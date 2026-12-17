@@ -321,6 +321,25 @@ public class GlobalExceptionHandler {
             case "Invalid file name" -> "Некорректное имя файла";
             case "Unsupported file extension. Allowed extensions: .pdf, .zip, .txt" ->
                     "Недопустимое расширение файла. Разрешены: .pdf, .zip, .txt";
+            case "Uploaded file exceeds maximum size of 10 MB" ->
+                    "Размер файла превышает допустимый лимит (10 МБ)";
+            case "Invalid PDF file content",
+                 "Invalid PNG image content",
+                 "Invalid JPEG image content",
+                 "Invalid GIF image content",
+                 "Invalid WebP image content",
+                 "Invalid text file content",
+                 "Invalid ZIP archive content",
+                 "Invalid gzip archive content",
+                 "Invalid Office document content",
+                 "Invalid 7z archive content",
+                 "Invalid RAR archive content" ->
+                    "Содержимое файла не соответствует его расширению";
+            case "ZIP archive contains an unsafe entry path" ->
+                    "В архиве обнаружен некорректный путь к файлу";
+            case "ZIP archive exceeds maximum uncompressed size of 100 MB" ->
+                    "Архив слишком большой в распакованном виде";
+            case "Некорректный CSRF-токен" -> "Некорректный CSRF-токен";
             case "Invalid file path" -> "Некорректный путь к файлу";
             case "Material not found" -> "Материал не найден";
             case "Material file not found on disk" -> "Файл материала не найден на сервере";
@@ -352,6 +371,12 @@ public class GlobalExceptionHandler {
                 }
                 if (raw.startsWith("Student is not allowed to start quiz in status:")) {
                     yield "Прохождение теста недоступно для текущего статуса учётной записи";
+                }
+                if (raw.startsWith("ZIP archive contains a disallowed file type:")) {
+                    yield "В архиве содержится запрещённый тип файла";
+                }
+                if (raw.startsWith("ZIP archive exceeds maximum entry count")) {
+                    yield "В архиве слишком много файлов";
                 }
                 if (raw.startsWith("Student status does not allow submissions:")) {
                     yield "Отправка решений недоступна для текущего статуса учётной записи";

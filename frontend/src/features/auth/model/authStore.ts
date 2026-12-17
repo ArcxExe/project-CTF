@@ -57,6 +57,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   logout: () => {
+    void authApi.logout().catch(() => {
+      // Server may already have cleared the session; client state is wiped synchronously.
+    });
     authTokenStorage.clear();
     clearQuizAnswerDrafts();
     set({

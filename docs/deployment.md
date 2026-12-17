@@ -36,7 +36,8 @@
 * **Frontend (`nginx:1.27-alpine`) — ~2.5 МБ в рантайме (лимит 64 МБ):**
   * Раздает статику и проксирует `/api/` и `/actuator/` на `backend:8080`.
   * Проброшены порты `80` (основной HTTP) и `3000`.
-  * В [frontend/nginx.conf](file:///home/arcx/code/project-CTF/frontend/nginx.conf) отключена буферизация (`proxy_buffering off`) для работы SSE-стриминга лидерборда и увеличен лимит загрузки файлов (`client_max_body_size 25M`).
+  * В [frontend/nginx.conf](file:///home/arcx/code/project-CTF/frontend/nginx.conf) и [frontend/40-enable-tls.sh](file:///home/arcx/code/project-CTF/frontend/40-enable-tls.sh) отключена буферизация для SSE (без query в access log). Лимиты: API 60 r/s (burst 120), auth 10 r/m, upload 12 r/m; CTF `submit-file` до 10 МБ, импорты (задания/студенты/лабы) до 15 МБ, материалы до 50 МБ.
+  * Для prod-сессий (`HttpOnly` cookie + CSRF): `COOKIE_SECURE` по умолчанию `true` (требует HTTPS; для локального/plain HTTP нужно явно задать `COOKIE_SECURE=false`), опционально можно задать отдельный `FLAG_PEPPER` для HMAC-хеширования флагов.
 
 ---
 

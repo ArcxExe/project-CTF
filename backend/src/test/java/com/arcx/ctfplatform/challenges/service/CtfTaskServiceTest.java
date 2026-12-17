@@ -12,9 +12,12 @@ import com.arcx.ctfplatform.academic.entity.StudentStatus;
 import com.arcx.ctfplatform.academic.repository.StudentRepository;
 import com.arcx.ctfplatform.attempts.repository.AttemptRepository;
 import com.arcx.ctfplatform.attempts.repository.StudentTaskOpenRepository;
+import com.arcx.ctfplatform.challenges.dto.CtfTaskRequest;
 import com.arcx.ctfplatform.challenges.dto.CtfTaskResponse;
 import com.arcx.ctfplatform.challenges.entity.CtfTask;
+import com.arcx.ctfplatform.challenges.entity.TaskType;
 import com.arcx.ctfplatform.challenges.repository.CtfTaskRepository;
+import com.arcx.ctfplatform.common.security.FlagHashService;
 import com.arcx.ctfplatform.competitions.entity.Competition;
 import com.arcx.ctfplatform.competitions.entity.CompetitionStatus;
 import com.arcx.ctfplatform.competitions.repository.CompetitionRepository;
@@ -315,5 +318,57 @@ class CtfTaskServiceTest {
         assertThatThrownBy(() -> ctfTaskService.getStudentVisibleTaskById(taskId))
                 .isInstanceOf(AccessDeniedException.class);
         verify(studentTaskOpenRepository, never()).recordFirstOpenIfAbsent(any(), any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("createTask hashes flag, getTaskAdminSecrets redacts hash, and updateTask preserves blank flag")
+    void hashedFlagCreateSecretsAndUpdatePreserveBehavior() {
+        FlagHashService flagHashService = new FlagHashService(
+                "test-pepper",
+                "Y3RmLWRldi1zZWNyZXQta2V5LWNoYW5nZS1tZS1iZWZvcmUtcHJvZA=="
+        );
+        ctfTaskService.setFlagHashService(flagHashService);
+
+        when(ctfTaskRepository.save(any(CtfTask.class))).thenAnswer(inv -> {
+            CtfTask t = inv.getArgument(0);
+            if (t.getId() == null) {
+                t.setId(UUID.randomUUID());
+            }
+            return t;
+        });
+
+        CtfTaskRequest createReq = new CtfTaskRequest(
+                "Task 1", "Desc", "Web", "easy", 100, "CTF{secret}",
+                false, 100, TaskType.FLAG, List.of(), "WEB-1", "GLOBAL", "MAIN", 1, "notes"
+        );
+        ctfTaskService.createTask(createReq);
+
+        org.mockito.ArgumentCaptor<CtfTask> captor = org.mockito.ArgumentCaptor.forClass(CtfTask.class);
+        verify(ctfTaskRepository).save(captor.capture());
+        CtfTask savedTask = captor.getValue();
+        assertThat(flagHashService.isHashed(savedTask.getFlag())).isTrue();
+        assertThat(flagHashService.matches("CTF{secret}", savedTask.getFlag())).isTrue();
+
+        when(ctfTaskRepository.findById(savedTask.getId())).thenReturn(Optional.of(savedTask));
+        var secrets = ctfTaskService.getTaskAdminSecrets(savedTask.getId());
+        assertThat(secrets.get("flag")).isEqualTo("");
+        assertThat(secrets.get("flagHashed")).isEqualTo(true);
+        assertThat(secrets.get("solutionInternal")).isEqualTo("notes");
+
+        String originalHash = savedTask.getFlag();
+        CtfTaskRequest updateWithoutFlag = new CtfTaskRequest(
+                "Task 1 Updated", "Desc", "Web", "easy", 150, "",
+                false, 150, TaskType.FLAG, List.of(), "WEB-1", "GLOBAL", "MAIN", 1, "notes"
+        );
+        ctfTaskService.updateTask(savedTask.getId(), updateWithoutFlag);
+        assertThat(savedTask.getFlag()).isEqualTo(originalHash);
+
+        CtfTaskRequest updateWithNewFlag = new CtfTaskRequest(
+                "Task 1 Updated", "Desc", "Web", "easy", 150, "CTF{rotated}",
+                false, 150, TaskType.FLAG, List.of(), "WEB-1", "GLOBAL", "MAIN", 1, "notes"
+        );
+        ctfTaskService.updateTask(savedTask.getId(), updateWithNewFlag);
+        assertThat(savedTask.getFlag()).isNotEqualTo(originalHash);
+        assertThat(flagHashService.matches("CTF{rotated}", savedTask.getFlag())).isTrue();
     }
 }

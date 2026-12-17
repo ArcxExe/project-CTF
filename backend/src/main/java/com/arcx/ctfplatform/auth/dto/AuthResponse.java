@@ -10,6 +10,29 @@ public record AuthResponse(
         long expiresInMillis,
         UUID userId,
         String email,
-        Role role
+        Role role,
+        String csrfToken
 ) {
+    public AuthResponse(
+            String accessToken,
+            String tokenType,
+            long expiresInMillis,
+            UUID userId,
+            String email,
+            Role role
+    ) {
+        this(accessToken, tokenType, expiresInMillis, userId, email, role, null);
+    }
+
+    public AuthResponse withoutAccessToken(String csrfToken) {
+        return new AuthResponse(
+                "",
+                tokenType(),
+                expiresInMillis(),
+                userId(),
+                email(),
+                role(),
+                csrfToken
+        );
+    }
 }

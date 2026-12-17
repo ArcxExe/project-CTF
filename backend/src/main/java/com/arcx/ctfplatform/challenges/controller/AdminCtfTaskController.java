@@ -71,7 +71,7 @@ public class AdminCtfTaskController {
 
     @GetMapping("/{id}/flag")
     @PreAuthorize("hasAnyRole('ADMIN', 'INSTRUCTOR')")
-    public ResponseEntity<java.util.Map<String, String>> getTaskFlag(@PathVariable UUID id) {
+    public ResponseEntity<java.util.Map<String, Object>> getTaskFlag(@PathVariable UUID id) {
         return ResponseEntity.ok(ctfTaskService.getTaskAdminSecrets(id));
     }
 

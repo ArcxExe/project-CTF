@@ -88,14 +88,8 @@ export const materialsApi = {
   },
 
   async fetchViewBlob(material: CourseMaterial): Promise<Blob> {
-    const headers = new Headers();
-    const token = authTokenStorage.get();
-    if (token) {
-      headers.set("Authorization", `Bearer ${token}`);
-    }
-
     const response = await fetch(`${API_BASE_URL}/api/materials/${material.id}/view`, {
-      headers,
+      credentials: "include",
     });
 
     if (!response.ok) {

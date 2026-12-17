@@ -179,4 +179,45 @@ describe("AdminTasksPage", () => {
     expect(within(createDialog).queryByLabelText("Свой банк (bank_id)")).not.toBeInTheDocument();
     expect(within(createDialog).queryByLabelText("Свой номер волны")).not.toBeInTheDocument();
   });
+
+  it("allows saving edited task without re-entering hashed flag", async () => {
+    const user = userEvent.setup();
+    vi.mocked(adminChallengesApi.getFlag).mockResolvedValue({
+      flag: "",
+      flagHashed: true,
+      solutionInternal: "internal hint",
+    });
+    vi.mocked(adminChallengesApi.update).mockResolvedValue(
+      makeTask({ title: "Обновлённое задание" }),
+    );
+
+    render(<AdminTasksPage />);
+
+    const editButtons = await screen.findAllByRole("button", { name: "Редактировать" });
+    await user.click(editButtons[0]);
+    const editDialog = await screen.findByRole("dialog", { name: "Редактировать задание" });
+
+    await waitFor(() => {
+      expect(
+        within(editDialog).getByText(
+          "Флаг сохранён в защищённом виде (хеш). Оставьте поле пустым, чтобы сохранить текущий флаг, или введите новый для замены.",
+        ),
+      ).toBeInTheDocument();
+    });
+
+    const titleInput = within(editDialog).getByLabelText("Название");
+    await user.clear(titleInput);
+    await user.type(titleInput, "Обновлённое задание");
+    await user.click(within(editDialog).getByRole("button", { name: "Сохранить" }));
+
+    await waitFor(() => {
+      expect(adminChallengesApi.update).toHaveBeenCalledWith(
+        "task-1",
+        expect.objectContaining({
+          title: "Обновлённое задание",
+          flag: "",
+        }),
+      );
+    });
+  });
 });
