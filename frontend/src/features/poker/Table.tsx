@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
-import { Coins, Timer, LogOut, Trophy, History, ScrollText, Plus } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Timer, LogOut, Trophy, History, ScrollText, Plus } from "lucide-react";
+import { Chips, Dealer, Felt } from "./Felt";
 import { Face, Back } from "@/features/blackjack/CardArt";
 import "@/features/blackjack/cards.css";
 import { Button } from "@/shared/ui/Button/Button";
@@ -8,23 +9,47 @@ import { type Command, type Play, signed } from "./api";
 import { useDeal } from "./useDeal";
 import "./poker.css";
 
-const positions = [[0], [0], [0,3], [0,2,4], [0,1,3,5], [0,1,2,4,5], [0,1,2,3,4,5]];
+// Map the shared seat order onto the arc, independently of the current viewer.
+const positions = [[], [], [2,3], [1,6,4], [2,3,4,1], [1,6,4,5,0], [2,3,4,5,0,1]];
+const presets = [["½ банка", .5], ["¾ банка", .75], ["Банк", 1], ["2× банк", 2]] as const;
+
+function DealtCard({ children, delay }: { children: ReactNode; delay: number }) {
+  const target = useRef<HTMLDivElement>(null);
+  const initialDelay = useRef(delay);
+  useLayoutEffect(() => {
+    const el = target.current;
+    const deck = el?.closest(".pk-felt")?.querySelector(".pk-shoe");
+    if (!el?.animate || !deck || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const from = deck.getBoundingClientRect();
+    const to = el.getBoundingClientRect();
+    const x = from.left - to.left + (from.width - to.width) / 2;
+    const y = from.top - to.top + (from.height - to.height) / 2;
+    const animation = el.animate([
+      { transform: "translate(" + x + "px," + y + "px) scale(.45) rotate(-18deg)", opacity: 0 },
+      { opacity: 1, offset: .25 },
+      { transform: "translate(0,0) scale(1) rotate(0deg)", opacity: 1 },
+    ], { duration: 310, delay: initialDelay.current, easing: "cubic-bezier(.23,.72,.36,1)", fill: "backwards" });
+    return () => animation.cancel();
+  }, []);
+  return <div className="pk-deal" ref={target}>{children}</div>;
+}
 
 type CardProps = {
+  order?: number; seats?: number;
   cards: number[]; count: number; down?: boolean; placed?: number; open?: number; highlights?: number[];
 };
 
-export function Cards({ cards, count, down, placed = count, open = count, highlights = [] }: CardProps) {
+export function Cards({ cards, count, down, placed = count, open = count, highlights = [], order = 0, seats = 0 }: CardProps) {
   return <div className="pk-cards">
     {Array.from({ length: count }, (_, i) => {
       const face = i < open && cards[i] != null;
       const present = i < placed && (face || down);
       return <div key={i} className={"pk-card" + (face && highlights.includes(cards[i]) ? " pk-highlight" : "")}>
-        {present && <div className="pk-deal">
+        {present && <DealtCard delay={(order + i * seats) * 70}>
           <div className={"pk-turn" + (face ? " pk-face-up" : "")}>
             <Back />{face && <Face id={cards[i]} />}
           </div>
-        </div>}
+        </DealtCard>}
       </div>;
     })}
   </div>;
@@ -79,29 +104,33 @@ export function Table({ play: p, serverTime, busy, send, history }: Props) {
     </header>
     {p.closing && <p className="text-center text-sm" role="status">После этой раздачи стол закроется. Остаток фишек сохранится.</p>}
     <div className="pk-felt">
+      <Felt />
+      <Dealer />
       <div className="pk-center">
         {hand > 0 ? <>
           <span className="pk-tag">№ {hand} · {deal.result ? "Итог" : deal.reveal && showdown ? "Вскрытие" : street}</span>
           <Cards cards={p.board} count={5} placed={deal.placed} open={deal.open} down highlights={combo?.cards} />
-          <div className="pk-pot"><Coins size={15} /> Банк {pot}
-            {combo && <span>{combo.rank}</span>}
+          <div className="pk-pot">Банк <Chips amount={pot} />
+            {combo && <span className="pk-combo">{combo.rank}</span>}
           </div>
         </> : <><span className="pk-suits">♠ ♥ ♦ ♣</span><b>Техасский холдем</b>
           <span className="pk-tag">{players.length === 1 ? "Ждём соперников" : "Готовы " + players.filter(s => s.ready).length + " / " + players.length}</span></>}
       </div>
       {players.map((s,i) => {
-        const pos = positions[players.length][(i - me + players.length) % players.length];
+        const pos = positions[room.capacity][s.slot];
         const winner = deal.result && s.awardIndex >= 0;
         const showHand = i === me || deal.reveal;
         const label = s.leaving ? "Выходит" : waiting ? (s.folded ? "Пас" : "В игре")
           : s.ready ? "Готов" : room.live ? s.last || "В игре" : s.stack < room.blind && i !== me && deal.rebuy ? "Нужны фишки"
           : s.cards.length ? (s.rank || (s.folded ? "Пас" : "Итог")) + " " + signed(s.won - s.paid) : "Ожидает";
-        return <div key={i} className={["pk-player", "pk-pos-" + pos, i === turn ? "pk-current" : "",
+        return <div key={s.slot} data-seat={s.slot + 1} className={["pk-player", "pk-pos-" + pos, i === me ? "pk-self" : "", i === turn ? "pk-current" : "",
           winner ? "pk-winner" : "", s.folded && !s.ready ? "pk-out" : ""].join(" ")}>
           {hand > 0 && (s.cards.length > 0 || room.live || waiting) &&
-            <Cards count={2} cards={showHand ? s.cards : []} down highlights={i === showing ? combo?.cards : []} />}
+            <Cards count={2} cards={showHand ? s.cards : []} down highlights={i === showing ? combo?.cards : []}
+              order={(i - p.dealer - 1 + players.length) % players.length} seats={players.length} />}
+          {room.live && s.bet > 0 && <div className="pk-bet"><Chips amount={s.bet} /></div>}
           <div className="pk-info">
-            <div className="pk-name">{winner && <Trophy size={13} />}{p.dealer === i && <b>D</b>}
+            <div className="pk-name">{winner && <Trophy size={13} />}{p.dealer === i && <b title="Баттон">D</b>}
               <span title={s.name}>{i === me ? "Вы" : s.name}</span></div>
             <strong>{(waiting ? s.stack - s.won : s.stack).toLocaleString("ru-RU")} ф.</strong>
             <div className="pk-status">{label}</div>
@@ -113,7 +142,7 @@ export function Table({ play: p, serverTime, busy, send, history }: Props) {
       {room.live ? <>
         <div className="pk-row" role="status">
           <b>{mine ? "Ваш ход" : "Ходит " + active.name}</b>
-          <span>Ставка {self.bet} · В банке {self.paid}</span>
+          <span>Ставка <Chips amount={self.bet} /> · В банке {self.paid}</span>
           <span title="После окончания резерва сработает чек или пас и выход со стола"><Timer size={16} /> {seconds - bank} с · Резерв {bank} с</span>
         </div>
         {mine && !self.leaving && <Actions key={room.version} play={p} send={send} busy={busy || !seconds || deal.dealing} />}
@@ -169,7 +198,16 @@ function Rebuy({ play: p, busy, send }: Controls) {
 function Actions({ play: p, send, busy }: Controls) {
   const [amount, setAmount] = useState(p.minimum);
   const raise = p.mayRaise && p.maximum >= p.minimum;
-  return <div className="pk-actions">
+  return <>
+    {raise && <div className="pk-presets" role="group" aria-label="Быстрый размер ставки">
+      <span>Ставка до</span>
+      {presets.map(([label, multiplier]) => {
+        const target = Math.round(p.pot * multiplier);
+        return <button key={label} type="button" disabled={busy || target < p.minimum || target > p.maximum}
+          aria-pressed={target === amount} onClick={() => setAmount(target)}>{label} · {target}</button>;
+      })}
+    </div>}
+    <div className="pk-actions">
     <button disabled={busy} onClick={() => send({ move: "FOLD" })}>Пас</button>
     <button className="pk-main" disabled={busy} onClick={() => send({ move: p.call ? "CALL" : "CHECK" })}>
       {p.call ? (p.call === p.players[p.me].stack ? "Ва-банк " : "Колл ") + p.call : "Чек"}</button>
@@ -183,5 +221,5 @@ function Actions({ play: p, send, busy }: Controls) {
     </div>}
     {p.mayRaise && p.call < p.players[p.me].stack && <button className="pk-all-in" disabled={busy}
       onClick={() => send({ move: "ALL_IN" })}>Ва-банк</button>}
-  </div>;
+  </div></>;
 }

@@ -1,11 +1,65 @@
 import { useEffect, useState } from "react";
 import { Button } from "@/shared/ui/Button/Button";
-import { poker, message, signed, type Entry, type Leader } from "./api";
+import { ChevronRight, Trophy, Users } from "lucide-react";
+import { Modal } from "@/shared/ui/Modal/Modal";
+import { poker, message, signed, type Entry, type Leader, type Participant } from "./api";
 import { Cards } from "./Table";
 
 const labels = { HAND: "Раздача", PRACTICE: "Тренировка", DEPOSIT: "Взнос", RETURN: "Возврат", PROFIT: "Вывод выигрыша" };
 
+function HandDetails({ player }: { player: Participant }) {
+  const rank = player.rank || (player.cards ? "До флопа" : "");
+  return <section className="space-y-3 rounded-md border border-border p-3">
+    <div className="flex items-start justify-between gap-2">
+      <div className="min-w-0 break-words">
+        <b>{player.student}</b>
+        <div className="text-xs text-muted-foreground">
+          {[player.groupName, player.slot != null && "Место " + (player.slot+1)].filter(Boolean).join(" · ")}
+        </div>
+      </div>
+      <b className={"shrink-0 " + (player.delta < 0 ? "text-danger" : "text-emerald-500")}>{signed(player.delta)} ф.</b>
+    </div>
+    <div className="flex flex-wrap items-center gap-3 [--card:44px]">
+      {player.cards?.length ? <Cards cards={player.cards} count={2} /> : <span className="text-muted-foreground">Карты не сохранились</span>}
+      <div>
+        {player.winner && <span className="flex items-center gap-1 font-medium text-emerald-500"><Trophy size={15}/> Получил банк</span>}
+        {player.folded && <p className="text-muted-foreground">Пас</p>}
+        <b>{player.folded && player.rank ? "По итоговому борду · " + rank : rank}</b>
+      </div>
+    </div>
+    {player.start != null && <div className="rounded-sm bg-surface-hover p-2 text-xs">
+      Стек {player.start} → {player.end} ф. · Вложено {player.paid} · Получено {player.won}
+    </div>}
+    {!!player.actions?.length && <ol className="space-y-1 text-xs text-muted-foreground">
+      {player.actions.map((line,i) => <li key={i}>{line}</li>)}
+    </ol>}
+  </section>;
+}
+
+function HandModal({ entry, close }: { entry: Entry; close: () => void }) {
+  const { detail, at, event } = entry;
+  return <Modal open size="lg" title={detail.title + " · Раздача № " + detail.hand} onClose={close}>
+    <div className="space-y-4 text-sm">
+      <div className="flex flex-wrap justify-between gap-2 text-muted-foreground">
+        <span>{new Date(at).toLocaleString("ru-RU")}</span>
+        <span>{event === "HAND" ? "На фишки" : "Тренировка"} · Игроков {detail.players?.length}</span>
+      </div>
+      <div className="space-y-2 rounded-md bg-emerald-950 px-2 py-4 text-center text-white [--card:clamp(34px,10vw,60px)]">
+        <p>{detail.board?.length ? "Общие карты" : "Раздача завершилась до флопа"}</p>
+        {!!detail.board?.length && <Cards cards={detail.board} count={detail.board.length} />}
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        {detail.players?.map((player,i) => <HandDetails key={i} player={player} />)}
+      </div>
+      {!!detail.log?.length && <details><summary className="cursor-pointer font-medium text-primary">Все ходы по порядку</summary>
+        <ol className="mt-2 space-y-1">{detail.log.map((line,i) => <li key={i}>{line}</li>)}</ol>
+      </details>}
+    </div>
+  </Modal>;
+}
+
 export function History({ admin = false }: { admin?: boolean }) {
+  const [selected, select] = useState<Entry>();
   const [page, setPage] = useState(0);
   const [rows, setRows] = useState<Entry[]>();
   const [error, setError] = useState("");
@@ -19,14 +73,32 @@ export function History({ admin = false }: { admin?: boolean }) {
   if (!rows) return <p>Загрузка…</p>;
   return <div className="space-y-3 text-sm">
     {!rows.length && <p>Записей пока нет.</p>}
-    {rows.map(({ student, groupName, at, detail, event, delta, balance },i) =>
+    {rows.map((row,i) => {
+      const { student, groupName, at, detail, event, delta, balance } = row;
+      if (admin && detail.players) return <button type="button" key={i} onClick={() => select(row)}
+        className="flex w-full items-center gap-3 rounded-md border border-border p-3 text-left hover:border-primary hover:bg-surface-hover">
+        <div className="flex flex-1 flex-wrap items-center justify-between gap-3">
+          <div>
+            <p className="text-xs text-muted-foreground">{new Date(at).toLocaleString("ru-RU")} · {labels[event]}</p>
+            <b>{detail.title} · № {detail.hand}</b>
+            <span className="mt-1 flex items-center gap-1 text-xs text-muted-foreground"><Users size={14}/> Игроков {detail.players.length}</span>
+          </div>
+          {detail.board?.length ? <div className="[--card:32px]"><Cards cards={detail.board} count={detail.board.length} /></div>
+            : <span className="text-xs text-muted-foreground">До флопа</span>}
+        </div>
+        <ChevronRight size={18} className="shrink-0 text-muted-foreground" />
+      </button>;
+      return (
       <div key={i} className="border-b border-border pb-3">
         <div className="flex flex-wrap justify-between gap-2">
           <div>
             <p className="text-xs text-muted-foreground">{new Date(at).toLocaleString("ru-RU")}</p>
             {admin && <p className="font-medium">{student} · {groupName || "Без группы"}</p>}
             <b>{labels[event]}</b> · {detail.title} {detail.hand ? "№ " + detail.hand : "· " + detail.points + " б. × " + detail.rate}
-            {detail.rank && <p>{detail.rank}</p>}
+            {detail.hand && <div className="mt-2 flex flex-wrap items-center gap-3 [--card:42px]">
+              {detail.cards?.length ? <Cards cards={detail.cards} count={2} /> : <span className="text-xs text-muted-foreground">Карты не сохранились</span>}
+              <span>{[detail.folded && "Пас", detail.rank].filter(Boolean).join(" · ")}</span>
+            </div>}
           </div>
           <div className="text-right">
             <b className={delta < 0 ? "text-danger" : "text-emerald-500"}>{signed(delta)} ф.</b>
@@ -36,7 +108,9 @@ export function History({ admin = false }: { admin?: boolean }) {
         {detail.log && <details className="mt-1"><summary className="cursor-pointer text-primary">Ходы</summary>
           {!!detail.board?.length && <div className="my-2 [--card:42px]"><Cards cards={detail.board} count={detail.board.length}/></div>}
           {detail.log.map((l,j) => <p key={j}>{l}</p>)}</details>}
-      </div>)}
+      </div>);
+    })}
+    {selected && <HandModal entry={selected} close={() => select(undefined)} />}
     <div className="flex justify-between">
       <Button variant="secondary" disabled={!page} onClick={() => setPage(page-1)}>Назад</Button>
       <Button variant="secondary" disabled={rows.length < 50} onClick={() => setPage(page+1)}>Далее</Button>

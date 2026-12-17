@@ -33,7 +33,10 @@ public class PokerService {
         }
     }
     record Player(String name, long stack, long bet, long paid, long won, boolean ready, boolean folded,
-                  boolean leaving, String last, int bank, List<Integer> cards, String rank, int awardIndex) {}
+                  boolean leaving, String last, int bank, List<Integer> cards, String rank, int awardIndex, int slot) {}
+    private record HandRecord(UUID tableId, String title, int hand, List<Integer> board, List<String> log,
+                              int slot, List<Integer> cards, String rank, List<String> actions, boolean folded,
+                              long start, long paid, long won, long end, boolean winner) {}
     record Play(Room room, List<Player> players, int me, int dealer, int turn, long deadline, int hand,
                 String street, List<Integer> board, long pot, long call, long minimum, long maximum,
                 boolean mayRaise, boolean closing, List<String> log, Combination combination,
@@ -83,7 +86,7 @@ public class PokerService {
     private Play play(Table t, Seat own, long balance) {
         var players = t.seats.stream().map(s -> new Player(s.name, s.stack, s.bet, s.paid, s.won, s.ready, s.folded,
                 s.leaving, s.last, s.bank, s == own || t.showdown && !s.folded ? s.cards : List.of(),
-                rankName(t, s), s.awardIndex)).toList();
+                rankName(t, s), s.awardIndex, s.slot)).toList();
         return new Play(new Room(t), players, t.seats.indexOf(own), t.dealer, t.turn, t.deadline, t.hand,
                 STREETS.get(t.street), t.board, t.seats.stream().mapToLong(s -> s.paid).sum(),
                 t.call(own), t.minimum(), own.stack + own.bet, t.mayRaise(own), t.closing, t.log,
@@ -139,7 +142,7 @@ public class PokerService {
                 throw new IllegalStateException("Стол недоступен");
             if (c.amount < t.blind * 20L || c.amount > t.blind * 100L || !t.practice && c.amount > account.wallet().balance())
                 throw new IllegalArgumentException("Проверьте баланс и сумму входа (20–100 больших блайндов)");
-            t.seats.add(new Seat(s.getId(), s.getFullName(), c.amount));
+            t.sit(new Seat(s.getId(), s.getFullName(), c.amount));
             store.store(t, now);
             store.save(s.getId(), account.wallet(), t.id);
             return;
@@ -197,8 +200,11 @@ public class PokerService {
                 var w = a.wallet();
                 long net = seat.stack - seat.start;
                 if (!t.practice) w.settle(net);
+                var combo = combination(t.board, seat.cards);
                 store.log(seat.id, t.practice ? "PRACTICE" : "HAND", net, w,
-                        Map.of("title", t.title, "hand", t.hand, "board", t.board, "rank", rankName(t, seat), "log", t.log));
+                        new HandRecord(t.id, t.title, t.hand, t.board, t.log, seat.slot, seat.cards,
+                                combo == null ? "" : combo.rank(), seat.actions, seat.folded,
+                                seat.start, seat.paid, seat.won, seat.stack, seat.awardIndex >= 0));
                 if (seat.leaving || t.closing) t.remove(seat);
                 store.save(seat.id, w, t.find(seat.id) == null ? null : t.id);
             }

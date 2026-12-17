@@ -20,6 +20,19 @@ class PokerTest {
         return t;
     }
     @Test
+    void aNewSeatFillsTheGapAndKeepsTheButtonOnTheSamePlayer() {
+        var table = new Table();
+        for (int i = 0; i < 4; i++) table.sit(new Seat(UUID.randomUUID(), "P" + i, 100));
+        table.dealer = 2;
+        var button = table.seats.get(2);
+        table.remove(table.seats.get(1));
+        assertThat(table.seats).extracting(s -> s.slot).containsExactly(0,2,3);
+        table.sit(new Seat(UUID.randomUUID(),"Next",100));
+        assertThat(table.seats).extracting(s -> s.slot).containsExactly(0,1,2,3);
+        assertThat(table.seats.get(table.dealer)).isSameAs(button);
+    }
+
+    @Test
     void categoriesAndKickers() {
         assertThat(best(List.of(0,1,2,3,4,30,45)) / 759375).isEqualTo(8);
         assertThat(best(List.of(0,14,2,3,4))).isLessThan(best(List.of(1,2,3,4,18)));

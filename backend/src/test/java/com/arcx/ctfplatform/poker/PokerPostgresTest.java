@@ -136,6 +136,45 @@ class PokerPostgresTest {
         mvc.perform(get("/api/poker").with(authentication(a))).andExpect(status().isOk())
                 .andExpect(jsonPath("$.play.players[0].cards.length()").value(2))
                 .andExpect(jsonPath("$.play.players[1].cards").isEmpty());
+        assertThat(game.state(a).play().players().stream().map(Player::slot).toList()).containsExactly(0,1);
+        assertThat(game.state(b).play().players().stream().map(Player::slot).toList()).containsExactly(0,1);
+        mvc.perform(get("/api/admin/poker/history").with(authentication(a))).andExpect(status().isForbidden());
+        mvc.perform(get("/api/admin/poker/history").with(authentication(admin)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$").isEmpty());
+        var cardsA = game.state(a).play().players().getFirst().cards();
+        var cardsB = game.state(b).play().players().getLast().cards();
+        game.command(a, move(a,CALL)); game.command(b, move(b,CHECK)); game.command(b, move(b,FOLD));
+        mvc.perform(get("/api/admin/poker/history").with(authentication(admin)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].detail.players.length()").value(2))
+                .andExpect(jsonPath("$[0].detail.board.length()").value(3))
+                .andExpect(jsonPath("$[0].detail.players[0].cards").value(cardsA))
+                .andExpect(jsonPath("$[0].detail.players[1].cards").value(cardsB))
+                .andExpect(jsonPath("$[0].detail.players[1].folded").value(true))
+                .andExpect(jsonPath("$[0].detail.players[1].rank").isNotEmpty())
+                .andExpect(jsonPath("$[0].detail.players[1].actions.length()").value(3));
+        mvc.perform(get("/api/poker/history").with(authentication(a)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[0].detail.cards").value(cardsA))
+                .andExpect(jsonPath("$[0].detail.players").doesNotExist())
+                .andExpect(jsonPath("$..cards").value(org.hamcrest.Matchers.hasSize(1)));
+    }
+
+    @Test
+    void legacyHandsAreGroupedBeforePagingWithoutMergingExchanges() {
+        var a = student("archiveA"); var b = student("archiveB");
+        var ids = List.of(a,b).stream().map(auth -> students.findByUserId(((User)auth.getPrincipal()).getId())
+                .orElseThrow().getId()).toList();
+        for (int hand = 1; hand <= 51; hand++) {
+            for (var id : ids) store.log(id,"HAND",0,new PokerWallet(),
+                    Map.of("title","Table","hand",hand,"log",List.of(),"board",List.of()));
+        }
+        for (var id : ids) store.log(id,"DEPOSIT",1,new PokerWallet(),Map.of("title","CTF"));
+        var first = store.adminHistory(0);
+        assertThat(first).hasSize(50);
+        assertThat(first.getFirst().event()).isEqualTo("DEPOSIT");
+        assertThat(first.get(1).event()).isEqualTo("DEPOSIT");
+        assertThat(store.adminHistory(1)).hasSize(3);
+        assertThat(json.valueToTree(first.get(2).detail()).get("players").size()).isEqualTo(2);
     }
 
     @Test

@@ -66,6 +66,6 @@ class PokerAdminController {
 
     @GetMapping("/history")
     public List<PokerStore.Item> history(@RequestParam(defaultValue = "0") int page) {
-        return store.history(null, Math.max(0, page));
+        return store.adminHistory(Math.max(0, page));
     }
 }

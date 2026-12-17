@@ -4,11 +4,11 @@ import { type Play, type Player } from "./api";
 import { Table } from "./Table";
 
 const base: Player = { name: "Саша", stack: 0, bet: 0, paid: 300, won: 0, ready: false, folded: false,
-  leaving: false, last: "", bank: 60, cards: [1,15], rank: "Старшая карта", awardIndex: -1 };
+  leaving: false, last: "", bank: 60, cards: [1,15], rank: "Старшая карта", awardIndex: -1, slot: 0 };
 const outcome: Play = {
   room: { id: "abc", title: "Стол", practice: false, groupOnly: false, blind: 10, seconds: 30,
     count: 2, capacity: 2, live: false, version: 6 },
-  players: [base, { ...base, name: "Анна", stack: 600, won: 600, cards: [0,13], rank: "Пара", awardIndex: 0 }],
+  players: [base, { ...base, slot: 1, name: "Анна", stack: 600, won: 600, cards: [0,13], rank: "Пара", awardIndex: 0 }],
   me: 0, dealer: 0, hand: 1, turn: -1, deadline: 0, street: "Ривер", board: [38,21,11,30,18], pot: 600,
   call: 0, minimum: 10, maximum: 0, mayRaise: false, closing: false, log: [], rebuyMax: 90,
   combination: { rank: "Старшая карта", cards: [38] },
@@ -23,6 +23,25 @@ afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 const advance = (ms: number) => act(() => { vi.advanceTimersByTime(ms); });
 const count = (selector: string) => document.querySelectorAll(selector).length;
+it("keeps physical positions for both viewers and previews double pot without sending a bet", () => {
+  const send = vi.fn();
+  const live = { ...outcome, turn: 0, board: [], pot: 35, minimum: 25, maximum: 300, call: 5, deadline: 10000,
+    room: { ...outcome.room, live: true, capacity: 6 }, mayRaise: true, awards: [],
+    players: [{ ...base, stack: 250, bet: 15 }, { ...base, slot: 1, bet: 20, stack: 250, cards: [] }] };
+  const { rerender } = render(draw(live,send));
+  expect(count(".pk-dealer")).toBe(1);
+  expect(count(".pk-player")).toBe(2);
+  expect(count(".pk-bet .pk-chips")).toBe(2);
+  expect(count(".pk-pos-2.pk-self")).toBe(1);
+  fireEvent.click(screen.getByText("2× банк · 70"));
+  expect(screen.getByRole("spinbutton")).toHaveValue(70);
+  expect(send).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText("Повысить"));
+  expect(send).toHaveBeenCalledWith({ move: "RAISE", amount: 70 });
+  rerender(draw({ ...live, me: 1 }));
+  expect(count(".pk-pos-3.pk-self")).toBe(1);
+  expect(count('.pk-pos-2[data-seat="1"]')).toBe(1);
+});
 function draw(play: Play, send = vi.fn()) {
   return <Table play={play} busy={false} serverTime={0} send={send} history={vi.fn()} />;
 }
@@ -75,7 +94,7 @@ it("keeps the result and explicit exit available with an empty wallet", () => {
 });
 
 it("highlights only the local combination during play and never replays the flop on later streets", () => {
-  const flop = { ...outcome, room: { ...outcome.room, live: true }, players: [base, { ...base, cards: [] }],
+  const flop = { ...outcome, room: { ...outcome.room, live: true }, players: [base, { ...base, slot: 1, cards: [] }],
     awards: [], board: [38,21,11], turn: 1, deadline: 30000, combination: { rank: "Старшая карта", cards: [38] } };
   const { rerender } = render(draw(flop));
   for (const ms of [0,170,170,340,210,210,420]) advance(ms);

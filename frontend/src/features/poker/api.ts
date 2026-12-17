@@ -10,7 +10,7 @@ export type Room = {
 };
 export type Player = {
   name: string; stack: number; bet: number; paid: number; won: number; ready: boolean;
-  folded: boolean; leaving: boolean; last: string; bank: number; cards: number[]; rank: string; awardIndex: number;
+  folded: boolean; leaving: boolean; last: string; bank: number; cards: number[]; rank: string; awardIndex: number; slot: number;
 };
 export type Combination = { rank: string; cards: number[] };
 export type Award = { name: string; amount: number; cards: number[]; combination: Combination | null };
@@ -34,9 +34,15 @@ export type Settings = {
   groups: string[]; practiceOnly: boolean;
 };
 export type Admin = { config: { revision: number; settings: Settings }; groups: { id: string; name: string }[]; rooms: Room[] };
+type HandStats = {
+  slot?: number; cards?: number[]; rank?: string; actions?: string[]; folded?: boolean;
+  start?: number; paid?: number; won?: number; end?: number; winner?: boolean;
+};
+export type Participant = HandStats & { student: string; groupName?: string; delta: number };
 export type Entry = {
   student: string; groupName: string; at: string; event: "HAND" | "PRACTICE" | "DEPOSIT" | "RETURN" | "PROFIT";
-  delta: number; balance: number; detail: { title: string; hand?: number; points?: number; rate?: number; rank?: string; board?: number[]; log?: string[] };
+  delta: number; balance: number; detail: HandStats & { title: string; hand?: number; points?: number; rate?: number;
+    board?: number[]; log?: string[]; players?: Participant[] };
 };
 export type Leader = { name: string; groupName: string; hands: number; net: number };
 export const message = (error: unknown) => error instanceof Error ? error.message : "Не удалось обновить данные";

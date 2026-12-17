@@ -4,9 +4,32 @@ import { poker, type Target } from "./api";
 import { Exchange, quote } from "./Exchange";
 import { PokerLink } from "./PokerLink";
 import { Cards } from "./Table";
+import { History } from "./History";
 
 const lab: Target = { source: "LAB", slot: 1, label: "ЛР 1", current: 8, max: 10, accepted: true, rate: 100 };
 afterEach(() => { vi.restoreAllMocks(); });
+
+it("opens one admin card for the table with both pockets and individual actions", async () => {
+  vi.spyOn(poker, "history").mockResolvedValue([{ at: "2026-12-17T13:30:00Z", event: "HAND",
+    student: "", groupName: "", balance: 0, delta: 0, detail: { hand: 12, title: "Стол ABC", board: [1,2,3],
+      players: [{ student: "Анна", rank: "Пара", cards: [0,13], actions: ["Флоп · Чек"], delta: 20 },
+        { student: "Олег", cards: [12,18], folded: true, actions: ["Флоп · Пас"], delta: -20 }] } }]);
+  render(<History admin />);
+  fireEvent.click(await screen.findByText("Стол ABC · № 12"));
+  const dialog = screen.getByRole("dialog");
+  expect(dialog.querySelectorAll(".bj-face")).toHaveLength(7);
+  expect(dialog).toHaveTextContent("Флоп · Пас");
+  expect(dialog).toHaveTextContent("Пара");
+  expect(dialog).toHaveTextContent("Анна");
+  expect(dialog).toHaveTextContent("Олег");
+});
+
+it("shows the student's own cards even if the hand ended before the flop", async () => {
+  vi.spyOn(poker, "history").mockResolvedValue([{ at: "2026-12-17T13:30:00Z", event: "PRACTICE",
+    student: "Кирилл", groupName: "", balance: 0, delta: 5, detail: { hand: 2, title: "Стол B", board: [], cards: [10,11] } }]);
+  render(<History />);
+  expect(await screen.findAllByRole("img")).toHaveLength(2);
+});
 
 it("uses the threshold only for an accepted lab and requires whole chips", () => {
   expect(quote(lab, 4, true, 100, 0).risk).toBe(false);

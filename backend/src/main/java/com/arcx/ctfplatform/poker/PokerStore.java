@@ -69,10 +69,44 @@ class PokerStore {
         return db.query("""
                 select concat_ws(' ',s.last_name,s.first_name,s.middle_name),g.name,l.created_at,l.event,l.delta,l.balance,l.detail
                 from poker_ledger l join students s on s.id=l.student_id left join academic_groups g on g.id=s.group_id
-                """ + (student == null ? "" : " where l.student_id=? ") + " order by l.id desc limit 50 offset ?",
+                where l.student_id=? order by l.id desc limit 50 offset ?
+                """,
                 (r,i) -> new Item(r.getString(1),r.getString(2),r.getTimestamp(3).toInstant(),r.getString(4),
                         r.getLong(5),r.getLong(6),read(r.getString(7),Object.class)),
-                student == null ? new Object[]{page * 50L} : new Object[]{student,page * 50L});
+                student, page * 50L);
+    }
+
+    List<Item> adminHistory(int page) {
+        // All seats are settled in one transaction, so PostgreSQL now() is identical for the hand.
+        // Older records only have a table title. Group before pagination, keeping exchanges separate.
+        return db.query("""
+                with batches as (
+                    select max(id) as last_id, array_agg(id) as ids
+                    from poker_ledger
+                    group by event, created_at,
+                        case when event in ('HAND','PRACTICE') then coalesce(detail->>'tableId',detail->>'title')
+                             else id::text end, detail->>'hand'
+                    order by last_id desc limit 50 offset ?
+                )
+                select concat_ws(' ',s.last_name,s.first_name,s.middle_name),g.name,l.created_at,l.event,l.delta,l.balance,
+                    case when l.event in ('HAND','PRACTICE') then jsonb_build_object(
+                        'title',l.detail->'title','hand',l.detail->'hand','board',l.detail->'board','log',l.detail->'log',
+                        'players',(
+                            select jsonb_agg((p.detail - '{tableId,title,hand,board,log}'::text[]) ||
+                                jsonb_build_object('student',concat_ws(' ',u.last_name,u.first_name,u.middle_name),
+                                                   'groupName',ag.name,'delta',p.delta) order by p.id)
+                            from poker_ledger p join students u on u.id=p.student_id
+                            left join academic_groups ag on ag.id=u.group_id
+                            where p.id=any(b.ids)))
+                    else l.detail end
+                from batches b join poker_ledger l on l.id=b.last_id
+                join students s on s.id=l.student_id left join academic_groups g on g.id=s.group_id
+                order by b.last_id desc
+                """, (r,i) -> {
+                    boolean hand = Set.of("HAND", "PRACTICE").contains(r.getString(4));
+                    return new Item(hand ? null : r.getString(1), hand ? null : r.getString(2), r.getTimestamp(3).toInstant(),
+                            r.getString(4), hand ? 0 : r.getLong(5), hand ? 0 : r.getLong(6), read(r.getString(7),Object.class));
+                }, page * 50L);
     }
     List<Leader> leaders() {
         return db.query("""
@@ -84,12 +118,19 @@ class PokerStore {
     List<UUID> expired(long now) {
         return db.queryForList("select id from poker_tables where expires<=? order by expires limit 100", UUID.class, now);
     }
+    private Holdem.Table readTable(String state) {
+        var t = read(state, Holdem.Table.class);
+        for (int i = 0; i < t.seats.size(); i++) {
+            if (t.seats.get(i).slot < 0) t.seats.get(i).slot = i;
+        }
+        return t;
+    }
     List<Holdem.Table> rooms() {
-        return db.query("select state from poker_tables order by id", (r,i) -> read(r.getString(1), Holdem.Table.class));
+        return db.query("select state from poker_tables order by id", (r,i) -> readTable(r.getString(1)));
     }
     Holdem.Table table(UUID id, boolean lock) {
         return db.query("select state from poker_tables where id=?" + (lock ? " for update" : ""),
-                (r,i) -> read(r.getString(1), Holdem.Table.class), id).stream().findFirst().orElse(null);
+                (r,i) -> readTable(r.getString(1)), id).stream().findFirst().orElse(null);
     }
     void markClosing(UUID id) {
         db.update("update poker_tables set state=jsonb_set(state,'{closing}','true') where id=?", id);

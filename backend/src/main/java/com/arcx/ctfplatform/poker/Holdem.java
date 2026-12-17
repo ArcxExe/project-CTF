@@ -94,6 +94,8 @@ final class Holdem {
         public long stack, start, paid, bet, won, actedAt = -1;
         public int bank = 60;
         public int awardIndex = -1;
+        public int slot = -1;
+        public List<String> actions = new ArrayList<>();
         public boolean ready, folded, leaving;
         public List<Integer> cards = new ArrayList<>();
         public String last = "";
@@ -122,6 +124,14 @@ final class Holdem {
         Seat find(UUID player) {
             return seats.stream().filter(s -> s.id.equals(player)).findFirst().orElse(null);
         }
+        // Keep physical seats stable for every viewer, including after a vacancy is filled.
+        void sit(Seat seat) {
+            int index = 0;
+            while (index < seats.size() && seats.get(index).slot == index) index++;
+            seat.slot = index;
+            if (index <= dealer) dealer++;
+            seats.add(index, seat);
+        }
         void remove(Seat seat) {
             if (live) throw new IllegalStateException("Идёт раздача");
             int pos = seats.indexOf(seat);
@@ -139,6 +149,7 @@ final class Holdem {
             for (Seat s : seats) {
                 s.ready = s.folded = false;
                 s.awardIndex = -1;
+                s.actions.clear();
                 s.start = s.stack; s.won = s.paid = s.bet = 0; s.actedAt = -1; s.cards.clear(); s.last = "";
             }
             for (int i = 0; i < seats.size() * 2; i++)
@@ -153,6 +164,7 @@ final class Holdem {
             Seat s = seats.get(i);
             s.pay(Math.min(chips, s.stack));
             s.last = label + " " + s.bet;
+            s.actions.add(STREETS.get(street) + " · " + s.last);
             log.add(s.name + " · " + s.last);
         }
         long minimum() { return price == 0 ? blind : price + increment; }
@@ -191,6 +203,7 @@ final class Holdem {
                 default -> throw new IllegalArgumentException("Неизвестный ход");
             }
             if (s.stack == 0) s.last = "Ва-банк " + s.bet;
+            s.actions.add(STREETS.get(street) + " · " + s.last);
             log.add(s.name + " · " + s.last);
             s.actedAt = price;
             s.bank = (int) Math.max(0, Math.min(s.bank, (deadline - now) / 1000));
