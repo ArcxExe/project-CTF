@@ -40,6 +40,8 @@ type ContextToggleField =
   | "includeCtfTasks"
   | "includeMaterials";
 
+const MISSING_BASE_URL_ERROR = "Для OpenAI-совместимого API укажите Base URL";
+
 const CONTEXT_TOGGLES: Array<{
   field: ContextToggleField;
   label: string;
@@ -194,6 +196,15 @@ export const AdminAiSupportPage = () => {
   };
 
   const handleTestConnection = async () => {
+    if (form.provider === "OPENAI_COMPATIBLE" && !form.apiBaseUrl.trim()) {
+      setTestResult(null);
+      push({
+        title: MISSING_BASE_URL_ERROR,
+        variant: "error",
+      });
+      return;
+    }
+
     setIsTesting(true);
     setTestResult(null);
     try {
@@ -206,6 +217,18 @@ export const AdminAiSupportPage = () => {
       });
       setTestResult(response);
       if (response.ok) {
+        setSettings((prev) =>
+          prev
+            ? {
+                ...prev,
+                stats: {
+                  ...prev.stats,
+                  lastError: null,
+                  lastErrorAt: null,
+                },
+              }
+            : prev,
+        );
         push({ title: `Подключение успешно (${response.latencyMs} мс)`, variant: "success" });
       } else {
         push({
@@ -234,7 +257,7 @@ export const AdminAiSupportPage = () => {
 
     if (form.provider === "OPENAI_COMPATIBLE" && !form.apiBaseUrl.trim()) {
       push({
-        title: "Для OpenAI-совместимого API укажите Base URL",
+        title: MISSING_BASE_URL_ERROR,
         variant: "error",
       });
       return;
@@ -279,6 +302,7 @@ export const AdminAiSupportPage = () => {
 
     const trimmedNewKey = form.apiKey.trim();
     setIsSaving(true);
+    setTestResult(null);
     try {
       const updated = await supportApi.updateAdminSettings({
         enabled: form.enabled,

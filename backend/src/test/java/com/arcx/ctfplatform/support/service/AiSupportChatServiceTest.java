@@ -438,4 +438,55 @@ class AiSupportChatServiceTest {
                 new AiLlmMessage("user", "Новый вопрос")
         );
     }
+
+    @Test
+    void oddMaxHistoryMessagesDropsLeadingAssistantTurn() {
+        settingsRef.get().setMaxHistoryMessages(3);
+
+        storedMessages.add(AiChatMessage.builder()
+                .id(UUID.randomUUID())
+                .userId(studentUser.getId())
+                .role(AiChatRole.USER)
+                .content("Вопрос 1")
+                .createdAt(FIXED_NOW.minusSeconds(400))
+                .build());
+        storedMessages.add(AiChatMessage.builder()
+                .id(UUID.randomUUID())
+                .userId(studentUser.getId())
+                .role(AiChatRole.ASSISTANT)
+                .content("Ответ 1")
+                .createdAt(FIXED_NOW.minusSeconds(390))
+                .build());
+        storedMessages.add(AiChatMessage.builder()
+                .id(UUID.randomUUID())
+                .userId(studentUser.getId())
+                .role(AiChatRole.USER)
+                .content("Вопрос 2")
+                .createdAt(FIXED_NOW.minusSeconds(200))
+                .build());
+        storedMessages.add(AiChatMessage.builder()
+                .id(UUID.randomUUID())
+                .userId(studentUser.getId())
+                .role(AiChatRole.ASSISTANT)
+                .content("Ответ 2")
+                .createdAt(FIXED_NOW.minusSeconds(190))
+                .build());
+
+        when(aiLlmClient.complete(any(AiLlmRequest.class))).thenReturn("Ответ 3");
+
+        chatService.sendMessage(studentUser, "Вопрос 3");
+
+        ArgumentCaptor<AiLlmRequest> captor = ArgumentCaptor.forClass(AiLlmRequest.class);
+        verify(aiLlmClient).complete(captor.capture());
+        assertThat(captor.getValue().messages()).containsExactly(
+                new AiLlmMessage("system", "FULL SYSTEM PROMPT WITH SAFETY GUARD"),
+                new AiLlmMessage("user", "Вопрос 2"),
+                new AiLlmMessage("assistant", "Ответ 2"),
+                new AiLlmMessage("user", "Вопрос 3")
+        );
+
+        settingsRef.get().setMaxHistoryMessages(1);
+        AiSupportChatPersistence.SendSnapshot snapshotWithLimitOne = persistence.loadSendSnapshot(studentUser);
+        assertThat(snapshotWithLimitOne.historyMessages()).isEmpty();
+    }
 }

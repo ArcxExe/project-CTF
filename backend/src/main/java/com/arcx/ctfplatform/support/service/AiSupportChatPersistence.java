@@ -219,7 +219,13 @@ public class AiSupportChatPersistence {
             String role = msg.getRole() == AiChatRole.ASSISTANT ? "assistant" : "user";
             chronological.add(new AiLlmMessage(role, msg.getContent()));
         }
-        return List.copyOf(chronological);
+        int firstUserIdx = 0;
+        while (firstUserIdx < chronological.size() && "assistant".equals(chronological.get(firstUserIdx).role())) {
+            firstUserIdx++;
+        }
+        return firstUserIdx == 0
+                ? List.copyOf(chronological)
+                : List.copyOf(chronological.subList(firstUserIdx, chronological.size()));
     }
 
     private static UUID requireUserId(User currentUser) {

@@ -421,6 +421,33 @@ class AiSupportSettingsServiceTest {
         assertThat(existing.getLastErrorAt()).isEqualTo(FIXED_NOW);
     }
 
+    @Test
+    void testConnectionCatchesUnexpectedRuntimeExceptionsWithFallbackDiagnostic() {
+        String draftSecret = "sk-or-unexpected-secret-5555";
+        AiSupportSettings existing = defaultSettingsBuilder().build();
+        when(settingsRepository.findById((short) 1)).thenReturn(Optional.of(existing));
+
+        when(aiLlmClient.complete(any(AiLlmRequest.class)))
+                .thenThrow(new IllegalStateException((String) null))
+                .thenThrow(new RuntimeException("Socket boom with " + draftSecret));
+
+        AdminAiSupportTestResponse nullMsgResult = service.testConnection(
+                new AdminAiSupportTestRequest(AiProvider.OPENROUTER, null, "deepseek/deepseek-chat", draftSecret)
+        );
+        assertThat(nullMsgResult.ok()).isFalse();
+        assertThat(nullMsgResult.replyPreview()).isNull();
+        assertThat(nullMsgResult.error()).isNotBlank();
+        assertThat(nullMsgResult.error()).contains("IllegalStateException");
+
+        AdminAiSupportTestResponse secretMsgResult = service.testConnection(
+                new AdminAiSupportTestRequest(AiProvider.OPENROUTER, null, "deepseek/deepseek-chat", draftSecret)
+        );
+        assertThat(secretMsgResult.ok()).isFalse();
+        assertThat(secretMsgResult.replyPreview()).isNull();
+        assertThat(secretMsgResult.error()).doesNotContain(draftSecret);
+        assertThat(secretMsgResult.error()).contains("[REDACTED]");
+    }
+
     private AiSupportSettings.AiSupportSettingsBuilder defaultSettingsBuilder() {
         return AiSupportSettings.builder()
                 .id((short) 1)

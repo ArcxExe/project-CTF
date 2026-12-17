@@ -495,4 +495,67 @@ class AiContextBuilderTest {
         assertThat(defaults).containsEntry(AiProvider.GEMINI, AiProvider.GEMINI.defaultModel());
         assertThat(defaults).containsEntry(AiProvider.OPENAI_COMPATIBLE, AiProvider.OPENAI_COMPATIBLE.defaultModel());
     }
+
+    @Test
+    void handlesNonFiniteScoresWithoutThrowing() {
+        UUID studentId = UUID.randomUUID();
+        GradebookRowDto rowWithNonFinite = new GradebookRowDto(
+                studentId,
+                1,
+                null,
+                "Сидоров Сидор",
+                "CODE-2",
+                UUID.randomUUID(),
+                "ИБ-33",
+                "ACTIVE",
+                Map.of(1, new GradebookRowDto.LabCellDto(1, Double.NaN, 10.0, 0.0, 0.0, 0.0, 0.0, 0.0, false)),
+                Double.NaN,
+                0,
+                false,
+                Double.POSITIVE_INFINITY,
+                0.0, 0.0, 0.0, 0.0, 0.0, 80.0, Double.NaN,
+                0,
+                Double.NEGATIVE_INFINITY,
+                Double.NaN,
+                "TOK-2",
+                Double.POSITIVE_INFINITY,
+                null,
+                2,
+                2
+        );
+        StudentAttendanceRowDto attendanceWithNonFinite = new StudentAttendanceRowDto(
+                studentId,
+                1,
+                null,
+                "Сидоров Сидор",
+                "ИБ-33",
+                Map.of(),
+                Map.of(),
+                0,
+                0,
+                0,
+                Double.NaN
+        );
+
+        when(studentRepository.findByUserId(studentUser.getId())).thenReturn(Optional.empty());
+        when(gradebookService.getMyGradebookRow("ivanov_ii")).thenReturn(Optional.of(rowWithNonFinite));
+        when(attendanceService.getStudentAttendanceByUserId(studentUser.getId()))
+                .thenReturn(Optional.of(attendanceWithNonFinite));
+
+        AiSupportSettings settings = AiSupportSettings.builder()
+                .includeStudentProgress(true)
+                .includeGradingScale(false)
+                .includeMaterials(false)
+                .includeCtfTasks(false)
+                .maxContextChars(6000)
+                .systemPrompt(AiSupportDefaults.DEFAULT_SYSTEM_PROMPT)
+                .build();
+
+        String context = contextBuilder.buildPlatformContext(studentUser, settings);
+
+        assertThat(context).contains("Сидоров Сидор");
+        assertThat(context).contains("0 баллов");
+        assertThat(context).doesNotContain("NaN");
+        assertThat(context).doesNotContain("Infinity");
+    }
 }

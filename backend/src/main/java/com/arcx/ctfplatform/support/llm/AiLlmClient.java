@@ -292,6 +292,9 @@ public class AiLlmClient {
         }
         StringBuilder sb = new StringBuilder();
         for (JsonNode part : parts) {
+            if (part.path("thought").asBoolean(false)) {
+                continue;
+            }
             if (part.has("text") && part.path("text").isTextual()) {
                 sb.append(part.path("text").asText());
             }

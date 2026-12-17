@@ -12,7 +12,6 @@ import com.arcx.ctfplatform.support.entity.AiChatRole;
 import com.arcx.ctfplatform.support.entity.AiProvider;
 import com.arcx.ctfplatform.support.entity.AiSupportSettings;
 import com.arcx.ctfplatform.support.llm.AiLlmClient;
-import com.arcx.ctfplatform.support.llm.AiLlmException;
 import com.arcx.ctfplatform.support.llm.AiLlmMessage;
 import com.arcx.ctfplatform.support.llm.AiLlmRequest;
 import com.arcx.ctfplatform.support.repository.AiChatMessageRepository;
@@ -184,9 +183,15 @@ public class AiSupportSettingsService {
             long latencyMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedNanos);
             clearProviderError();
             return new AdminAiSupportTestResponse(true, latencyMs, truncateText(reply, MAX_REPLY_PREVIEW_LENGTH), null);
-        } catch (AiLlmException | IllegalArgumentException ex) {
+        } catch (Exception ex) {
             long latencyMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedNanos);
             String safeError = sanitizeSecretFromMessage(ex.getMessage(), apiKey);
+            if (safeError.isEmpty()) {
+                String exceptionName = ex.getClass().getSimpleName();
+                safeError = exceptionName.isEmpty()
+                        ? "Ошибка при проверке подключения к LLM-провайдеру"
+                        : "Ошибка при проверке подключения (" + exceptionName + ")";
+            }
             return new AdminAiSupportTestResponse(false, latencyMs, null, safeError);
         }
     }

@@ -323,4 +323,69 @@ class AiLlmClientTest {
         assertFalse(headerEx.getMessage().contains("sk-or-"));
         assertNull(headerEx.getCause());
     }
+
+    @Test
+    void excludesGeminiThoughtPartsAndPreservesNormalTextParts() {
+        AiHttpTransport mixedTransport = (url, headers, jsonBody, requestTimeout) ->
+                new AiHttpTransport.HttpResult(
+                        200,
+                        """
+                        {
+                          "candidates": [
+                            {
+                              "content": {
+                                "role": "model",
+                                "parts": [
+                                  {"thought": true, "text": "Внутреннее рассуждение, которое нельзя показывать"},
+                                  {"thought": false, "text": "Полезный "},
+                                  {"text": "ответ студенту"}
+                                ]
+                              }
+                            }
+                          ]
+                        }
+                        """
+                );
+
+        AiLlmClient mixedClient = new AiLlmClient(mixedTransport, objectMapper);
+        String reply = mixedClient.complete(new AiLlmRequest(
+                AiProvider.GEMINI,
+                null,
+                "AIzaTestKey123",
+                "gemini-2.5-flash",
+                List.of(new AiLlmMessage("user", "Помоги разобраться"))
+        ));
+
+        assertEquals("Полезный ответ студенту", reply);
+        assertFalse(reply.contains("Внутреннее рассуждение"));
+
+        AiHttpTransport onlyThoughtsTransport = (url, headers, jsonBody, requestTimeout) ->
+                new AiHttpTransport.HttpResult(
+                        200,
+                        """
+                        {
+                          "candidates": [
+                            {
+                              "content": {
+                                "role": "model",
+                                "parts": [
+                                  {"thought": true, "text": "Только мысли без ответа"}
+                                ]
+                              }
+                            }
+                          ]
+                        }
+                        """
+                );
+
+        AiLlmClient thoughtOnlyClient = new AiLlmClient(onlyThoughtsTransport, objectMapper);
+        assertThrows(AiLlmException.class, () ->
+                thoughtOnlyClient.complete(new AiLlmRequest(
+                        AiProvider.GEMINI,
+                        null,
+                        "AIzaTestKey123",
+                        "gemini-2.5-flash",
+                        List.of(new AiLlmMessage("user", "Привет"))
+                )));
+    }
 }

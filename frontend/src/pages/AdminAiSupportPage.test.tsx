@@ -2,6 +2,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AdminAiSupportPage } from "./AdminAiSupportPage";
+import { useToastStore } from "@/entities/notification/model/toastStore";
 import { supportApi } from "@/shared/api/services/support";
 import type { AdminAiSupportSettings } from "@/shared/types/support";
 
@@ -48,6 +49,7 @@ const mockSettings: AdminAiSupportSettings = {
 describe("AdminAiSupportPage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    useToastStore.setState({ items: [] });
     vi.mocked(supportApi.getAdminSettings).mockResolvedValue(mockSettings);
     vi.mocked(supportApi.updateAdminSettings).mockResolvedValue(mockSettings);
     vi.mocked(supportApi.testConnection).mockResolvedValue({
@@ -186,5 +188,56 @@ describe("AdminAiSupportPage", () => {
       maxMessageLength: 2000,
       maxContextChars: 6000,
     });
+  });
+
+  it("pre-validates non-empty Base URL before testing OPENAI_COMPATIBLE connection", async () => {
+    const user = userEvent.setup();
+    render(<AdminAiSupportPage />);
+
+    const providerSelect = await screen.findByLabelText(/Провайдер ИИ/i);
+    await user.selectOptions(providerSelect, "OPENAI_COMPATIBLE");
+
+    await user.click(screen.getByRole("button", { name: /Проверить подключение/i }));
+
+    expect(supportApi.testConnection).not.toHaveBeenCalled();
+    expect(useToastStore.getState().items).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          variant: "error",
+          title: "Для OpenAI-совместимого API укажите Base URL",
+        }),
+      ]),
+    );
+  });
+
+  it("clears testResult on save and clears stats.lastError on successful testConnection", async () => {
+    const user = userEvent.setup();
+    const settingsWithError: AdminAiSupportSettings = {
+      ...mockSettings,
+      stats: {
+        ...mockSettings.stats,
+        lastError: "Upstream 503 error",
+        lastErrorAt: "2026-12-17T11:30:00Z",
+      },
+    };
+    vi.mocked(supportApi.getAdminSettings).mockResolvedValue(settingsWithError);
+    vi.mocked(supportApi.updateAdminSettings).mockResolvedValue(mockSettings);
+
+    render(<AdminAiSupportPage />);
+
+    expect(await screen.findByText("Upstream 503 error")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /Проверить подключение/i }));
+
+    expect(await screen.findByText(/Связь с моделью установлена\./)).toBeInTheDocument();
+    expect(screen.queryByText("Upstream 503 error")).not.toBeInTheDocument();
+    expect(screen.getByText("Ошибок нет")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /^Сохранить$/i }));
+
+    await waitFor(() => {
+      expect(supportApi.updateAdminSettings).toHaveBeenCalledTimes(1);
+    });
+    expect(screen.queryByText(/Связь с моделью установлена\./)).not.toBeInTheDocument();
   });
 });

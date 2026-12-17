@@ -529,6 +529,9 @@ public class AiContextBuilder {
     }
 
     private static String formatNumber(double value) {
+        if (!Double.isFinite(value)) {
+            return "0";
+        }
         if (Math.abs(value - Math.rint(value)) < 1e-9) {
             return String.valueOf((long) Math.rint(value));
         }
