@@ -47,6 +47,7 @@ describe("AppLayout", () => {
     });
     expect(screen.getByText("CTF экран")).toBeInTheDocument();
     expect(screen.getAllByRole("link", { name: /Додеп/i }).length).toBeGreaterThan(0);
+    expect(screen.getAllByRole("link", { name: /Поддержка/i }).length).toBeGreaterThan(0);
   });
 
   it("renders grouped admin navigation with all 5 sections and 17 links", () => {

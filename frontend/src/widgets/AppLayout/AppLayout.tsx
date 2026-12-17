@@ -18,6 +18,7 @@ import {
   LayoutDashboard,
   LogOut,
   Menu,
+  MessageSquare,
   Shield,
   SlidersHorizontal,
   Ticket,
@@ -109,6 +110,7 @@ const participantGroups: NavGroup[] = [
       { to: "/participant/materials", label: "Материалы", icon: FolderOpen },
       { to: "/participant/promo-code", label: "Промокод", icon: Ticket },
       { to: "/participant/lottery", label: "Додеп", icon: Dices },
+      { to: "/participant/support", label: "Поддержка", icon: MessageSquare },
     ],
   },
 ];

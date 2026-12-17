@@ -107,6 +107,9 @@ const PromoCodePage = lazy(() =>
 const ParticipantLotteryPage = lazy(() =>
   import("@/pages/ParticipantLotteryPage").then((m) => ({ default: m.ParticipantLotteryPage })),
 );
+const ParticipantSupportPage = lazy(() =>
+  import("@/pages/ParticipantSupportPage").then((m) => ({ default: m.ParticipantSupportPage })),
+);
 
 const withSuspense = (element: ReactNode) => (
   <Suspense fallback={<Loader label="Загрузка..." />}>{element}</Suspense>
@@ -174,6 +177,7 @@ export const router = createBrowserRouter([
       { path: "materials", element: withSuspense(<ParticipantMaterialsPage />) },
       { path: "promo-code", element: withSuspense(<PromoCodePage />) },
       { path: "lottery", element: withSuspense(<ParticipantLotteryPage />) },
+      { path: "support", element: withSuspense(<ParticipantSupportPage />) },
     ],
   },
   {
