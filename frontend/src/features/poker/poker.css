@@ -24,7 +24,6 @@
   left:50%; top:44%;
   display:grid; justify-items:center; gap:7px;
   font-size:clamp(14px,2cqi,21px);
-  --card:clamp(43px,min(6.1cqi,8svh),74px);
 }
 .pk-suits {color:#f0cf91; letter-spacing:.12em; font-size:1.5em}
 .pk-tag {font-size:12px; color:#d6eee4; text-transform:uppercase; letter-spacing:.08em}
@@ -32,7 +31,7 @@
 .pk-pot .pk-combo {border-left:1px solid #ffe3a847; padding-left:7px; color:#fff6df}
 .pk-player {
   width:min(16cqi,168px); font-size:clamp(12px,1.35cqi,14px);
-  --card:clamp(40px,min(6cqi,6.7svh),62px);
+  --card:min(7cqi,13.4cqh,73px);
 }
 .pk-pos-0,.pk-pos-5 {top:18%}
 .pk-player:is(.pk-pos-0,.pk-pos-5) {width:14cqi}
@@ -45,8 +44,41 @@
 .pk-pos-2 {left:22%}
 .pk-pos-3 {left:78%}
 .pk-pos-6 {left:50%; top:80%}
-.pk-self {--card:clamp(48px,min(7cqi,8.7svh),80px); width:min(20cqi,196px)}
+.pk-self {--card:min(9.3cqi,18.1cqh,106px); width:min(20cqi,220px)}
 .pk-self .pk-name span {color:#89f3d6}
+/* Size against the actual felt, including short windows and browser zoom. */
+.pk-felt .pk-cards {gap:clamp(5px,.8cqi,9px)}
+.pk-felt .pk-card {flex:none}
+.pk-felt .pk-player .pk-cards {margin-bottom:6px}
+[data-layout=playing] .pk-dealer {width:min(17.5cqh,125px); line-height:1}
+[data-layout=playing] .pk-center {
+  --card:min(7.8cqi,16.3cqh,94px);
+  top:calc(44% - 33px);
+}
+[data-layout=playing] .pk-pot {padding-block:3px}
+@container (width > 560px) {
+  [data-layout=playing] .pk-tag {background:#082b2a; border-radius:12px; padding-inline:10px}
+  [data-layout=playing] .pk-self {
+    top:auto; bottom:clamp(8px,calc(15cqh - 62px),42px); transform:translateX(-50%);
+  }
+  /* Keep a clear lane beside the board when the seats by the dealer are occupied. */
+  .pk-felt:has(.pk-player.pk-pos-0,.pk-player.pk-pos-5) .pk-center {--card:min(calc(7.35cqi - 3px),16.3cqh)}
+  [data-layout=playing] :is(.pk-pos-0,.pk-pos-5) {
+    --card:min(6.8cqi,13.4cqh,73px);
+    top:2%; width:14.6cqi; transform:translateX(-50%);
+  }
+  [data-layout=playing] .pk-pos-0 {left:22.7%}
+  [data-layout=playing] .pk-pos-5 {left:77.3%}
+  [data-layout=playing] .pk-felt:has(.pk-pos-0) .pk-pos-1,
+  [data-layout=playing] .pk-felt:has(.pk-pos-5) .pk-pos-4 {
+    --card:min(6.6cqi,13.4cqh,73px); width:14cqi; top:46%;
+  }
+  [data-layout=playing] .pk-felt:has(.pk-pos-0) .pk-pos-1 {left:7.7%}
+  [data-layout=playing] .pk-felt:has(.pk-pos-5) .pk-pos-4 {left:92.3%}
+  [data-layout=playing] :is(.pk-pos-2,.pk-pos-3) {top:79%}
+  [data-layout=playing] .pk-pos-2 {left:24%}
+  [data-layout=playing] .pk-pos-3 {left:76%}
+}
 .pk-vacancy {
   position:absolute; transform:translate(-50%,-50%); text-align:center; color:#d0ebe1;
   padding:7px 14px; font-size:12px; border-radius:14px; border:1px dashed #a5d8c666;
@@ -65,6 +97,11 @@
 }
 .pk-player .pk-pile:not(:first-child) {margin-left:-7px}
 .pk-bet > span:first-child {display:none}
+@container (width > 740px) {
+  :is(.pk-self,.pk-pos-1,.pk-pos-4) .pk-bet {width:6.5cqi; padding:5px 2px; font-size:clamp(11px,1.25cqi,14px)}
+  :is(.pk-self,.pk-pos-1,.pk-pos-4) .pk-chips {display:flex; flex-wrap:wrap; justify-content:center}
+  :is(.pk-self,.pk-pos-1,.pk-pos-4) .pk-chips b {flex-basis:100%; margin:0}
+}
 :is(.pk-pos-0,.pk-pos-5) .pk-bet {bottom:70%}
 :is(.pk-pos-1,.pk-pos-4,.pk-self) .pk-bet {bottom:38%}
 :is(.pk-pos-5,.pk-pos-1,.pk-self) .pk-bet {left:calc(100% + 5px); transform:none}
@@ -208,11 +245,10 @@
   .pk-felt {height:clamp(440px,calc(100svh - 300px),620px)}
   .pk-dealer {width:clamp(78px,22cqi,108px); line-height:1}
   .pk-dealer span {font-size:9px; padding:2px 8px}
-  .pk-player {font-size:11px; --card:min(6cqi,9cqh)}
-  .pk-self {--card:min(8cqi,11cqh)}
+  .pk-player {font-size:11px}
+  .pk-self {--card:min(10cqi,17.5cqh)}
   .pk-info {padding:4px 3px; line-height:1.23; border-radius:9px}
   .pk-vacancy {font-size:11px; padding:5px 10px}
-  .pk-center {--card:min(6.1cqi,9cqh); gap:5px}
   .pk-tag {font-size:10px; white-space:nowrap}
   .pk-player .pk-bet {
     top:auto; bottom:5px; left:50%; right:auto; transform:translateX(-50%); z-index:1;
@@ -246,8 +282,8 @@
   .pk-results > span {margin-left:0}
 }
 @container (max-width:560px) {
-  .pk-player,.pk-player:is(.pk-pos-0,.pk-pos-5) {width:min(29cqi,135px); --card:min(10cqi,6.2cqh,42px)}
-  .pk-self {--card:clamp(36px,min(13cqi,6.5svh),58px); width:min(33cqi,160px)}
+  .pk-player,.pk-player:is(.pk-pos-0,.pk-pos-5) {width:min(29cqi,135px); --card:min(11.8cqi,8.5cqh,50px)}
+  .pk-self {--card:min(15.7cqi,12.7cqh,76px); width:min(33cqi,160px)}
   [data-layout=waiting] .pk-center {top:52%; gap:2px; font-size:clamp(13px,4cqi,16px); white-space:nowrap}
   [data-layout=waiting] :is(.pk-pos-2,.pk-pos-3) {top:67%}
   [data-layout=waiting] .pk-pos-6 {top:82%}
@@ -260,17 +296,33 @@
   [data-layout=waiting] .pk-pos-3 {left:75%}
   [data-layout=playing] :is(.pk-pos-0,.pk-pos-1,.pk-pos-2) {left:16.5%}
   [data-layout=playing] :is(.pk-pos-3,.pk-pos-4,.pk-pos-5) {left:83.5%}
-  [data-layout=playing] :is(.pk-pos-0,.pk-pos-5) {top:11%}
-  [data-layout=playing] :is(.pk-pos-1,.pk-pos-4) {top:21%}
+  [data-layout=playing] :is(.pk-pos-0,.pk-pos-5) {top:11.5%}
+  [data-layout=playing] :is(.pk-pos-1,.pk-pos-4) {top:19%}
   [data-layout=playing] .pk-felt:has(.pk-pos-0) .pk-pos-1,
-  [data-layout=playing] .pk-felt:has(.pk-pos-5) .pk-pos-4 {top:32.5%}
-  [data-layout=playing] :is(.pk-pos-2,.pk-pos-3) {top:77%}
+  [data-layout=playing] .pk-felt:has(.pk-pos-5) .pk-pos-4 {top:33.5%}
+  [data-layout=playing] :is(.pk-pos-0,.pk-pos-5),
+  [data-layout=playing] .pk-felt:has(.pk-pos-0) .pk-pos-1,
+  [data-layout=playing] .pk-felt:has(.pk-pos-5) .pk-pos-4 {
+    --card:min(11.8cqi,calc(15.5cqh - 46px),50px);
+  }
+  [data-layout=playing] :is(.pk-pos-2,.pk-pos-3) {top:82%}
   [data-layout=playing] .pk-pos-6 {top:84%}
-  [data-layout=playing] .pk-center {--card:min(13cqi,9cqh,56px); top:54.5%}
-  [data-layout=playing] .pk-felt:not(:has(.pk-pos-0,.pk-pos-5)) .pk-center {top:46%}
-  [data-layout=playing] .pk-tag {position:absolute; bottom:calc(100% + 8px)}
+  [data-layout=playing] .pk-center {--card:min(16.5cqi,11.5cqh,72px); top:45%; gap:5px}
+  [data-layout=playing] .pk-felt:has(.pk-pos-0,.pk-pos-5) .pk-center {
+    top:56%; --card:min(16.5cqi,calc(16.4cqh - 27px),72px);
+  }
+  [data-layout=playing] .pk-tag {position:absolute; bottom:calc(100% + 9px)}
+  [data-layout=playing] .pk-dealer {width:clamp(74px,21cqi,105px)}
 }
 @container (max-width:560px) and (max-height:500px) {
+  [data-layout=playing] .pk-player .pk-info {font-size:10px; line-height:1.13; padding-block:2px 5px}
+  [data-layout=playing] .pk-player .pk-bet {bottom:3px}
+  [data-layout=playing] .pk-player .pk-cards {margin-bottom:4px}
+  [data-layout=playing] :is(.pk-pos-0,.pk-pos-5),
+  [data-layout=playing] .pk-felt:has(.pk-pos-0) .pk-pos-1,
+  [data-layout=playing] .pk-felt:has(.pk-pos-5) .pk-pos-4 {
+    --card:min(11.8cqi,calc(15.5cqh - 36px));
+  }
   [data-layout=waiting] .pk-suits {display:none}
   [data-layout=waiting] .pk-dealer {width:min(19cqi,79px)}
   [data-layout=waiting] .pk-center {top:53%}
@@ -292,7 +344,7 @@
   .pk-toolbar {padding-block:4px}
   .pk-felt {height:clamp(410px,calc(100svh - 256px),490px)}
   .pk-player .pk-info {padding-block:2px 5px}
-  .pk-player .pk-cards {margin-bottom:2px}
+  .pk-felt .pk-player .pk-cards {margin-bottom:4px}
   .pk-player .pk-bet {bottom:3px}
   .pk-dock {height:174px; padding-block:3px; gap:4px}
 }
