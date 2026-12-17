@@ -35,6 +35,6 @@ public final class BlackjackDto {
     public record State(boolean enabled, Map<LotteryStakeSource, Limit> limits, StudentLotteryBalancesDto balances,
                         boolean pendingSpin, boolean dealerAlwaysWins, Round current, UUID lastRoundId, List<Round> history,
                         Overflow overflow) {}
-    public record Entry(String student, int dealerEdge, Boolean predetermined, Round round) {}
-    public record AdminState(Settings settings, List<Entry> history) {}
+    public record Entry(String student, int dealerEdge, Boolean predetermined, Round round, UUID studentId) {}
+    public record AdminState(Settings settings, List<Entry> history, AdminHistory historyInfo) {}
 }

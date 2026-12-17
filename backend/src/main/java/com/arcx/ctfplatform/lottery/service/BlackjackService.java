@@ -3,6 +3,7 @@ package com.arcx.ctfplatform.lottery.service;
 import com.arcx.ctfplatform.academic.entity.Student;
 import com.arcx.ctfplatform.academic.repository.StudentRepository;
 import com.arcx.ctfplatform.common.time.TimeProvider;
+import com.arcx.ctfplatform.lottery.dto.AdminHistory;
 import com.arcx.ctfplatform.lottery.dto.BlackjackDto.*;
 import com.arcx.ctfplatform.lottery.dto.StudentLotteryBalancesDto;
 import com.arcx.ctfplatform.lottery.entity.*;
@@ -56,14 +57,22 @@ public class BlackjackService {
 
     @Transactional(readOnly = true)
     public AdminState admin(User actor) {
+        return admin(actor, AdminHistory.Filter.ALL);
+    }
+
+    @Transactional(readOnly = true)
+    public AdminState admin(User actor, AdminHistory.Filter filter) {
         BlackjackConfig c = config();
         Instant cutoff = rounds.historyCutoff(actor.getId(), true).orElse(Instant.EPOCH);
-        List<BlackjackRound> history = rounds.findTop100ByFinishedAtIsNullOrFinishedAtAfterOrderByCreatedAtDesc(cutoff);
-        Map<UUID, String> names = students.findAllById(history.stream().map(BlackjackRound::getStudentId).distinct().toList())
-                .stream().collect(Collectors.toMap(Student::getId, s -> s.getFullName() + " (" + s.getStudentCode() + ")"));
+        var visible = HistorySearch.<BlackjackRound>matching(filter).and((root, query, cb) ->
+                cb.or(cb.isNull(root.get("finishedAt")), cb.greaterThan(root.get("finishedAt"), cutoff)));
+        var history = rounds.findAll(visible, HistorySearch.page(filter));
+        var players = rounds.historyPlayers(cutoff);
+        var names = players.stream().collect(Collectors.toMap(AdminHistory.Player::id, s -> s.name() + " (" + s.code() + ")"));
         return new AdminState(new Settings(c.isEnabled(), c.getDealerEdge(), c.getLimits()),
                 history.stream().map(r -> new Entry(names.getOrDefault(r.getStudentId(), r.getStudentId().toString()),
-                        r.getDealerEdge(), r.getBoard().predetermined(), view(r, false))).toList());
+                        r.getDealerEdge(), r.getBoard().predetermined(), view(r, false), r.getStudentId())).toList(),
+                new AdminHistory(history.getTotalElements(), history.getSize(), players));
     }
 
     public AdminState clearAdminHistory(User actor) {

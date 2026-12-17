@@ -13,8 +13,8 @@ import type {
 } from "@/shared/types/lottery";
 
 export const lotteryApi = {
-  getAdminState(): Promise<AdminLotteryState> {
-    return apiRequest<AdminLotteryState>("/api/admin/lottery");
+  getAdminState(query = ""): Promise<AdminLotteryState> {
+    return apiRequest<AdminLotteryState>("/api/admin/lottery" + query);
   },
 
   updateAdminConfig(payload: AdminLotteryUpdateRequest): Promise<AdminLotteryState> {

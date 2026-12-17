@@ -25,9 +25,13 @@ import com.arcx.ctfplatform.users.entity.User;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentMatchers;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.security.core.Authentication;
 
 import java.math.BigDecimal;
@@ -94,6 +98,8 @@ class BlackjackServiceTest {
         auth = new UsernamePasswordAuthenticationToken("student", "unused");
         lenient().when(lottery.resolveEligibleStudentWithLock(auth)).thenReturn(student);
         lenient().when(rounds.historyCutoff(any(), anyBoolean())).thenReturn(Optional.empty());
+        lenient().when(rounds.findAll(ArgumentMatchers.<Specification<BlackjackRound>>any(), any(Pageable.class)))
+                .thenReturn(Page.empty());
         lenient().when(spins.findFirstByStudentIdAndStatusOrderByCreatedAtDesc(
                 student.getId(), LotterySpinStatus.PENDING_TARGET)).thenReturn(Optional.empty());
     }
@@ -242,7 +248,6 @@ class BlackjackServiceTest {
         verify(rounds).clearHistory(student.getUserId(), false, now);
         verify(rounds, never()).deleteAll();
 
-        when(rounds.findTop100ByFinishedAtIsNullOrFinishedAtAfterOrderByCreatedAtDesc(any())).thenReturn(List.of());
         service.clearAdminHistory(admin);
         verify(rounds).clearHistory(admin.getId(), true, now);
     }

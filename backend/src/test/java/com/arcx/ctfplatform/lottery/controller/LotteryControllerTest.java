@@ -2,6 +2,7 @@ package com.arcx.ctfplatform.lottery.controller;
 
 import com.arcx.ctfplatform.common.exception.GlobalExceptionHandler;
 import com.arcx.ctfplatform.common.time.TimeProvider;
+import com.arcx.ctfplatform.lottery.dto.AdminHistory;
 import com.arcx.ctfplatform.lottery.dto.AdminLotteryStateDto;
 import com.arcx.ctfplatform.lottery.dto.LotteryConfigDto;
 import com.arcx.ctfplatform.lottery.dto.LotteryRewardDto;
@@ -57,13 +58,25 @@ class LotteryControllerTest {
     void getAdminStateReturnsConfigAndRewards() throws Exception {
         LotteryConfigDto cfg = new LotteryConfigDto(true, "Додеп", "Описание", true, 10, true, 2.0, true, 2.0, Instant.now());
         LotteryRewardDto reward = new LotteryRewardDto(UUID.randomUUID(), "+5 CTF", LotteryRewardType.ADD_CTF, 5.0, 10.0, 100.0, "#10b981", 0, true);
-        when(lotteryService.getAdminState()).thenReturn(new AdminLotteryStateDto(cfg, List.of(reward), List.of()));
+        when(lotteryService.getAdminState(AdminHistory.Filter.ALL))
+                .thenReturn(new AdminLotteryStateDto(cfg, List.of(reward), List.of(), null));
 
         mockMvc.perform(get("/api/admin/lottery"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.config.enabled").value(true))
                 .andExpect(jsonPath("$.config.title").value("Додеп"))
                 .andExpect(jsonPath("$.rewards[0].probabilityPercent").value(100.0));
+    }
+
+    @Test
+    void forwardsAdminHistoryFilters() throws Exception {
+        var filter = new AdminHistory.Filter(UUID.randomUUID(), UUID.randomUUID(), null, LotteryStakeSource.KT, true, 1);
+        when(lotteryService.getAdminState(filter)).thenReturn(new AdminLotteryStateDto(null, List.of(), List.of(),
+                new AdminHistory(120, 100, List.of())));
+        mockMvc.perform(get("/api/admin/lottery").param("studentId", filter.studentId().toString())
+                        .param("groupId", filter.groupId().toString()).param("source", "KT")
+                        .param("oldest", "true").param("page", "1"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.historyInfo.total").value(120));
     }
 
     @Test

@@ -12,6 +12,7 @@ import com.arcx.ctfplatform.common.time.TimeProvider;
 import com.arcx.ctfplatform.competitions.repository.CompetitionRepository;
 import com.arcx.ctfplatform.leaderboard.service.LeaderboardService;
 import com.arcx.ctfplatform.lottery.dto.AdminForceApplyRequest;
+import com.arcx.ctfplatform.lottery.dto.AdminHistory;
 import com.arcx.ctfplatform.lottery.dto.AdminLotteryStateDto;
 import com.arcx.ctfplatform.lottery.dto.AdminLotteryToggleRequest;
 import com.arcx.ctfplatform.lottery.dto.AdminLotteryUpdateRequest;
@@ -53,8 +54,12 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.ArgumentMatchers;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 
@@ -216,9 +221,10 @@ class LotteryServiceTest {
                 .rewardValue(BigDecimal.valueOf(10)).weight(BigDecimal.valueOf(3))
                 .color("#3b82f6").sortOrder(1).active(true).build();
         when(rewardRepository.findAllByActiveTrueOrderBySortOrderAscCreatedAtAsc()).thenReturn(List.of(r1, r2));
-        when(spinRepository.findAllByOrderByCreatedAtDesc(any())).thenReturn(List.of());
+        when(spinRepository.findAll(ArgumentMatchers.<Specification<LotterySpin>>any(), any(Pageable.class)))
+                .thenReturn(Page.empty());
 
-        AdminLotteryStateDto state = lotteryService.getAdminState();
+        AdminLotteryStateDto state = lotteryService.getAdminState(AdminHistory.Filter.ALL);
         assertThat(state.rewards()).hasSize(2);
         assertThat(state.rewards().get(0).probabilityPercent()).isEqualTo(25.0);
         assertThat(state.rewards().get(1).probabilityPercent()).isEqualTo(75.0);

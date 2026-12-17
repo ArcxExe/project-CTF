@@ -100,7 +100,14 @@ export interface LotterySpin {
   appliedAt: string | null;
 }
 
+export interface GameHistoryInfo {
+  total: number;
+  pageSize: number;
+  players: { id: string; name: string; code: string; groupId: string | null; groupName: string | null }[];
+}
+
 export interface AdminLotteryState {
+  historyInfo?: GameHistoryInfo;
   config: LotteryConfig;
   rewards: LotteryReward[];
   spins: LotterySpin[];

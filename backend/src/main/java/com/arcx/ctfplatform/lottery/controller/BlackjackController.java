@@ -1,5 +1,6 @@
 package com.arcx.ctfplatform.lottery.controller;
 
+import com.arcx.ctfplatform.lottery.dto.AdminHistory;
 import com.arcx.ctfplatform.lottery.dto.BlackjackDto.*;
 import com.arcx.ctfplatform.lottery.service.BlackjackService;
 import com.arcx.ctfplatform.users.entity.User;
@@ -42,8 +43,8 @@ public class BlackjackController {
 
     @GetMapping("/api/admin/lottery/blackjack")
     @PreAuthorize("hasAnyRole('ADMIN', 'INSTRUCTOR')")
-    public AdminState admin(@AuthenticationPrincipal User actor) {
-        return blackjack.admin(actor);
+    public AdminState admin(@AuthenticationPrincipal User actor, @ModelAttribute AdminHistory.Filter filter) {
+        return blackjack.admin(actor, filter);
     }
 
     @DeleteMapping("/api/admin/lottery/blackjack/history")

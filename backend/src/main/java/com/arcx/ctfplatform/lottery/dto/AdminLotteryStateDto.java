@@ -5,6 +5,7 @@ import java.util.List;
 public record AdminLotteryStateDto(
         LotteryConfigDto config,
         List<LotteryRewardDto> rewards,
-        List<LotterySpinDto> spins
+        List<LotterySpinDto> spins,
+        AdminHistory historyInfo
 ) {
 }

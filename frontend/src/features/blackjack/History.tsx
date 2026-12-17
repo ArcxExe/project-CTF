@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Dices, Trash2 } from "lucide-react";
-import { STAKE_SOURCE_LABELS } from "@/shared/types/lottery";
+import { STAKE_SOURCE_LABELS, type GameHistoryInfo } from "@/shared/types/lottery";
+import { GameHistoryFilters, type HistoryFilters } from "@/features/lottery/ui/GameHistoryFilters";
 import { Badge } from "@/shared/ui/Badge/Badge";
 import { Button } from "@/shared/ui/Button/Button";
 import { Card } from "@/shared/ui/Card/Card";
@@ -31,11 +32,14 @@ function StudentLabel({ student }: Pick<Entry, "student">) {
 interface HistoryProps {
   entries: Entry[];
   admin?: boolean;
+  info?: GameHistoryInfo;
+  controls?: HistoryFilters;
   busy: boolean;
   onClear: () => Promise<void>;
 }
 
-export function History({ entries, admin, busy, onClear }: HistoryProps) {
+export function History({ entries, admin, info, controls, busy, onClear }: HistoryProps) {
+  const players = new Map(info?.players.map(p => [p.id, p]));
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState("");
   async function clear() {
@@ -67,15 +71,17 @@ export function History({ entries, admin, busy, onClear }: HistoryProps) {
         <div className="flex flex-wrap items-center gap-3">
           <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
             <Dices className="h-4 w-4" aria-hidden />
-            Всего записей: {entries.length}
+            Всего записей: {info?.total ?? entries.length}
           </span>
-          <Button type="button" variant="secondary" size="sm" disabled={busy || !complete.length}
+          <Button type="button" variant="secondary" size="sm" disabled={busy || controls?.loading || !complete.length}
             onClick={() => { setError(""); setConfirming(true); }}>
             <Trash2 size={15} aria-hidden /> Очистить историю
           </Button>
         </div>
       </div>
+      {admin && info && controls && <GameHistoryFilters info={info} controls={controls} busy={busy} />}
       <Modal open={confirming} title="Очистить историю раздач?" onClose={() => { if (!busy) setConfirming(false); }}>
+        {admin && <p className="mb-2 text-sm font-medium">Очистка затронет все группы и страницы независимо от фильтров.</p>}
         <p className="text-sm text-muted-foreground">
           Все завершённые раздачи и их статистика исчезнут только из вашей истории.
           Баллы, текущие партии и история других пользователей сохранятся.
@@ -87,7 +93,9 @@ export function History({ entries, admin, busy, onClear }: HistoryProps) {
         </div>
       </Modal>
       {!entries.length ? (
-        <div className="py-6 text-center text-sm text-muted-foreground">Раздач пока нет</div>
+        <div className="py-6 text-center text-sm text-muted-foreground">
+          {controls?.changed ? "По выбранным фильтрам раздач нет." : "Раздач пока нет"}
+        </div>
       ) : (
         <div className="overflow-x-auto">
           <table aria-label={title} className="w-full min-w-[600px] border-collapse text-sm">
@@ -99,12 +107,17 @@ export function History({ entries, admin, busy, onClear }: HistoryProps) {
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
-              {entries.map(({ round: r, student, dealerEdge, predetermined: fixed }) => (
+              {entries.map(({ round: r, student, studentId, dealerEdge, predetermined: fixed }) => (
                 <tr key={r.id} className="hover:bg-surface-hover/50">
                   <td className="whitespace-nowrap py-2.5 pr-3 text-xs text-muted-foreground">
                     <time dateTime={r.createdAt}>{dateTime.format(new Date(r.createdAt))}</time>
                   </td>
-                  {admin && <td className="py-2.5 pr-3 font-medium"><StudentLabel student={student} /></td>}
+                  {admin && <td className="py-2.5 pr-3 font-medium">
+                    <StudentLabel student={student} />
+                    {studentId && <div className="text-xs font-normal text-muted-foreground">
+                      {players.get(studentId)?.groupName ?? "Без группы"}
+                    </div>}
+                  </td>}
                   <td className="whitespace-nowrap py-2.5 pr-3">
                     {STAKE_SOURCE_LABELS[r.source]}{r.slot != null && ` ${r.slot}`}:{" "}
                     <span className="font-semibold">{r.stake.toLocaleString("ru-RU")}</span>
@@ -151,6 +164,7 @@ export function History({ entries, admin, busy, onClear }: HistoryProps) {
       )}
       {entries.length > 0 && (
         <div className="mt-4 space-y-1 border-t border-border pt-4 text-xs text-muted-foreground">
+          {info && info.total > entries.length && <p className="font-semibold">Статистика текущей страницы</p>}
           {complete.length > 0 && <p>В плюсе {wins} · В минусе {losses} · Без изменения {complete.length - wins - losses}</p>}
           {admin && (
             <p>Предрешённых — {predetermined} · Случайных — {random}

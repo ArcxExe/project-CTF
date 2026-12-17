@@ -1,5 +1,5 @@
 import { apiRequest } from "@/shared/api/client";
-import type { LotteryStakeSource, StudentLotteryBalances } from "@/shared/types/lottery";
+import type { GameHistoryInfo, LotteryStakeSource, StudentLotteryBalances } from "@/shared/types/lottery";
 
 export type Source = LotteryStakeSource;
 interface Destination { source: Source; slot: number | null }
@@ -47,12 +47,14 @@ export interface Settings {
   limits: Limits;
 }
 export interface Entry {
+  studentId?: string;
   student?: string;
   dealerEdge?: number;
   predetermined?: boolean | null;
   round: Round;
 }
 export interface AdminState {
+  historyInfo?: GameHistoryInfo;
   settings: Settings;
   history: Entry[];
 }
@@ -74,7 +76,7 @@ export const blackjackApi = {
   deal: (deal: Deal) => apiRequest<State>(url + "/deal", { method: "POST", body: JSON.stringify(deal) }),
   move: ({ id, version }: Round, action: Action) =>
     apiRequest<State>(url + "/move", { method: "POST", body: JSON.stringify({ id, version, action }) }),
-  admin: () => apiRequest<AdminState>(adminUrl),
+  admin: (query = "") => apiRequest<AdminState>(adminUrl + query),
   clearAdminHistory: () => apiRequest<AdminState>(adminUrl + "/history", { method: "DELETE" }),
   configure: (settings: Settings) =>
     apiRequest<AdminState>(adminUrl, { method: "PUT", body: JSON.stringify(settings) }),

@@ -239,6 +239,34 @@ describe("Блэкджек", () => {
     expect(blackjackApi.clearHistory).not.toHaveBeenCalled();
   });
 
+  it("filters admin rounds without overwriting unsaved settings and warns about clearing all groups", async () => {
+    const user = userEvent.setup();
+    const players = [{ id: "s", name: "Пётр", code: "123", groupId: "g", groupName: "Группа А" }];
+    const data = {
+      settings: { enabled: true, dealerEdge: 10, limits: base.limits },
+      historyInfo: { players, total: 1, pageSize: 100 },
+      history: [{ student: "Пётр (123)", studentId: "s", dealerEdge: 10, round: { ...round, delta: 0 } }],
+    };
+    vi.mocked(blackjackApi.admin).mockResolvedValue(data);
+    window.history.replaceState(null, "", "/#blackjack");
+    render(<GameTabs admin>Колесо</GameTabs>);
+    const slider = await screen.findByRole("slider");
+    fireEvent.change(slider, { target: { value: "42" } });
+    await user.selectOptions(screen.getByLabelText("Фильтр по студенту"), "s");
+    expect(blackjackApi.admin).toHaveBeenLastCalledWith("?studentId=s");
+    expect(slider).toHaveValue("42");
+    await user.click(screen.getByRole("button", { name: "Очистить историю" }));
+    expect(screen.getByRole("dialog")).toHaveTextContent("все группы и страницы");
+    await user.click(screen.getByRole("button", { name: "Отмена" }));
+    vi.mocked(blackjackApi.admin).mockResolvedValueOnce({
+      ...data, history: [], historyInfo: { ...data.historyInfo, total: 0 },
+    });
+    await user.selectOptions(screen.getByLabelText("Источник ставки"), "KT");
+    expect(await screen.findByText("По выбранным фильтрам раздач нет.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Сбросить фильтры" }));
+    expect(screen.getByRole("table")).toHaveTextContent("Группа А");
+  });
+
   it("saves dealer selection frequency independently of wheel settings", async () => {
     const settings = { enabled: true, dealerEdge: 0, limits: base.limits };
     vi.mocked(blackjackApi.admin).mockResolvedValue({ settings, history: [

@@ -8,12 +8,17 @@ import { PageHeader } from "@/shared/ui/PageHeader/PageHeader";
 import { STAKE_SOURCE_LABELS } from "@/shared/types/lottery";
 import { blackjackApi, type AdminState, type Limit, type Source } from "./api";
 import { History } from "./History";
+import { useHistoryFilters } from "@/features/lottery/ui/GameHistoryFilters";
 
 export function BlackjackAdmin() {
   const [data, setData] = useState<AdminState>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState(false);
+  const controls = useHistoryFilters(async query => {
+    const page = await blackjackApi.admin(query);
+    setData(prev => prev && { ...prev, history: page.history, historyInfo: page.historyInfo });
+  });
   useEffect(() => {
     blackjackApi.admin().then(setData).catch(e => setError(e.message));
   }, []);
@@ -23,7 +28,7 @@ export function BlackjackAdmin() {
   function change(patch: Partial<typeof settings>) {
     setSaved(false);
     setError("");
-    setData({ settings: { ...settings, ...patch }, history });
+    setData(prev => prev && { ...prev, settings: { ...prev.settings, ...patch } });
   }
   function updateLimit(key: Source, patch: Partial<Limit>) {
     change({ limits: { ...settings.limits, [key]: { ...settings.limits[key], ...patch } } });
@@ -33,7 +38,8 @@ export function BlackjackAdmin() {
     setBusy(true);
     setError("");
     try {
-      setData(await blackjackApi.configure(settings));
+      const result = await blackjackApi.configure(settings);
+      setData(prev => controls.changed && prev ? { ...prev, settings: result.settings } : result);
       setSaved(true);
     } catch (error) {
       setError(error instanceof Error ? error.message : "Не удалось сохранить настройки");
@@ -96,17 +102,18 @@ export function BlackjackAdmin() {
             })}
           </Card>
           <div className="flex flex-wrap items-center gap-3 text-sm">
-            <Button type="submit"><Save size={16} /> Сохранить настройки</Button>
+            <Button type="submit" disabled={controls.loading}><Save size={16} /> Сохранить настройки</Button>
             {error && <span role="alert" className="text-danger">{error}</span>}
             {saved && <span role="status" className="text-success">Настройки сохранены</span>}
           </div>
         </fieldset>
       </form>
-      <History entries={history} admin busy={busy} onClear={async () => {
+      <History entries={history} admin info={data.historyInfo} controls={controls} busy={busy} onClear={async () => {
         setBusy(true);
         try {
           const refreshed = await blackjackApi.clearAdminHistory();
-          setData({ settings, history: refreshed.history });
+          controls.reset();
+          setData({ ...refreshed, settings });
         } finally {
           setBusy(false);
         }

@@ -3,6 +3,7 @@ import { ArrowDown, ArrowUp, Dices, Plus, Power, Save, Trash2 } from "lucide-rea
 import { useToastStore } from "@/entities/notification/model/toastStore";
 import { LotteryWheel } from "@/features/lottery/ui/LotteryWheel";
 import { SpinOutcomeBadge } from "@/features/lottery/ui/SpinOutcomeBadge";
+import { GameHistoryFilters, useHistoryFilters } from "@/features/lottery/ui/GameHistoryFilters";
 import { lotteryApi } from "@/shared/api/services/lottery";
 import { GameTabs } from "@/features/blackjack/GameTabs";
 import {
@@ -14,6 +15,7 @@ import {
   type LotteryRewardInput,
   type LotteryRewardType,
   type LotterySpin,
+  type GameHistoryInfo,
 } from "@/shared/types/lottery";
 import { Badge } from "@/shared/ui/Badge/Badge";
 import { Button } from "@/shared/ui/Button/Button";
@@ -79,6 +81,12 @@ const WheelPage = () => {
   });
   const [rewards, setRewards] = useState<EditableReward[]>([]);
   const [spins, setSpins] = useState<LotterySpin[]>([]);
+  const [historyInfo, setHistoryInfo] = useState<GameHistoryInfo>();
+  const controls = useHistoryFilters(async query => {
+    const page = await lotteryApi.getAdminState(query);
+    setSpins(page.spins);
+    setHistoryInfo(page.historyInfo);
+  });
 
   const loadState = async () => {
     setIsLoading(true);
@@ -102,6 +110,7 @@ const WheelPage = () => {
         })),
       );
       setSpins(state.spins);
+      setHistoryInfo(state.historyInfo);
     } catch (error) {
       push({
         title: error instanceof Error ? error.message : "Не удалось загрузить настройки лотереи",
@@ -238,7 +247,10 @@ const WheelPage = () => {
           labelManuallyEdited: true,
         })),
       );
-      setSpins(saved.spins);
+      if (!controls.changed) {
+        setSpins(saved.spins);
+        setHistoryInfo(saved.historyInfo);
+      }
       push({ title: "Настройки лотерейного колеса сохранены", variant: "success" });
     } catch (error) {
       push({
@@ -574,7 +586,7 @@ const WheelPage = () => {
           )}
 
           <div className="mt-4 flex justify-end">
-            <Button type="submit" disabled={isSaving}>
+            <Button type="submit" disabled={isSaving || controls.loading}>
               <Save className="h-4 w-4" aria-hidden="true" />
               <span>{isSaving ? "Сохраняем..." : "Сохранить настройки"}</span>
             </Button>
@@ -587,12 +599,13 @@ const WheelPage = () => {
           <h2 className="text-base font-semibold text-foreground">История прокрутов студентов</h2>
           <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
             <Dices className="h-4 w-4" aria-hidden="true" />
-            <span>Всего записей: {spins.length}</span>
+            <span>Всего записей: {historyInfo?.total ?? spins.length}</span>
           </span>
         </div>
+        {historyInfo && <GameHistoryFilters info={historyInfo} controls={controls} busy={isSaving || !!forcingSpinId} />}
         {spins.length === 0 ? (
           <div className="py-6 text-center text-sm text-muted-foreground">
-            Пока нет ни одного прокрута.
+            {controls.changed ? "По выбранным фильтрам прокрутов нет." : "Пока нет ни одного прокрута."}
           </div>
         ) : (
           <div className="overflow-x-auto">
@@ -673,7 +686,7 @@ const WheelPage = () => {
                           type="button"
                           size="sm"
                           variant="secondary"
-                          disabled={forcingSpinId === spin.id}
+                          disabled={controls.loading || !!forcingSpinId}
                           onClick={() => handleForceApply(spin.id)}
                         >
                           {forcingSpinId === spin.id ? "Применяем..." : "Применить принудительно"}

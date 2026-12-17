@@ -14,6 +14,7 @@ import com.arcx.ctfplatform.competitions.entity.Competition;
 import com.arcx.ctfplatform.competitions.repository.CompetitionRepository;
 import com.arcx.ctfplatform.leaderboard.service.LeaderboardService;
 import com.arcx.ctfplatform.lottery.dto.AdminForceApplyRequest;
+import com.arcx.ctfplatform.lottery.dto.AdminHistory;
 import com.arcx.ctfplatform.lottery.dto.AdminLotteryStateDto;
 import com.arcx.ctfplatform.lottery.dto.AdminLotteryToggleRequest;
 import com.arcx.ctfplatform.lottery.dto.AdminLotteryUpdateRequest;
@@ -144,14 +145,15 @@ public class LotteryService {
     // --- Admin API ---
 
     @Transactional(readOnly = true)
-    public AdminLotteryStateDto getAdminState() {
+    public AdminLotteryStateDto getAdminState(AdminHistory.Filter filter) {
         LotteryConfig config = getOrCreateDefaultConfig(false);
         List<LotteryReward> rewards = rewardRepository.findAllByActiveTrueOrderBySortOrderAscCreatedAtAsc();
-        List<LotterySpin> spins = spinRepository.findAllByOrderByCreatedAtDesc(PageRequest.of(0, DEFAULT_ADMIN_SPINS_LIMIT));
+        var spins = spinRepository.findAll(HistorySearch.<LotterySpin>matching(filter), HistorySearch.page(filter));
         return new AdminLotteryStateDto(
                 toConfigDto(config),
                 toRewardDtos(rewards),
-                toSpinDtos(spins)
+                toSpinDtos(spins.getContent()),
+                new AdminHistory(spins.getTotalElements(), spins.getSize(), spinRepository.historyPlayers())
         );
     }
 
@@ -214,13 +216,7 @@ public class LotteryService {
         logAdminAudit(actor, "LOTTERY_CONFIG_UPDATE", "LOTTERY:1",
                 String.format(Locale.US, "enabled=%s, rewards=%d", config.isEnabled(), req.rewards().size()));
 
-        List<LotteryReward> activeRewards = rewardRepository.findAllByActiveTrueOrderBySortOrderAscCreatedAtAsc();
-        List<LotterySpin> spins = spinRepository.findAllByOrderByCreatedAtDesc(PageRequest.of(0, DEFAULT_ADMIN_SPINS_LIMIT));
-        return new AdminLotteryStateDto(
-                toConfigDto(config),
-                toRewardDtos(activeRewards),
-                toSpinDtos(spins)
-        );
+        return getAdminState(AdminHistory.Filter.ALL);
     }
 
     @Transactional

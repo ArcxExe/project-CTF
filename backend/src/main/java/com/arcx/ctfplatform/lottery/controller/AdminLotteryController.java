@@ -1,6 +1,7 @@
 package com.arcx.ctfplatform.lottery.controller;
 
 import com.arcx.ctfplatform.lottery.dto.AdminForceApplyRequest;
+import com.arcx.ctfplatform.lottery.dto.AdminHistory;
 import com.arcx.ctfplatform.lottery.dto.AdminLotteryStateDto;
 import com.arcx.ctfplatform.lottery.dto.AdminLotteryToggleRequest;
 import com.arcx.ctfplatform.lottery.dto.AdminLotteryUpdateRequest;
@@ -13,6 +14,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -35,8 +37,8 @@ public class AdminLotteryController {
     private final LotteryService lotteryService;
 
     @GetMapping
-    public ResponseEntity<AdminLotteryStateDto> getAdminState() {
-        return ResponseEntity.ok(lotteryService.getAdminState());
+    public ResponseEntity<AdminLotteryStateDto> getAdminState(@ModelAttribute AdminHistory.Filter filter) {
+        return ResponseEntity.ok(lotteryService.getAdminState(filter));
     }
 
     @PutMapping

@@ -1,7 +1,9 @@
 package com.arcx.ctfplatform.lottery.repository;
 
+import com.arcx.ctfplatform.lottery.dto.AdminHistory;
 import com.arcx.ctfplatform.lottery.entity.BlackjackRound;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 
@@ -11,11 +13,19 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
-public interface BlackjackRoundRepository extends JpaRepository<BlackjackRound, UUID> {
+public interface BlackjackRoundRepository extends JpaRepository<BlackjackRound, UUID>, JpaSpecificationExecutor<BlackjackRound> {
+    @Query("""
+            select new com.arcx.ctfplatform.lottery.dto.AdminHistory$Player(s.id,
+                trim(concat(s.lastName, ' ', s.firstName, ' ', coalesce(s.middleName, ''))), s.studentCode, g.id, g.name)
+            from Student s left join s.academicGroup g
+            where exists (select 1 from BlackjackRound r where r.studentId = s.id
+                and (r.finishedAt is null or r.finishedAt > ?1))
+            """)
+    List<AdminHistory.Player> historyPlayers(Instant cutoff);
+
     boolean existsByStudentIdAndFinishedAtIsNull(UUID studentId);
     Optional<BlackjackRound> findByStudentIdAndFinishedAtIsNull(UUID studentId);
     List<BlackjackRound> findTop30ByStudentIdOrderByCreatedAtDesc(UUID studentId);
-    List<BlackjackRound> findTop100ByFinishedAtIsNullOrFinishedAtAfterOrderByCreatedAtDesc(Instant cutoff);
     List<BlackjackRound> findAllByFinishedAtIsNotNull();
 
     @Query(value = "SELECT cleared_at FROM blackjack_history_clears WHERE user_id = ?1 AND admin_view = ?2",

@@ -91,6 +91,35 @@ describe("AdminLotteryPage", () => {
     });
   });
 
+  it("filters wheel history by group and student, preserving filters when paging", async () => {
+    const user = userEvent.setup();
+    const players = [
+      { id: "st-1", name: "Иванов Иван", code: "A1", groupId: "g1", groupName: "Б21-501" },
+      { id: "st-2", name: "Иванов Иван", code: "A2", groupId: null, groupName: null },
+    ];
+    vi.mocked(lotteryApi.getAdminState).mockResolvedValue({
+      ...mockAdminState, historyInfo: { players, total: 101, pageSize: 100 },
+    });
+    render(<AdminLotteryPage />);
+    const group = await screen.findByLabelText("Фильтр по группе");
+    const student = screen.getByLabelText("Фильтр по студенту");
+    expect(screen.getByRole("option", { name: /Иванов Иван · A2/ })).toBeInTheDocument();
+    await user.selectOptions(group, "g1");
+    expect(screen.queryByRole("option", { name: /Иванов Иван · A2/ })).toBeNull();
+    await user.selectOptions(student, "st-1");
+    await user.selectOptions(screen.getByLabelText("Источник ставки"), "CTF");
+    await user.selectOptions(screen.getByLabelText("Сортировка истории"), "oldest");
+    await user.click(screen.getByRole("button", { name: "Далее" }));
+    expect(lotteryApi.getAdminState).toHaveBeenLastCalledWith("?groupId=g1&studentId=st-1&source=CTF&oldest=true&page=1");
+    expect(screen.getByText("Показано 101–101 из 101")).toBeInTheDocument();
+    await user.selectOptions(group, "ungrouped");
+    expect(lotteryApi.getAdminState).toHaveBeenLastCalledWith("?ungrouped=true&source=CTF&oldest=true");
+    expect(student).toHaveValue("");
+    await user.click(screen.getByRole("button", { name: "Сбросить фильтры" }));
+    expect(lotteryApi.getAdminState).toHaveBeenLastCalledWith("");
+    expect(group).toHaveValue("");
+  });
+
   it("loads config, toggles wheel, adds reward and saves, and force-applies pending spin", async () => {
     const user = userEvent.setup();
     render(<AdminLotteryPage />);

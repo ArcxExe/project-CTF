@@ -1,5 +1,10 @@
 package com.arcx.ctfplatform.lottery.service;
 
+import com.arcx.ctfplatform.academic.entity.AcademicGroup;
+import com.arcx.ctfplatform.lottery.dto.AdminHistory.Filter;
+import com.arcx.ctfplatform.lottery.entity.LotterySpin;
+import com.arcx.ctfplatform.lottery.entity.LotterySpinStatus;
+import com.arcx.ctfplatform.lottery.entity.LotteryRewardType;
 import com.arcx.ctfplatform.academic.entity.Student;
 import com.arcx.ctfplatform.academic.repository.StudentRepository;
 import com.arcx.ctfplatform.lottery.dto.BlackjackDto.*;
@@ -44,6 +49,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @Transactional
 class BlackjackPostgresTest {
     @Autowired BlackjackService game;
+    @Autowired LotteryService wheel;
     @Autowired StudentRepository students;
     @Autowired UserRepository users;
     @Autowired ScoreAdjustmentRepository adjustments;
@@ -77,6 +83,54 @@ class BlackjackPostgresTest {
         rounds.saveAndFlush(round);
         game.expire(student.getId());
         return round;
+    }
+
+    @Test
+    void bothHistoriesFilterBeforePagingAndRespectPersonalClear() {
+        var group = AcademicGroup.builder().name("Test A").build();
+        em.persist(group);
+        var first = createStudent();
+        first.setAcademicGroup(group);
+        var other = students.save(Student.builder().studentCode("other").build());
+        var start = Instant.now().minusSeconds(300);
+        for (int i = 0; i < 102; i++) {
+            var id = (i == 0 ? first : other).getId();
+            var time = start.plusSeconds(i);
+            em.persist(LotterySpin.builder().studentId(id).stakeSource(CTF).stakeAmount(BigDecimal.TEN)
+                    .rewardLabel("bonus").rewardType(LotteryRewardType.ADD_CTF).rewardValue(BigDecimal.ONE)
+                    .status(LotterySpinStatus.APPLIED).createdAt(time).build());
+            var round = new BlackjackRound();
+            round.setStudentId(id);
+            round.setCreatedAt(time);
+            round.setDeadline(time);
+            round.setFinishedAt(time);
+            round.setStakeSource(CTF);
+            round.setStake(BigDecimal.TEN);
+            round.setStakeLimit(BigDecimal.TEN);
+            round.setDelta(BigDecimal.TEN);
+            round.setBoard(BlackjackEngine.initial(List.of(), List.of(9, 6), List.of(0, 10)));
+            em.persist(round);
+        }
+        em.flush();
+        em.clear();
+        var byGroup = new Filter(null, group.getId(), false, CTF, false, 0);
+        assertThat(game.admin(admin, byGroup).history()).extracting(Entry::studentId).containsExactly(first.getId());
+        assertThat(wheel.getAdminState(byGroup).spins()).singleElement()
+                .satisfies(s -> assertThat(s.studentId()).isEqualTo(first.getId()));
+        var secondPage = new Filter(other.getId(), null, true, null, true, 1);
+        var bj = game.admin(admin, secondPage);
+        assertThat(bj.historyInfo().total()).isEqualTo(101);
+        assertThat(bj.historyInfo().players()).hasSize(2);
+        assertThat(bj.history()).hasSize(1);
+        var spins = wheel.getAdminState(secondPage);
+        assertThat(spins.spins()).hasSize(1);
+        assertThat(spins.spins().getFirst().createdAt()).isEqualTo(bj.history().getFirst().round().createdAt());
+        assertThat(spins.spins().getFirst().createdAt().getEpochSecond()).isEqualTo(start.plusSeconds(101).getEpochSecond());
+        var conflict = new Filter(other.getId(), group.getId(), false, null, false, 0);
+        assertThat(wheel.getAdminState(conflict).spins()).isEmpty();
+        assertThat(game.clearAdminHistory(admin).historyInfo().players()).isEmpty();
+        assertThat(game.admin(admin, byGroup).history()).isEmpty();
+        assertThat(wheel.getAdminState(byGroup).historyInfo().total()).isOne();
     }
 
     @Test
