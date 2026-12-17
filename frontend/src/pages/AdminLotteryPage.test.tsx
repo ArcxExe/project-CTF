@@ -91,6 +91,36 @@ describe("AdminLotteryPage", () => {
     });
   });
 
+  it("searches by name and group locally, then filters the history on Enter", async () => {
+    const user = userEvent.setup();
+    const players = [
+      { id: "a", name: "Семёнов Пётр", groupId: "g1", groupName: "104" },
+      { id: "b", name: "Семёнов Пётр", groupId: "g2", groupName: "105" },
+    ];
+    vi.mocked(lotteryApi.getAdminState).mockResolvedValue({
+      ...mockAdminState, historyInfo: { players, total: 2, pageSize: 100 },
+    });
+    render(<AdminLotteryPage />);
+    const search = await screen.findByRole("button", { name: "Найти студента" });
+    await user.click(search);
+    const input = screen.getByRole("searchbox");
+    expect(input).toHaveFocus();
+    await user.keyboard("ПЕТР семен 105");
+    expect(screen.getByText("Найдено: 1")).toBeInTheDocument();
+    expect(lotteryApi.getAdminState).toHaveBeenCalledTimes(1);
+    await user.keyboard("{Enter}");
+    expect(lotteryApi.getAdminState).toHaveBeenLastCalledWith("?studentId=b");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await user.selectOptions(screen.getByLabelText("Фильтр по группе"), "g1");
+    await user.click(search);
+    expect(screen.getByRole("searchbox")).toHaveValue("");
+    await user.keyboard("105");
+    expect(screen.getByText(/Студент не найден/)).toBeInTheDocument();
+    await user.clear(screen.getByRole("searchbox"));
+    await user.click(screen.getByRole("button", { name: "Семёнов Пётр 104" }));
+    expect(lotteryApi.getAdminState).toHaveBeenLastCalledWith("?groupId=g1&studentId=a");
+  });
+
   it("filters wheel history by group and student, preserving filters when paging", async () => {
     const user = userEvent.setup();
     const players = [

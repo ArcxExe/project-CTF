@@ -253,7 +253,8 @@ describe("Блэкджек", () => {
     fireEvent.change(slider, { target: { value: "42" } });
     expect(screen.getByRole("option", { name: "Пётр · Группа А" })).toBeInTheDocument();
     expect(screen.getByRole("cell", { name: "Пётр Группа А" })).toBeInTheDocument();
-    await user.selectOptions(screen.getByLabelText("Фильтр по студенту"), "s");
+    await user.click(screen.getByRole("button", { name: "Найти студента" }));
+    await user.click(screen.getByRole("button", { name: "Пётр Группа А" }));
     expect(blackjackApi.admin).toHaveBeenLastCalledWith("?studentId=s");
     expect(slider).toHaveValue("42");
     await user.click(screen.getByRole("button", { name: "Очистить историю" }));

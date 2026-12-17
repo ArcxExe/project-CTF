@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { RotateCcw } from "lucide-react";
+import { StudentSearch } from "./StudentSearch";
 import { Button } from "@/shared/ui/Button/Button";
 import { STAKE_SOURCE_LABELS, type GameHistoryInfo } from "@/shared/types/lottery";
 
@@ -62,11 +63,15 @@ export function GameHistoryFilters({ info, controls, busy }: {
           {[...groups].sort((a, b) => a[1].localeCompare(b[1], "ru", { numeric: true })).map(([id, name]) =>
             <option key={id} value={id}>{name}</option>)}
         </select>
-        <select className="ui-input min-w-0" aria-label="Фильтр по студенту" value={filter.student}
-          onChange={e => change({ student: e.target.value })}>
-          <option value="">Все студенты</option>
-          {players.map(p => <option key={p.id} value={p.id}>{p.name} · {p.groupName ?? "Без группы"}</option>)}
-        </select>
+        <div className="flex min-w-0 gap-1.5">
+          <select className="ui-input min-w-0 flex-1 truncate" aria-label="Фильтр по студенту" value={filter.student}
+            onChange={e => change({ student: e.target.value })}>
+            <option value="">Все студенты</option>
+            {players.map(p => <option key={p.id} value={p.id}>{p.name} · {p.groupName ?? "Без группы"}</option>)}
+          </select>
+          <StudentSearch players={players} selected={filter.student} group={groups.get(filter.group)}
+            onSelect={student => change({ student })} />
+        </div>
         <select className="ui-input min-w-0" aria-label="Источник ставки" value={filter.source}
           onChange={e => change({ source: e.target.value })}>
           <option value="">Все источники</option>
