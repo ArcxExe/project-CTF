@@ -19,16 +19,6 @@ const dateTime = new Intl.DateTimeFormat("ru-RU", {
   day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit",
 });
 
-function StudentLabel({ student }: Pick<Entry, "student">) {
-  // The blackjack API returns "Full name (student code)" or a fallback ID.
-  const parts = student?.match(/^(.+) \(([^()]+)\)$/);
-  if (!parts) return student ?? "—";
-  return <>
-    <div>{parts[1]}</div>
-    <div className="text-xs font-normal text-muted-foreground">{parts[2]}</div>
-  </>;
-}
-
 interface HistoryProps {
   entries: Entry[];
   admin?: boolean;
@@ -113,7 +103,7 @@ export function History({ entries, admin, info, controls, busy, onClear }: Histo
                     <time dateTime={r.createdAt}>{dateTime.format(new Date(r.createdAt))}</time>
                   </td>
                   {admin && <td className="py-2.5 pr-3 font-medium">
-                    <StudentLabel student={student} />
+                    {student ?? "—"}
                     {studentId && <div className="text-xs font-normal text-muted-foreground">
                       {players.get(studentId)?.groupName ?? "Без группы"}
                     </div>}

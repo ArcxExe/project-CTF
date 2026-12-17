@@ -49,7 +49,8 @@ export function GameHistoryFilters({ info, controls, busy }: {
   const { filter, change, loading, error, changed } = controls;
   const groups = new Map(info.players.map(p => [p.groupId ?? noGroup, p.groupName ?? "Без группы"]));
   const players = info.players.filter(p => !filter.group || (p.groupId ?? noGroup) === filter.group)
-    .sort((a, b) => a.name.localeCompare(b.name, "ru") || a.code.localeCompare(b.code, "ru"));
+    .sort((a, b) => a.name.localeCompare(b.name, "ru")
+      || (a.groupName ?? "").localeCompare(b.groupName ?? "", "ru", { numeric: true }));
   const start = filter.page * info.pageSize;
   const end = Math.min(start + info.pageSize, info.total);
   return (
@@ -64,7 +65,7 @@ export function GameHistoryFilters({ info, controls, busy }: {
         <select className="ui-input min-w-0" aria-label="Фильтр по студенту" value={filter.student}
           onChange={e => change({ student: e.target.value })}>
           <option value="">Все студенты</option>
-          {players.map(p => <option key={p.id} value={p.id}>{p.name} · {p.code}</option>)}
+          {players.map(p => <option key={p.id} value={p.id}>{p.name} · {p.groupName ?? "Без группы"}</option>)}
         </select>
         <select className="ui-input min-w-0" aria-label="Источник ставки" value={filter.source}
           onChange={e => change({ source: e.target.value })}>

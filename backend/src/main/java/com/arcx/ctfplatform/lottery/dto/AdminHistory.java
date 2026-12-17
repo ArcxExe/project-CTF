@@ -5,7 +5,7 @@ import java.util.List;
 import java.util.UUID;
 
 public record AdminHistory(long total, int pageSize, List<Player> players) {
-    public record Player(UUID id, String name, String code, UUID groupId, String groupName) {
+    public record Player(UUID id, String name, UUID groupId, String groupName) {
         public Player {
             if (name == null || name.isBlank()) name = "Студент";
         }

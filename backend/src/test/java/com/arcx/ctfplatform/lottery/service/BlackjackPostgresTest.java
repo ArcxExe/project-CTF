@@ -86,7 +86,7 @@ class BlackjackPostgresTest {
     }
 
     @Test
-    void bothHistoriesFilterBeforePagingAndRespectPersonalClear() {
+    void bothHistoriesFilterBeforePagingAndRespectPersonalClear() throws Exception {
         var group = AcademicGroup.builder().name("Test A").build();
         em.persist(group);
         var first = createStudent();
@@ -114,8 +114,14 @@ class BlackjackPostgresTest {
         em.flush();
         em.clear();
         var byGroup = new Filter(null, group.getId(), false, CTF, false, 0);
-        assertThat(game.admin(admin, byGroup).history()).extracting(Entry::studentId).containsExactly(first.getId());
-        assertThat(wheel.getAdminState(byGroup).spins()).singleElement()
+        var groupRounds = game.admin(admin, byGroup);
+        var groupSpins = wheel.getAdminState(byGroup);
+        for (var response : List.of(groupRounds, groupSpins)) {
+            assertThat(mapper.writeValueAsString(response)).contains(group.getName())
+                    .doesNotContain(first.getStudentCode(), "\"code\":", "\"studentCode\":");
+        }
+        assertThat(groupRounds.history()).extracting(Entry::studentId).containsExactly(first.getId());
+        assertThat(groupSpins.spins()).singleElement()
                 .satisfies(s -> assertThat(s.studentId()).isEqualTo(first.getId()));
         var secondPage = new Filter(other.getId(), null, true, null, true, 1);
         var bj = game.admin(admin, secondPage);

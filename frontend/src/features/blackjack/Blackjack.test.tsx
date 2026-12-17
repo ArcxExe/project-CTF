@@ -56,7 +56,7 @@ describe("Блэкджек", () => {
 
   it("keeps the hidden dealer score private and distinguishes applied rounds in admin history", () => {
     render(<History admin busy={false} onClear={vi.fn()} entries={[
-      { student: "Иван Иванов (S-01)", dealerEdge: 30, predetermined: false, round },
+      { student: "Иван Иванов", dealerEdge: 30, predetermined: false, round },
       { student: "Пётр", dealerEdge: 30, predetermined: true, round: {
         ...round, id: "done", delta: -10, dealerTotal: 21, hands: [{ ...round.hands[0], outcome: "LOSS" }],
       } },
@@ -64,7 +64,6 @@ describe("Блэкджек", () => {
     expect(screen.getByText("Всего записей: 2")).toBeInTheDocument();
     const [, active, finished] = screen.getAllByRole("row");
     expect(active).toHaveTextContent("Иван Иванов");
-    expect(within(active).getByText("S-01")).toBeInTheDocument();
     expect(active).toHaveTextContent("Дилер · —");
     expect(active).toHaveTextContent("В игре");
     expect(finished).toHaveTextContent("Проигрыш");
@@ -241,17 +240,19 @@ describe("Блэкджек", () => {
 
   it("filters admin rounds without overwriting unsaved settings and warns about clearing all groups", async () => {
     const user = userEvent.setup();
-    const players = [{ id: "s", name: "Пётр", code: "123", groupId: "g", groupName: "Группа А" }];
+    const players = [{ id: "s", name: "Пётр", groupId: "g", groupName: "Группа А" }];
     const data = {
       settings: { enabled: true, dealerEdge: 10, limits: base.limits },
       historyInfo: { players, total: 1, pageSize: 100 },
-      history: [{ student: "Пётр (123)", studentId: "s", dealerEdge: 10, round: { ...round, delta: 0 } }],
+      history: [{ student: "Пётр", studentId: "s", dealerEdge: 10, round: { ...round, delta: 0 } }],
     };
     vi.mocked(blackjackApi.admin).mockResolvedValue(data);
     window.history.replaceState(null, "", "/#blackjack");
     render(<GameTabs admin>Колесо</GameTabs>);
     const slider = await screen.findByRole("slider");
     fireEvent.change(slider, { target: { value: "42" } });
+    expect(screen.getByRole("option", { name: "Пётр · Группа А" })).toBeInTheDocument();
+    expect(screen.getByRole("cell", { name: "Пётр Группа А" })).toBeInTheDocument();
     await user.selectOptions(screen.getByLabelText("Фильтр по студенту"), "s");
     expect(blackjackApi.admin).toHaveBeenLastCalledWith("?studentId=s");
     expect(slider).toHaveValue("42");

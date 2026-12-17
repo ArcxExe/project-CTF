@@ -94,8 +94,8 @@ describe("AdminLotteryPage", () => {
   it("filters wheel history by group and student, preserving filters when paging", async () => {
     const user = userEvent.setup();
     const players = [
-      { id: "st-1", name: "Иванов Иван", code: "A1", groupId: "g1", groupName: "Б21-501" },
-      { id: "st-2", name: "Иванов Иван", code: "A2", groupId: null, groupName: null },
+      { id: "st-1", name: "Иванов Иван", groupId: "g1", groupName: "Б21-501" },
+      { id: "st-2", name: "Иванов Иван", groupId: null, groupName: null },
     ];
     vi.mocked(lotteryApi.getAdminState).mockResolvedValue({
       ...mockAdminState, historyInfo: { players, total: 101, pageSize: 100 },
@@ -103,9 +103,10 @@ describe("AdminLotteryPage", () => {
     render(<AdminLotteryPage />);
     const group = await screen.findByLabelText("Фильтр по группе");
     const student = screen.getByLabelText("Фильтр по студенту");
-    expect(screen.getByRole("option", { name: /Иванов Иван · A2/ })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Иванов Иван · Б21-501" })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Иванов Иван · Без группы" })).toBeInTheDocument();
     await user.selectOptions(group, "g1");
-    expect(screen.queryByRole("option", { name: /Иванов Иван · A2/ })).toBeNull();
+    expect(screen.queryByRole("option", { name: "Иванов Иван · Без группы" })).toBeNull();
     await user.selectOptions(student, "st-1");
     await user.selectOptions(screen.getByLabelText("Источник ставки"), "CTF");
     await user.selectOptions(screen.getByLabelText("Сортировка истории"), "oldest");

@@ -68,9 +68,9 @@ public class BlackjackService {
                 cb.or(cb.isNull(root.get("finishedAt")), cb.greaterThan(root.get("finishedAt"), cutoff)));
         var history = rounds.findAll(visible, HistorySearch.page(filter));
         var players = rounds.historyPlayers(cutoff);
-        var names = players.stream().collect(Collectors.toMap(AdminHistory.Player::id, s -> s.name() + " (" + s.code() + ")"));
+        var names = players.stream().collect(Collectors.toMap(AdminHistory.Player::id, AdminHistory.Player::name));
         return new AdminState(new Settings(c.isEnabled(), c.getDealerEdge(), c.getLimits()),
-                history.stream().map(r -> new Entry(names.getOrDefault(r.getStudentId(), r.getStudentId().toString()),
+                history.stream().map(r -> new Entry(names.getOrDefault(r.getStudentId(), "Студент"),
                         r.getDealerEdge(), r.getBoard().predetermined(), view(r, false), r.getStudentId())).toList(),
                 new AdminHistory(history.getTotalElements(), history.getSize(), players));
     }

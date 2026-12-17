@@ -16,7 +16,7 @@ import java.util.UUID;
 public interface BlackjackRoundRepository extends JpaRepository<BlackjackRound, UUID>, JpaSpecificationExecutor<BlackjackRound> {
     @Query("""
             select new com.arcx.ctfplatform.lottery.dto.AdminHistory$Player(s.id,
-                trim(concat(s.lastName, ' ', s.firstName, ' ', coalesce(s.middleName, ''))), s.studentCode, g.id, g.name)
+                trim(concat(s.lastName, ' ', s.firstName, ' ', coalesce(s.middleName, ''))), g.id, g.name)
             from Student s left join s.academicGroup g
             where exists (select 1 from BlackjackRound r where r.studentId = s.id
                 and (r.finishedAt is null or r.finishedAt > ?1))

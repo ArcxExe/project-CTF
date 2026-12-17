@@ -103,7 +103,7 @@ export interface LotterySpin {
 export interface GameHistoryInfo {
   total: number;
   pageSize: number;
-  players: { id: string; name: string; code: string; groupId: string | null; groupName: string | null }[];
+  players: { id: string; name: string; groupId: string | null; groupName: string | null }[];
 }
 
 export interface AdminLotteryState {
