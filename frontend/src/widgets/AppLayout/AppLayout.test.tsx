@@ -49,7 +49,7 @@ describe("AppLayout", () => {
     expect(screen.getAllByRole("link", { name: /Додеп/i }).length).toBeGreaterThan(0);
   });
 
-  it("renders grouped admin navigation with all 4 sections and 15 links", () => {
+  it("renders grouped admin navigation with all 5 sections and 17 links", () => {
     useAuthStore.setState({
       currentUser: {
         id: "a1",
@@ -74,11 +74,13 @@ describe("AppLayout", () => {
     expect(screen.getByText("Учебный процесс")).toBeInTheDocument();
     expect(screen.getByText("Соревнования и контент")).toBeInTheDocument();
     expect(screen.getByText("Оценки и аналитика")).toBeInTheDocument();
+    expect(screen.getByText("Настройки")).toBeInTheDocument();
 
     const nav = screen.getByRole("navigation", { name: "Администрирование" });
-    expect(nav.querySelectorAll("a")).toHaveLength(16);
+    expect(nav.querySelectorAll("a")).toHaveLength(17);
     expect(screen.getByRole("link", { name: /Материалы/i })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Додеп \/ Лотерея/i })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /ИИ-поддержка/i })).toBeInTheDocument();
   });
 
   it("opens password modal and calls logout from user dropdown menu", async () => {

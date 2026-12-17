@@ -4,6 +4,7 @@ import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import {
   Award,
   BarChart3,
+  Bot,
   CalendarCheck,
   ChevronDown,
   ClipboardCheck,
@@ -85,6 +86,12 @@ const adminGroups: NavGroup[] = [
       { to: "/admin/promo-codes", label: "Промокоды", icon: Ticket },
       { to: "/admin/lottery", label: "Додеп / Лотерея", icon: Dices },
       { to: "/admin/analytics", label: "Аналитика", icon: BarChart3 },
+    ],
+  },
+  {
+    title: "Настройки",
+    items: [
+      { to: "/admin/ai-support", label: "ИИ-поддержка", icon: Bot },
     ],
   },
 ];

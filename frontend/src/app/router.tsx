@@ -39,6 +39,9 @@ const AdminGradingScalePage = lazy(() =>
 const AdminAnalyticsPage = lazy(() =>
   import("@/pages/AdminAnalyticsPage").then((m) => ({ default: m.AdminAnalyticsPage })),
 );
+const AdminAiSupportPage = lazy(() =>
+  import("@/pages/AdminAiSupportPage").then((m) => ({ default: m.AdminAiSupportPage })),
+);
 const AdminMaterialsPage = lazy(() =>
   import("@/pages/AdminMaterialsPage").then((m) => ({ default: m.AdminMaterialsPage })),
 );
@@ -147,6 +150,7 @@ export const router = createBrowserRouter([
       { path: "materials", element: withSuspense(<AdminMaterialsPage />) },
       { path: "grading-scales", element: withSuspense(<AdminGradingScalePage />) },
       { path: "analytics", element: withSuspense(<AdminAnalyticsPage />) },
+      { path: "ai-support", element: withSuspense(<AdminAiSupportPage />) },
     ],
   },
   {
