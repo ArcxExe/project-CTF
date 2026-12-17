@@ -1,0 +1,274 @@
+package com.arcx.ctfplatform.support.llm;
+
+import com.arcx.ctfplatform.support.entity.AiProvider;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.Test;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
+
+import java.time.Duration;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicReference;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class AiLlmClientTest {
+
+    private final ObjectMapper objectMapper = new ObjectMapper();
+
+    @Test
+    void sendsOpenRouterRequestAndParsesArrayContent() throws Exception {
+        AtomicReference<String> capturedUrl = new AtomicReference<>();
+        AtomicReference<Map<String, String>> capturedHeaders = new AtomicReference<>();
+        AtomicReference<String> capturedBody = new AtomicReference<>();
+        AtomicReference<Duration> capturedTimeout = new AtomicReference<>();
+
+        AiHttpTransport transport = (url, headers, jsonBody, requestTimeout) -> {
+            capturedUrl.set(url);
+            capturedHeaders.set(headers);
+            capturedBody.set(jsonBody);
+            capturedTimeout.set(requestTimeout);
+            return new AiHttpTransport.HttpResult(
+                    200,
+                    """
+                    {
+                      "choices": [
+                        {
+                          "message": {
+                            "role": "assistant",
+                            "content": [
+                              {"type": "text", "text": "Привет, "},
+                              {"type": "text", "text": "студент!"}
+                            ]
+                          }
+                        }
+                      ]
+                    }
+                    """
+            );
+        };
+
+        AiLlmClient client = new AiLlmClient(transport, objectMapper);
+        String reply = client.complete(new AiLlmRequest(
+                AiProvider.OPENROUTER,
+                null,
+                "sk-or-test-key",
+                null,
+                List.of(
+                        new AiLlmMessage("system", "You are a helpful assistant."),
+                        new AiLlmMessage("user", "Помоги с заданием")
+                )
+        ));
+
+        assertEquals("Привет, студент!", reply);
+        assertEquals("https://openrouter.ai/api/v1/chat/completions", capturedUrl.get());
+        assertEquals("Bearer sk-or-test-key", capturedHeaders.get().get("Authorization"));
+        assertEquals("application/json", capturedHeaders.get().get("Content-Type"));
+        assertEquals(Duration.ofSeconds(45), capturedTimeout.get());
+
+        JsonNode requestJson = objectMapper.readTree(capturedBody.get());
+        assertEquals("deepseek/deepseek-chat", requestJson.path("model").asText());
+        assertEquals(2, requestJson.path("messages").size());
+        assertEquals("system", requestJson.path("messages").get(0).path("role").asText());
+        assertEquals("user", requestJson.path("messages").get(1).path("role").asText());
+    }
+
+    @Test
+    void sendsGeminiRequestMergingConsecutiveRolesAndSystemInstruction() throws Exception {
+        AtomicReference<String> capturedUrl = new AtomicReference<>();
+        AtomicReference<Map<String, String>> capturedHeaders = new AtomicReference<>();
+        AtomicReference<String> capturedBody = new AtomicReference<>();
+
+        AiHttpTransport transport = (url, headers, jsonBody, requestTimeout) -> {
+            capturedUrl.set(url);
+            capturedHeaders.set(headers);
+            capturedBody.set(jsonBody);
+            return new AiHttpTransport.HttpResult(
+                    200,
+                    """
+                    {
+                      "candidates": [
+                        {
+                          "content": {
+                            "role": "model",
+                            "parts": [
+                              {"text": "Ответ "},
+                              {"text": "от Gemini"}
+                            ]
+                          }
+                        }
+                      ]
+                    }
+                    """
+            );
+        };
+
+        AiLlmClient client = new AiLlmClient(transport, objectMapper);
+        String reply = client.complete(new AiLlmRequest(
+                AiProvider.GEMINI,
+                null,
+                "AIzaTestKey123",
+                "gemini-2.5-flash-lite",
+                List.of(
+                        new AiLlmMessage("system", "Context block"),
+                        new AiLlmMessage("user", "First user turn"),
+                        new AiLlmMessage("user", "Second user turn"),
+                        new AiLlmMessage("assistant", "Previous answer"),
+                        new AiLlmMessage("user", "Follow-up")
+                )
+        ));
+
+        assertEquals("Ответ от Gemini", reply);
+        assertEquals(
+                "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent",
+                capturedUrl.get()
+        );
+        assertEquals("AIzaTestKey123", capturedHeaders.get().get("x-goog-api-key"));
+        assertNull(capturedHeaders.get().get("Authorization"));
+
+        JsonNode requestJson = objectMapper.readTree(capturedBody.get());
+        JsonNode systemParts = requestJson.path("system_instruction").path("parts");
+        assertTrue(systemParts.isArray());
+        assertEquals(1, systemParts.size());
+        assertEquals("Context block", systemParts.get(0).path("text").asText());
+
+        JsonNode contents = requestJson.path("contents");
+        assertEquals(3, contents.size());
+        assertEquals("user", contents.get(0).path("role").asText());
+        assertEquals(2, contents.get(0).path("parts").size());
+        assertEquals("First user turn", contents.get(0).path("parts").get(0).path("text").asText());
+        assertEquals("Second user turn", contents.get(0).path("parts").get(1).path("text").asText());
+        assertEquals("model", contents.get(1).path("role").asText());
+        assertEquals("user", contents.get(2).path("role").asText());
+    }
+
+    @Test
+    void validatesOpenAiCompatibleBaseUrlAndRejectsInvalidSchemes() throws Exception {
+        assertEquals("http://localhost:11434/v1", AiLlmClient.validateCustomBaseUrl("http://localhost:11434/v1///"));
+        assertThrows(IllegalArgumentException.class, () -> AiLlmClient.validateCustomBaseUrl("ftp://example.com"));
+        assertThrows(IllegalArgumentException.class, () -> AiLlmClient.validateCustomBaseUrl("   "));
+        assertThrows(IllegalArgumentException.class, () -> AiLlmClient.validateCustomBaseUrl("https://"));
+
+        AtomicReference<String> capturedUrl = new AtomicReference<>();
+        AtomicReference<String> capturedBody = new AtomicReference<>();
+        AiHttpTransport transport = (url, headers, jsonBody, requestTimeout) -> {
+            capturedUrl.set(url);
+            capturedBody.set(jsonBody);
+            return new AiHttpTransport.HttpResult(
+                    200,
+                    """
+                    {
+                      "choices": [
+                        {
+                          "message": {
+                            "role": "assistant",
+                            "content": "Local model reply"
+                          }
+                        }
+                      ]
+                    }
+                    """
+            );
+        };
+
+        AiLlmClient client = new AiLlmClient(transport, objectMapper);
+        String reply = client.complete(new AiLlmRequest(
+                AiProvider.OPENAI_COMPATIBLE,
+                "http://localhost:11434/v1///",
+                "local-token",
+                null,
+                List.of(new AiLlmMessage("user", "ping"))
+        ));
+
+        assertEquals("Local model reply", reply);
+        assertEquals("http://localhost:11434/v1/chat/completions", capturedUrl.get());
+        assertEquals("gpt-4o-mini", objectMapper.readTree(capturedBody.get()).path("model").asText());
+    }
+
+    @Test
+    void sanitizesApiKeyFromProviderErrorBody() {
+        String secret = "sk-or-secret-token-999";
+        AiHttpTransport transport = (url, headers, body, timeout) ->
+                new AiHttpTransport.HttpResult(401, "Invalid key: Bearer " + secret + " rejected");
+        AiLlmClient client = new AiLlmClient(transport, new ObjectMapper());
+        AiLlmException ex = assertThrows(AiLlmException.class, () ->
+                client.complete(new AiLlmRequest(
+                        AiProvider.OPENROUTER,
+                        null,
+                        secret,
+                        "deepseek/deepseek-chat",
+                        List.of(new AiLlmMessage("user", "hi"))
+                )));
+        assertFalse(ex.getMessage().contains(secret));
+        assertTrue(ex.getMessage().contains("401"));
+        assertEquals(401, ex.getHttpStatus());
+    }
+
+    @Test
+    void throwsOnBlankProviderReply() {
+        AiHttpTransport transport = (url, headers, body, timeout) ->
+                new AiHttpTransport.HttpResult(
+                        200,
+                        """
+                        {
+                          "choices": [
+                            {
+                              "message": {
+                                "role": "assistant",
+                                "content": "   \\n\\t  "
+                              }
+                            }
+                          ]
+                        }
+                        """
+                );
+        AiLlmClient client = new AiLlmClient(transport, objectMapper);
+
+        assertThrows(AiLlmException.class, () ->
+                client.complete(new AiLlmRequest(
+                        AiProvider.OPENROUTER,
+                        null,
+                        "sk-or-valid",
+                        "deepseek/deepseek-chat",
+                        List.of(new AiLlmMessage("user", "hi"))
+                )));
+    }
+
+    @Test
+    void truncatesLongProviderErrorDetailsAndWiresSpringBeans() {
+        String secret = "AIzaVerySecretKey";
+        String longError = "Error with " + secret + ": " + "x".repeat(500);
+        AiHttpTransport transport = (url, headers, body, timeout) ->
+                new AiHttpTransport.HttpResult(500, longError);
+        AiLlmClient client = new AiLlmClient(transport, objectMapper);
+
+        AiLlmException ex = assertThrows(AiLlmException.class, () ->
+                client.complete(new AiLlmRequest(
+                        AiProvider.GEMINI,
+                        null,
+                        secret,
+                        null,
+                        List.of(new AiLlmMessage("user", "hi"))
+                )));
+
+        assertFalse(ex.getMessage().contains(secret));
+        assertTrue(ex.getMessage().contains("[REDACTED]"));
+        String prefix = "Provider returned HTTP 500: ";
+        assertTrue(ex.getMessage().startsWith(prefix));
+        assertTrue(ex.getMessage().length() - prefix.length() <= 300);
+
+        try (AnnotationConfigApplicationContext ctx = new AnnotationConfigApplicationContext()) {
+            ctx.registerBean(ObjectMapper.class);
+            ctx.scan("com.arcx.ctfplatform.support.llm");
+            ctx.refresh();
+            AiLlmClient wired = ctx.getBean(AiLlmClient.class);
+            assertTrue(ctx.getBean(AiHttpTransport.class) instanceof AiHttpTransport.DefaultAiHttpTransport);
+            assertEquals(AiLlmClient.class, wired.getClass());
+        }
+    }
+}
