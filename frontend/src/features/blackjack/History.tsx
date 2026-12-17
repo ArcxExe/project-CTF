@@ -64,10 +64,16 @@ export function History({ entries, admin, busy, onClear }: HistoryProps) {
     <Card>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-base font-semibold text-foreground">{title}</h2>
-        <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
-          <Dices className="h-4 w-4" aria-hidden />
-          Всего записей: {entries.length}
-        </span>
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+            <Dices className="h-4 w-4" aria-hidden />
+            Всего записей: {entries.length}
+          </span>
+          <Button type="button" variant="secondary" size="sm" disabled={busy || !complete.length}
+            onClick={() => { setError(""); setConfirming(true); }}>
+            <Trash2 size={15} aria-hidden /> Очистить историю
+          </Button>
+        </div>
       </div>
       <Modal open={confirming} title="Очистить историю раздач?" onClose={() => { if (!busy) setConfirming(false); }}>
         <p className="text-sm text-muted-foreground">
@@ -143,10 +149,10 @@ export function History({ entries, admin, busy, onClear }: HistoryProps) {
           </table>
         </div>
       )}
-      <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
-        <div className="space-y-1 text-xs text-muted-foreground">
+      {entries.length > 0 && (
+        <div className="mt-4 space-y-1 border-t border-border pt-4 text-xs text-muted-foreground">
           {complete.length > 0 && <p>В плюсе {wins} · В минусе {losses} · Без изменения {complete.length - wins - losses}</p>}
-          {admin && entries.length > 0 && (
+          {admin && (
             <p>Предрешённых — {predetermined} · Случайных — {random}
               {unknown > 0 && ` · Тип не записан — ${unknown}`}
             </p>
@@ -155,11 +161,7 @@ export function History({ entries, admin, busy, onClear }: HistoryProps) {
             <p>Студенты выиграли {wonHands} из {hands.length} рук ({(100 * wonHands / hands.length).toFixed(1)}%)</p>
           )}
         </div>
-        <Button type="button" variant="secondary" size="sm" disabled={busy || !complete.length}
-          onClick={() => { setError(""); setConfirming(true); }}>
-          <Trash2 size={15} aria-hidden /> Очистить историю
-        </Button>
-      </div>
+      )}
     </Card>
   );
 }
