@@ -9,7 +9,8 @@ import { PageHeader } from "@/shared/ui/PageHeader/PageHeader";
 import { blackjackApi, type Action, type Source, type State } from "./api";
 import { Board } from "./Cards";
 import { dealSequence, type Frame } from "./dealSequence";
-import { History, score, sourceLabel } from "./History";
+import { History, sourceLabel } from "./History";
+import { OverflowPicker } from "./OverflowPicker";
 
 const moves: Record<Action, string> = { HIT: "Взять карту", STAND: "Хватит", DOUBLE: "Удвоить", SPLIT: "Разделить" };
 
@@ -158,28 +159,14 @@ export function BlackjackTable() {
               Если не сделать ход до {new Date(current.deadline).toLocaleTimeString("ru-RU")}, сервер выберет «Хватит» для всех рук.
             </p>
           </>}
-          {error && <p role="alert" className="text-sm text-danger">{error}</p>}
+          {error && !overflow && <p role="alert" className="text-sm text-danger">{error}</p>}
         </Card>
         <Card className="space-y-4">
-          {overflow ? <>
-            <h2 className="font-semibold">Распределите выигрыш</h2>
-            <p role="status" className="text-sm">
-              {sourceLabel(overflow)} · Осталось распределить <strong>{overflow.remaining.toLocaleString("ru-RU")} б.</strong>
-            </p>
-            <p className="text-sm text-muted-foreground">
-              {overflow.targets.some(t => t.source === "CTF")
-                ? "Исходная категория заполнена. Можно перенести остаток в другую категорию. Для CTF он округляется до целого, минимум 1 балл."
-                : "Выберите работу в той же категории. Если весь остаток не поместится, выберите следующую."}
-            </p>
-            <div className="grid grid-cols-2 gap-2">
-              {overflow.targets.map(t => (
-                <Button key={sourceLabel(t)} variant="secondary" disabled={busy}
-                  onClick={() => submit(() => blackjackApi.transfer(overflow, t), false)}>
-                  {sourceLabel(t)} · {score(t.amount)}
-                </Button>
-              ))}
-            </div>
-          </> : <>
+          {overflow ? (
+            <OverflowPicker key={overflow.id} overflow={overflow} balances={state.balances}
+              busy={busy} error={error}
+              onTransfer={target => submit(() => blackjackApi.transfer(overflow, target), false)} />
+          ) : <>
           <h2 className="font-semibold">{current ? "Правила раздачи" : "Ставка в баллах"}</h2>
           <p className="text-sm text-muted-foreground">
             Вероятность выигрыша настраивается преподавателем и может быть близка к нулю или равна нулю.

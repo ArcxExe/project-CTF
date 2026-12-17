@@ -39,19 +39,29 @@ describe("Блэкджек", () => {
     const lab = { source: "LAB" as const, slot: 2, amount: 1 };
     const kt = { source: "KT" as const, slot: 3, amount: 0.5 };
     const overflow = { id: "r", version: 2, source: "LAB" as const, slot: 1, remaining: 1.5, targets: [lab] };
-    vi.mocked(blackjackApi.state).mockResolvedValue({ ...base, overflow });
-    vi.mocked(blackjackApi.transfer).mockResolvedValueOnce({ ...base,
+    const balances = { ...base.balances, labs: [
+      { slot: 1, label: "ЛР 1", current: 10, max: 10, accepted: true },
+      { slot: 2, label: "ЛР 2", current: 11, max: 12, accepted: true },
+    ], kts: [{ slot: 3, label: "КТ 3", current: 6, max: 10, selectableForAdd: true }] };
+    vi.mocked(blackjackApi.state).mockResolvedValue({ ...base, balances, overflow });
+    vi.mocked(blackjackApi.transfer).mockResolvedValueOnce({ ...base, balances,
       overflow: { ...overflow, remaining: 0.5, version: 3, targets: [kt, { source: "CTF", slot: null, amount: 1 }] },
     }).mockResolvedValueOnce(base);
     const user = userEvent.setup();
     render(<GameTabs>Колесо</GameTabs>);
     await user.click(screen.getByText("Блэкджек"));
-    const first = await screen.findByRole("button", { name: "ЛР 2 · +1" });
+    expect(await screen.findByRole("dialog", { name: /Выберите цель/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /ЛР 1.*Уже максимум/ })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "Закрыть" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(blackjackApi.transfer).not.toHaveBeenCalled();
     expect(screen.queryByText("Раздать карты")).toBeNull();
-    await user.click(first);
+    await user.click(screen.getByRole("button", { name: "Выбрать цель" }));
+    await user.click(screen.getByRole("button", { name: /ЛР 2.*11 \/ 12.*Станет: 12 \/ 12.*остаток 0,5/ }));
     expect(blackjackApi.transfer).toHaveBeenCalledWith(overflow, lab);
-    expect(await screen.findByRole("button", { name: "CTF · +1" })).toBeEnabled();
-    await user.click(screen.getByRole("button", { name: "КТ 3 · +0,5" }));
+    expect(await screen.findByRole("button", { name: /Зачислить остаток в CTF.*Станет: 26/ })).toBeEnabled();
+    await user.click(screen.getByRole("button", { name: /КТ 3.*Станет: 6,5/ }));
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect(await screen.findByText("Раздать карты")).toBeEnabled();
   });
 
