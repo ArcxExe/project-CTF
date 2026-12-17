@@ -345,6 +345,7 @@ class AiSupportSettingsServiceTest {
         assertThat(llmCaptor.getValue().provider()).isEqualTo(AiProvider.GEMINI);
         assertThat(llmCaptor.getValue().apiKey()).isEqualTo(storedKey);
         assertThat(llmCaptor.getValue().model()).isEqualTo("gemini-2.5-flash-lite");
+        assertThat(llmCaptor.getValue().maxTokens()).isEqualTo(128);
 
         assertThat(existing.getLastError()).isNull();
         assertThat(existing.getLastErrorAt()).isNull();

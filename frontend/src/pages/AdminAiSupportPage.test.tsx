@@ -240,4 +240,23 @@ describe("AdminAiSupportPage", () => {
     });
     expect(screen.queryByText(/Связь с моделью установлена\./)).not.toBeInTheDocument();
   });
+
+  it("renders full long lastError without line-clamp truncation", async () => {
+    const longError =
+      "Provider returned HTTP 402: This request's maximum cost exceeds your remaining account credits. Please lower max_tokens or top up your balance.";
+    vi.mocked(supportApi.getAdminSettings).mockResolvedValue({
+      ...mockSettings,
+      stats: {
+        ...mockSettings.stats,
+        lastError: longError,
+        lastErrorAt: "2026-12-17T15:58:00Z",
+      },
+    });
+
+    render(<AdminAiSupportPage />);
+
+    const errorNode = await screen.findByText(longError);
+    expect(errorNode).toBeInTheDocument();
+    expect(errorNode.className).not.toContain("line-clamp-2");
+  });
 });

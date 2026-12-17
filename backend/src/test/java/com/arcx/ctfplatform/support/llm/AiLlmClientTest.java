@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
@@ -387,5 +388,92 @@ class AiLlmClientTest {
                         "gemini-2.5-flash",
                         List.of(new AiLlmMessage("user", "Привет"))
                 )));
+    }
+
+    @Test
+    void sendsDefaultMaxTokensAndCustomMaxTokensForOpenRouterAndGemini() throws Exception {
+        List<String> capturedBodies = new ArrayList<>();
+        AiHttpTransport transport = (url, headers, jsonBody, requestTimeout) -> {
+            capturedBodies.add(jsonBody);
+            if (url.contains("generativelanguage")) {
+                return new AiHttpTransport.HttpResult(
+                        200,
+                        "{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"ok\"}]}}]}"
+                );
+            }
+            return new AiHttpTransport.HttpResult(
+                    200,
+                    "{\"choices\":[{\"message\":{\"content\":\"ok\"}}]}"
+            );
+        };
+
+        AiLlmClient client = new AiLlmClient(transport, objectMapper);
+        client.complete(new AiLlmRequest(
+                AiProvider.OPENROUTER,
+                null,
+                "sk-or-test",
+                "deepseek/deepseek-chat",
+                List.of(new AiLlmMessage("user", "Привет"))
+        ));
+        client.complete(new AiLlmRequest(
+                AiProvider.OPENROUTER,
+                null,
+                "sk-or-test",
+                "deepseek/deepseek-chat",
+                List.of(new AiLlmMessage("user", "Пинг")),
+                128
+        ));
+        client.complete(new AiLlmRequest(
+                AiProvider.GEMINI,
+                null,
+                "AIzaTest",
+                "gemini-2.5-flash-lite",
+                List.of(new AiLlmMessage("user", "Привет"))
+        ));
+        client.complete(new AiLlmRequest(
+                AiProvider.GEMINI,
+                null,
+                "AIzaTest",
+                "gemini-2.5-flash-lite",
+                List.of(new AiLlmMessage("user", "Пинг")),
+                128
+        ));
+
+        JsonNode openRouterDefault = objectMapper.readTree(capturedBodies.get(0));
+        JsonNode openRouterCustom = objectMapper.readTree(capturedBodies.get(1));
+        JsonNode geminiDefault = objectMapper.readTree(capturedBodies.get(2));
+        JsonNode geminiCustom = objectMapper.readTree(capturedBodies.get(3));
+
+        assertEquals(1536, openRouterDefault.path("max_tokens").asInt());
+        assertEquals(128, openRouterCustom.path("max_tokens").asInt());
+        assertEquals(1536, geminiDefault.path("generationConfig").path("maxOutputTokens").asInt());
+        assertEquals(128, geminiCustom.path("generationConfig").path("maxOutputTokens").asInt());
+    }
+
+    @Test
+    void extractsJsonErrorMessageWithoutRawWrapperAndRedactsApiKey() {
+        String secret = "sk-secret-123";
+        AiHttpTransport transport = (url, headers, jsonBody, requestTimeout) ->
+                new AiHttpTransport.HttpResult(
+                        402,
+                        "{\"error\":{\"message\":\"This request's maximum cost exceeds your limit for key "
+                                + secret + "\"}}"
+                );
+
+        AiLlmClient client = new AiLlmClient(transport, objectMapper);
+        AiLlmException ex = assertThrows(AiLlmException.class, () ->
+                client.complete(new AiLlmRequest(
+                        AiProvider.OPENROUTER,
+                        null,
+                        secret,
+                        "deepseek/deepseek-chat",
+                        List.of(new AiLlmMessage("user", "Привет"))
+                )));
+
+        assertEquals(402, ex.getHttpStatus());
+        assertEquals(
+                "Provider returned HTTP 402: This request's maximum cost exceeds your limit for key [REDACTED]",
+                ex.getMessage()
+        );
     }
 }

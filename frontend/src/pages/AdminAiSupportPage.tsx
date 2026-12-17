@@ -388,9 +388,7 @@ export const AdminAiSupportPage = () => {
           </div>
           {settings.stats.lastError ? (
             <div className="space-y-0.5">
-              <div className="line-clamp-2 text-xs font-medium text-danger">
-                {settings.stats.lastError}
-              </div>
+              <div className="text-sm font-semibold text-danger">Есть ошибка</div>
               {settings.stats.lastErrorAt && (
                 <div className="text-[11px] text-muted-foreground">
                   {formatDateTime(settings.stats.lastErrorAt)}
@@ -402,6 +400,24 @@ export const AdminAiSupportPage = () => {
           )}
         </Card>
       </div>
+
+      {settings.stats.lastError && (
+        <Card className="space-y-1.5 border-danger/40 bg-danger/5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="text-xs font-semibold uppercase tracking-wide text-danger">
+              Детали последней ошибки провайдера
+            </div>
+            {settings.stats.lastErrorAt && (
+              <div className="text-xs text-muted-foreground">
+                {formatDateTime(settings.stats.lastErrorAt)}
+              </div>
+            )}
+          </div>
+          <p className="whitespace-pre-wrap break-words text-sm text-foreground">
+            {settings.stats.lastError}
+          </p>
+        </Card>
+      )}
 
       <form className="space-y-6" onSubmit={handleSave}>
         <Card className="space-y-5">

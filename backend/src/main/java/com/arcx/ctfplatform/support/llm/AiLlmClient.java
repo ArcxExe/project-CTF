@@ -22,6 +22,8 @@ import java.util.Map;
 public class AiLlmClient {
 
     public static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(45);
+    public static final int DEFAULT_MAX_TOKENS = 1536;
+    public static final int TEST_MAX_TOKENS = 128;
     private static final int MAX_ERROR_DETAIL_LENGTH = 300;
     private static final String REDACTED = "[REDACTED]";
 
@@ -74,7 +76,8 @@ public class AiLlmClient {
             throw new AiLlmException("LLM provider returned no HTTP response", 502);
         }
         if (result.statusCode() < 200 || result.statusCode() >= 300) {
-            String detail = sanitizeError(result.body(), apiKey);
+            String rawError = extractProviderErrorDetail(result.body());
+            String detail = sanitizeError(rawError, apiKey);
             String message = detail.isEmpty()
                     ? "Provider returned HTTP " + result.statusCode()
                     : "Provider returned HTTP " + result.statusCode() + ": " + detail;
@@ -137,24 +140,28 @@ public class AiLlmClient {
     }
 
     private ProviderRequest buildProviderRequest(AiLlmRequest request, String apiKey, String model) {
+        int maxTokens = resolveMaxTokens(request.maxTokens());
         return switch (request.provider()) {
             case OPENROUTER -> buildOpenAiCompatibleRequest(
                     request.provider().officialBaseUrl(),
                     apiKey,
                     model,
-                    request.messages()
+                    request.messages(),
+                    maxTokens
             );
             case OPENAI_COMPATIBLE -> buildOpenAiCompatibleRequest(
                     validateCustomBaseUrl(request.apiBaseUrl()),
                     apiKey,
                     model,
-                    request.messages()
+                    request.messages(),
+                    maxTokens
             );
             case GEMINI -> buildGeminiRequest(
                     request.provider().officialBaseUrl(),
                     apiKey,
                     model,
-                    request.messages()
+                    request.messages(),
+                    maxTokens
             );
         };
     }
@@ -163,7 +170,8 @@ public class AiLlmClient {
             String baseUrl,
             String apiKey,
             String model,
-            List<AiLlmMessage> messages
+            List<AiLlmMessage> messages,
+            int maxTokens
     ) {
         List<Map<String, String>> serializedMessages = new ArrayList<>();
         for (AiLlmMessage message : messages) {
@@ -180,6 +188,7 @@ public class AiLlmClient {
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("model", model);
         payload.put("messages", serializedMessages);
+        payload.put("max_tokens", maxTokens);
 
         Map<String, String> headers = Map.of(
                 "Authorization", "Bearer " + apiKey,
@@ -192,7 +201,8 @@ public class AiLlmClient {
             String baseUrl,
             String apiKey,
             String model,
-            List<AiLlmMessage> messages
+            List<AiLlmMessage> messages,
+            int maxTokens
     ) {
         List<Map<String, String>> systemParts = new ArrayList<>();
         List<GeminiTurn> turns = new ArrayList<>();
@@ -231,6 +241,7 @@ public class AiLlmClient {
             contents.add(entry);
         }
         payload.put("contents", contents);
+        payload.put("generationConfig", Map.of("maxOutputTokens", maxTokens));
 
         String normalizedModel = model.startsWith("models/") ? model.substring("models/".length()) : model;
         String url = baseUrl + "/models/" + URLEncoder.encode(normalizedModel, StandardCharsets.UTF_8) + ":generateContent";
@@ -239,6 +250,30 @@ public class AiLlmClient {
                 "Content-Type", "application/json"
         );
         return new ProviderRequest(url, headers, writeJson(payload));
+    }
+
+    private String extractProviderErrorDetail(String body) {
+        if (body == null || body.isBlank()) {
+            return body;
+        }
+        try {
+            JsonNode root = objectMapper.readTree(body);
+            JsonNode nestedMessage = root.path("error").path("message");
+            if (nestedMessage.isTextual() && !nestedMessage.asText().isBlank()) {
+                return nestedMessage.asText();
+            }
+            JsonNode topMessage = root.path("message");
+            if (topMessage.isTextual() && !topMessage.asText().isBlank()) {
+                return topMessage.asText();
+            }
+        } catch (JsonProcessingException ignored) {
+            // Fall back to raw response body when provider error is not JSON.
+        }
+        return body;
+    }
+
+    private static int resolveMaxTokens(Integer requested) {
+        return (requested != null && requested > 0) ? requested : DEFAULT_MAX_TOKENS;
     }
 
     private String extractReply(AiProvider provider, String body) {

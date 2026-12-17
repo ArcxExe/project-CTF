@@ -178,7 +178,8 @@ public class AiSupportSettingsService {
                     List.of(
                             new AiLlmMessage("system", "You are a connectivity check helper. Reply briefly."),
                             new AiLlmMessage("user", "Ответь коротко: связь с моделью работает.")
-                    )
+                    ),
+                    AiLlmClient.TEST_MAX_TOKENS
             ));
             long latencyMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedNanos);
             clearProviderError();

@@ -12,6 +12,16 @@ public record AiLlmRequest(
         String apiBaseUrl,
         String apiKey,
         String model,
-        List<AiLlmMessage> messages
+        List<AiLlmMessage> messages,
+        Integer maxTokens
 ) {
+    public AiLlmRequest(
+            AiProvider provider,
+            String apiBaseUrl,
+            String apiKey,
+            String model,
+            List<AiLlmMessage> messages
+    ) {
+        this(provider, apiBaseUrl, apiKey, model, messages, null);
+    }
 }
