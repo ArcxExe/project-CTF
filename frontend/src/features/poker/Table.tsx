@@ -178,7 +178,7 @@ function Hand({ play: p, serverTime, busy, send, history, audio, ui }: Props & {
               {winner && <Crown className="pk-crown" size={19} fill="currentColor"/>}
               {p.dealer === i && <b title="Баттон">D</b>}
             </div>
-            <div className="pk-name"><span title={s.name}>{i === me ? "Вы · " : ""}{s.name}</span></div>
+            <div className="pk-name"><span title={s.name}>{i === me ? "Вы" : s.name}</span></div>
             <strong>{(waiting ? s.stack - s.won : s.stack).toLocaleString("ru-RU")} ф.</strong>
             <div className="pk-status" title={label}>{label}</div>
             {room.live && i === turn && <div className="pk-clock" aria-hidden="true">
@@ -212,7 +212,7 @@ function Hand({ play: p, serverTime, busy, send, history, audio, ui }: Props & {
         {award && <div className="pk-results" role="status">
           <b><Trophy size={17} /> {awards.length > 1 ? "Банк разделён" : "Победитель"}</b>
           {awards.map((a,i) => <button type="button" key={i} aria-pressed={selected === i} onClick={() => select(i)}>
-            <span>{self.awardIndex === i ? "Вы · " : ""}{a.name}</span>
+            <span>{self.awardIndex === i ? "Вы" : a.name}</span>
             <strong title="Получено из банка">{a.amount.toLocaleString("ru-RU")} ф.</strong></button>)}
           {showing === -1 && award.cards.length > 0 && <Cards count={2} cards={award.cards} highlights={combo?.cards} />}
           {self.cards.length > 0 && <span>Ваш итог <b>{signed(self.won - self.paid)} ф.</b></span>}

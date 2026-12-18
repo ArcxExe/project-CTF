@@ -143,6 +143,8 @@ it("preserves circular seat order and the dealer for every viewer at tables of 2
       });
       expect(slots).toEqual(players.map((_, i) => (me + i) % capacity));
       expect(count('.pk-self.pk-pos-6')).toBe(1);
+      expect(document.querySelector(".pk-self .pk-name")?.textContent).toBe("Вы");
+      expect(document.querySelector(".pk-player:not(.pk-self) .pk-name")?.textContent).toBe(base.name);
       expect(count('[data-seat="1"] [title="Баттон"]')).toBe(1);
     }
   }
@@ -185,6 +187,9 @@ it("orders hands strongest first and highlights my cards even at another player'
   expect(rows[9]).toHaveTextContent("Старшая карта");
   expect(rows[9]).toHaveAttribute("aria-current","true");
   expect(screen.getByText("Победитель")).toBeVisible();
+  expect(document.querySelector(".pk-results button span")).toHaveTextContent("Анна");
+  table.rerender(draw({ ...outcome, me: 1 }));
+  expect(document.querySelector(".pk-results button span")?.textContent).toBe("Вы");
   expect(document.querySelector(".pk-winner .pk-portrait svg")).toBeInTheDocument();
   table.rerender(draw({ ...outcome, hand: 2, combination: { rank: "Стрит-флеш", cards: [9,10,11,12,0] } }));
   advance(900);

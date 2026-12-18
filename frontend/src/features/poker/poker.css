@@ -43,25 +43,29 @@
 .pk-pos-2 {left:21.6%}
 .pk-pos-3 {left:78.4%}
 .pk-pos-6 {left:50%; top:79%}
-.pk-self {--card:min(9cqi,18.1cqh,106px)}
+.pk-self {--card:min(9cqi,21cqh - 19px,106px)}
 .pk-self .pk-name span {color:#89f3d6}
+/* Keep the viewer's portrait and details together underneath the hand. */
+.pk-self:has(> .pk-cards) .pk-info {
+  grid-template-columns:auto minmax(0,1fr); align-items:center; column-gap:6px; padding-inline:7px;
+}
+.pk-self:has(> .pk-cards) .pk-portrait {grid-row:1/4; margin-bottom:0}
 .pk-felt .pk-cards {gap:clamp(5px,.8cqi,9px)}
 .pk-felt .pk-card {flex:none}
 [data-layout=playing] .pk-dealer {width:min(17.5cqh,125px); line-height:1}
 [data-layout=playing] .pk-center {
   --card:min(7.8cqi,16.3cqh,94px);
-  top:40%;
+  top:calc(41% - 18px);
 }
 [data-layout=playing] .pk-pot {padding-block:3px}
 @container (width > 560px) {
   [data-layout=playing] .pk-tag {background:#082b2a; border-radius:12px; padding-inline:10px}
-  /* Reserve a lane on either side of the player's hand for the portrait and chips. */
-  .pk-self:has(> .pk-cards) {width:41.5cqi; display:grid; grid-template-columns:11.5cqi 1fr 11.5cqi; align-items:center}
-  .pk-self:has(> .pk-cards) .pk-info {
-    --avatar:min(calc(11.5cqi - 16px),18cqh,105px); grid-row:1; grid-column:1; margin-right:8px;
+  .pk-self:has(> .pk-cards) {
+    --avatar:clamp(48px,16cqh - 26px,76px);
+    width:max(154px,2 * var(--card) + clamp(5px,.8cqi,9px));
+    top:auto; bottom:clamp(9px,9cqh - 33px,26px); transform:translateX(-50%);
+    display:grid; gap:9px;
   }
-  .pk-self > .pk-cards {grid-row:1; grid-column:2}
-  .pk-self .pk-bet {grid-row:1; grid-column:3; position:static; justify-self:center; transform:none}
   .pk-felt:has(.pk-player.pk-pos-0,.pk-player.pk-pos-5) .pk-center {--card:min(calc(7.35cqi - 3px),16.3cqh)}
 }
 .pk-vacancy {
@@ -78,6 +82,9 @@
 .pk-player .pk-pile:not(:first-child) {margin-left:-7px}
 .pk-bet > span:first-child {display:none}
 @container (width > 740px) {
+  .pk-self .pk-bet {
+    top:calc(var(--card) * .7); bottom:auto; left:calc(100% + 10px); transform:translateY(-50%);
+  }
   :is(.pk-pos-0,.pk-pos-5,.pk-pos-1,.pk-pos-4) .pk-bet {bottom:44%}
   :is(.pk-pos-5,.pk-pos-1) .pk-bet {left:calc(100% + 6px); transform:none}
   :is(.pk-pos-0,.pk-pos-4) .pk-bet {left:auto; right:calc(100% + 6px); transform:none}
@@ -274,6 +281,7 @@
     padding:0; background:none; line-height:1; font-size:11px;
     display:flex; align-items:center; max-width:96%;
   }
+  .pk-self:has(> .pk-cards) .pk-bet {left:calc(50% + var(--avatar)/2 + 2px); max-width:calc(100% - var(--avatar) - 15px)}
   .pk-bet > span:first-child {display:block; font-size:10px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; color:#bbd6cd}
   .pk-player:has(.pk-bet) .pk-status {visibility:hidden}
   .pk-bet .pk-pile {transform:scale(.7); transform-origin:bottom}
@@ -300,11 +308,6 @@
   .pk-rebuy input[type="number"] {font-size:16px}
   .pk-results > span {margin-left:0}
 }
-@container (width > 560px) and (width <= 740px) {
-  .pk-player.pk-self .pk-bet {position:static; transform:none; justify-self:center}
-  .pk-self .pk-bet > span:first-child {display:none}
-  .pk-player.pk-self:has(.pk-bet) .pk-status {visibility:visible}
-}
 @container (max-width:560px) {
   .pk-player {width:min(26cqi,126px); --avatar:min(20cqi,15cqh,94px)}
   :is(.pk-pos-0,.pk-pos-1,.pk-pos-2) {left:15%}
@@ -318,11 +321,7 @@
   :is(.pk-pos-2,.pk-pos-3) {top:83.5%}
   .pk-self {--card:min(15.7cqi,12.7cqh,76px); top:83.5%; width:min(37cqi,174px)}
   .pk-self:has(> .pk-cards) {--avatar:min(12cqi,8cqh,48px)}
-  .pk-self:has(> .pk-cards) .pk-info {
-    grid-template-columns:auto minmax(0,1fr); align-items:center; column-gap:5px; padding-inline:5px;
-  }
-  .pk-self:has(> .pk-cards) .pk-portrait {grid-row:1/4; margin-bottom:0}
-  .pk-self:has(> .pk-cards) .pk-bet {left:calc(50% + var(--avatar)/2 + 2px); max-width:calc(100% - var(--avatar) - 15px)}
+  .pk-self:has(> .pk-cards) .pk-info {column-gap:5px; padding-inline:5px}
   .pk-self > .pk-cards {margin-bottom:6px}
   .pk-dealer {width:clamp(74px,21cqi,105px)}
   [data-layout=waiting] .pk-center {top:55%; gap:2px; font-size:clamp(13px,4cqi,16px); white-space:nowrap}
@@ -337,7 +336,6 @@
   :is(.pk-pos-0,.pk-pos-5),.pk-felt:has(.pk-pos-0) .pk-pos-1,.pk-felt:has(.pk-pos-5) .pk-pos-4 {
     --avatar:min(19cqi,calc(21.5cqh - 52px));
   }
-  .pk-player .pk-bet {bottom:3px}
   .pk-self > .pk-cards {margin-bottom:4px}
   [data-layout=waiting] .pk-suits {display:none}
 }
@@ -410,6 +408,16 @@
   .pk-panel {width:min(260px,calc(100% - 12px)); max-height:54%}
   .pk-guide li {padding:4px}
   .pk-guide i {width:23px; height:22px}
+}
+@container (width > 560px) and (width <= 930px) {
+  .pk-panel:has(.pk-guide) {width:min(260px,29cqi); max-height:calc(100% - 12px)}
+  .pk-guide {font-size:11px}
+  .pk-guide i {width:21px}
+}
+@container (width > 560px) and (width <= 790px) {
+  .pk-panel:has(.pk-guide) header {font-size:12px; gap:4px; padding:4px 7px}
+  .pk-guide li {flex-direction:column; gap:2px; line-height:13px; padding:1px}
+  .pk-guide i {height:16px}
 }
 @container (width <= 560px) {
   .pk-panel {max-height:32%}
