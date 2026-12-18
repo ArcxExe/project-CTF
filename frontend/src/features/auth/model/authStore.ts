@@ -57,14 +57,22 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   logout: () => {
-    authTokenStorage.clear();
-    clearQuizAnswerDrafts();
-    set({
-      currentUser: null,
-      isAuthenticated: false,
-      isSessionHydrated: true,
-      sessionRestoreError: null,
-    });
+    void (async () => {
+      try {
+        await authApi.logout();
+      } catch {
+        // Server may already have cleared the session; always wipe client state.
+      } finally {
+        authTokenStorage.clear();
+        clearQuizAnswerDrafts();
+        set({
+          currentUser: null,
+          isAuthenticated: false,
+          isSessionHydrated: true,
+          sessionRestoreError: null,
+        });
+      }
+    })();
   },
 
   restoreSession: async (force = false) => {
@@ -76,11 +84,6 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     set({ isLoading: true, sessionRestoreError: null });
 
     try {
-      if (!authTokenStorage.get()) {
-        set({ currentUser: null, isAuthenticated: false, sessionRestoreError: null });
-        return;
-      }
-
       const user = await authApi.getCurrentUser();
       set({ currentUser: user, isAuthenticated: true, sessionRestoreError: null });
     } catch (error) {

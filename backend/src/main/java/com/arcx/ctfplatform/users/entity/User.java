@@ -61,11 +61,23 @@ public class User implements UserDetails {
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 
+    @Column(name = "password_changed_at", nullable = false)
+    private Instant passwordChangedAt;
+
+    @Column(name = "failed_login_attempts", nullable = false)
+    private int failedLoginAttempts;
+
+    @Column(name = "login_locked_until")
+    private Instant loginLockedUntil;
+
     @PrePersist
     protected void onCreate() {
         Instant now = Instant.now();
         if (createdAt == null) {
             createdAt = now;
+        }
+        if (passwordChangedAt == null) {
+            passwordChangedAt = now;
         }
         updatedAt = now;
     }

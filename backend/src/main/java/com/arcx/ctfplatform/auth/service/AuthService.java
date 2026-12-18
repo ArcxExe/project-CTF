@@ -26,6 +26,8 @@ import org.springframework.transaction.annotation.Transactional;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
@@ -42,6 +44,8 @@ public class AuthService {
     private static final String DUMMY_BCRYPT_HASH =
             "$2a$10$7EqJtq98hPqEX7fNZaFWoOHiH8nJ0G0g7z6qK2Q9t7v8w1x2y3z4a";
     private static final Pattern USERNAME_PATTERN = Pattern.compile("^[a-zA-Z0-9_.-]{3,50}$");
+    public static final int MAX_FAILED_LOGIN_ATTEMPTS = 5;
+    public static final long LOGIN_LOCKOUT_MINUTES = 15L;
 
     private final UserRepository userRepository;
     private final StudentRepository studentRepository;
@@ -206,6 +210,7 @@ public class AuthService {
         );
     }
 
+    @Transactional
     public AuthResponse login(LoginRequest request) {
         if (request.login() == null || request.login().isBlank() || request.login().trim().length() > 150
                 || request.password() == null || request.password().isEmpty() || request.password().length() > 72) {
@@ -214,7 +219,7 @@ public class AuthService {
 
         String login = normalizeCredential(request.login());
 
-        User user = findUserForLogin(login, request.password())
+        User resolved = findUserForLogin(login, request.password())
                 .orElseThrow(() -> {
                     passwordEncoder.matches(request.password(), DUMMY_BCRYPT_HASH);
                     if (auditService != null) {
@@ -233,7 +238,31 @@ public class AuthService {
                     return new BadCredentialsException("Invalid credentials");
                 });
 
+        User user = userRepository.findByIdForUpdate(resolved.getId()).orElse(resolved);
+
+        Instant now = Instant.now();
+        if (user.getLoginLockedUntil() != null && now.isBefore(user.getLoginLockedUntil())) {
+            if (auditService != null) {
+                auditService.logEvent(
+                        user.getId(),
+                        user.getUsername(),
+                        user.getRole().name(),
+                        "LOGIN_BLOCKED",
+                        "USER:" + user.getId(),
+                        null,
+                        "Temporary lock until " + user.getLoginLockedUntil(),
+                        null
+                );
+            }
+            throw new BadCredentialsException("Invalid credentials");
+        }
+        if (user.getLoginLockedUntil() != null && !now.isBefore(user.getLoginLockedUntil())) {
+            user.setLoginLockedUntil(null);
+            user.setFailedLoginAttempts(0);
+        }
+
         if (!passwordEncoder.matches(request.password(), user.getPasswordHash())) {
+            registerFailedLogin(user);
             if (auditService != null) {
                 auditService.logEvent(
                         user.getId(),
@@ -247,6 +276,12 @@ public class AuthService {
                 );
             }
             throw new BadCredentialsException("Invalid credentials");
+        }
+
+        if (user.getFailedLoginAttempts() > 0 || user.getLoginLockedUntil() != null) {
+            user.setFailedLoginAttempts(0);
+            user.setLoginLockedUntil(null);
+            userRepository.save(user);
         }
 
         if (user.getStatus() == UserStatus.BLOCKED || user.getStatus() != UserStatus.ACTIVE) {
@@ -333,6 +368,9 @@ public class AuthService {
         }
 
         user.setPasswordHash(passwordEncoder.encode(request.newPassword()));
+        user.setPasswordChangedAt(Instant.now());
+        user.setFailedLoginAttempts(0);
+        user.setLoginLockedUntil(null);
         userRepository.save(user);
 
         if (auditService != null) {
@@ -358,6 +396,9 @@ public class AuthService {
                 .orElseThrow(() -> new IllegalArgumentException("User not found"));
 
         targetUser.setPasswordHash(passwordEncoder.encode(newPassword));
+        targetUser.setPasswordChangedAt(Instant.now());
+        targetUser.setFailedLoginAttempts(0);
+        targetUser.setLoginLockedUntil(null);
         if (targetUser.getStatus() == UserStatus.BLOCKED && targetUser.getRole() != Role.STUDENT) {
             targetUser.setStatus(UserStatus.ACTIVE);
         }
@@ -375,6 +416,28 @@ public class AuthService {
                     null
             );
         }
+    }
+
+    private void registerFailedLogin(User user) {
+        int attempts = user.getFailedLoginAttempts() + 1;
+        user.setFailedLoginAttempts(attempts);
+        if (attempts >= MAX_FAILED_LOGIN_ATTEMPTS) {
+            Instant lockedUntil = Instant.now().plus(LOGIN_LOCKOUT_MINUTES, ChronoUnit.MINUTES);
+            user.setLoginLockedUntil(lockedUntil);
+            if (auditService != null) {
+                auditService.logEvent(
+                        user.getId(),
+                        user.getUsername(),
+                        user.getRole().name(),
+                        "LOGIN_LOCKOUT",
+                        "USER:" + user.getId(),
+                        null,
+                        "Locked until " + lockedUntil,
+                        null
+                );
+            }
+        }
+        userRepository.save(user);
     }
 
     private Student resolveStudentByCodeOrToken(String rawCode) {

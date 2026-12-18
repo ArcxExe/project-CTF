@@ -69,6 +69,9 @@ public class JwtService {
         if (user.getUsername() != null) {
             claims.put("username", user.getUsername());
         }
+        if (user.getPasswordChangedAt() != null) {
+            claims.put("pwdv", user.getPasswordChangedAt().toEpochMilli());
+        }
         String subject = user.getId() != null ? user.getId().toString() : user.getUsername();
         return generateToken(claims, subject, accessTokenTtl);
     }
@@ -111,11 +114,31 @@ public class JwtService {
                 tokenUserId = tryParseUuid(claims.getSubject());
             }
             if (tokenUserId != null) {
-                return user.getId().equals(tokenUserId);
+                if (!user.getId().equals(tokenUserId)) {
+                    return false;
+                }
+                return tokenMatchesPasswordVersion(claims, user);
+            }
+        }
+        if (userDetails instanceof User user) {
+            if (!tokenMatchesPasswordVersion(claims, user)) {
+                return false;
             }
         }
         String username = extractUsernameFromClaims(claims);
         return username != null && username.equalsIgnoreCase(userDetails.getUsername());
+    }
+
+    private static boolean tokenMatchesPasswordVersion(Claims claims, User user) {
+        Instant passwordChangedAt = user.getPasswordChangedAt();
+        if (passwordChangedAt == null) {
+            return true;
+        }
+        Object pwdvClaim = claims.get("pwdv");
+        if (!(pwdvClaim instanceof Number pwdv)) {
+            return false;
+        }
+        return pwdv.longValue() == passwordChangedAt.toEpochMilli();
     }
 
     public Optional<Instant> extractExpiration(String token) {
