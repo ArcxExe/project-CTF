@@ -1,4 +1,5 @@
 import { render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ParticipantLotteryPage } from "./ParticipantLotteryPage";
@@ -78,7 +79,7 @@ describe("ParticipantLotteryPage", () => {
       config: { ...baseState.config, enabled: false },
     });
 
-    render(<ParticipantLotteryPage />);
+    render(<MemoryRouter><ParticipantLotteryPage /></MemoryRouter>);
     expect(
       await screen.findByText(/Лотерейное колесо сейчас отключено преподавателем/i),
     ).toBeInTheDocument();
@@ -147,7 +148,7 @@ describe("ParticipantLotteryPage", () => {
       state: baseState,
     });
 
-    render(<ParticipantLotteryPage />);
+    render(<MemoryRouter><ParticipantLotteryPage /></MemoryRouter>);
 
     expect(await screen.findByText(/Выберите цель: −2 к ЛР/i)).toBeInTheDocument();
     const lab2Btn = screen.getByRole("button", { name: /ЛР 2/i });
@@ -229,7 +230,7 @@ describe("ParticipantLotteryPage", () => {
           state: { ...baseState, history: [loseSpin, winSpin] },
         });
 
-      render(<ParticipantLotteryPage />);
+      render(<MemoryRouter><ParticipantLotteryPage /></MemoryRouter>);
 
       const soundBtn = await screen.findByRole("button", { name: "Переключить звук" });
       expect(soundBtn).toHaveTextContent("Звук вкл");
@@ -335,7 +336,7 @@ describe("ParticipantLotteryPage", () => {
         },
       });
 
-    render(<ParticipantLotteryPage />);
+    render(<MemoryRouter><ParticipantLotteryPage /></MemoryRouter>);
 
     expect(await screen.findByText(/Множитель наград: ×1/i)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Макс" }));
@@ -355,7 +356,7 @@ describe("ParticipantLotteryPage", () => {
         allocations: [],
       },
     });
-    render(<ParticipantLotteryPage />);
+    render(<MemoryRouter><ParticipantLotteryPage /></MemoryRouter>);
 
     expect(await screen.findByText(/Осталось распределить:/i)).toBeInTheDocument();
     await user.click(screen.getAllByRole("button", { name: /ЛР 1/i }).pop()!);
@@ -459,7 +460,7 @@ describe("ParticipantLotteryPage", () => {
         },
       });
 
-    render(<ParticipantLotteryPage />);
+    render(<MemoryRouter><ParticipantLotteryPage /></MemoryRouter>);
 
     expect(
       await screen.findByText(/Все доступные контрольные точки \(КТ\) заполнены на максимум/i),

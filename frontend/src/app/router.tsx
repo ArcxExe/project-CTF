@@ -45,6 +45,8 @@ const AdminAiSupportPage = lazy(() =>
 const AdminMaterialsPage = lazy(() =>
   import("@/pages/AdminMaterialsPage").then((m) => ({ default: m.AdminMaterialsPage })),
 );
+const PokerPage = lazy(() => import("@/features/poker/PokerPage"));
+const PokerAdmin = lazy(() => import("@/features/poker/PokerAdmin"));
 const AdminLotteryPage = lazy(() =>
   import("@/pages/AdminLotteryPage").then((m) => ({ default: m.AdminLotteryPage })),
 );
@@ -149,12 +151,17 @@ export const router = createBrowserRouter([
       { path: "rating", element: withSuspense(<AdminRatingPage />) },
       { path: "promo-codes", element: withSuspense(<AdminPromoCodesPage />) },
       { path: "lottery", element: withSuspense(<AdminLotteryPage />) },
+      { path: "poker", element: withSuspense(<PokerAdmin />) },
       { path: "labs", element: withSuspense(<AdminLabsPage />) },
       { path: "materials", element: withSuspense(<AdminMaterialsPage />) },
       { path: "grading-scales", element: withSuspense(<AdminGradingScalePage />) },
       { path: "analytics", element: withSuspense(<AdminAnalyticsPage />) },
       { path: "ai-support", element: withSuspense(<AdminAiSupportPage />) },
     ],
+  },
+  {
+    path: "/participant/poker",
+    element: <RoleGuard allowedRoles={["participant"]}>{withSuspense(<PokerPage />)}</RoleGuard>,
   },
   {
     path: "/participant",

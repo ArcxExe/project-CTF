@@ -1058,7 +1058,7 @@ public class LotteryService {
         return null;
     }
 
-    double applyLabMutation(Student student, int labNum, double targetScore, boolean isPenaltyOrStake) {
+    public double applyLabMutation(Student student, int labNum, double targetScore, boolean isPenaltyOrStake) {
         LabScoreService.LabSpec spec = LabScoreService.getLabSpec(labNum);
         StudentLab lab = studentLabRepository.findByStudentIdAndLabNumber(student.getId(), labNum)
                 .orElseGet(() -> StudentLab.builder().student(student).labNumber(labNum).build());
@@ -1100,7 +1100,7 @@ public class LotteryService {
         return clampedScore;
     }
 
-    void applyKtMutation(Student student, int ktNum, double newScore) {
+    public void applyKtMutation(Student student, int ktNum, double newScore) {
         double rounded = roundToTwoDecimals(Math.max(0.0, Math.min(newScore, KtScoreCalculator.MAX_MANUAL_KT_SCORE)));
         switch (ktNum) {
             case 1 -> {
@@ -1169,7 +1169,7 @@ public class LotteryService {
         return buildBalances(student, computeCtfContext(student));
     }
 
-    StudentLotteryBalancesDto buildBalances(Student student, CtfContext ctfCtx) {
+    public StudentLotteryBalancesDto buildBalances(Student student, CtfContext ctfCtx) {
         List<StudentLab> studentLabs = studentLabRepository.findAllByStudentId(student.getId());
         Map<Integer, StudentLab> labByNum = studentLabs.stream()
                 .collect(Collectors.toMap(StudentLab::getLabNumber, l -> l, (a, b) -> b));
@@ -1195,10 +1195,10 @@ public class LotteryService {
         return new StudentLotteryBalancesDto(ctfCtx.ctfScore(), labs, kts, student.getExamScore());
     }
 
-    record CtfContext(int ctfScore, UUID activeCompId) {
+    public record CtfContext(int ctfScore, UUID activeCompId) {
     }
 
-    CtfContext computeCtfContext(Student student) {
+    public CtfContext computeCtfContext(Student student) {
         List<Attempt> attempts = attemptRepository.findAllByStudentId(student.getId());
         List<QuizAttempt> quizzes = quizAttemptRepository.findAllByStudentId(student.getId());
         Map<UUID, Test> testMap = loadCompleteTestMap(quizzes);
@@ -1350,7 +1350,7 @@ public class LotteryService {
         return testMap;
     }
 
-    Student resolveEligibleStudentWithLock(Authentication auth) {
+    public Student resolveEligibleStudentWithLock(Authentication auth) {
         User user = resolveUser(auth);
         Student student = studentRepository.findByUserIdWithLock(user.getId())
                 .orElseThrow(() -> new IllegalStateException("Профиль студента не привязан к учётной записи"));
@@ -1524,7 +1524,7 @@ public class LotteryService {
         auditService.logEvent(student.getUserId(), student.getStudentCode(), "PARTICIPANT", action, target, null, details, null);
     }
 
-    void broadcastLeaderboardUpdate() {
+    public void broadcastLeaderboardUpdate() {
         if (leaderboardService != null) {
             try {
                 leaderboardService.broadcastUpdate();

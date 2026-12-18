@@ -1,4 +1,5 @@
 import { render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AdminLotteryPage } from "./AdminLotteryPage";
@@ -100,7 +101,7 @@ describe("AdminLotteryPage", () => {
     vi.mocked(lotteryApi.getAdminState).mockResolvedValue({
       ...mockAdminState, historyInfo: { players, total: 2, pageSize: 100 },
     });
-    render(<AdminLotteryPage />);
+    render(<MemoryRouter><AdminLotteryPage /></MemoryRouter>);
     const search = await screen.findByRole("button", { name: "Найти студента" });
     await user.click(search);
     const input = screen.getByRole("searchbox");
@@ -130,7 +131,7 @@ describe("AdminLotteryPage", () => {
     vi.mocked(lotteryApi.getAdminState).mockResolvedValue({
       ...mockAdminState, historyInfo: { players, total: 101, pageSize: 100 },
     });
-    render(<AdminLotteryPage />);
+    render(<MemoryRouter><AdminLotteryPage /></MemoryRouter>);
     const group = await screen.findByLabelText("Фильтр по группе");
     const student = screen.getByLabelText("Фильтр по студенту");
     expect(screen.getByRole("option", { name: "Иванов Иван · Б21-501" })).toBeInTheDocument();
@@ -153,7 +154,7 @@ describe("AdminLotteryPage", () => {
 
   it("loads config, toggles wheel, adds reward and saves, and force-applies pending spin", async () => {
     const user = userEvent.setup();
-    render(<AdminLotteryPage />);
+    render(<MemoryRouter><AdminLotteryPage /></MemoryRouter>);
 
     expect(await screen.findByText("Додеп / Лотерейное колесо")).toBeInTheDocument();
     expect(screen.getByText("Отключено")).toBeInTheDocument();

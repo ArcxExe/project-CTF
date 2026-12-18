@@ -35,6 +35,9 @@ import com.arcx.ctfplatform.users.repository.UserRepository;
 
 @Service
 public class StudentService {
+    @Autowired(required = false)
+    @Lazy
+    private com.arcx.ctfplatform.poker.PokerService poker;
 
     private static final UUID DEMO_STUDENT_USER_ID = UUID.fromString("00000000-0000-0000-0000-000000000002");
 
@@ -439,6 +442,7 @@ public class StudentService {
     public void deleteStudent(UUID id, User currentUser) {
         Student student = studentRepository.findById(id)
                 .orElseThrow(() -> new IllegalArgumentException("Student not found"));
+        if (poker != null) poker.reset(List.of(id));
 
         UUID studentId = student.getId();
         UUID userId = student.getUserId();

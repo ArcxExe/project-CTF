@@ -1,4 +1,5 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GameTabs } from "@/features/blackjack/GameTabs";
@@ -127,7 +128,7 @@ describe("LotteryRatingTab", () => {
 
   it("integrates with GameTabs via click and #rating hash for both student and admin", async () => {
     const user = userEvent.setup();
-    const { unmount } = render(<GameTabs>Колесо контент</GameTabs>);
+    const { unmount } = render(<MemoryRouter><GameTabs>Колесо контент</GameTabs></MemoryRouter>);
 
     expect(screen.getByText("Колесо контент")).toBeInTheDocument();
     expect(lotteryApi.getRating).not.toHaveBeenCalled();
@@ -140,7 +141,7 @@ describe("LotteryRatingTab", () => {
     unmount();
 
     window.history.replaceState(null, "", "/#rating");
-    render(<GameTabs admin>Админ колесо</GameTabs>);
+    render(<MemoryRouter><GameTabs admin>Админ колесо</GameTabs></MemoryRouter>);
     expect(await screen.findByText("Додеп / Рейтинг")).toBeInTheDocument();
     expect(lotteryApi.getRating).toHaveBeenCalledWith("ALL", true);
   });

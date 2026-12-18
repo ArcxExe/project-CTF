@@ -51,6 +51,8 @@ import lombok.extern.slf4j.Slf4j;
 @Slf4j
 @Service
 public class AcademicResetService {
+    @Autowired(required = false)
+    private com.arcx.ctfplatform.poker.PokerService poker;
 
     private final StudentRepository studentRepository;
     private final UserRepository userRepository;
@@ -224,6 +226,7 @@ public class AcademicResetService {
 
         List<Student> targetedStudents = resolveTargetedStudents(streamId, groupId);
         List<UUID> studentIds = targetedStudents.stream().map(Student::getId).toList();
+        if (poker != null) poker.reset(studentIds);
         boolean isPlatformWide = (streamId == null && groupId == null);
 
         // 1. Wipe progress records

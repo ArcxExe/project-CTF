@@ -1,0 +1,49 @@
+.pk-avatar {
+  display:inline-grid; place-items:center; flex:none; overflow:hidden;
+  width:var(--avatar,42px); aspect-ratio:1; border-radius:24%; color:white;
+  font-size:calc(var(--avatar,42px) * .52); line-height:1; font-weight:700;
+  background-image:linear-gradient(145deg,#ffffff21,#00000020);
+  box-shadow:0 0 0 1px #ffffff45,0 3px 8px #0003;
+}
+.pk-avatar img {width:100%; height:100%; object-fit:cover}
+.pk-avatar:not(:has(img)) {
+  text-shadow:0 2px 4px #001d234d;
+  background-image:radial-gradient(ellipse at 18% 0%,#ffffff34,transparent 72%),
+    repeating-linear-gradient(125deg,#fff0 0 5px,#ffffff08 5px 6px),linear-gradient(145deg,transparent,#001b254d);
+  box-shadow:inset 0 0 0 1px #ffffff30,inset 0 -4px 16px #0001,0 3px 8px #0003;
+}
+.pk-stats {display:grid; gap:7px; color:#c1d8d0; font-size:13px; font-variant-numeric:tabular-nums}
+.pk-stats > div,.pk-edit footer {display:flex; align-items:center; justify-content:space-between; gap:6px}
+.pk-stats > div:first-child {font-weight:600; color:#ffe0a6; border-bottom:1px solid #ffffff20; padding-bottom:7px}
+.pk-stats > div:nth-child(2) b {color:#7ef1c0}
+.pk-stats > div:nth-child(3) b {color:#ffacaa}
+.pk-stats p,.pk-edit p,.pk-edit small {color:var(--text-secondary); font-size:12px; line-height:1.45}
+.pk-edit {display:grid; gap:20px; font-size:14px}
+.pk-edit > div:first-child {display:flex; gap:16px; align-items:center; --avatar:76px}
+.pk-edit button {margin:2px}
+.pk-edit p {margin-top:5px}
+.pk-edit label {display:grid; gap:6px; overflow-wrap:anywhere}
+.pk-edit input:not([type=file]) {padding:10px 12px; border-radius:10px; border:1px solid var(--border); background:var(--input-bg); min-width:0}
+.pk-edit .pk-stats {background:var(--bg-muted); padding:16px; border-radius:12px; font-size:14px}
+.pk-crop {display:grid; gap:14px; font-size:14px; color:var(--text-secondary)}
+.pk-crop-frame {
+  position:relative; width:min(100%, 38svh, 320px); margin:auto;
+  border-radius:10px; box-shadow:0 0 0 2px #e8c484,0 6px 20px #00100f77;
+}
+.pk-crop-frame canvas {display:block; width:100%; border-radius:inherit; touch-action:none; cursor:grab}
+.pk-crop-frame canvas:active {cursor:grabbing}
+.pk-crop-frame canvas:focus-visible {outline:2px solid white; outline-offset:4px}
+.pk-crop-frame::after {
+  content:""; position:absolute; inset:0; pointer-events:none;
+  background:linear-gradient(90deg,transparent calc(100% - 1px),#fff5 0) 0 0/33.333% 100%,
+    linear-gradient(transparent calc(100% - 1px),#fff5 0) 0 0/100% 33.333%;
+}
+.pk-zoom,.pk-crop footer {display:flex; gap:10px; justify-content:space-between; align-items:center}
+.pk-zoom input {min-width:0; flex:1; height:36px; cursor:pointer}
+.pk-zoom output {font-variant-numeric:tabular-nums; color:var(--primary)}
+@media (max-width:410px) {
+  .pk-edit > div:first-child {--avatar:60px; gap:10px}
+  .pk-edit button {padding-inline:8px}
+  .club-nav:has(.club-wallet) {flex-wrap:wrap; gap:4px}
+  .club-nav .club-wallet {padding-inline:5px}
+}
