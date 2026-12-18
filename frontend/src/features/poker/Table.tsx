@@ -134,7 +134,7 @@ function Hand({ play: p, serverTime, busy, send, history, audio, ui }: Props & {
           <LogOut size={16} /><span className="pk-long">{self.leaving ? "Выход после раздачи" : "Выйти из-за стола"}</span></button>
       </div>
     </header>
-    {p.closing && <p className="text-center text-sm" role="status">После этой раздачи стол закроется. Остаток фишек сохранится.</p>}
+    {p.closing && <p className="text-center text-sm" role="status">После этой раздачи вы выйдете из-за стола. Остаток фишек сохранится.</p>}
     <div className="pk-felt">
       <Felt />
       <Dealer />

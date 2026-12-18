@@ -55,14 +55,20 @@ public class PokerService {
     record Access(boolean enabled, boolean seated, long balance) {}
     record State(Access access, boolean practiceOnly, boolean grouped, int blind, int seconds,
                  long serverTime, long version, List<Room> rooms, Play play) {}
-    record Admin(Config config, List<Group> groups, List<Room> rooms, List<HistoryPlayer> historyStudents) {}
+    record Admin(Config config, List<Group> groups, List<Room> rooms, List<HistoryPlayer> historyStudents,
+                 List<AccessStudent> students) {}
 
     long now() { return time.now().toEpochMilli(); }
     public void reset(List<UUID> ids) { if (!ids.isEmpty()) store.reset(ids); }
 
     Admin admin() {
-        return new Admin(store.config(false), store.groups(), store.rooms().stream().map(Room::new).toList(),
-                store.historyPlayers());
+        var config = store.config(false);
+        var students = store.accessStudents();
+        // Don't send obsolete overrides for students removed from the roster.
+        config.settings().studentRules().keySet().retainAll(
+                students.stream().map(AccessStudent::id).collect(java.util.stream.Collectors.toSet()));
+        return new Admin(config, store.groups(), store.rooms().stream().map(Room::new).toList(),
+                store.historyPlayers(), students);
     }
     void configure(UUID actor, Change change) {
         var old = store.config(true);
@@ -71,20 +77,43 @@ public class PokerService {
         if (next.blind() % 2 != 0) throw new IllegalArgumentException("Большой блайнд должен быть чётным");
         if (!store.groups().stream().map(Group::id).toList().containsAll(next.groups()))
             throw new IllegalArgumentException("Группа не найдена");
+        Map<UUID, UUID> roster = new HashMap<>();
+        for (var student : store.accessStudents()) roster.put(student.id(), student.groupId());
+        if (!roster.keySet().containsAll(next.studentRules().keySet()))
+            throw new IllegalArgumentException("Список студентов изменился. Обновите страницу");
         store.configure(actor, next);
-        // The exclusive config lock excludes moves. Never change the rules or seats during a hand.
+        // The exclusive config lock excludes moves. A personal ban must not force a fold or close the table.
         for (var t : store.rooms()) {
-            if (!next.enabled() || (!t.practice && next.practiceOnly())
-                    || t.seats.stream().anyMatch(s -> !next.allows(store.groupOf(s.id)))) {
+            if (!next.enabled() || (!t.practice && next.practiceOnly())) {
                 t.closing = true;
                 if (t.live) store.markClosing(t.id);
                 else { release(t); store.store(t, now()); }
+                continue;
+            }
+            boolean changed = false;
+            for (Seat seat : List.copyOf(t.seats)) {
+                boolean denied = !next.allows(seat.id, roster.get(seat.id));
+                if (t.live && seat.dealt()) {
+                    changed |= seat.accessRevoked != denied;
+                    seat.accessRevoked = denied;
+                } else if (denied) {
+                    detach(t, seat);
+                    changed = true;
+                }
+            }
+            if (!changed) continue;
+            if (t.live) store.saveWaitingSeat(t);
+            else {
+                long now = now();
+                boolean start = t.readyToStart();
+                if (start) t.start(now);
+                finish(t, start, now);
             }
         }
     }
 
     private boolean visible(Table t, Student s, Settings cfg) {
-        return !t.closing && (t.practice || !cfg.practiceOnly()) && cfg.allows(s.getGroupId())
+        return !t.closing && (t.practice || !cfg.practiceOnly()) && cfg.allows(s.getId(), s.getGroupId())
                 && (t.groupId == null || t.groupId.equals(s.getGroupId()));
     }
     private String rankName(Table t, Seat seat) {
@@ -103,7 +132,7 @@ public class PokerService {
     PokerProfiles.Profile profile(Authentication auth, PokerProfiles.Edit edit) {
         var cfg = store.config(false).settings();
         var student = scores.resolveEligibleStudentWithLock(auth);
-        if (!cfg.allows(student.getGroupId())) throw new IllegalStateException("Покер закрыт");
+        if (!cfg.allows(student.getId(), student.getGroupId())) throw new IllegalStateException("Покер закрыт");
         var id = student.getId();
         if (edit != null) {
             if (store.account(id,false).room() != null)
@@ -116,7 +145,7 @@ public class PokerService {
     Map<UUID, PokerProfiles.PublicProfile> tableProfiles(Authentication auth) {
         var cfg = store.config(false).settings();
         var student = scores.resolveEligibleStudentWithLock(auth);
-        if (!cfg.allows(student.getGroupId())) throw new IllegalStateException("Покер закрыт");
+        if (!cfg.allows(student.getId(), student.getGroupId())) throw new IllegalStateException("Покер закрыт");
         UUID id = student.getId(), room = store.account(id,false).room();
         var table = room == null ? null : store.table(room,false);
         if (table == null || table.find(id) == null) throw new IllegalStateException("Вы не за столом");
@@ -135,14 +164,14 @@ public class PokerService {
                 rankName(t, s), s.awardIndex, s.slot, s.dealt(), profileKey(t,s))).toList();
         return new Play(new Room(t), players, t.seats.indexOf(own), t.dealer, t.turn, t.deadline, t.hand,
                 STREETS.get(t.street), t.board, t.seats.stream().mapToLong(s -> s.paid).sum(),
-                t.call(own), t.minimum(), own.stack + own.bet, t.mayRaise(own), t.closing, t.log,
+                t.call(own), t.minimum(), own.stack + own.bet, t.mayRaise(own), t.closing || own.accessRevoked, t.log,
                 own.folded ? null : combination(t.board, own.cards), t.awards, rebuyMax(t, own, balance));
     }
     Access access(Authentication auth) {
         var cfg = store.config(false).settings();
         var s = scores.resolveEligibleStudentWithLock(auth);
         var a = store.account(s.getId(), false);
-        return new Access(cfg.allows(s.getGroupId()), a.room() != null, a.wallet().balance());
+        return new Access(cfg.allows(s.getId(), s.getGroupId()), a.room() != null, a.wallet().balance());
     }
     State state(Authentication auth) {
         var cfg = store.config(false).settings();
@@ -150,7 +179,7 @@ public class PokerService {
         var a = store.account(s.getId(), false);
         Table t = a.room() == null ? null : store.table(a.room(), false);
         Seat seat = t == null ? null : t.find(s.getId());
-        var access = new Access(cfg.allows(s.getGroupId()), seat != null, a.wallet().balance());
+        var access = new Access(cfg.allows(s.getId(), s.getGroupId()), seat != null, a.wallet().balance());
         var rooms = seat == null && access.enabled() ? store.rooms().stream().filter(r -> visible(r, s, cfg))
                 .map(Room::new).toList() : List.<Room>of();
         return new State(access, cfg.practiceOnly(), s.getGroupId() != null, cfg.blind(), cfg.seconds(), now(),
@@ -286,7 +315,7 @@ public class PokerService {
                         new HandRecord(t.id, t.title, t.hand, t.board, t.log, seat.slot, seat.cards,
                                 combo == null ? "" : combo.rank(), seat.actions, seat.folded,
                                 seat.start, seat.paid, seat.won, seat.stack, seat.awardIndex >= 0));
-                if (seat.leaving || t.closing) t.remove(seat);
+                if (seat.leaving || seat.accessRevoked || t.closing) t.remove(seat);
                 store.save(seat.id, w, t.find(seat.id) == null ? null : t.id);
             }
         }

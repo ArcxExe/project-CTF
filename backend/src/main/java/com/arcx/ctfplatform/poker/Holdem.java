@@ -96,7 +96,7 @@ final class Holdem {
         public int awardIndex = -1;
         public int slot = -1;
         public List<String> actions = new ArrayList<>();
-        public boolean ready, folded, leaving;
+        public boolean ready, folded, leaving, accessRevoked;
         public List<Integer> cards = new ArrayList<>();
         public String last = "";
         public Seat() {}

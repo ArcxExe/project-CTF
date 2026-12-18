@@ -4,6 +4,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { poker, type Admin, type State } from "./api";
 import { AdminJournal } from "./History";
 import PokerPage from "./PokerPage";
+import PokerAdmin from "./PokerAdmin";
 import { ClubNav } from "./Lobby";
 
 const state: State = {
@@ -14,6 +15,55 @@ const state: State = {
 };
 
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+
+it("finds students outside the journals and saves explicit rules independently of group membership", async () => {
+  const data: Admin = {
+    config: { revision: 8, settings: { enabled: true, practiceOnly: false, groups: ["g"],
+      onlySelected: false, studentRules: {}, seconds: 30, blind: 10, ctf: 10, lab: 100, kt: 100 } },
+    rooms: [], groups: [{ id: "g", name: "104" }], historyStudents: [],
+    students: [
+      { id: "a", name: "Фёдор Котов", username: "fedya", nickname: "Лис", groupId: "g" },
+      { id: "b", name: "Анна Игнатьева", username: "anna", nickname: null, groupId: null },
+    ],
+  };
+  vi.spyOn(poker,"history").mockResolvedValue([]);
+  vi.spyOn(poker,"admin").mockResolvedValue(data);
+  const save = vi.spyOn(poker,"configure").mockImplementation(async config => ({ ...data, config }));
+  render(<PokerAdmin/>);
+  const panel = within(await screen.findByRole("region", { name: "Личный доступ" }));
+  const search = panel.getByRole("searchbox");
+  fireEvent.change(search, { target: { value: "федор лис" } });
+  expect(panel.getByText("Есть доступ")).toBeVisible();
+  expect(panel.queryByText("Анна Игнатьева")).toBeNull();
+  fireEvent.click(panel.getByText("Запретить"));
+  expect(panel.getByText("Нет доступа")).toBeVisible();
+  fireEvent.change(search, { target: { value: "ANNA" } });
+  expect(panel.getByText("Нет доступа")).toBeVisible();
+  fireEvent.click(panel.getByText("Разрешить"));
+  expect(panel.getByText("Есть доступ")).toBeVisible();
+  fireEvent.click(panel.getByText("Сбросить фильтры"));
+  fireEvent.change(panel.getByLabelText("Группа студента"), { target: { value: "g" } });
+  expect(panel.getByText("Запретить")).toHaveAttribute("aria-pressed","true");
+  expect(save).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText("Сохранить"));
+  await screen.findByText("Сохранено");
+  expect(save).toHaveBeenCalledWith({ revision: 8, settings: { ...data.config.settings,
+    studentRules: { a: "DENY", b: "ALLOW" } } });
+  fireEvent.click(panel.getByText("По умолчанию"));
+  expect(panel.getByText("Есть доступ")).toBeVisible();
+  fireEvent.click(screen.getByLabelText("Только по личному разрешению"));
+  expect(panel.getByText("Нет доступа")).toBeVisible();
+  fireEvent.click(panel.getByText("Сбросить фильтры"));
+  fireEvent.change(panel.getByLabelText("Фильтр личных правил"), { target: { value: "custom" } });
+  expect(panel.getByText("Анна Игнатьева")).toBeVisible();
+  expect(panel.queryByText("Фёдор Котов")).toBeNull();
+  fireEvent.click(screen.getByLabelText("Открыть покер студентам"));
+  expect(panel.getByText("Нет доступа")).toBeVisible();
+  fireEvent.click(screen.getByText("Сохранить"));
+  await screen.findByText("Сохранено");
+  expect(save).toHaveBeenLastCalledWith({ revision: 8, settings: { ...data.config.settings,
+    enabled: false, onlySelected: true, studentRules: { b: "ALLOW" } } });
+});
 
 it("only offers a direct return to Dodep in the lobby", () => {
   const nav = (data: State) => <MemoryRouter><ClubNav data={data} open={vi.fn()}/></MemoryRouter>;
@@ -117,7 +167,8 @@ it("allows joining a live table and retrying without losing the buy-in", async (
 it("filters and searches each admin journal independently", async () => {
   const history = vi.spyOn(poker, "history").mockResolvedValue([]);
   const data: Admin = {
-    config: { revision: 1, settings: { enabled: true, practiceOnly: false, groups: [], seconds: 30,
+    students: [],
+    config: { revision: 1, settings: { enabled: true, practiceOnly: false, groups: [], onlySelected: false, studentRules: {}, seconds: 30,
       blind: 10, ctf: 10, lab: 100, kt: 100 } },
     rooms: [], groups: [{ id: "group", name: "104" }], historyStudents: [
       { id: "anna", name: "Анна", groupId: "group", groupName: "104" },

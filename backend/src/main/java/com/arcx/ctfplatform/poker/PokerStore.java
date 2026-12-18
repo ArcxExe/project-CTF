@@ -16,15 +16,27 @@ class PokerStore {
     private final JdbcTemplate db;
     private final ObjectMapper json;
 
+    enum StudentRule { ALLOW, DENY }
     record Settings(boolean enabled, @Min(1) @Max(10000) int ctf, @Min(1) @Max(10000) int lab,
                     @Min(1) @Max(10000) int kt, @Min(2) @Max(1000) int blind,
-                    @Min(10) @Max(120) int seconds, @NotNull Set<@NotNull UUID> groups, boolean practiceOnly) {
-        boolean allows(UUID group) { return enabled && (groups.isEmpty() || group != null && groups.contains(group)); }
+                    @Min(10) @Max(120) int seconds, @NotNull Set<@NotNull UUID> groups, boolean practiceOnly,
+                    boolean onlySelected, Map<@NotNull UUID, @NotNull StudentRule> studentRules) {
+        Settings {
+            // Existing JSON settings predate individual permissions.
+            studentRules = studentRules == null ? new HashMap<>() : new HashMap<>(studentRules);
+        }
+        boolean allows(UUID student, UUID group) {
+            if (!enabled) return false;
+            StudentRule rule = studentRules.get(student);
+            if (rule != null) return rule == StudentRule.ALLOW;
+            return !onlySelected && (groups.isEmpty() || group != null && groups.contains(group));
+        }
     }
     record Config(long revision, Settings settings) {}
     record Account(PokerWallet wallet, UUID room) {}
     record Item(String student, String groupName, Instant at, String event, long delta, long balance, Object detail) {}
     record Group(UUID id, String name) {}
+    record AccessStudent(UUID id, String name, UUID groupId, String username, String nickname) {}
     record HistoryPlayer(UUID id, String name, UUID groupId, String groupName) {}
     enum Journal { ALL, HANDS, EXCHANGES }
     enum Kind { HAND, PRACTICE, DEPOSIT, RETURN, PROFIT }
@@ -46,8 +58,14 @@ class PokerStore {
         db.update("update poker_settings set revision=revision+1, config=?::jsonb where id=1", write(settings));
         db.update("insert into poker_settings_log(actor,config) values (?,?::jsonb)", actor, write(settings));
     }
-    UUID groupOf(UUID student) {
-        return db.queryForObject("select group_id from students where id=?", UUID.class, student);
+    List<AccessStudent> accessStudents() {
+        return db.query("""
+                select s.id,concat_ws(' ',s.last_name,s.first_name,s.middle_name),s.group_id,u.username,p.nickname
+                from students s left join users u on u.id=s.user_id
+                left join poker_profiles p on p.student_id=s.id
+                order by 2,u.username,s.id
+                """, (r,i) -> new AccessStudent(r.getObject(1,UUID.class),r.getString(2),
+                        r.getObject(3,UUID.class),r.getString(4),r.getString(5)));
     }
     List<Group> groups() {
         return db.query("select id,name from academic_groups order by name",

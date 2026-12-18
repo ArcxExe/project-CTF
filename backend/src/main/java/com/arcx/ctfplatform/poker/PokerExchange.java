@@ -57,7 +57,7 @@ class PokerExchange {
         var s = scores.resolveEligibleStudentWithLock(auth);
         var a = store.account(s.getId(), false);
         var w = a.wallet();
-        boolean deposit = config.settings().allows(s.getGroupId()) && !config.settings().practiceOnly();
+        boolean deposit = config.settings().allows(s.getId(), s.getGroupId()) && !config.settings().practiceOnly();
         if (!deposit && w.balance() == 0) throw new IllegalStateException("Обмен закрыт");
         var context = scores.computeCtfContext(s);
         var balances = scores.buildBalances(s, context);
@@ -102,7 +102,7 @@ class PokerExchange {
         catch (ArithmeticException e) { throw new IllegalArgumentException("Количество фишек должно быть целым"); }
         if (chips <= 0) throw new IllegalArgumentException("Укажите положительную сумму");
         if (req.deposit) {
-            if (lot != null || !config.settings().allows(s.getGroupId()) || config.settings().practiceOnly())
+            if (lot != null || !config.settings().allows(s.getId(), s.getGroupId()) || config.settings().practiceOnly())
                 throw new IllegalStateException("Пополнение закрыто");
             var added = w.deposit(t.source, t.slot, competition, rate, chips);
             added.originalMax = Math.max(added.originalMax, t.current);

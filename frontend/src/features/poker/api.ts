@@ -34,11 +34,17 @@ export type Command = {
   amount?: number; capacity?: number; practice?: boolean; groupOnly?: boolean; id?: string; version?: number;
   hand?: number; ready?: boolean; password?: string;
 };
+export type StudentRule = "ALLOW" | "DENY";
+export type AccessStudent = {
+  id: string; name: string; groupId: string | null; username: string | null; nickname: string | null;
+};
 export type Settings = {
   enabled: boolean; ctf: number; lab: number; kt: number; blind: number; seconds: number;
   groups: string[]; practiceOnly: boolean;
+  onlySelected: boolean; studentRules: Partial<Record<string, StudentRule>>;
 };
 export type Admin = { config: { revision: number; settings: Settings }; groups: { id: string; name: string }[];
+  students: AccessStudent[];
   rooms: Room[]; historyStudents: import("@/shared/types/lottery").GameHistoryInfo["players"] };
 type HandStats = {
   slot?: number; cards?: number[]; rank?: string; actions?: string[]; folded?: boolean;

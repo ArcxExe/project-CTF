@@ -31,6 +31,7 @@ import static com.arcx.ctfplatform.lottery.entity.LotteryStakeSource.CTF;
 import static com.arcx.ctfplatform.lottery.entity.LotteryStakeSource.KT;
 import static com.arcx.ctfplatform.poker.PokerService.*;
 import static com.arcx.ctfplatform.poker.PokerService.Move.*;
+import static com.arcx.ctfplatform.poker.PokerStore.StudentRule.*;
 import static org.assertj.core.api.Assertions.*;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
@@ -59,7 +60,7 @@ class PokerPostgresTest {
 
     void configure(boolean enabled, int lab) {
         game.configure(UUID.randomUUID(), new Change(store.config(false).revision(),
-                new PokerStore.Settings(enabled,10,lab,100,10,30,Set.of(),false)));
+                new PokerStore.Settings(enabled,10,lab,100,10,30,Set.of(),false,false,Map.of())));
     }
     Authentication student(String name) {
         User u = users.save(User.builder().username(name).email(name+"@test.invalid").passwordHash("unused")
@@ -74,6 +75,107 @@ class PokerPostgresTest {
     }
     @BeforeEach
     void enable() { configure(true,100); }
+
+    Student recordFor(Authentication auth) {
+        return students.findByUserId(((User)auth.getPrincipal()).getId()).orElseThrow();
+    }
+
+    void permissions(boolean enabled, boolean onlySelected, Set<UUID> groups, Map<UUID,PokerStore.StudentRule> rules) {
+        game.configure(UUID.randomUUID(), new Change(store.config(false).revision(),
+                new PokerStore.Settings(enabled,10,100,100,10,30,groups,false,onlySelected,rules)));
+    }
+
+    @Test
+    void personalRulesOverrideGroupsButNotTheGlobalSwitch() throws Exception {
+        var a = student("included"); var b = student("excluded"); var c = student("regular");
+        var group = groups.saveAndFlush(AcademicGroup.builder().name("Access group").build());
+        for (var auth : List.of(b,c)) {
+            var row = recordFor(auth);
+            row.setAcademicGroup(group);
+            students.saveAndFlush(row);
+        }
+        var rules = Map.of(recordFor(a).getId(), ALLOW, recordFor(b).getId(), DENY);
+        var allowedGroups = Set.of(group.getId());
+        permissions(true,false,allowedGroups,rules);
+        assertThat(game.admin().students()).extracting(PokerStore.AccessStudent::username)
+                .contains("included","excluded","regular");
+        assertThat(game.admin().historyStudents()).isEmpty();
+        assertThat(game.admin().config().settings().studentRules()).isEqualTo(rules);
+        assertThat(game.access(a).enabled()).isTrue();
+        assertThat(game.access(b).enabled()).isFalse();
+        assertThat(game.access(c).enabled()).isTrue();
+        game.command(a,new Command(CREATE,null,0,300,3,true,false));
+        var r = game.state(c).rooms().getFirst();
+        assertThat(game.state(b).rooms()).isEmpty();
+        assertThat(json.writeValueAsString(game.state(c))).doesNotContain("studentRules",recordFor(a).getId().toString());
+        assertThatThrownBy(() -> game.command(b,new Command(JOIN,r.id(),r.version(),300,0,false,false)))
+                .hasMessageContaining("недоступен");
+        assertThatThrownBy(() -> game.command(b,new Command(CREATE,null,0,300,2,true,false)))
+                .hasMessageContaining("недоступен");
+        permissions(true,true,allowedGroups,rules);
+        assertThat(game.access(a).enabled()).isTrue();
+        assertThat(game.access(c).enabled()).isFalse();
+        permissions(false,true,allowedGroups,rules);
+        assertThat(game.access(a)).isEqualTo(new Access(false,false,0));
+        permissions(true,false,allowedGroups,Map.of());
+        assertThat(game.access(a).enabled()).isFalse();
+        assertThat(game.access(b).enabled()).isTrue();
+        assertThatThrownBy(() -> permissions(true,false,Set.of(),Map.of(UUID.randomUUID(),ALLOW)))
+                .hasMessageContaining("Список студентов");
+    }
+
+    @Test
+    void denialFinishesOnlyTheCurrentHandAndPreservesRefunds() {
+        var a = student("leaving"); var b = student("staying"); var c = student("watching");
+        exchange.exchange(a,deposit(true)); exchange.exchange(b,deposit(true));
+        game.command(a,new Command(CREATE,null,1,400,3,false,false));
+        var r = game.state(b).rooms().getFirst();
+        game.command(b,new Command(JOIN,r.id(),r.version(),400,0,false,false));
+        game.command(a,move(a,READY)); game.command(b,move(b,READY));
+        var fold = move(a,FOLD);
+        var play = game.state(a).play();
+        permissions(true,false,Set.of(),Map.of(recordFor(a).getId(),DENY));
+        assertThat(game.state(a).play().closing()).isTrue();
+        assertThat(game.state(b).play().closing()).isFalse();
+        assertThat(game.state(b).play().deadline()).isEqualTo(play.deadline());
+        assertThat(game.access(a)).isEqualTo(new Access(false,true,600));
+        assertThat(game.state(c).rooms()).hasSize(1);
+        game.command(a,fold);
+        assertThat(game.access(a)).isEqualTo(new Access(false,false,595));
+        assertThat(game.access(b)).isEqualTo(new Access(true,true,605));
+        assertThat(game.state(b).play().players()).hasSize(1);
+        var wallet = exchange.wallet(a);
+        assertThat(wallet.canDeposit()).isFalse();
+        exchange.exchange(a,new PokerExchange.Transfer(wallet.revision(),wallet.version(),false,
+                wallet.lots().getFirst().id,LAB,1,BigDecimal.ONE,BigDecimal.TWO,false));
+        assertThat(game.access(a).balance()).isEqualTo(495);
+        var remaining = exchange.wallet(a);
+        assertThatThrownBy(() -> exchange.exchange(a,new PokerExchange.Transfer(remaining.revision(),
+                remaining.version(),true,null,LAB,1,BigDecimal.ONE,BigDecimal.valueOf(3),true)))
+                .hasMessageContaining("Пополнение закрыто");
+    }
+
+    @Test
+    void removingABlockedWaitingSeatStartsTheRemainingReadyPlayersAndCanBeReversed() {
+        var a = student("first"); var b = student("second"); var c = student("third");
+        game.command(a,new Command(CREATE,null,0,300,3,true,false));
+        var r = game.state(b).rooms().getFirst();
+        var join = new Command(JOIN,r.id(),r.version(),300,0,false,false);
+        game.command(b,join); game.command(c,join);
+        game.command(a,move(a,READY)); game.command(b,move(b,READY));
+        permissions(true,false,Set.of(),Map.of(recordFor(c).getId(),DENY));
+        assertThat(game.state(c).play()).isNull();
+        assertThat(game.state(a).play().room().live()).isTrue();
+        permissions(true,false,Set.of(),Map.of(recordFor(a).getId(),DENY));
+        permissions(true,false,Set.of(),Map.of());
+        game.command(c,join);
+        var fold = move(a,FOLD);
+        permissions(true,false,Set.of(),Map.of(recordFor(c).getId(),DENY));
+        assertThat(game.state(c).play()).isNull();
+        game.command(a,fold);
+        assertThat(game.state(a).play().players()).hasSize(2);
+        assertThat(game.history(c,0)).isEmpty();
+    }
 
     @Test
     void profilesAreScopedToTheTableAndCountOnlyChipHands() throws Exception {
@@ -150,6 +252,25 @@ class PokerPostgresTest {
         assertThat(game.state(a).access().enabled()).isFalse();
         assertThatThrownBy(() -> game.command(a,new Command(CREATE,null,0,200,2,true,false)))
                 .hasMessageContaining("недоступен");
+    }
+
+    @Test
+    void onlyAdminCanSaveStudentRulesThroughApi() throws Exception {
+        var auth = student("individual");
+        var id = recordFor(auth).getId();
+        var actor = users.saveAndFlush(User.builder().username("pokeradmin").email("pokeradmin@test.invalid")
+                .passwordHash("unused").role(Role.ADMIN).status(UserStatus.ACTIVE).build());
+        var admin = new UsernamePasswordAuthenticationToken(actor,null,actor.getAuthorities());
+        var settings = new PokerStore.Settings(true,10,100,100,10,30,Set.of(),false,false,Map.of(id,DENY));
+        var body = json.writeValueAsBytes(new Change(store.config(false).revision(), settings));
+        mvc.perform(put("/api/admin/poker").with(authentication(auth)).contentType("application/json").content(body))
+                .andExpect(status().isForbidden());
+        mvc.perform(put("/api/admin/poker").with(authentication(admin)).contentType("application/json").content(body))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.students[*].username").value(org.hamcrest.Matchers.hasItem("individual")))
+                .andExpect(jsonPath("$.config.settings.studentRules['" + id + "']").value("DENY"));
+        mvc.perform(get("/api/poker/access").with(authentication(auth)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.enabled").value(false))
+                .andExpect(jsonPath("$..studentRules").doesNotExist());
     }
 
     @Test
