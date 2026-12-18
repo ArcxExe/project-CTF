@@ -25,7 +25,10 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.transaction.annotation.Transactional;
 
+import java.lang.reflect.Method;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -38,6 +41,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -80,6 +84,7 @@ class AuthServiceTest {
         LoginRequest request = new LoginRequest("student1@test.local", "password123");
 
         when(userRepository.findByEmail("student1@test.local")).thenReturn(Optional.of(user));
+        stubLockedUserReload(user);
         when(passwordEncoder.matches("password123", user.getPasswordHash())).thenReturn(true);
         when(studentRepository.findByUserId(user.getId())).thenReturn(Optional.empty());
         when(jwtService.generateAccessToken(user)).thenReturn("token-by-email");
@@ -98,6 +103,7 @@ class AuthServiceTest {
 
         when(userRepository.findByEmail("student1")).thenReturn(Optional.empty());
         when(userRepository.findByUsername("student1")).thenReturn(Optional.of(user));
+        stubLockedUserReload(user);
         when(passwordEncoder.matches("password123", user.getPasswordHash())).thenReturn(true);
         when(studentRepository.findByUserId(user.getId())).thenReturn(Optional.empty());
         when(jwtService.generateAccessToken(user)).thenReturn("token-by-username");
@@ -174,6 +180,7 @@ class AuthServiceTest {
         LoginRequest request = new LoginRequest("student@ctf.local", "password");
 
         when(userRepository.findByEmail("student@ctf.local")).thenReturn(Optional.of(demoUser));
+        stubLockedUserReload(demoUser);
         when(passwordEncoder.matches("password", "encoded-password")).thenReturn(true);
         when(studentRepository.findByUserId(demoUserId)).thenReturn(Optional.empty());
         when(jwtService.generateAccessToken(demoUser)).thenReturn("token-without-autoprofile");
@@ -202,6 +209,15 @@ class AuthServiceTest {
             u.setId(restoredUserId);
             return u;
         });
+        when(userRepository.findByIdForUpdate(restoredUserId)).thenAnswer(inv -> Optional.of(User.builder()
+                .id(restoredUserId)
+                .email("student@ctf.local")
+                .username("student")
+                .passwordHash("encoded-demo-password")
+                .passwordChangedAt(Instant.now())
+                .role(Role.STUDENT)
+                .status(UserStatus.ACTIVE)
+                .build()));
         when(passwordEncoder.matches("password", "encoded-demo-password")).thenReturn(true);
         when(studentRepository.findByUserId(restoredUserId)).thenReturn(Optional.empty());
         when(studentRepository.findByStudentCode("STU-0001")).thenReturn(Optional.empty());
@@ -239,6 +255,7 @@ class AuthServiceTest {
         LoginRequest request = new LoginRequest("student@ctf.local", "password");
 
         when(userRepository.findByEmail("student@ctf.local")).thenReturn(Optional.of(demoUser));
+        stubLockedUserReload(demoUser);
         when(passwordEncoder.matches("password", "encoded-password")).thenReturn(true);
         when(studentRepository.findByUserId(demoUserId)).thenReturn(Optional.empty());
         when(studentRepository.findByStudentCode("STU-0001")).thenReturn(Optional.empty());
@@ -462,7 +479,98 @@ class AuthServiceTest {
 
         assertThat(lockedAdmin.getPasswordHash()).isEqualTo("rotated-admin-hash");
         assertThat(lockedAdmin.getStatus()).isEqualTo(UserStatus.ACTIVE);
+        assertThat(lockedAdmin.getPasswordChangedAt()).isNotNull();
         verify(userRepository).save(lockedAdmin);
+    }
+
+    @Test
+    void loginShouldKeepTransactionOpenOnBadCredentialsForLockoutPersistence() throws Exception {
+        Method loginMethod = AuthService.class.getMethod("login", LoginRequest.class);
+        Transactional transactional = loginMethod.getAnnotation(Transactional.class);
+        assertThat(transactional).isNotNull();
+        assertThat(transactional.noRollbackFor()).contains(BadCredentialsException.class);
+    }
+
+    @Test
+    void loginShouldTemporarilyLockAccountAfterRepeatedBadPasswordsAndAuditEvents() {
+        AuditService auditService = mock(AuditService.class);
+        AuthService auditedService = new AuthService(
+                userRepository, studentRepository, passwordEncoder, jwtService,
+                auditService, false, bindingRequestRepository, 3, 15L
+        );
+        User user = activeUser();
+        LoginRequest request = new LoginRequest("student1@test.local", "wrong");
+
+        when(userRepository.findByEmail("student1@test.local")).thenReturn(Optional.of(user));
+        stubLockedUserReload(user);
+        when(passwordEncoder.matches("wrong", user.getPasswordHash())).thenReturn(false);
+
+        for (int i = 0; i < 3; i++) {
+            assertThatThrownBy(() -> auditedService.login(request))
+                    .isInstanceOf(BadCredentialsException.class);
+        }
+
+        assertThat(user.getFailedLoginAttempts()).isEqualTo(3);
+        assertThat(user.getLoginLockedUntil()).isNotNull();
+
+        assertThatThrownBy(() -> auditedService.login(request))
+                .isInstanceOf(BadCredentialsException.class);
+        verify(passwordEncoder, times(3)).matches("wrong", user.getPasswordHash());
+        verify(auditService).logEvent(
+                eq(user.getId()), eq(user.getUsername()), eq("STUDENT"),
+                eq("LOGIN_LOCKOUT"), eq("USER:" + user.getId()), any(), anyString(), any()
+        );
+        verify(auditService).logEvent(
+                eq(user.getId()), eq(user.getUsername()), eq("STUDENT"),
+                eq("LOGIN_BLOCKED"), eq("USER:" + user.getId()), any(), anyString(), any()
+        );
+    }
+
+    @Test
+    void loginAfterLockoutExpiryShouldClearLockoutStateAndPersistUser() {
+        User user = activeUser();
+        user.setFailedLoginAttempts(5);
+        user.setLoginLockedUntil(Instant.now().minusSeconds(60));
+        LoginRequest request = new LoginRequest("student1@test.local", "password123");
+
+        when(userRepository.findByEmail("student1@test.local")).thenReturn(Optional.of(user));
+        stubLockedUserReload(user);
+        when(passwordEncoder.matches("password123", user.getPasswordHash())).thenReturn(true);
+        when(studentRepository.findByUserId(user.getId())).thenReturn(Optional.empty());
+        when(jwtService.generateAccessToken(user)).thenReturn("unlocked-token");
+        when(jwtService.getAccessTokenTtl()).thenReturn(3_600_000L);
+
+        AuthResponse response = authService.login(request);
+
+        assertThat(response.accessToken()).isEqualTo("unlocked-token");
+        assertThat(user.getFailedLoginAttempts()).isZero();
+        assertThat(user.getLoginLockedUntil()).isNull();
+        verify(userRepository).save(user);
+    }
+
+    @Test
+    void changePasswordAndAdminResetShouldAdvancePasswordChangedAtAndClearLockout() {
+        User user = activeUser();
+        Instant futureish = Instant.now().plusSeconds(10);
+        user.setPasswordChangedAt(futureish);
+        user.setFailedLoginAttempts(4);
+        user.setLoginLockedUntil(Instant.now().plusSeconds(300));
+
+        when(userRepository.findById(user.getId())).thenReturn(Optional.of(user));
+        when(passwordEncoder.matches("oldPass123", "encoded-password")).thenReturn(true);
+        when(passwordEncoder.matches("newSecurePass123", "encoded-password")).thenReturn(false);
+        when(passwordEncoder.encode("newSecurePass123")).thenReturn("new-encoded-hash");
+        when(userRepository.save(user)).thenReturn(user);
+
+        User updated = authService.changePassword(user, new ChangePasswordRequest("oldPass123", "newSecurePass123"));
+
+        assertThat(updated.getPasswordChangedAt()).isAfter(futureish);
+        assertThat(updated.getFailedLoginAttempts()).isZero();
+        assertThat(updated.getLoginLockedUntil()).isNull();
+    }
+
+    private void stubLockedUserReload(User user) {
+        when(userRepository.findByIdForUpdate(user.getId())).thenReturn(Optional.of(user));
     }
 
     private User activeUser() {
@@ -471,6 +579,7 @@ class AuthServiceTest {
                 .email("student1@test.local")
                 .username("student1")
                 .passwordHash("encoded-password")
+                .passwordChangedAt(Instant.parse("2026-01-01T00:00:00Z"))
                 .role(Role.STUDENT)
                 .status(UserStatus.ACTIVE)
                 .build();

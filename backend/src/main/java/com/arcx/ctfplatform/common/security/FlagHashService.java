@@ -1,6 +1,9 @@
 package com.arcx.ctfplatform.common.security;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.env.Environment;
+import org.springframework.core.env.Profiles;
 import org.springframework.stereotype.Service;
 
 import javax.crypto.Mac;
@@ -17,14 +20,37 @@ public class FlagHashService {
 
     private final byte[] pepper;
 
+    public FlagHashService(String flagPepper, String jwtSecret) {
+        this(flagPepper, jwtSecret, null);
+    }
+
+    @Autowired
     public FlagHashService(
             @Value("${app.security.flag-pepper:}") String flagPepper,
-            @Value("${app.security.jwt.secret}") String jwtSecret
+            @Value("${app.security.jwt.secret}") String jwtSecret,
+            Environment environment
     ) {
-        if (flagPepper != null && !flagPepper.isBlank()) {
-            this.pepper = flagPepper.trim().getBytes(StandardCharsets.UTF_8);
+        String trimmedPepper = flagPepper != null ? flagPepper.trim() : "";
+        String trimmedJwtSecret = jwtSecret != null ? jwtSecret.trim() : "";
+        boolean prodProfile = environment != null && environment.acceptsProfiles(Profiles.of("prod"));
+        if (prodProfile) {
+            if (trimmedPepper.isBlank()) {
+                throw new IllegalStateException(
+                        "FLAG_PEPPER must be set for the prod profile (separate from JWT_SECRET)");
+            }
+            if (trimmedPepper.equals(trimmedJwtSecret)) {
+                throw new IllegalStateException(
+                        "FLAG_PEPPER must be different from JWT_SECRET for the prod profile");
+            }
+            if (JwtService.KNOWN_DEV_SECRET.equals(trimmedPepper)) {
+                throw new IllegalStateException(
+                        "FLAG_PEPPER must not equal the known dev default secret in the prod profile");
+            }
+        }
+        if (!trimmedPepper.isBlank()) {
+            this.pepper = trimmedPepper.getBytes(StandardCharsets.UTF_8);
         } else {
-            if (jwtSecret == null || jwtSecret.isBlank()) {
+            if (trimmedJwtSecret.isBlank()) {
                 throw new IllegalStateException("FLAG_PEPPER or JWT_SECRET must be configured for flag hashing");
             }
             this.pepper = hmacSha256(jwtSecret.getBytes(StandardCharsets.UTF_8), DERIVED_PEPPER_CONTEXT);

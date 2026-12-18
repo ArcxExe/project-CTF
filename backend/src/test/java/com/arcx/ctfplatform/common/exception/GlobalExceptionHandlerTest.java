@@ -99,6 +99,26 @@ class GlobalExceptionHandlerTest {
         assertThat(noReason.getStatusCode()).isEqualTo(HttpStatus.TOO_MANY_REQUESTS);
         assertThat(noReason.getBody()).isNotNull();
         assertThat(noReason.getBody().getStatus()).isEqualTo(429);
+
+        ResponseEntity<ApiErrorResponse> minuteRateLimit = handler.handleResponseStatus(
+                new ResponseStatusException(
+                        HttpStatus.TOO_MANY_REQUESTS,
+                        "Too many wrong attempts. Please wait before trying again."),
+                request);
+        assertThat(minuteRateLimit.getStatusCode()).isEqualTo(HttpStatus.TOO_MANY_REQUESTS);
+        assertThat(minuteRateLimit.getBody()).isNotNull();
+        assertThat(minuteRateLimit.getBody().getMessage())
+                .isEqualTo("Слишком много неверных попыток. Подождите немного перед следующей отправкой");
+
+        ResponseEntity<ApiErrorResponse> hourRateLimit = handler.handleResponseStatus(
+                new ResponseStatusException(
+                        HttpStatus.TOO_MANY_REQUESTS,
+                        "Hourly wrong flag attempt limit reached. Please try again later."),
+                request);
+        assertThat(hourRateLimit.getStatusCode()).isEqualTo(HttpStatus.TOO_MANY_REQUESTS);
+        assertThat(hourRateLimit.getBody()).isNotNull();
+        assertThat(hourRateLimit.getBody().getMessage())
+                .isEqualTo("Превышен часовой лимит неверных попыток для этого задания. Попробуйте позже");
     }
 
     @Test

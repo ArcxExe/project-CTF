@@ -16,6 +16,8 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.security.SecureRandom;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.Base64;
 import java.util.List;
 import java.util.Locale;
@@ -85,6 +87,9 @@ public class DemoAccountSecurityInitializer implements ApplicationRunner {
             SECURE_RANDOM.nextBytes(randomBytes);
             String unguessableSecret = Base64.getUrlEncoder().withoutPadding().encodeToString(randomBytes);
             demoUser.setPasswordHash(passwordEncoder.encode(unguessableSecret));
+            demoUser.setPasswordChangedAt(nextPasswordChangedAt(demoUser.getPasswordChangedAt()));
+            demoUser.setFailedLoginAttempts(0);
+            demoUser.setLoginLockedUntil(null);
             demoUser.setStatus(UserStatus.BLOCKED);
             userRepository.save(demoUser);
 
@@ -130,6 +135,9 @@ public class DemoAccountSecurityInitializer implements ApplicationRunner {
             target.setEmail(resolvedEmail);
             target.setUsername(resolvedUsername);
             target.setPasswordHash(passwordEncoder.encode(trimmedPassword));
+            target.setPasswordChangedAt(nextPasswordChangedAt(target.getPasswordChangedAt()));
+            target.setFailedLoginAttempts(0);
+            target.setLoginLockedUntil(null);
             target.setRole(Role.ADMIN);
             target.setStatus(UserStatus.ACTIVE);
             User saved = userRepository.save(target);
@@ -153,6 +161,7 @@ public class DemoAccountSecurityInitializer implements ApplicationRunner {
                 .email(resolvedEmail)
                 .username(resolvedUsername)
                 .passwordHash(passwordEncoder.encode(trimmedPassword))
+                .passwordChangedAt(Instant.now().truncatedTo(ChronoUnit.MILLIS))
                 .role(Role.ADMIN)
                 .status(UserStatus.ACTIVE)
                 .build();
@@ -170,5 +179,16 @@ public class DemoAccountSecurityInitializer implements ApplicationRunner {
             );
         }
         log.info("Created initial admin account '{}' from environment variables", saved.getEmail());
+    }
+
+    private static Instant nextPasswordChangedAt(Instant previous) {
+        Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
+        if (previous != null) {
+            Instant prevMillis = previous.truncatedTo(ChronoUnit.MILLIS);
+            if (!now.isAfter(prevMillis)) {
+                return prevMillis.plusMillis(1);
+            }
+        }
+        return now;
     }
 }

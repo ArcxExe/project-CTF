@@ -289,6 +289,10 @@ const localizeMessage = (raw: string): string => {
     "Password must be between 8 and 72 characters": "Длина пароля должна быть от 8 до 72 символов.",
     "Too many authentication attempts. Please try again in a minute.":
       "Слишком много попыток входа или регистрации. Подождите минуту и попробуйте снова.",
+    "Too many wrong attempts. Please wait before trying again.":
+      "Слишком много неверных попыток. Подождите немного перед следующей отправкой.",
+    "Hourly wrong flag attempt limit reached. Please try again later.":
+      "Превышен часовой лимит неверных попыток для этого задания. Попробуйте позже.",
     "User is blocked": "Учётная запись заблокирована. Обратитесь к преподавателю или администратору.",
     "Student account is blocked": "Учётная запись студента заблокирована. Обратитесь к администратору.",
     "User account is blocked": "Учётная запись заблокирована. Обратитесь к администратору.",

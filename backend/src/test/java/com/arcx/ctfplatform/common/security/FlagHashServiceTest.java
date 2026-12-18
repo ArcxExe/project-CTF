@@ -1,8 +1,10 @@
 package com.arcx.ctfplatform.common.security;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.mock.env.MockEnvironment;
 
 class FlagHashServiceTest {
 
@@ -39,5 +41,22 @@ class FlagHashServiceTest {
         assertThat(derivedHash).startsWith(FlagHashService.HASH_PREFIX);
         assertThat(derivedHash).isNotEqualTo(explicitHash);
         assertThat(derived.matches("CTF{demo}", derivedHash)).isTrue();
+    }
+
+    @Test
+    void requiresDistinctPepperInProdProfile() {
+        MockEnvironment prod = new MockEnvironment();
+        prod.setActiveProfiles("prod");
+
+        assertThatThrownBy(() -> new FlagHashService("", TEST_JWT_SECRET, prod))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("FLAG_PEPPER");
+
+        assertThatThrownBy(() -> new FlagHashService(TEST_JWT_SECRET, TEST_JWT_SECRET, prod))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("different from JWT_SECRET");
+
+        FlagHashService validProd = new FlagHashService("distinct-prod-flag-pepper", "another-prod-jwt-secret", prod);
+        assertThat(validProd.matches("CTF{prod}", validProd.hash("CTF{prod}"))).isTrue();
     }
 }

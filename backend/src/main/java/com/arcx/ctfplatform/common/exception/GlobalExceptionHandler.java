@@ -315,6 +315,8 @@ public class GlobalExceptionHandler {
             case "Challenge already solved" -> "Это задание уже решено вами";
             case "Too many wrong attempts. Please wait before trying again." ->
                     "Слишком много неверных попыток. Подождите немного перед следующей отправкой";
+            case "Hourly wrong flag attempt limit reached. Please try again later." ->
+                    "Превышен часовой лимит неверных попыток для этого задания. Попробуйте позже";
             case "Attempt not found" -> "Попытка не найдена";
             case "No file associated with this attempt" -> "К этой попытке не прикреплён файл";
             case "Uploaded file cannot be empty" -> "Загружаемый файл не может быть пустым";

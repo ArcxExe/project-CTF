@@ -37,7 +37,7 @@
   * Раздает статику и проксирует `/api/` и `/actuator/` на `backend:8080`.
   * Проброшены порты `80` (основной HTTP) и `3000`.
   * В [frontend/nginx.conf](file:///home/arcx/code/project-CTF/frontend/nginx.conf) и [frontend/40-enable-tls.sh](file:///home/arcx/code/project-CTF/frontend/40-enable-tls.sh) отключена буферизация для SSE (без query в access log). Лимиты: API 60 r/s (burst 120), auth 10 r/m, upload 12 r/m; CTF `submit-file` до 10 МБ, импорты (задания/студенты/лабы) до 15 МБ, материалы до 50 МБ.
-  * Для prod-сессий (`HttpOnly` cookie + CSRF): `COOKIE_SECURE` по умолчанию `true` (требует HTTPS; для локального/plain HTTP нужно явно задать `COOKIE_SECURE=false`), опционально можно задать отдельный `FLAG_PEPPER` для HMAC-хеширования флагов.
+  * Для prod-сессий (`HttpOnly` cookie + CSRF): `COOKIE_SECURE` по умолчанию `true` (требует HTTPS; для локального/plain HTTP нужно явно задать `COOKIE_SECURE=false`). Для HMAC-хеширования флагов в `prod` обязателен отдельный `FLAG_PEPPER` (отличный от `JWT_SECRET`).
 
 ---
 
@@ -120,6 +120,7 @@ DB_USER=ctf_user
 DB_PASSWORD=$(openssl rand -hex 24)
 JWT_SECRET=$(openssl rand -base64 48 | tr -d '\n')
 JWT_ACCESS_TOKEN_TTL=3600000
+FLAG_PEPPER=$(openssl rand -base64 32 | tr -d '\n')
 BACKEND_PORT=8080
 FRONTEND_PORT=3000
 EOF
@@ -186,6 +187,6 @@ ssh root@<VPS_IP> "cd /opt/project-ctf && tar -xzf deploy.tar.gz && rm -f deploy
 | `VPS_DEPLOY_PATH` | Variable / Secret | Нет | Путь к каталогу деплоя на VPS (по умолчанию `/opt/project-ctf`) |
 | `VPS_ENV_FILE` | Secret | Нет | Содержимое `.env` для автоматического создания на новом VPS, если файл еще отсутствует (существующий `.env` на сервере не перезаписывается) |
 
-> **Безопасность:** на серверах, инициализированных по старой инструкции, немедленно замените `JWT_SECRET` (`openssl rand -base64 48`) и `DB_PASSWORD` в `/opt/project-ctf/.env` (CD не перезаписывает существующий `.env`). Backend с профилем `prod` не стартует, если `JWT_SECRET` совпадает с публичным dev-значением.
+> **Безопасность:** на серверах, инициализированных по старой инструкции, немедленно замените `JWT_SECRET` (`openssl rand -base64 48`), `FLAG_PEPPER` (`openssl rand -base64 32`, обязательно отличается от `JWT_SECRET`) и `DB_PASSWORD` в `/opt/project-ctf/.env` (CD не перезаписывает существующий `.env`). Backend с профилем `prod` не стартует, если `JWT_SECRET` совпадает с публичным dev-значением или если `FLAG_PEPPER` не задан / совпадает с `JWT_SECRET`.
 
-> **Важно:** перед первым автоматическим деплоем на VPS должен существовать файл `/opt/project-ctf/.env` с `JWT_SECRET` (либо задан секрет `VPS_ENV_FILE`). Пока не заданы `VPS_HOST`, `VPS_USER`, `VPS_SSH_KNOWN_HOSTS` и хотя бы один из `VPS_SSH_KEY` / `VPS_PASSWORD`, автоматический запуск CD после CI мягко пропускается с предупреждением и не ломает статус сборки.
+> **Важно:** перед первым автоматическим деплоем на VPS должен существовать файл `/opt/project-ctf/.env` с `JWT_SECRET` и `FLAG_PEPPER` (либо задан секрет `VPS_ENV_FILE`). Пока не заданы `VPS_HOST`, `VPS_USER`, `VPS_SSH_KNOWN_HOSTS` и хотя бы один из `VPS_SSH_KEY` / `VPS_PASSWORD`, автоматический запуск CD после CI мягко пропускается с предупреждением и не ломает статус сборки.

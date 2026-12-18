@@ -1,6 +1,11 @@
 package com.arcx.ctfplatform.common.security;
 
+import com.arcx.ctfplatform.auth.service.AuthService;
+import com.arcx.ctfplatform.common.config.IMapping;
 import com.arcx.ctfplatform.common.time.TimeProvider;
+import com.arcx.ctfplatform.users.controller.UserController;
+import com.arcx.ctfplatform.users.dto.ChangePasswordRequest;
+import com.arcx.ctfplatform.users.dto.UserResponse;
 import com.arcx.ctfplatform.users.entity.Role;
 import com.arcx.ctfplatform.users.entity.User;
 import com.arcx.ctfplatform.users.entity.UserStatus;
@@ -21,10 +26,13 @@ import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.core.context.SecurityContextHolder;
 
 import java.time.Clock;
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -158,5 +166,57 @@ class AuthCookieAndCsrfTest {
         trustedRealIp.setRemoteAddr("::ffff:127.0.0.1");
         trustedRealIp.addHeader("X-Real-IP", "203.0.113.42");
         assertThat(rateLimitFilter.resolveClientIp(trustedRealIp)).isEqualTo("203.0.113.42");
+    }
+
+    @Test
+    void changeMyPasswordRotatesSessionCookiesAndInvalidatesPreviousJwt() throws Exception {
+        UUID userId = UUID.randomUUID();
+        Instant initialChangedAt = Instant.parse("2026-01-01T00:00:00Z");
+        User beforeChange = User.builder()
+                .id(userId)
+                .username("student1")
+                .email("s1@ctf.local")
+                .role(Role.STUDENT)
+                .status(UserStatus.ACTIVE)
+                .passwordChangedAt(initialChangedAt)
+                .build();
+        User afterChange = User.builder()
+                .id(userId)
+                .username("student1")
+                .email("s1@ctf.local")
+                .role(Role.STUDENT)
+                .status(UserStatus.ACTIVE)
+                .passwordChangedAt(initialChangedAt.plusSeconds(10))
+                .build();
+
+        String oldJwt = jwtService.generateAccessToken(beforeChange);
+
+        AuthService authService = mock(AuthService.class);
+        @SuppressWarnings("unchecked")
+        IMapping<User, UserResponse> userMapper = mock(IMapping.class);
+        ChangePasswordRequest req = new ChangePasswordRequest("oldPass123", "newPass1234");
+        when(authService.changePassword(beforeChange, req)).thenReturn(afterChange);
+
+        UserController controller = new UserController(userMapper, authService, jwtService, authCookieService);
+        MockHttpServletResponse controllerResp = new MockHttpServletResponse();
+        controller.changeMyPassword(beforeChange, req, controllerResp);
+
+        List<String> setCookies = controllerResp.getHeaders(HttpHeaders.SET_COOKIE);
+        assertThat(setCookies).hasSize(3);
+        String newJwt = controllerResp.getCookie(AuthCookieService.ACCESS_COOKIE).getValue();
+        assertThat(newJwt).isNotBlank().isNotEqualTo(oldJwt);
+
+        when(userDetailsService.loadUserById(userId)).thenReturn(afterChange);
+
+        MockHttpServletRequest oldCookieReq = new MockHttpServletRequest("GET", "/api/users/me");
+        oldCookieReq.setCookies(new Cookie(AuthCookieService.ACCESS_COOKIE, oldJwt));
+        jwtFilter.doFilter(oldCookieReq, new MockHttpServletResponse(), new MockFilterChain());
+        assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
+
+        MockHttpServletRequest newCookieReq = new MockHttpServletRequest("GET", "/api/users/me");
+        newCookieReq.setCookies(new Cookie(AuthCookieService.ACCESS_COOKIE, newJwt));
+        jwtFilter.doFilter(newCookieReq, new MockHttpServletResponse(), new MockFilterChain());
+        assertThat(SecurityContextHolder.getContext().getAuthentication()).isNotNull();
+        assertThat(SecurityContextHolder.getContext().getAuthentication().getPrincipal()).isEqualTo(afterChange);
     }
 }

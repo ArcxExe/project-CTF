@@ -27,7 +27,9 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.http.HttpStatus;
 import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -346,6 +348,87 @@ class AttemptServiceTest {
         ArgumentCaptor<Attempt> captor = ArgumentCaptor.forClass(Attempt.class);
         verify(attemptRepository).save(captor.capture());
         assertNull(captor.getValue().getCompetitionId());
+    }
+
+    @Test
+    @DisplayName("submitFlag throws 429 TOO_MANY_REQUESTS when per-minute wrong attempt limit is reached")
+    void testSubmitFlagEnforcesPerMinuteRateLimit() {
+        Student student = activeStudent();
+        CtfTask task = flagTask("MAIN");
+        UUID compId = UUID.randomUUID();
+        Competition activeComp = Competition.builder()
+                .id(compId)
+                .title("Active CTF")
+                .status(CompetitionStatus.ACTIVE)
+                .startDate(Instant.now().minus(1, ChronoUnit.HOURS))
+                .endDate(Instant.now().plus(2, ChronoUnit.HOURS))
+                .tasks(new LinkedHashSet<>(Set.of(task)))
+                .build();
+
+        when(studentRepository.findByUserIdWithLock(userId)).thenReturn(Optional.of(student));
+        when(ctfTaskRepository.findByIdWithLock(taskId)).thenReturn(Optional.of(task));
+        when(competitionRepository.findAll()).thenReturn(List.of(activeComp));
+        when(attemptRepository.existsByTaskIdAndStudentIdAndIsCorrect(taskId, studentId, true)).thenReturn(false);
+        when(attemptRepository.countByTaskIdAndIsCorrect(taskId, true)).thenReturn(0L);
+        when(attemptRepository.existsByTaskIdAndIsCorrectTrue(taskId)).thenReturn(false);
+        when(attemptRepository.countByTaskIdAndStudentIdAndIsCorrectFalseAndSubmittedAtAfter(eq(taskId), eq(studentId), any()))
+                .thenReturn(5L);
+
+        ResponseStatusException ex = assertThrows(
+                ResponseStatusException.class,
+                () -> attemptService.submitFlag(userId, taskId, "CTF{wrong}")
+        );
+
+        assertEquals(HttpStatus.TOO_MANY_REQUESTS, ex.getStatusCode());
+        assertEquals("Too many wrong attempts. Please wait before trying again.", ex.getReason());
+        verify(attemptRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("submitFlag throws 429 TOO_MANY_REQUESTS when per-hour wrong attempt limit is reached")
+    void testSubmitFlagEnforcesPerHourRateLimit() {
+        AttemptService customAttemptService = new AttemptService(
+                studentRepository,
+                ctfTaskRepository,
+                attemptRepository,
+                competitionRepository,
+                fileStorageService,
+                userRepository,
+                leaderboardService,
+                testRepository,
+                quizAttemptRepository,
+                3,
+                10
+        );
+        Student student = activeStudent();
+        CtfTask task = flagTask("MAIN");
+        UUID compId = UUID.randomUUID();
+        Competition activeComp = Competition.builder()
+                .id(compId)
+                .title("Active CTF")
+                .status(CompetitionStatus.ACTIVE)
+                .startDate(Instant.now().minus(1, ChronoUnit.HOURS))
+                .endDate(Instant.now().plus(2, ChronoUnit.HOURS))
+                .tasks(new LinkedHashSet<>(Set.of(task)))
+                .build();
+
+        when(studentRepository.findByUserIdWithLock(userId)).thenReturn(Optional.of(student));
+        when(ctfTaskRepository.findByIdWithLock(taskId)).thenReturn(Optional.of(task));
+        when(competitionRepository.findAll()).thenReturn(List.of(activeComp));
+        when(attemptRepository.existsByTaskIdAndStudentIdAndIsCorrect(taskId, studentId, true)).thenReturn(false);
+        when(attemptRepository.countByTaskIdAndIsCorrect(taskId, true)).thenReturn(0L);
+        when(attemptRepository.existsByTaskIdAndIsCorrectTrue(taskId)).thenReturn(false);
+        when(attemptRepository.countByTaskIdAndStudentIdAndIsCorrectFalseAndSubmittedAtAfter(eq(taskId), eq(studentId), any()))
+                .thenReturn(0L, 10L);
+
+        ResponseStatusException ex = assertThrows(
+                ResponseStatusException.class,
+                () -> customAttemptService.submitFlag(userId, taskId, "CTF{wrong}")
+        );
+
+        assertEquals(HttpStatus.TOO_MANY_REQUESTS, ex.getStatusCode());
+        assertEquals("Hourly wrong flag attempt limit reached. Please try again later.", ex.getReason());
+        verify(attemptRepository, never()).save(any());
     }
 
     private Student activeStudent() {
