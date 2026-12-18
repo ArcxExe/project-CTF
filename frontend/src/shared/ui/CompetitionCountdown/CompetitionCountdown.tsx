@@ -129,22 +129,43 @@ export const CompetitionCountdown = ({
     { value: padTwo(seconds), label: "Сек" },
   ];
 
+  let cardContainerClass = "border-amber-500/30 bg-amber-500/[0.08]";
+  let cardHeaderClass = "text-warning";
+  let cardTileClass = "border-amber-500/20";
+
+  if (mode === "until-end") {
+    if (isExpired || remainingMs <= 15 * MINUTE_MS) {
+      cardContainerClass = "border-red-500/30 bg-red-500/[0.08]";
+      cardHeaderClass = "text-danger";
+      cardTileClass = "border-red-500/20";
+    } else if (remainingMs <= 60 * MINUTE_MS) {
+      cardContainerClass = "border-amber-500/30 bg-amber-500/[0.08]";
+      cardHeaderClass = "text-warning";
+      cardTileClass = "border-amber-500/20";
+    } else {
+      cardContainerClass = "border-primary/30 bg-blue-500/[0.08]";
+      cardHeaderClass = "text-primary";
+      cardTileClass = "border-primary/20";
+    }
+  }
+
   return (
     <div
       className={cn(
-        "rounded-sm border border-amber-500/30 bg-amber-500/[0.08] p-3.5",
+        "rounded-sm border p-3.5",
+        cardContainerClass,
         className,
       )}
       role="timer"
       aria-live="off"
     >
-      <div className="flex items-center gap-2 text-xs font-semibold text-warning">
+      <div className={cn("flex items-center gap-2 text-xs font-semibold", cardHeaderClass)}>
         <Clock className="h-4 w-4 shrink-0" aria-hidden="true" />
         <span>{headerLabel}</span>
       </div>
 
       {isExpired ? (
-        <p className="mt-2.5 text-sm font-semibold text-warning">{expiredLabel}</p>
+        <p className={cn("mt-2.5 text-sm font-semibold", cardHeaderClass)}>{expiredLabel}</p>
       ) : (
         <div
           className={cn(
@@ -155,7 +176,10 @@ export const CompetitionCountdown = ({
           {segments.map((segment) => (
             <div
               key={segment.label}
-              className="rounded-sm border border-amber-500/20 bg-surface/80 px-2.5 py-1.5 text-center"
+              className={cn(
+                "rounded-sm border bg-surface/80 px-2.5 py-1.5 text-center",
+                cardTileClass,
+              )}
             >
               <div className="text-lg font-bold leading-tight text-foreground sm:text-xl">
                 {segment.value}

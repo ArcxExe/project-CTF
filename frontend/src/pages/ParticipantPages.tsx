@@ -214,15 +214,18 @@ export const ParticipantCompetitionPage = () => {
   const [tests, setTests] = useState<CtfTest[]>([]);
   const [isLoading, setIsLoading] = useState(true);
 
-  const hasUpcomingCompetition = useMemo(
+  const hasActiveCountdown = useMemo(
     () =>
       competitions.some((competition) => {
         const state = getCompetitionWindowState(competition);
-        return state.isActiveStatus && state.isNotStarted && state.startDate !== null;
+        return (
+          (state.isActiveStatus && state.isNotStarted && state.startDate !== null) ||
+          (state.isWindowOpen && state.endDate !== null)
+        );
       }),
     [competitions],
   );
-  const nowMs = useCurrentTime(hasUpcomingCompetition);
+  const nowMs = useCurrentTime(hasActiveCountdown);
   const now = new Date(nowMs);
 
   useEffect(() => {
@@ -313,6 +316,14 @@ export const ParticipantCompetitionPage = () => {
                       <CompetitionCountdown
                         targetDate={startDate}
                         mode="until-start"
+                        nowMs={nowMs}
+                        variant="card"
+                      />
+                    )}
+                    {isWindowOpen && endDate && (
+                      <CompetitionCountdown
+                        targetDate={endDate}
+                        mode="until-end"
                         nowMs={nowMs}
                         variant="card"
                       />

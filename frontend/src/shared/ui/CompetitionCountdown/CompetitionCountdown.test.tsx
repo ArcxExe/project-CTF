@@ -161,4 +161,44 @@ describe("CompetitionCountdown", () => {
     expect(expiredTimer).toHaveTextContent("Время истекло");
     expect(expiredTimer.className).toContain("text-danger");
   });
+
+  it("renders card variant for until-end with normal, warning, and danger tones", () => {
+    const nowMs = new Date("2026-12-18T12:00:00Z").getTime();
+
+    const { rerender } = render(
+      <CompetitionCountdown
+        targetDate={new Date("2026-12-18T15:00:00Z")}
+        mode="until-end"
+        nowMs={nowMs}
+        variant="card"
+      />,
+    );
+    expect(screen.getByText("До завершения соревнования").parentElement?.className).toContain(
+      "text-primary",
+    );
+
+    rerender(
+      <CompetitionCountdown
+        targetDate={new Date("2026-12-18T12:45:00Z")}
+        mode="until-end"
+        nowMs={nowMs}
+        variant="card"
+      />,
+    );
+    expect(screen.getByText("До завершения соревнования").parentElement?.className).toContain(
+      "text-warning",
+    );
+
+    rerender(
+      <CompetitionCountdown
+        targetDate={new Date("2026-12-18T12:10:00Z")}
+        mode="until-end"
+        nowMs={nowMs}
+        variant="card"
+      />,
+    );
+    expect(screen.getByText("До завершения соревнования").parentElement?.className).toContain(
+      "text-danger",
+    );
+  });
 });
