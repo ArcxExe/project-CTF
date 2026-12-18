@@ -46,6 +46,10 @@ import { Input } from "@/shared/ui/Input/Input";
 import { Loader } from "@/shared/ui/Loader/Loader";
 import { MarkdownContent } from "@/shared/ui/MarkdownContent/MarkdownContent";
 import { PageHeader } from "@/shared/ui/PageHeader/PageHeader";
+import {
+  CompetitionCountdown,
+  useCurrentTime,
+} from "@/shared/ui/CompetitionCountdown/CompetitionCountdown";
 import { GradebookView } from "@/features/gradebook/GradebookView";
 import { formatAudienceScopeLabel } from "@/features/academic/ui/AudienceScopeFields";
 import { gradebookApi, type GradebookRowDto } from "@/shared/api/services/gradebook";
@@ -210,6 +214,17 @@ export const ParticipantCompetitionPage = () => {
   const [tests, setTests] = useState<CtfTest[]>([]);
   const [isLoading, setIsLoading] = useState(true);
 
+  const hasUpcomingCompetition = useMemo(
+    () =>
+      competitions.some((competition) => {
+        const state = getCompetitionWindowState(competition);
+        return state.isActiveStatus && state.isNotStarted && state.startDate !== null;
+      }),
+    [competitions],
+  );
+  const nowMs = useCurrentTime(hasUpcomingCompetition);
+  const now = new Date(nowMs);
+
   useEffect(() => {
     void Promise.all([
       competitionsApi.getAll({ includeTasks: false }),
@@ -255,7 +270,7 @@ export const ParticipantCompetitionPage = () => {
               isNotStarted,
               isEnded,
               isWindowOpen,
-            } = getCompetitionWindowState(competition);
+            } = getCompetitionWindowState(competition, now);
 
             let windowStateLabel = "Открыто (приём решений идёт)";
             let windowStateTone: "success" | "neutral" | "danger" | "warning" = "success";
@@ -294,6 +309,14 @@ export const ParticipantCompetitionPage = () => {
                         <MarkdownContent content={competition.description} compact />
                       )}
                     </div>
+                    {isActive && isNotStarted && startDate && (
+                      <CompetitionCountdown
+                        targetDate={startDate}
+                        mode="until-start"
+                        nowMs={nowMs}
+                        variant="card"
+                      />
+                    )}
                     <dl className="divide-y divide-border">
                       <div className="flex flex-col gap-1 py-2.5 first:pt-0 last:pb-0 sm:flex-row sm:items-baseline sm:justify-between sm:gap-4">
                         <dt className="shrink-0 text-sm text-muted-foreground">Старт</dt>

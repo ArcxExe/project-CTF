@@ -6,7 +6,10 @@ import { attemptsApi } from "@/shared/api/services/attempts";
 import type { AttemptHistoryEntry } from "@/shared/api/services/attempts";
 import type { Challenge } from "@/shared/api/services/challenges";
 import { competitionsApi } from "@/shared/api/services/competitions";
-import { getCompetitionWindowState } from "@/shared/lib/competitionWindow";
+import {
+  getCompetitionWindowState,
+  parseCompetitionDate,
+} from "@/shared/lib/competitionWindow";
 import {
   buildCategorySummaries,
   filterAndSortTasks,
@@ -26,6 +29,10 @@ import { Input } from "@/shared/ui/Input/Input";
 import { Loader } from "@/shared/ui/Loader/Loader";
 import { MarkdownContent } from "@/shared/ui/MarkdownContent/MarkdownContent";
 import { PageHeader } from "@/shared/ui/PageHeader/PageHeader";
+import {
+  CompetitionCountdown,
+  useCurrentTime,
+} from "@/shared/ui/CompetitionCountdown/CompetitionCountdown";
 import "./pages.css";
 
 const LANE_PREVIEW_LIMIT = 15;
@@ -262,6 +269,12 @@ export const ParticipantCtfPage = () => {
     return competitions.filter((comp) => getCompetitionWindowState(comp, now).isWindowOpen);
   }, [competitions]);
 
+  const hasTimedActiveCompetitions = useMemo(
+    () => activeCompetitions.some((comp) => parseCompetitionDate(comp.endsAt) !== null),
+    [activeCompetitions],
+  );
+  const nowMs = useCurrentTime(hasTimedActiveCompetitions);
+
   const allActiveTasks = useMemo(
     () => activeCompetitions.flatMap((comp) => comp.tasks ?? []),
     [activeCompetitions],
@@ -493,7 +506,10 @@ export const ParticipantCtfPage = () => {
 
           {competitionViews.length > 0 ? (
             <div className="space-y-8">
-              {competitionViews.map(({ competition, filteredTasks, categoryGroups }) => (
+              {competitionViews.map(({ competition, filteredTasks, categoryGroups }) => {
+                const endDate = parseCompetitionDate(competition.endsAt);
+
+                return (
                 <div key={competition.id} className="min-w-0 space-y-5">
                   <div className="flex flex-col items-start justify-between gap-2 border-b border-border pb-3 sm:flex-row sm:items-end">
                     <div className="min-w-0">
@@ -504,9 +520,19 @@ export const ParticipantCtfPage = () => {
                         </div>
                       )}
                     </div>
-                    <Badge tone="neutral" className="shrink-0 tabular-nums">
-                      {filteredTasks.length} заданий
-                    </Badge>
+                    <div className="flex shrink-0 flex-wrap items-center gap-2">
+                      {endDate && (
+                        <CompetitionCountdown
+                          targetDate={endDate}
+                          mode="until-end"
+                          nowMs={nowMs}
+                          variant="compact"
+                        />
+                      )}
+                      <Badge tone="neutral" className="shrink-0 tabular-nums">
+                        {filteredTasks.length} заданий
+                      </Badge>
+                    </div>
                   </div>
 
                   {selectedCategory ? (
@@ -555,7 +581,8 @@ export const ParticipantCtfPage = () => {
                     </div>
                   )}
                 </div>
-              ))}
+                );
+              })}
             </div>
           ) : (
             <Card>
