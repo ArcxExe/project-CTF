@@ -25,6 +25,7 @@ public class PokerService {
     private final LotteryService scores;
     private final TimeProvider time;
     private final PasswordEncoder passwords;
+    private final PokerProfiles profiles;
 
     enum Move { CREATE, JOIN, LEAVE, REBUY, READY, FOLD, CHECK, CALL, RAISE, ALL_IN }
     record Command(@NotNull Move move, UUID id, long version, long amount, int capacity, boolean practice,
@@ -43,7 +44,7 @@ public class PokerService {
     }
     record Player(String name, long stack, long bet, long paid, long won, boolean ready, boolean folded,
                   boolean leaving, String last, int bank, List<Integer> cards, String rank, int awardIndex, int slot,
-                  boolean dealt) {}
+                  boolean dealt, UUID profileKey) {}
     private record HandRecord(UUID tableId, String title, int hand, List<Integer> board, List<String> log,
                               int slot, List<Integer> cards, String rank, List<String> actions, boolean folded,
                               long start, long paid, long won, long end, boolean winner) {}
@@ -94,10 +95,44 @@ public class PokerService {
         long cap = t.blind * 100L;
         return Math.max(0, (t.practice ? cap : Math.min(cap, balance)) - own.stack);
     }
+    // A seat key is only meaningful at this table. No student IDs in public responses.
+    private UUID profileKey(Table t, Seat s) {
+        return UUID.nameUUIDFromBytes((t.id + ":" + s.id).getBytes(StandardCharsets.UTF_8));
+    }
+
+    PokerProfiles.Profile profile(Authentication auth, PokerProfiles.Edit edit) {
+        var cfg = store.config(false).settings();
+        var student = scores.resolveEligibleStudentWithLock(auth);
+        if (!cfg.allows(student.getGroupId())) throw new IllegalStateException("Покер закрыт");
+        var id = student.getId();
+        if (edit != null) {
+            if (store.account(id,false).room() != null)
+                throw new IllegalStateException("Выйдите из-за стола для изменения профиля");
+            profiles.save(id, edit);
+        }
+        return profiles.find(List.of(id)).get(id);
+    }
+
+    Map<UUID, PokerProfiles.PublicProfile> tableProfiles(Authentication auth) {
+        var cfg = store.config(false).settings();
+        var student = scores.resolveEligibleStudentWithLock(auth);
+        if (!cfg.allows(student.getGroupId())) throw new IllegalStateException("Покер закрыт");
+        UUID id = student.getId(), room = store.account(id,false).room();
+        var table = room == null ? null : store.table(room,false);
+        if (table == null || table.find(id) == null) throw new IllegalStateException("Вы не за столом");
+        var rows = profiles.find(table.seats.stream().map(s -> s.id).toList());
+        Map<UUID, PokerProfiles.PublicProfile> result = new HashMap<>();
+        for (Seat seat : table.seats) {
+            var row = rows.get(seat.id);
+            if (row != null) result.put(profileKey(table, seat), new PokerProfiles.PublicProfile(row.avatar(), row.stats()));
+        }
+        return result;
+    }
+
     private Play play(Table t, Seat own, long balance) {
         var players = t.seats.stream().map(s -> new Player(s.name, s.stack, s.bet, s.paid, s.won, s.ready, s.folded,
                 s.leaving, s.last, s.bank, s == own || t.showdown && !s.folded ? s.cards : List.of(),
-                rankName(t, s), s.awardIndex, s.slot, s.dealt())).toList();
+                rankName(t, s), s.awardIndex, s.slot, s.dealt(), profileKey(t,s))).toList();
         return new Play(new Room(t), players, t.seats.indexOf(own), t.dealer, t.turn, t.deadline, t.hand,
                 STREETS.get(t.street), t.board, t.seats.stream().mapToLong(s -> s.paid).sum(),
                 t.call(own), t.minimum(), own.stack + own.bet, t.mayRaise(own), t.closing, t.log,
@@ -181,7 +216,8 @@ public class PokerService {
             }
             if (c.amount < t.blind * 20L || c.amount > t.blind * 100L || !t.practice && c.amount > account.wallet().balance())
                 throw new IllegalArgumentException("Проверьте баланс и сумму входа (20–100 больших блайндов)");
-            t.sit(new Seat(s.getId(), s.getFullName(), c.amount));
+            String name = profiles.find(List.of(s.getId())).get(s.getId()).displayName();
+            t.sit(new Seat(s.getId(), name, c.amount));
             // A waiting seat has no cards or blinds. Preserve the active player's action version.
             if (t.live) store.saveWaitingSeat(t);
             else store.store(t, now);

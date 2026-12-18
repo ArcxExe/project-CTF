@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ClubNav, Lobby } from "./Lobby";
+import { ProfileEditor } from "./Profile";
 import { Navigate } from "react-router-dom";
 import { Button } from "@/shared/ui/Button/Button";
 import { Modal } from "@/shared/ui/Modal/Modal";
@@ -12,7 +13,7 @@ import { poker, message, type State, type Command, type Room } from "./api";
 
 export default function PokerPage() {
   const [data, setData] = useState<State>();
-  const [dialog, open] = useState<"wallet" | "history" | "leaders" | Room | "create" | null>(null);
+  const [dialog, open] = useState<"profile" | "wallet" | "history" | "leaders" | Room | "create" | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [offline, setOffline] = useState("");
@@ -63,6 +64,7 @@ export default function PokerPage() {
         busy={busy || !!offline} send={send} history={() => show("history")} />
         : <Lobby data={data} busy={busy || !!offline} open={show} />}
     </div>
+    {dialog === "profile" && <ProfileEditor close={close} />}
     {dialog === "wallet" && <Exchange close={close} onDone={() => void refresh()} />}
     {(dialog === "history" || dialog === "leaders") && <Modal open title={dialog === "history" ? "Раздачи и обмены" : "Рейтинг игроков"} onClose={close}>
       {dialog === "history" ? <History /> : <Leaders />}

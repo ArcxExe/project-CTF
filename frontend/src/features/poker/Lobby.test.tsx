@@ -21,6 +21,24 @@ function lobby() {
   return move;
 }
 
+it("saves a separate poker name and can reset the name and avatar to CTF defaults", async () => {
+  const profile = { nickname: "Лис", ctfName: "ctf_user", avatar: "YQ==",
+    stats: { wins: 2, losses: 1, ties: 0, chipsWon: 80, chipsLost: 20 } };
+  vi.spyOn(poker, "profile").mockResolvedValue(profile);
+  const save = vi.spyOn(poker, "saveProfile").mockResolvedValue(profile);
+  lobby();
+  fireEvent.click(await screen.findByLabelText("Мой профиль"));
+  fireEvent.change(await screen.findByDisplayValue("Лис"), { target: { value: " Мой ник " } });
+  fireEvent.click(screen.getByText("Сохранить"));
+  expect(save).toHaveBeenCalledWith({ nickname: "Мой ник", avatar: "YQ==" });
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  fireEvent.click(screen.getByLabelText("Мой профиль"));
+  fireEvent.click(await screen.findByText("Сбросить"));
+  expect(screen.getByPlaceholderText("ctf_user")).toHaveValue("");
+  fireEvent.click(screen.getByText("Сохранить"));
+  await waitFor(() => expect(save).toHaveBeenLastCalledWith({ nickname: null, avatar: null }));
+});
+
 it("requires a password for private creation and submits it with the selected group", async () => {
   const move = lobby();
   fireEvent.click(await screen.findByText("Создать стол"));

@@ -8,7 +8,11 @@ export type Room = {
   id: string; title: string; practice: boolean; groupOnly: boolean; blind: number;
   seconds: number; count: number; capacity: number; live: boolean; version: number; locked: boolean;
 };
+export type Stats = { wins: number; losses: number; ties: number; chipsWon: number; chipsLost: number };
+export type PublicProfile = { avatar: string | null; stats: Stats };
+export type Profile = PublicProfile & { nickname: string | null; ctfName: string };
 export type Player = {
+  profileKey?: string;
   name: string; stack: number; bet: number; paid: number; won: number; ready: boolean;
   folded: boolean; leaving: boolean; last: string; bank: number; cards: number[]; rank: string; awardIndex: number; slot: number; dealt: boolean;
 };
@@ -52,6 +56,10 @@ export const signed = (n: number) => (n > 0 ? "+" : "") + n.toLocaleString("ru-R
 const url = "/api/poker";
 const adminUrl = "/api/admin/poker";
 export const poker = {
+  profile: () => apiRequest<Profile>(url + "/profile"),
+  saveProfile: (body: Pick<Profile, "nickname" | "avatar">) =>
+    apiRequest<Profile>(url + "/profile", { method: "PUT", body: JSON.stringify(body) }),
+  profiles: () => apiRequest<Record<string, PublicProfile>>(url + "/profiles"),
   access: () => apiRequest<Access>(url + "/access"),
   state: () => apiRequest<State>(url),
   move: (body: Command) => apiRequest<State>(url, { method: "POST", body: JSON.stringify(body) }),

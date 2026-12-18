@@ -1,16 +1,17 @@
 import { useState } from "react";
-import { ArrowLeft, ArrowRight, Clock3, Coins, History, LockKeyhole, Plus, Spade, Trophy, Users, WalletCards } from "lucide-react";
+import { ArrowLeft, ArrowRight, Clock3, Coins, History, LockKeyhole, Plus, Spade, Trophy, UserRound, Users, WalletCards } from "lucide-react";
 import { Link } from "react-router-dom";
 import { Face } from "@/features/blackjack/CardArt";
 import type { Room, State } from "./api";
 
-type Props = { data: State; open: (dialog: "wallet" | "history" | "leaders" | "create" | Room) => void };
+type Props = { data: State; open: (dialog: "profile" | "wallet" | "history" | "leaders" | "create" | Room) => void };
 
 export function ClubNav({ data, open }: Props) {
   const { access, play } = data;
   return <nav className="club-nav" aria-label="Покер">
     <Link to="/participant/lottery"><ArrowLeft size={18}/> Додеп</Link>
     {play ? <span className="club-mark"><Spade size={18} fill="currentColor"/> Техасский холдем</span> : <>
+      <button aria-label="Мой профиль" title="Мой профиль" onClick={() => open("profile")}><UserRound size={18}/><span>Профиль</span></button>
       <button aria-label="Рейтинг" title="Рейтинг" onClick={() => open("leaders")}><Trophy size={17}/><span>Рейтинг</span></button>
       <button aria-label="История" title="История" onClick={() => open("history")}><History size={18}/><span>История</span></button>
       {(!data.practiceOnly || access.balance > 0) &&

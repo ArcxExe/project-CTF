@@ -9,6 +9,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 @RestController
@@ -24,6 +25,19 @@ class PokerController {
 
     @GetMapping
     public PokerService.State state(Authentication auth) { return game.state(auth); }
+
+    @GetMapping("/profile")
+    public PokerProfiles.Profile profile(Authentication auth) { return game.profile(auth, null); }
+
+    @PutMapping("/profile")
+    public PokerProfiles.Profile saveProfile(Authentication auth, @Valid @RequestBody PokerProfiles.Edit edit) {
+        return game.profile(auth, edit);
+    }
+
+    @GetMapping("/profiles")
+    public Map<UUID, PokerProfiles.PublicProfile> tableProfiles(Authentication auth) {
+        return game.tableProfiles(auth);
+    }
 
     @PostMapping
     public PokerService.State move(Authentication auth, @Valid @RequestBody PokerService.Command command) {

@@ -1,6 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { Timer, LogOut, Trophy, History, ScrollText, Plus, Minus, Users, CircleDot, Wallet, Coins, Volume2, VolumeX } from "lucide-react";
+import { Timer, LogOut, Trophy, History, ScrollText, Plus, Minus, Users, CircleDot, Wallet, Coins, Volume2, VolumeX, BookOpen, Crown } from "lucide-react";
 import { Chips, Dealer, Felt } from "./Felt";
+import { Avatar } from "./Profile";
+import { TablePanel, useTablePanel } from "./TablePanel";
 import { Face, Back } from "@/features/blackjack/CardArt";
 import "@/features/blackjack/cards.css";
 import { Button } from "@/shared/ui/Button/Button";
@@ -66,10 +68,13 @@ type Props = Controls & { serverTime: number; history: () => void };
 
 export function Table(props: Props) {
   const audio = usePokerAudio();
-  return <Hand key={props.play.hand} {...props} audio={audio} />;
+  const ui = useTablePanel(props.play);
+  return <Hand key={props.play.hand} {...props} audio={audio} ui={ui} />;
 }
 
-function Hand({ play: p, serverTime, busy, send, history, audio }: Props & { audio: ReturnType<typeof usePokerAudio> }) {
+function Hand({ play: p, serverTime, busy, send, history, audio, ui }: Props & {
+  audio: ReturnType<typeof usePokerAudio>; ui: ReturnType<typeof useTablePanel>;
+}) {
   const [dialog, setDialog] = useState<"leave" | "log" | null>(null);
   const [selected, select] = useState(0);
   const [now, setNow] = useState(serverTime);
@@ -117,6 +122,8 @@ function Hand({ play: p, serverTime, busy, send, history, audio }: Props & { aud
         <p>{room.practice ? "Тренировка" : "На фишки"} · <span className="pk-long">Блайнды </span>{room.blind/2}/{room.blind} · {players.length}/{room.capacity}<span className="pk-long"> мест</span></p>
       </div>
       <div className="pk-tools">
+        <button type="button" aria-label="Комбинации" title="Комбинации" aria-expanded={ui.panel === "guide"}
+          onClick={() => ui.toggle("guide")}><BookOpen size={17}/><span className="pk-long">Комбинации</span></button>
         <button type="button" aria-label={soundLabel} title={soundLabel} onClick={audio.toggle}>
           {audio.muted ? <VolumeX size={17}/> : <Volume2 size={17}/>}
         </button>
@@ -131,6 +138,7 @@ function Hand({ play: p, serverTime, busy, send, history, audio }: Props & { aud
     <div className="pk-felt">
       <Felt />
       <Dealer />
+      <TablePanel ui={ui} play={p} waiting={waiting || deal.dealing}/>
       <div className="pk-center">
         {hand > 0 ? <>
           <span className="pk-tag">№ {hand} · {deal.result ? "Итог" : deal.reveal && showdown ? "Вскрытие" : street}</span>
@@ -159,8 +167,14 @@ function Hand({ play: p, serverTime, busy, send, history, audio }: Props & { aud
             <span>{label.replace(/ (до )?\d+$/, "")}</span><Chips amount={s.bet} />
           </div>}
           <div className="pk-info">
-            <div className="pk-name">{winner && <Trophy size={13} />}{p.dealer === i && <b title="Баттон">D</b>}
-              <span title={s.name}>{i === me ? "Вы" : s.name}</span></div>
+            <button type="button" aria-label={"Профиль " + s.name} title={s.name}
+              aria-expanded={ui.panel === s.profileKey} onClick={() => s.profileKey && ui.toggle(s.profileKey)}/>
+            <span className="pk-portrait">
+              <Avatar name={s.name} photo={s.profileKey ? ui.profiles[s.profileKey]?.avatar : null}/>
+              {winner && <Crown size={15} fill="currentColor"/>}
+              {p.dealer === i && <b title="Баттон">D</b>}
+            </span>
+            <div className="pk-name"><span title={s.name}>{i === me ? "Вы · " : ""}{s.name}</span></div>
             <strong>{(waiting ? s.stack - s.won : s.stack).toLocaleString("ru-RU")} ф.</strong>
             <div className="pk-status" title={label}>{label}</div>
             {room.live && i === turn && <div className="pk-clock" aria-hidden="true">
@@ -194,7 +208,8 @@ function Hand({ play: p, serverTime, busy, send, history, audio }: Props & { aud
         {award && <div className="pk-results" role="status">
           <b><Trophy size={17} /> {awards.length > 1 ? "Банк разделён" : "Победитель"}</b>
           {awards.map((a,i) => <button type="button" key={i} aria-pressed={selected === i} onClick={() => select(i)}>
-            {self.awardIndex === i ? "Вы" : a.name} · {a.amount} ф.</button>)}
+            <span>{self.awardIndex === i ? "Вы · " : ""}{a.name}</span>
+            <strong title="Получено из банка">{a.amount.toLocaleString("ru-RU")} ф.</strong></button>)}
           {showing === -1 && award.cards.length > 0 && <Cards count={2} cards={award.cards} highlights={combo?.cards} />}
           {self.cards.length > 0 && <span>Ваш итог <b>{signed(self.won - self.paid)} ф.</b></span>}
         </div>}

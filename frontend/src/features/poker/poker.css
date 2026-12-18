@@ -76,8 +76,8 @@
   [data-layout=playing] .pk-felt:has(.pk-pos-0) .pk-pos-1 {left:7.7%}
   [data-layout=playing] .pk-felt:has(.pk-pos-5) .pk-pos-4 {left:92.3%}
   [data-layout=playing] :is(.pk-pos-2,.pk-pos-3) {top:79%}
-  [data-layout=playing] .pk-pos-2 {left:24%}
-  [data-layout=playing] .pk-pos-3 {left:76%}
+  [data-layout=playing] .pk-pos-2 {left:25.25%}
+  [data-layout=playing] .pk-pos-3 {left:74.75%}
 }
 .pk-vacancy {
   position:absolute; transform:translate(-50%,-50%); text-align:center; color:#d0ebe1;
@@ -104,6 +104,10 @@
 }
 :is(.pk-pos-0,.pk-pos-5) .pk-bet {bottom:70%}
 :is(.pk-pos-1,.pk-pos-4,.pk-self) .pk-bet {bottom:38%}
+@container (width > 740px) {
+  .pk-self .pk-bet {width:5.4cqi}
+  :is(.pk-pos-1,.pk-pos-4) .pk-bet {bottom:31%}
+}
 :is(.pk-pos-5,.pk-pos-1,.pk-self) .pk-bet {left:calc(100% + 5px); transform:none}
 :is(.pk-pos-0,.pk-pos-4) .pk-bet {left:auto; right:calc(100% + 5px); transform:none}
 .pk-chips {display:inline-flex; gap:1px; align-items:center; vertical-align:middle; white-space:nowrap; color:#ffe1a3}
@@ -139,7 +143,7 @@
 .pk-clock {position:absolute; bottom:0; left:0; width:100%; height:3px; background:#ffffff18}
 .pk-clock div {height:100%; background:#ffda8a; transition:width .3s linear}
 .pk-name {display:flex; align-items:center; justify-content:center; gap:4px; font-weight:600}
-.pk-name b {font-size:10px; min-width:15px; border-radius:100%; color:#211701; background:#ffdf95}
+.pk-portrait b {position:absolute; bottom:-2px; right:-6px; font-size:10px; width:14px; line-height:14px; border-radius:100%; color:#211701; background:#ffdf95; box-shadow:0 0 0 1px #072420}
 .pk-name span {overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
 .pk-info strong {color:#ffe2a1}
 .pk-status {white-space:nowrap; overflow:hidden; text-overflow:ellipsis; color:#bbd6cd; font-size:.9em}
@@ -347,4 +351,115 @@
   .pk-felt .pk-player .pk-cards {margin-bottom:4px}
   .pk-player .pk-bet {bottom:3px}
   .pk-dock {height:174px; padding-block:3px; gap:4px}
+}
+
+/* Keep an entire seat clickable without moving its cards when a panel opens. */
+.pk-info {
+  --avatar:clamp(28px,3.5cqi,38px);
+  display:grid; grid-template-columns:auto minmax(0,1fr); align-items:center; column-gap:6px;
+  padding-inline:7px; box-shadow:inset 0 1px #ffffff0d,0 5px 12px #01161463;
+}
+.pk-info button,.pk-info button:hover:not(:disabled) {
+  position:absolute; inset:0; width:100%; min-height:0; border:none; background:transparent; z-index:2;
+}
+.pk-info:has(button:is(:focus-visible,:hover,[aria-expanded=true])) {border-color:#fff1c1; box-shadow:0 0 0 2px #ffcf6d55}
+.pk-portrait {grid-column:1; grid-row:1/4; position:relative; display:flex; justify-self:center}
+.pk-portrait svg {position:absolute; top:-4px; left:-6px; color:#ffdc76; stroke:#533706; filter:drop-shadow(0 1px 2px #0007)}
+.pk-info > strong,.pk-status,.pk-name {min-width:0; grid-column:2}
+.pk-info > strong {white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.pk-info .pk-clock {height:4px}
+.pk-current .pk-info {background:linear-gradient(145deg,#305347,#092c29)}
+.pk-winner .pk-info {background:linear-gradient(150deg,#574524,#1d3023); box-shadow:0 0 0 1px #ffdc81,0 0 22px #ffbe4660}
+.pk-winner .pk-avatar {box-shadow:0 0 0 2px #f7cf7e}
+.pk-player .pk-bet {pointer-events:none}
+@container (width > 740px) {
+  .pk-info {line-height:1.25}
+  .pk-player:not(.pk-self) .pk-info {
+    grid-template-columns:minmax(0,1fr); padding:6px 4px 4px; --avatar:min(5.7cqh,36px)
+  }
+  .pk-player:not(.pk-self) .pk-info > :is(.pk-name,strong,.pk-status,.pk-portrait) {grid-column:1; grid-row:auto}
+  .pk-player:not(.pk-self) .pk-portrait {margin-bottom:3px}
+  [data-layout=playing] :is(.pk-pos-2,.pk-pos-3) {top:77%}
+  [data-layout=playing] .pk-pos-1 {left:8.75%}
+  [data-layout=playing] .pk-pos-4 {left:91.25%}
+  [data-layout=waiting] :is(.pk-pos-0,.pk-pos-5) {top:17%}
+  [data-layout=waiting] :is(.pk-pos-1,.pk-pos-4) {top:42%}
+}
+@container (width > 740px) and (height >= 610px) {
+  .pk-self .pk-info {grid-template-columns:minmax(0,1fr); --avatar:34px}
+  .pk-self .pk-info > :is(.pk-name,strong,.pk-status,.pk-portrait) {grid-column:1; grid-row:auto}
+  .pk-self .pk-portrait {margin-bottom:3px}
+  [data-layout=playing] .pk-self {bottom:10px}
+}
+@container (width <= 740px) {
+  .pk-info {--avatar:23px; column-gap:4px; padding-inline:4px}
+  .pk-portrait {grid-row:1/3}
+  .pk-status {grid-column:1/-1}
+  .pk-portrait b {font-size:8px; width:11px; line-height:11px; right:-3px}
+  .pk-portrait svg {top:-2px; left:-3px; width:12px}
+  .pk-self .pk-info {--avatar:26px}
+  .pk-toolbar > div:first-child {min-width:0}
+  .pk-toolbar p {white-space:nowrap}
+}
+@container (width <= 365px) {
+  .pk-toolbar .pk-tools {gap:2px}
+  .pk-toolbar button {width:30px}
+  .pk-info,.pk-self .pk-info {--avatar:21px}
+}
+.pk-frame .pk-main {background:linear-gradient(170deg,#ffe4ab,#ebbb6c); box-shadow:inset 0 1px #fff6,0 3px 9px #0002}
+.pk-actions button {border-radius:13px; box-shadow:inset 0 1px #fff1,0 4px 10px #0002}
+.pk-actions .pk-call {background:linear-gradient(160deg,#21715d,#0d4a40)}
+.pk-actions .pk-all-in {background:linear-gradient(160deg,#853249,#501f33)}
+.pk-tools [aria-expanded=true] {color:#ffda96; background:#80643355; border-color:#f9d48d}
+.pk-results {
+  background:linear-gradient(105deg,#d4933229,#b5862e0a); border:1px solid #eac27552; border-radius:13px;
+  padding:6px 12px; gap:6px 12px; min-width:0;
+}
+.pk-results > b {font-size:15px}
+.pk-results > b svg {color:#ffcd68; width:21px; height:21px}
+.pk-results button {display:flex; align-items:center; gap:10px; max-width:100%; min-width:0}
+.pk-results button span {white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.pk-results button strong {white-space:nowrap; font-size:16px}
+.pk-results button[aria-pressed=true] {background:linear-gradient(120deg,#ffe4a4,#e8b65d); color:#2b2416}
+@container (max-width:740px) {
+  .pk-results {padding:5px 7px; gap:4px 7px; font-size:12px}
+  .pk-results > b {font-size:12px}
+  .pk-results button {padding:3px 6px; font-size:12px; min-height:29px; gap:6px}
+  .pk-results button strong {font-size:14px}
+}
+.pk-panel {
+  position:absolute; z-index:4; top:6px; left:6px; width:min(285px,29cqi); max-height:calc(100% - 12px);
+  background:linear-gradient(155deg,#163732,#071c20); border:1px solid #86beab70; color:#f6fcfa;
+  box-shadow:0 10px 30px #0006; border-radius:15px; display:flex; flex-direction:column;
+  overflow:hidden; font-size:13px;
+}
+.pk-panel header {display:flex; align-items:center; gap:10px; overflow-wrap:anywhere}
+.pk-panel header strong {margin-right:auto; color:#fff}
+.pk-panel header {justify-content:space-between; color:#ffde9d; font-weight:650; padding:6px 8px 6px 14px; border-bottom:1px solid #ffffff1c}
+.pk-panel header button {flex:none; display:grid; place-items:center; padding:0; min-height:30px; width:30px}
+.pk-bio,.pk-guide {overflow-y:auto; overscroll-behavior:contain; scrollbar-width:thin}
+.pk-bio {padding:14px}
+.pk-guide {position:relative; padding:6px; font-size:12px}
+.pk-guide li,.pk-guide li span:last-child {display:flex; align-items:center; gap:3px}
+.pk-guide li {justify-content:space-between; padding:6px; border:1px solid transparent; border-radius:8px}
+.pk-guide li[aria-current] {color:#ffe4a0; font-weight:700; background:#e7b44d26; border-color:#efc870}
+.pk-guide i {display:grid; place-items:center; width:25px; height:26px; background:#f5f6f2; color:#102332; border-radius:4px; font:600 11px system-ui}
+.pk-guide i.red {color:#c32136}
+@media (min-width:1700px) {
+  .pk-frame:has(.pk-panel) {overflow:visible}
+  .pk-panel {left:calc(-1 * min(285px, 50vw - 550px) - 8px)}
+}
+@container (width <= 930px) {
+  .pk-panel {width:min(260px,calc(100% - 12px)); max-height:54%}
+  .pk-guide li {padding:4px}
+  .pk-guide i {width:23px; height:22px}
+}
+@container (width <= 560px) {
+  .pk-panel {max-height:32%}
+  .pk-felt:has(.pk-pos-0,.pk-pos-5) .pk-panel {max-height:40%}
+  .pk-panel header {padding-block:3px; --avatar:28px}
+  .pk-bio {padding:7px 12px}
+  .pk-bio .pk-stats {gap:3px; font-size:12px; line-height:1.25}
+  .pk-bio .pk-stats > div:first-child {padding-bottom:3px}
+  .pk-bio .pk-stats p {font-size:11px; line-height:1.2}
 }

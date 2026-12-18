@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { type Play, type Player } from "./api";
+import { poker, type Play, type Player } from "./api";
 import { Table } from "./Table";
 
 const base: Player = { name: "Саша", stack: 0, bet: 0, paid: 300, won: 0, ready: false, folded: false,
@@ -19,7 +19,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   vi.stubGlobal("matchMedia", () => ({ matches: false }));
 });
-afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 const advance = (ms: number) => act(() => { vi.advanceTimersByTime(ms); });
 const count = (selector: string) => document.querySelectorAll(selector).length;
@@ -150,6 +150,48 @@ it("preserves circular seat order and the dealer for every viewer at tables of 2
 function draw(play: Play, send = vi.fn()) {
   return <Table play={play} busy={false} serverTime={0} send={send} history={vi.fn()} />;
 }
+
+it("keeps actions available while inspecting a seat and only reloads stats for a new result", async () => {
+  vi.stubGlobal("matchMedia", () => ({ matches: true }));
+  const profiles = vi.spyOn(poker, "profiles").mockResolvedValue({
+    second: { avatar: null, stats: { wins: 8, losses: 2, ties: 1, chipsWon: 67, chipsLost: 15 } },
+  });
+  const send = vi.fn();
+  const players = outcome.players.map((s,i) => ({ ...s, profileKey: i ? "second" : "first" }));
+  const live = { ...outcome, players, room: { ...outcome.room, live: true }, awards: [], turn: 0, deadline: 80000 };
+  const table = render(draw(live,send));
+  await act(async () => {});
+  fireEvent.click(screen.getByLabelText("Профиль Анна"));
+  expect(screen.getByText("Победы · 8")).toBeVisible();
+  expect(screen.getByText("+52 ф.")).toBeVisible();
+  expect(screen.queryByRole("dialog")).toBeNull();
+  table.rerender(draw({ ...live },send));
+  expect(profiles).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByText("Пас"));
+  expect(send).toHaveBeenCalledWith({ move: "FOLD" });
+  fireEvent.keyDown(window, { key: "Escape" });
+  expect(screen.queryByRole("complementary")).toBeNull();
+  await act(async () => table.rerender(draw({ ...outcome, players },send)));
+  expect(profiles).toHaveBeenCalledTimes(2);
+});
+
+it("orders hands strongest first and highlights my cards even at another player's win", () => {
+  vi.stubGlobal("matchMedia", () => ({ matches: true }));
+  const table = render(draw(outcome));
+  fireEvent.click(screen.getByRole("button", { name: "Комбинации" }));
+  advance(900);
+  const rows = screen.getAllByRole("listitem");
+  expect(rows[0]).toHaveTextContent("Роял-флеш");
+  expect(rows[9]).toHaveTextContent("Старшая карта");
+  expect(rows[9]).toHaveAttribute("aria-current","true");
+  expect(screen.getByText("Победитель")).toBeVisible();
+  expect(document.querySelector(".pk-winner .pk-portrait svg")).toBeInTheDocument();
+  table.rerender(draw({ ...outcome, hand: 2, combination: { rank: "Стрит-флеш", cards: [9,10,11,12,0] } }));
+  advance(900);
+  expect(screen.getAllByRole("listitem")[0]).toHaveAttribute("aria-current","true");
+  fireEvent.click(screen.getByLabelText("Закрыть панель"));
+  expect(screen.queryByRole("complementary")).toBeNull();
+});
 
 it("deals three backs in order, flips them, then shows each later street, winner and rebuy", () => {
   const send = vi.fn();

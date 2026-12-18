@@ -129,9 +129,10 @@ class PokerStore {
     }
     List<Leader> leaders() {
         return db.query("""
-                select concat_ws(' ',s.last_name,s.first_name),g.name,count(*),sum(l.delta)
+                select coalesce(p.nickname,u.username,concat_ws(' ',s.last_name,s.first_name)),g.name,count(*),sum(l.delta)
                 from poker_ledger l join students s on s.id=l.student_id left join academic_groups g on g.id=s.group_id
-                where l.event='HAND' group by s.id,g.name order by sum(l.delta) desc, s.id limit 100
+                left join users u on u.id=s.user_id left join poker_profiles p on p.student_id=s.id
+                where l.event='HAND' group by s.id,g.name,u.username,p.nickname order by sum(l.delta) desc, s.id limit 100
                 """, (r,i) -> new Leader(r.getString(1),r.getString(2),r.getLong(3),r.getLong(4)));
     }
     List<UUID> expired(long now) {

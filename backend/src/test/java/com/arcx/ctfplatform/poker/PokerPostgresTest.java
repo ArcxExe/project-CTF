@@ -76,6 +76,43 @@ class PokerPostgresTest {
     void enable() { configure(true,100); }
 
     @Test
+    void profilesAreScopedToTheTableAndCountOnlyChipHands() throws Exception {
+        var a = student("original");
+        var b = student("guest");
+        var id = students.findByUserId(((User)a.getPrincipal()).getId()).orElseThrow().getId();
+        assertThat(game.profile(a,null).displayName()).isEqualTo("original");
+        for (int delta : new int[]{90, -20, 0}) store.log(id,"HAND",delta,new PokerWallet(),Map.of());
+        store.log(id,"DEPOSIT",100,new PokerWallet(),Map.of());
+        var buf = new java.io.ByteArrayOutputStream();
+        javax.imageio.ImageIO.write(new java.awt.image.BufferedImage(160,160,1),"jpg",buf);
+        mvc.perform(put("/api/poker/profile").with(authentication(a)).contentType("application/json")
+                .content(json.writeValueAsBytes(new PokerProfiles.Edit("Мой ник",buf.toByteArray()))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.nickname").value("Мой ник"));
+        game.command(a,new Command(CREATE,null,0,300,3,true,false));
+        var room = game.state(a).play().room();
+        assertThatThrownBy(() -> game.tableProfiles(b)).isInstanceOf(IllegalStateException.class);
+        game.command(b,new Command(JOIN,room.id(),room.version(),300,0,false,false));
+        var player = game.state(b).play().players().getFirst();
+        assertThat(player.name()).isEqualTo("Мой ник");
+        assertThat(game.leaders(b)).extracting(PokerStore.Leader::name).contains("Мой ник");
+        assertThat(player.profileKey()).isNotEqualTo(id);
+        var profiles = game.tableProfiles(b);
+        assertThat(json.writeValueAsString(profiles)).doesNotContain("original",id.toString(),"ctfName");
+        assertThat(profiles.get(player.profileKey()).avatar()).isNotEmpty();
+        assertThat(profiles.get(player.profileKey()).stats()).isEqualTo(new PokerProfiles.Stats(1,1,1,90,20));
+        assertThatThrownBy(() -> game.profile(a,new PokerProfiles.Edit(null,null))).isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    void canResetPokerNicknameAndRejectInvalidImages() {
+        var a = student("defaultNick");
+        game.profile(a,new PokerProfiles.Edit("Другой",null));
+        assertThat(game.profile(a,new PokerProfiles.Edit("",null)).displayName()).isEqualTo("defaultNick");
+        assertThatThrownBy(() -> game.profile(a,new PokerProfiles.Edit(null,new byte[]{1}))).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> game.profile(a,new PokerProfiles.Edit("<invalid>",null))).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
     void ctfAndManualKtRoundTrip() {
         var a = student("otherpoints");
         var id = students.findByUserId(((User)a.getPrincipal()).getId()).orElseThrow().getId();
