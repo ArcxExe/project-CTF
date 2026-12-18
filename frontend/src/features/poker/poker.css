@@ -107,12 +107,11 @@
 .pk-chip-500 {--chip:#9455d9}
 .pk-chip-1000 {--chip:#e89e30}
 .pk-cards { display:flex; gap:clamp(2px,.5cqi,6px); justify-content:center }
-.pk-card { width:var(--card); height:calc(var(--card) * 1.4); position:relative; border-radius:7%; background:#032e283d; outline:1px dashed #d6ffe42e }
-.pk-card {perspective:800px}
+.pk-card { width:var(--card); height:calc(var(--card) * 1.4); position:relative; border-radius:calc(var(--card) * .072); background:#032e283d; outline:1px dashed #d6ffe42e }
 .pk-deal,.pk-turn {position:absolute; inset:0; border-radius:inherit}
-.pk-turn {transform-style:preserve-3d; box-shadow:0 3px 7px #00141c66}
-.pk-turn .bj-face,.pk-face-up {transform:rotateY(180deg)}
-.pk-turn .bj-back {transform:none}
+.pk-turn {transform-style:flat; box-shadow:0 3px 7px #00141c66}
+.pk-turn .bj-back,.pk-turn .bj-face {transform:none; backface-visibility:visible}
+.pk-face-up .bj-back {visibility:hidden}
 .pk-card.pk-highlight {box-shadow:0 0 0 2px #ffda7b,0 0 16px #ffcf5380; transform:translateY(-3px)}
 .pk-info {
   display:grid; justify-items:center; grid-template-columns:minmax(0,1fr);
@@ -238,9 +237,23 @@
 .pk-results button[aria-pressed="true"] {border-color:#ffdc8e90; background:#ffd68c14; color:#ffe1a3}
 .pk-rebuy {border-top:1px solid #ffffff24; padding-top:12px}
 @media (prefers-reduced-motion:no-preference) {
-  .pk-turn {transition:transform .39s cubic-bezier(.3,.03,.24,1)}
+  .pk-face-up {animation:pk-flip .39s cubic-bezier(.3,.03,.24,1)}
+  .pk-face-up .bj-back {animation:pk-flip-back .39s step-end}
+  .pk-face-up .bj-face {animation:pk-flip-face .39s step-end}
   .pk-card {transition:box-shadow .28s ease,transform .28s ease}
   .pk-rebuy {animation:pk-fade .3s ease-out}
+  @keyframes pk-flip {
+    from {transform:perspective(800px) rotateY(180deg); transform-style:preserve-3d}
+    to {transform:perspective(800px) rotateY(0deg); transform-style:preserve-3d}
+  }
+  @keyframes pk-flip-back {
+    0% {visibility:visible; transform:rotateY(180deg); backface-visibility:hidden}
+    100% {visibility:hidden; transform:none; backface-visibility:visible}
+  }
+  @keyframes pk-flip-face {
+    0% {backface-visibility:hidden}
+    100% {backface-visibility:visible}
+  }
   @keyframes pk-fade {from {opacity:0; transform:translateY(6px)}}
 }
 @container (max-width:1100px) {

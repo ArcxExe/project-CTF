@@ -30,9 +30,10 @@ function Pip({ suit, x, y, size = 1 }: { suit: number; x: number; y: number; siz
 function Corner({ suit, rank }: { suit: number; rank: number }) {
   return (
     <g>
-      <text x="10" y="21" fontFamily="Times New Roman,serif" fontWeight="bold" fontSize="22"
-        textLength={rank === 10 ? 17 : 14} lengthAdjust="spacingAndGlyphs" textAnchor="middle">{ranks[rank - 1]}</text>
-      <Pip suit={suit} x={10} y={32} size={0.63} />
+      <text x="10.5" y="21" fontFamily="Georgia,'Liberation Serif','Times New Roman',serif" fontWeight="bold"
+        fontSize={rank === 10 ? 17.5 : 21} letterSpacing={rank === 10 ? "-0.8" : undefined}
+        textAnchor="middle">{ranks[rank - 1]}</text>
+      <Pip suit={suit} x={10.5} y={32.5} size={0.64} />
     </g>
   );
 }
@@ -42,7 +43,7 @@ function Ace({ suit }: { suit: number }) {
   return (
     <g>
       <Pip suit={0} x={50} y={70} size={3.45} />
-      <g stroke={paper} strokeWidth="1.1" fill="none">
+      <g stroke={paper} strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" fill="none">
         <path d="M50 42C42 54 23 62 23 78C23 94 41 96 47 83M50 42C58 54 77 62 77 78C77 94 59 96 53 83" />
         {[0, 1].map(i => <path key={i} transform={i ? "translate(100 0) scale(-1 1)" : ""}
           d="M50 51Q44 60 36 65C22 76 30 91 39 86C47 82 39 70 34 78Q33 82 37 81M44 64Q27 72 31 84M45 95L50 82" />)}
@@ -59,7 +60,7 @@ function CourtHalf({ rank, suit }: { rank: number; suit: number }) {
   const coat = suit % 2 ? scarlet : blue;
   const sash = suit % 2 ? blue : scarlet;
   return (
-    <g stroke={ink} strokeWidth="1.05" strokeLinejoin="round" strokeLinecap="round">
+    <g stroke={ink} strokeWidth="1.25" strokeLinejoin="round" strokeLinecap="round">
       <path fill={coat} d="M20 70V51L40 42L58 44L80 55V70Z" />
       <path fill={gold} d="M20 52L39 42L65 70H54L38 52L20 61Z" />
       <path fill={sash} d="M38 43L45 45L66 70H57L35 46Z" />
@@ -67,12 +68,12 @@ function CourtHalf({ rank, suit }: { rank: number; suit: number }) {
       <path fill={gold} d="M53 45L70 50L55 63L51 58L62 51L52 49Z" />
       <path fill={sash} d="M65 70L80 55V70Z" />
       <path d="M23 63L34 56L48 70M27 65L34 61L43 70M31 68L35 65L39 70M67 65L78 54" fill="none" stroke={paper} />
-      <path d="M39 48L59 69M68 69L79 58" stroke={gold} strokeWidth="1.6" strokeDasharray="2 2" />
+      <path d="M39 48L59 69M68 69L79 58" stroke={gold} strokeWidth="1.7" strokeDasharray="2.6 2.2" />
       <path fill={queen ? gold : ink} d="M36 25C27 35 38 39 29 46Q32 51 40 45L47 35L55 49Q69 51 67 43Q60 39 62 26Z" />
       <path fill={paper} d="M40 25L57 25L57 34L54 38V44L48 49L42 44L44 41H39L38 38L39 36L35 35L39 31Z" />
       <path d="M40 30Q44 27 47 30M41 31L45 31L43 32ZM41 33L39 35M38 37H42M44 41L48 39M51 31Q56 27 54 34L52 35"
-        fill="none" strokeWidth=".85" />
-      <path d="M55 27Q54 41 62 43M58 27Q58 40 65 42M55 38Q56 46 63 46M34 40L37 37" fill="none" stroke={queen ? ink : paper} strokeWidth=".75" />
+        fill="none" strokeWidth="1.05" />
+      <path d="M55 27Q54 41 62 43M58 27Q58 40 65 42M55 38Q56 46 63 46M34 40L37 37" fill="none" stroke={queen ? ink : paper} strokeWidth=".95" />
       {king && <path fill={ink} d="M38 36Q41 34 44 36L48 35L45 38L41 36ZM39 39Q46 41 50 32L50 41L46 48L40 46L37 41Z" />}
       {rank === 11 ? <>
         <path fill={scarlet} d="M33 21Q32 14 46 15Q54 10 62 16L66 24L45 26Z" />
@@ -83,7 +84,7 @@ function CourtHalf({ rank, suit }: { rank: number; suit: number }) {
         <path fill={scarlet} d="M39 23L49 18L59 23Z" />
       </>}
       <path fill={gold} d="M34 23H63V27H34Z" />
-      <path d="M36 25H61" strokeDasharray="2 2" />
+      <path d="M36 25H61" strokeDasharray="2.6 2.2" />
       <g stroke="none"><Pip suit={suit} x={28} y={33} size={0.65} /></g>
       {queen ? <g transform="translate(73 40)">
         <path d="M0 4L-2 19M-1 14Q-9 13 -7 8Q-2 8 -1 14" fill={gold} />
@@ -96,7 +97,7 @@ function CourtHalf({ rank, suit }: { rank: number; suit: number }) {
         <path d="M69 38H77V41H69Z" />
       </g>}
       <path fill={paper} d="M70 48L77 46L78 51L72 55L67 52Z" />
-      <path d="M73 49L77 48M74 51L77 50" strokeWidth=".7" />
+      <path d="M73 49L77 48M74 51L77 50" strokeWidth=".9" />
     </g>
   );
 }
@@ -106,13 +107,14 @@ export const Face = memo(function Face({ id }: { id: number }) {
   const courtId = useId();
   return (
     <svg className="bj-face" viewBox="0 0 100 140" role="img" aria-label={rankNames[rank - 1] + " " + suitNames[suit]}
+      shapeRendering="geometricPrecision" textRendering="geometricPrecision"
       fill={suit === 1 || suit === 2 ? scarlet : ink}>
       <Corner rank={rank} suit={suit} />
       <g transform="rotate(180 50 70)"><Corner rank={rank} suit={suit} /></g>
       {rank === 1 ? <Ace suit={suit} /> : rank <= 10 ?
         layouts[rank].map(([x, y]) => <Pip key={x + "-" + y} x={x} y={y} suit={suit} size={rank === 10 ? 0.98 : 1.1} />) :
         <g>
-          <rect x="20" y="10" width="60" height="120" fill="none" stroke={ink} strokeWidth="1.4" />
+          <rect x="20" y="10" width="60" height="120" fill="none" stroke={ink} strokeWidth="1.5" />
           <g id={courtId}><CourtHalf rank={rank} suit={suit} /></g>
           <use href={"#" + courtId} transform="rotate(180 50 70)" />
         </g>}

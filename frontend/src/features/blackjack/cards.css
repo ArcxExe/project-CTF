@@ -43,6 +43,7 @@
 .bj-face, .bj-back {
   background: #fffefa;
   backface-visibility: hidden;
+  border: 1px solid #151c2a24;
 }
 .bj-space {
   border-radius: calc(var(--card) * .072);
