@@ -210,7 +210,26 @@ export const ParticipantCtfPage = () => {
   const [sortBy, setSortBy] = useState<TaskSortOption>("default");
   const [visibleGridCount, setVisibleGridCount] = useState(GRID_PAGE_SIZE);
 
+  const selectedCompetitionParam = searchParams.get("ctf") ?? "";
   const selectedCategory = searchParams.get("topic") ?? "";
+
+  const setSelectedCompetitionId = useCallback(
+    (competitionId: string) => {
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          if (competitionId) {
+            next.set("ctf", competitionId);
+          } else {
+            next.delete("ctf");
+          }
+          return next;
+        },
+        { replace: true },
+      );
+    },
+    [setSearchParams],
+  );
 
   const setSelectedCategory = useCallback(
     (categoryKey: string) => {
@@ -232,7 +251,7 @@ export const ParticipantCtfPage = () => {
 
   useEffect(() => {
     setVisibleGridCount(GRID_PAGE_SIZE);
-  }, [selectedCategory, searchQuery, statusFilter, sortBy]);
+  }, [selectedCompetitionParam, selectedCategory, searchQuery, statusFilter, sortBy]);
 
   useEffect(() => {
     void Promise.all([competitionsApi.getAll(), attemptsApi.getHistory()])
@@ -269,40 +288,81 @@ export const ParticipantCtfPage = () => {
     return competitions.filter((comp) => getCompetitionWindowState(comp, now).isWindowOpen);
   }, [competitions]);
 
-  const hasTimedActiveCompetitions = useMemo(
-    () => activeCompetitions.some((comp) => parseCompetitionDate(comp.endsAt) !== null),
+  const selectableCompetitions = useMemo(
+    () => activeCompetitions.filter((comp) => (comp.tasks?.length ?? 0) > 0),
     [activeCompetitions],
+  );
+
+  const selectedCompetitionId = useMemo(() => {
+    if (
+      selectableCompetitions.length > 1 &&
+      selectedCompetitionParam &&
+      selectableCompetitions.some((comp) => comp.id === selectedCompetitionParam)
+    ) {
+      return selectedCompetitionParam;
+    }
+    return "";
+  }, [selectableCompetitions, selectedCompetitionParam]);
+
+  const scopedCompetitions = useMemo(
+    () =>
+      selectedCompetitionId
+        ? selectableCompetitions.filter((comp) => comp.id === selectedCompetitionId)
+        : selectableCompetitions,
+    [selectableCompetitions, selectedCompetitionId],
+  );
+
+  const hasTimedActiveCompetitions = useMemo(
+    () => scopedCompetitions.some((comp) => parseCompetitionDate(comp.endsAt) !== null),
+    [scopedCompetitions],
   );
   const nowMs = useCurrentTime(hasTimedActiveCompetitions);
 
   const allActiveTasks = useMemo(
-    () => activeCompetitions.flatMap((comp) => comp.tasks ?? []),
-    [activeCompetitions],
+    () => selectableCompetitions.flatMap((comp) => comp.tasks ?? []),
+    [selectableCompetitions],
   );
 
-  const categorySummaries = useMemo(
-    () => buildCategorySummaries(allActiveTasks, solvedIds),
-    [allActiveTasks, solvedIds],
-  );
-
-  const totalSolvedCount = useMemo(
+  const allActiveSolvedCount = useMemo(
     () => allActiveTasks.filter((task) => solvedIds.has(task.id)).length,
     [allActiveTasks, solvedIds],
   );
 
+  const scopedTasks = useMemo(
+    () => scopedCompetitions.flatMap((comp) => comp.tasks ?? []),
+    [scopedCompetitions],
+  );
+
+  const categorySummaries = useMemo(
+    () => buildCategorySummaries(scopedTasks, solvedIds),
+    [scopedTasks, solvedIds],
+  );
+
+  const effectiveSelectedCategory = useMemo(() => {
+    if (!selectedCategory) {
+      return "";
+    }
+    return categorySummaries.some((cat) => cat.key === selectedCategory) ? selectedCategory : "";
+  }, [categorySummaries, selectedCategory]);
+
+  const totalSolvedCount = useMemo(
+    () => scopedTasks.filter((task) => solvedIds.has(task.id)).length,
+    [scopedTasks, solvedIds],
+  );
+
   const competitionViews = useMemo(() => {
-    return activeCompetitions
+    return scopedCompetitions
       .map((comp) => {
         const compTasks = comp.tasks ?? [];
         const filteredTasks = filterAndSortTasks(compTasks, {
-          categoryKey: selectedCategory,
+          categoryKey: effectiveSelectedCategory,
           searchQuery,
           statusFilter,
           sortBy,
           solvedIds,
         });
 
-        const categoryGroups = selectedCategory
+        const categoryGroups = effectiveSelectedCategory
           ? []
           : groupTasksByCategory(filteredTasks, compTasks, solvedIds);
 
@@ -314,16 +374,25 @@ export const ParticipantCtfPage = () => {
         };
       })
       .filter((view) => view.filteredTasks.length > 0);
-  }, [activeCompetitions, selectedCategory, searchQuery, statusFilter, sortBy, solvedIds]);
+  }, [scopedCompetitions, effectiveSelectedCategory, searchQuery, statusFilter, sortBy, solvedIds]);
 
   const hasActiveFilters =
-    Boolean(selectedCategory) ||
+    Boolean(selectedCompetitionId) ||
+    Boolean(effectiveSelectedCategory) ||
     Boolean(searchQuery.trim()) ||
     statusFilter !== "all" ||
     sortBy !== "default";
 
   const resetAllFilters = () => {
-    setSelectedCategory("");
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        next.delete("ctf");
+        next.delete("topic");
+        return next;
+      },
+      { replace: true },
+    );
     setSearchQuery("");
     setStatusFilter("all");
     setSortBy("default");
@@ -338,7 +407,9 @@ export const ParticipantCtfPage = () => {
     (sum, view) => sum + view.filteredTasks.length,
     0,
   );
-  const selectedCategorySummary = categorySummaries.find((c) => c.key === selectedCategory);
+  const selectedCategorySummary = categorySummaries.find(
+    (c) => c.key === effectiveSelectedCategory,
+  );
 
   return (
     <div className="min-w-0 space-y-5">
@@ -348,7 +419,7 @@ export const ParticipantCtfPage = () => {
         actions={
           hasAnyActiveTasks ? (
             <Badge tone="info" className="tabular-nums">
-              Решено {totalSolvedCount} из {allActiveTasks.length}
+              Решено {totalSolvedCount} из {scopedTasks.length}
             </Badge>
           ) : undefined
         }
@@ -415,6 +486,68 @@ export const ParticipantCtfPage = () => {
               </label>
             </div>
 
+            {selectableCompetitions.length > 1 && (
+              <div className="grid min-w-0 gap-2.5 border-t border-border pt-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="ui-field__label tabular-nums">
+                    Соревнования ({selectableCompetitions.length})
+                  </span>
+                </div>
+
+                <div
+                  className="ctf-topic-ribbon"
+                  role="tablist"
+                  aria-label="Выбор соревнования CTF"
+                >
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={selectedCompetitionId === ""}
+                    className={cn(
+                      "ctf-topic-chip",
+                      selectedCompetitionId === "" && "ctf-topic-chip--active",
+                    )}
+                    onClick={() => setSelectedCompetitionId("")}
+                  >
+                    <span>Все CTF</span>
+                    <span className="ctf-topic-chip__count tabular-nums">
+                      {allActiveSolvedCount}/{allActiveTasks.length}
+                    </span>
+                  </button>
+
+                  {selectableCompetitions.map((comp) => {
+                    const compTasks = comp.tasks ?? [];
+                    const compSolved = compTasks.filter((task) => solvedIds.has(task.id)).length;
+                    const isActive = selectedCompetitionId === comp.id;
+                    const isCompleted = compTasks.length > 0 && compSolved >= compTasks.length;
+
+                    return (
+                      <button
+                        key={comp.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={isActive}
+                        className={cn(
+                          "ctf-topic-chip",
+                          isActive && "ctf-topic-chip--active",
+                          isCompleted && !isActive && "ctf-topic-chip--completed",
+                        )}
+                        onClick={() => setSelectedCompetitionId(isActive ? "" : comp.id)}
+                      >
+                        <span>
+                          {isCompleted ? "✓ " : ""}
+                          {comp.title}
+                        </span>
+                        <span className="ctf-topic-chip__count tabular-nums">
+                          {compSolved}/{compTasks.length}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
             <div className="grid min-w-0 gap-2.5 border-t border-border pt-3.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="ui-field__label tabular-nums">
@@ -440,21 +573,21 @@ export const ParticipantCtfPage = () => {
                 <button
                   type="button"
                   role="tab"
-                  aria-selected={selectedCategory === ""}
+                  aria-selected={effectiveSelectedCategory === ""}
                   className={cn(
                     "ctf-topic-chip",
-                    selectedCategory === "" && "ctf-topic-chip--active",
+                    effectiveSelectedCategory === "" && "ctf-topic-chip--active",
                   )}
                   onClick={() => setSelectedCategory("")}
                 >
                   <span>Все темы</span>
                   <span className="ctf-topic-chip__count tabular-nums">
-                    {totalSolvedCount}/{allActiveTasks.length}
+                    {totalSolvedCount}/{scopedTasks.length}
                   </span>
                 </button>
 
                 {categorySummaries.map((cat) => {
-                  const isActive = selectedCategory === cat.key;
+                  const isActive = effectiveSelectedCategory === cat.key;
                   const isCompleted = cat.total > 0 && cat.solved >= cat.total;
 
                   return (
@@ -484,7 +617,7 @@ export const ParticipantCtfPage = () => {
             </div>
           </Card>
 
-          {selectedCategory && (
+          {effectiveSelectedCategory && (
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-wrap items-center gap-3">
                 <Button size="sm" variant="secondary" onClick={() => setSelectedCategory("")}>
@@ -492,7 +625,7 @@ export const ParticipantCtfPage = () => {
                 </Button>
                 <div className="min-w-0">
                   <h2 className="text-lg font-bold text-foreground sm:text-xl">
-                    {getTaskCategoryLabel(selectedCategory)}
+                    {getTaskCategoryLabel(effectiveSelectedCategory)}
                   </h2>
                   <span className="text-sm text-muted-foreground tabular-nums">
                     {selectedCategorySummary
@@ -535,7 +668,7 @@ export const ParticipantCtfPage = () => {
                     </div>
                   </div>
 
-                  {selectedCategory ? (
+                  {effectiveSelectedCategory ? (
                     <>
                       <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
                         {filteredTasks.slice(0, visibleGridCount).map((task) => (
