@@ -1,5 +1,37 @@
 const API_BASE_URL = import.meta.env.VITE_API_URL ?? "";
-const AUTH_TOKEN_KEY = "ctf-access-token";
+const SESSION_COOKIE_NAME = "ctf_session";
+const CSRF_COOKIE_NAME = "ctf_csrf";
+
+function readCookie(name: string): string | null {
+  if (typeof document === "undefined") {
+    return null;
+  }
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const match = document.cookie.match(new RegExp(`(?:^|; )${escaped}=([^;]*)`));
+  return match ? decodeURIComponent(match[1]) : null;
+}
+
+function expireCookie(name: string): void {
+  if (typeof document === "undefined") {
+    return;
+  }
+  document.cookie = `${name}=; Max-Age=0; path=/`;
+}
+
+function isMutatingMethod(method: string): boolean {
+  const normalized = method.toUpperCase();
+  return normalized !== "GET" && normalized !== "HEAD" && normalized !== "OPTIONS";
+}
+
+function applyCsrfHeader(headers: Headers, method: string): void {
+  if (!isMutatingMethod(method)) {
+    return;
+  }
+  const csrf = readCookie(CSRF_COOKIE_NAME);
+  if (csrf) {
+    headers.set("X-CSRF-TOKEN", csrf);
+  }
+}
 
 export class ApiError extends Error {
   readonly status: number;
@@ -64,16 +96,23 @@ interface ApiErrorBody {
 }
 
 export const authTokenStorage = {
+  /** Non-null when the readable session marker cookie is present. */
   get(): string | null {
-    return localStorage.getItem(AUTH_TOKEN_KEY);
+    return readCookie(SESSION_COOKIE_NAME) ? "session" : null;
   },
 
-  set(token: string): void {
-    localStorage.setItem(AUTH_TOKEN_KEY, token);
+  set(_token: string): void {
+    // JWT lives in HttpOnly ctf_access_token; csrf/session cookies are set by the server.
   },
 
   clear(): void {
-    localStorage.removeItem(AUTH_TOKEN_KEY);
+    expireCookie(SESSION_COOKIE_NAME);
+    expireCookie(CSRF_COOKIE_NAME);
+    try {
+      localStorage.removeItem("ctf-access-token");
+    } catch {
+      // Ignore storage access errors
+    }
   },
 };
 
@@ -336,11 +375,8 @@ const getErrorMessage = (body: unknown, fallback: string) => {
 
 export async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
-  const token = authTokenStorage.get();
-
-  if (token) {
-    headers.set("Authorization", `Bearer ${token}`);
-  }
+  const method = init.method ?? "GET";
+  applyCsrfHeader(headers, method);
 
   if (init.body && !(init.body instanceof FormData) && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
@@ -349,6 +385,7 @@ export async function apiRequest<T>(path: string, init: RequestInit = {}): Promi
   const response = await fetch(buildUrl(path), {
     ...init,
     headers,
+    credentials: "include",
   });
 
   const contentType = response.headers.get("Content-Type") ?? "";
@@ -372,13 +409,7 @@ export async function downloadApiFile(
   fallbackFilename: string,
   errorPrefix = "Ошибка выгрузки файла"
 ): Promise<void> {
-  const headers = new Headers();
-  const token = authTokenStorage.get();
-  if (token) {
-    headers.set("Authorization", `Bearer ${token}`);
-  }
-
-  const response = await fetch(buildUrl(path), { headers });
+  const response = await fetch(buildUrl(path), { credentials: "include" });
 
   if (!response.ok) {
     if (response.status === 401) {

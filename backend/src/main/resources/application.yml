@@ -25,6 +25,7 @@ spring:
 
 server:
   port: ${SERVER_PORT:8080}
+  forward-headers-strategy: framework
 
 management:
   endpoints:
@@ -36,6 +37,12 @@ management:
       show-details: when_authorized
       roles: ADMIN
 
+springdoc:
+  api-docs:
+    enabled: ${SPRINGDOC_ENABLED:true}
+  swagger-ui:
+    enabled: ${SPRINGDOC_ENABLED:true}
+
 app:
   demo-accounts:
     enabled: ${DEMO_ACCOUNTS_ENABLED:false}
@@ -43,3 +50,6 @@ app:
     jwt:
       secret: ${JWT_SECRET}
       access-token-ttl: ${JWT_ACCESS_TOKEN_TTL:3600000}
+    flag-pepper: ${FLAG_PEPPER:}
+    cookie:
+      secure: ${COOKIE_SECURE:false}
