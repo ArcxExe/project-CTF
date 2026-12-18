@@ -9,8 +9,8 @@ type Props = { data: State; open: (dialog: "profile" | "wallet" | "history" | "l
 export function ClubNav({ data, open }: Props) {
   const { access, play } = data;
   return <nav className="club-nav" aria-label="Покер">
-    <Link to="/participant/lottery"><ArrowLeft size={18}/> Додеп</Link>
     {play ? <span className="club-mark"><Spade size={18} fill="currentColor"/> Техасский холдем</span> : <>
+      <Link to="/participant/lottery"><ArrowLeft size={18}/> Додеп</Link>
       <button aria-label="Мой профиль" title="Мой профиль" onClick={() => open("profile")}><UserRound size={18}/><span>Профиль</span></button>
       <button aria-label="Рейтинг" title="Рейтинг" onClick={() => open("leaders")}><Trophy size={17}/><span>Рейтинг</span></button>
       <button aria-label="История" title="История" onClick={() => open("history")}><History size={18}/><span>История</span></button>

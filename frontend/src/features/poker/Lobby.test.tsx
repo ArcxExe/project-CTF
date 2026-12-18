@@ -4,6 +4,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { poker, type Admin, type State } from "./api";
 import { AdminJournal } from "./History";
 import PokerPage from "./PokerPage";
+import { ClubNav } from "./Lobby";
 
 const state: State = {
   access: { enabled: true, seated: false, balance: 600 }, practiceOnly: false, grouped: true,
@@ -12,7 +13,15 @@ const state: State = {
     version: 7, locked: true, live: true, blind: 10, seconds: 30 }],
 };
 
-afterEach(() => { vi.restoreAllMocks(); });
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+
+it("only offers a direct return to Dodep in the lobby", () => {
+  const nav = (data: State) => <MemoryRouter><ClubNav data={data} open={vi.fn()}/></MemoryRouter>;
+  const view = render(nav(state));
+  expect(screen.getByRole("link", { name: "Додеп" })).toHaveAttribute("href","/participant/lottery");
+  view.rerender(nav({ ...state, play: { room: state.rooms[0] } as State["play"] }));
+  expect(screen.queryByText("Додеп")).toBeNull();
+});
 
 function lobby() {
   vi.spyOn(poker, "state").mockResolvedValue(state);
@@ -37,6 +46,39 @@ it("saves a separate poker name and can reset the name and avatar to CTF default
   expect(screen.getByPlaceholderText("ctf_user")).toHaveValue("");
   fireEvent.click(screen.getByText("Сохранить"));
   await waitFor(() => expect(save).toHaveBeenLastCalledWith({ nickname: null, avatar: null }));
+});
+
+it("previews a bounded square, cancels or saves the same selected image area", async () => {
+  const profile = { nickname: null, ctfName: "player", avatar: "before",
+    stats: { wins: 0, losses: 0, ties: 0, chipsWon: 0, chipsLost: 0 } };
+  vi.spyOn(poker, "profile").mockResolvedValue(profile);
+  const save = vi.spyOn(poker, "saveProfile").mockResolvedValue(profile);
+  const image = { width: 900, height: 300, close: vi.fn() };
+  vi.stubGlobal("createImageBitmap", vi.fn().mockResolvedValue(image));
+  const drawImage = vi.fn();
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({ drawImage, fillRect: vi.fn() } as unknown as CanvasRenderingContext2D);
+  vi.spyOn(HTMLCanvasElement.prototype, "toDataURL").mockReturnValue("data:image/jpeg;base64,after");
+  lobby();
+  fireEvent.click(await screen.findByLabelText("Мой профиль"));
+  await screen.findByText("Выбрать фото");
+  const choose = () => fireEvent.change(document.querySelector("input[type=file]")!,
+    { target: { files: [new File(["image"], "wide.png", { type: "image/png" })] } });
+  choose();
+  fireEvent.click(await screen.findByText("Отмена"));
+  expect(document.querySelector(".pk-edit img")).toHaveAttribute("src","data:image/jpeg;base64,before");
+  choose();
+  const canvas = await screen.findByLabelText("Область аватарки");
+  expect(drawImage).toHaveBeenLastCalledWith(image,300,0,300,300,0,0,480,480);
+  fireEvent.change(screen.getByLabelText("Масштаб фото"), { target: { value: "2" } });
+  for (let i=0; i<6; i++) fireEvent.keyDown(canvas,{ key: "ArrowDown", shiftKey: true });
+  fireEvent.keyDown(canvas,{ key: "ArrowLeft", shiftKey: true });
+  expect(drawImage).toHaveBeenLastCalledWith(image,390,0,150,150,0,0,480,480);
+  fireEvent.click(screen.getByText("Применить"));
+  expect(drawImage).toHaveBeenLastCalledWith(image,390,0,150,150,0,0,160,160);
+  expect(image.close).toHaveBeenCalled();
+  expect(save).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText("Сохранить"));
+  await waitFor(() => expect(save).toHaveBeenCalledWith({ nickname: null, avatar: "after" }));
 });
 
 it("requires a password for private creation and submits it with the selected group", async () => {

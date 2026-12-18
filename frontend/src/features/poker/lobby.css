@@ -31,7 +31,7 @@
 .club-nav { padding: 20px 0; font-size: 14px; font-weight: 550 }
 .club-nav a { margin-right: auto; color: var(--text-secondary); min-height: 40px }
 .club-shell:has(.pk-frame) {padding-bottom:8px}
-.club-shell:has(.pk-frame) .club-nav {padding:4px 10px}
+.club-shell:has(.pk-frame) .club-nav {justify-content:center; padding:8px 10px}
 .club-nav button, .club-room button {
   border-radius: 11px; border: 1px solid var(--border); padding: 10px 16px; background: #ffffff05;
 }
@@ -139,7 +139,7 @@
 @media (max-width: 660px) {
   .club-rooms { grid-template-columns: minmax(0,1fr); gap: 12px }
   .club-shell:has(.pk-frame) { width: 98% }
-  .club-shell:has(.pk-frame) .club-nav { padding: 3px 12px }
+  .club-shell:has(.pk-frame) .club-nav { padding: 6px 12px }
 }
 @media (max-width: 370px) {
   .club-art { top: 41%; right: -3% }

@@ -3,6 +3,7 @@ import { Camera, RotateCcw } from "lucide-react";
 import { Button } from "@/shared/ui/Button/Button";
 import { Modal } from "@/shared/ui/Modal/Modal";
 import { message, poker, signed, type Profile, type Stats } from "./api";
+import { AvatarCrop } from "./AvatarCrop";
 import "./profile.css";
 
 export function Avatar({ name, photo }: { name: string; photo?: string | null }) {
@@ -22,26 +23,11 @@ export function PlayerStats({ stats: s }: { stats: Stats }) {
   </div>;
 }
 
-async function cropAvatar(file: File) {
-  if (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > 5 * 1024 * 1024)
-    throw new Error("Выберите JPG, PNG или WebP до 5 МБ");
-  const img = await createImageBitmap(file).catch(() => { throw new Error("Не удалось открыть изображение"); });
-  try {
-    const side = Math.min(img.width, img.height);
-    const canvas = document.createElement("canvas");
-    canvas.width = canvas.height = 160;
-    const ctx = canvas.getContext("2d")!;
-    ctx.fillStyle = "#133831";
-    ctx.fillRect(0, 0, 160, 160);
-    ctx.drawImage(img, (img.width-side)/2, (img.height-side)/2, side, side, 0, 0, 160, 160);
-    return canvas.toDataURL("image/jpeg", .9).split(",")[1];
-  } finally { img.close(); }
-}
-
 export function ProfileEditor({ close }: { close: () => void }) {
   const [profile, setProfile] = useState<Profile>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [file, setFile] = useState<File>();
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => {
     let active = true;
@@ -49,14 +35,13 @@ export function ProfileEditor({ close }: { close: () => void }) {
     return () => { active = false; };
   }, []);
 
-  async function upload(file: File) {
-    setBusy(true);
+  function upload(selected: File) {
+    if (!["image/jpeg", "image/png", "image/webp"].includes(selected.type) || selected.size > 5 * 1024 * 1024) {
+      setError("Выберите JPG, PNG или WebP до 5 МБ");
+      return;
+    }
     setError("");
-    try {
-      const avatar = await cropAvatar(file);
-      setProfile(p => p && { ...p, avatar });
-    } catch (e) { setError(message(e)); }
-    finally { setBusy(false); }
+    setFile(selected);
   }
 
   async function save() {
@@ -69,23 +54,27 @@ export function ProfileEditor({ close }: { close: () => void }) {
     } catch (e) { setError(message(e)); setBusy(false); }
   }
 
-  return <Modal open title="Мой профиль" onClose={close}>
+  return <Modal open title={file ? "Обрезка фото" : "Мой профиль"} onClose={file ? () => setFile(undefined) : close}>
     {!profile && !error && <p>Загрузка профиля…</p>}
-    {profile && <form className="pk-edit" onSubmit={e => { e.preventDefault(); void save(); }}>
+    {file && <AvatarCrop file={file} cancel={() => setFile(undefined)} apply={avatar => {
+      setProfile(p => p && { ...p, avatar });
+      setFile(undefined);
+    }}/>}
+    {profile && !file && <form className="pk-edit" onSubmit={e => { e.preventDefault(); void save(); }}>
       <div>
         <Avatar name={profile.nickname?.trim() || profile.ctfName} photo={profile.avatar}/>
         <div>
           <input ref={input} type="file" hidden accept="image/jpeg,image/png,image/webp" onChange={e => {
             const file = e.target.files?.[0];
             e.target.value = "";
-            if (file) void upload(file);
+            if (file) upload(file);
           }}/>
           <Button type="button" disabled={busy} variant="ghost" size="sm" onClick={() => input.current?.click()}>
             <Camera size={16}/> Выбрать фото
           </Button>
           {profile.avatar && <Button type="button" variant="ghost" size="sm" disabled={busy}
             onClick={() => setProfile({ ...profile, avatar: null })}>Убрать</Button>}
-          <p>JPG, PNG или WebP до 5 МБ. Обрезка по центру.</p>
+          <p>JPG, PNG или WebP до 5 МБ.</p>
         </div>
       </div>
       <label>Никнейм в покере

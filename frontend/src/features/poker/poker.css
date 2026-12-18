@@ -9,7 +9,7 @@
 }
 .pk-felt {
   container-type:size;
-  height:clamp(452px,calc(100svh - 276px),660px);
+  height:clamp(452px,calc(100svh - 260px),660px);
   max-width:1080px;
   margin:auto;
   position:relative;
@@ -30,86 +30,59 @@
 .pk-pot {display:flex; align-items:center; gap:6px; font-size:clamp(11px,2cqi,14px); padding:5px 12px; color:#ffe3a8; background:#072e2c; border-radius:50px; max-width:94cqi}
 .pk-pot .pk-combo {border-left:1px solid #ffe3a847; padding-left:7px; color:#fff6df}
 .pk-player {
-  width:min(16cqi,168px); font-size:clamp(12px,1.35cqi,14px);
-  --card:min(7cqi,13.4cqh,73px);
+  --avatar:min(11.6cqi,18.5cqh,116px);
+  width:min(13.2cqi,144px); font-size:clamp(12px,1.35cqi,14px);
 }
-.pk-pos-0,.pk-pos-5 {top:18%}
-.pk-player:is(.pk-pos-0,.pk-pos-5) {width:14cqi}
-.pk-pos-0 {left:25.8%}
-.pk-pos-5 {left:74.2%}
-.pk-pos-1,.pk-pos-4 {top:40%}
-.pk-pos-1 {left:10%}
-.pk-pos-4 {left:90%}
-.pk-pos-2,.pk-pos-3 {top:76%}
-.pk-pos-2 {left:22%}
-.pk-pos-3 {left:78%}
-.pk-pos-6 {left:50%; top:80%}
-.pk-self {--card:min(9.3cqi,18.1cqh,106px); width:min(20cqi,220px)}
+.pk-pos-0,.pk-pos-5 {top:20%}
+.pk-pos-0 {left:22%}
+.pk-pos-5 {left:78%}
+.pk-pos-1,.pk-pos-4 {top:46%}
+.pk-pos-1 {left:7.8%}
+.pk-pos-4 {left:92.2%}
+.pk-pos-2,.pk-pos-3 {top:79%}
+.pk-pos-2 {left:21.6%}
+.pk-pos-3 {left:78.4%}
+.pk-pos-6 {left:50%; top:79%}
+.pk-self {--card:min(9cqi,18.1cqh,106px)}
 .pk-self .pk-name span {color:#89f3d6}
-/* Size against the actual felt, including short windows and browser zoom. */
 .pk-felt .pk-cards {gap:clamp(5px,.8cqi,9px)}
 .pk-felt .pk-card {flex:none}
-.pk-felt .pk-player .pk-cards {margin-bottom:6px}
 [data-layout=playing] .pk-dealer {width:min(17.5cqh,125px); line-height:1}
 [data-layout=playing] .pk-center {
   --card:min(7.8cqi,16.3cqh,94px);
-  top:calc(44% - 33px);
+  top:40%;
 }
 [data-layout=playing] .pk-pot {padding-block:3px}
 @container (width > 560px) {
   [data-layout=playing] .pk-tag {background:#082b2a; border-radius:12px; padding-inline:10px}
-  [data-layout=playing] .pk-self {
-    top:auto; bottom:clamp(8px,calc(15cqh - 62px),42px); transform:translateX(-50%);
+  /* Reserve a lane on either side of the player's hand for the portrait and chips. */
+  .pk-self:has(> .pk-cards) {width:41.5cqi; display:grid; grid-template-columns:11.5cqi 1fr 11.5cqi; align-items:center}
+  .pk-self:has(> .pk-cards) .pk-info {
+    --avatar:min(calc(11.5cqi - 16px),18cqh,105px); grid-row:1; grid-column:1; margin-right:8px;
   }
-  /* Keep a clear lane beside the board when the seats by the dealer are occupied. */
+  .pk-self > .pk-cards {grid-row:1; grid-column:2}
+  .pk-self .pk-bet {grid-row:1; grid-column:3; position:static; justify-self:center; transform:none}
   .pk-felt:has(.pk-player.pk-pos-0,.pk-player.pk-pos-5) .pk-center {--card:min(calc(7.35cqi - 3px),16.3cqh)}
-  [data-layout=playing] :is(.pk-pos-0,.pk-pos-5) {
-    --card:min(6.8cqi,13.4cqh,73px);
-    top:2%; width:14.6cqi; transform:translateX(-50%);
-  }
-  [data-layout=playing] .pk-pos-0 {left:22.7%}
-  [data-layout=playing] .pk-pos-5 {left:77.3%}
-  [data-layout=playing] .pk-felt:has(.pk-pos-0) .pk-pos-1,
-  [data-layout=playing] .pk-felt:has(.pk-pos-5) .pk-pos-4 {
-    --card:min(6.6cqi,13.4cqh,73px); width:14cqi; top:46%;
-  }
-  [data-layout=playing] .pk-felt:has(.pk-pos-0) .pk-pos-1 {left:7.7%}
-  [data-layout=playing] .pk-felt:has(.pk-pos-5) .pk-pos-4 {left:92.3%}
-  [data-layout=playing] :is(.pk-pos-2,.pk-pos-3) {top:79%}
-  [data-layout=playing] .pk-pos-2 {left:25.25%}
-  [data-layout=playing] .pk-pos-3 {left:74.75%}
 }
 .pk-vacancy {
   position:absolute; transform:translate(-50%,-50%); text-align:center; color:#d0ebe1;
   padding:7px 14px; font-size:12px; border-radius:14px; border:1px dashed #a5d8c666;
   background:#012a27aa; white-space:nowrap;
 }
-/* Empty seats and seated players share the same anchors inside the padded rail. */
-[data-layout=waiting] :is(.pk-pos-0,.pk-pos-5) {top:23%}
-[data-layout=waiting] .pk-pos-1 {left:16%}
-[data-layout=waiting] .pk-pos-4 {left:84%}
-[data-layout=waiting] :is(.pk-pos-2,.pk-pos-3) {top:69%}
-[data-layout=waiting] .pk-pos-6 {top:79%}
 .pk-skip {color:#ffe1a3; font-size:13px}
 .pk-bet {
-  position:absolute; left:50%; transform:translateX(-50%); bottom:calc(100% + 7px);
+  position:absolute; left:50%; transform:translateX(-50%); bottom:calc(100% + 6px);
   width:max-content; padding:3px 8px; border-radius:20px; background:#052421db; line-height:1.4;
+  pointer-events:none;
 }
 .pk-player .pk-pile:not(:first-child) {margin-left:-7px}
 .pk-bet > span:first-child {display:none}
 @container (width > 740px) {
-  :is(.pk-self,.pk-pos-1,.pk-pos-4) .pk-bet {width:6.5cqi; padding:5px 2px; font-size:clamp(11px,1.25cqi,14px)}
-  :is(.pk-self,.pk-pos-1,.pk-pos-4) .pk-chips {display:flex; flex-wrap:wrap; justify-content:center}
-  :is(.pk-self,.pk-pos-1,.pk-pos-4) .pk-chips b {flex-basis:100%; margin:0}
+  :is(.pk-pos-0,.pk-pos-5,.pk-pos-1,.pk-pos-4) .pk-bet {bottom:44%}
+  :is(.pk-pos-5,.pk-pos-1) .pk-bet {left:calc(100% + 6px); transform:none}
+  :is(.pk-pos-0,.pk-pos-4) .pk-bet {left:auto; right:calc(100% + 6px); transform:none}
+  :is(.pk-pos-1,.pk-pos-4) .pk-bet {bottom:25%}
 }
-:is(.pk-pos-0,.pk-pos-5) .pk-bet {bottom:70%}
-:is(.pk-pos-1,.pk-pos-4,.pk-self) .pk-bet {bottom:38%}
-@container (width > 740px) {
-  .pk-self .pk-bet {width:5.4cqi}
-  :is(.pk-pos-1,.pk-pos-4) .pk-bet {bottom:31%}
-}
-:is(.pk-pos-5,.pk-pos-1,.pk-self) .pk-bet {left:calc(100% + 5px); transform:none}
-:is(.pk-pos-0,.pk-pos-4) .pk-bet {left:auto; right:calc(100% + 5px); transform:none}
 .pk-chips {display:inline-flex; gap:1px; align-items:center; vertical-align:middle; white-space:nowrap; color:#ffe1a3}
 .pk-chips b {font-size:inherit; margin-left:4px}
 .pk-pile {position:relative; width:17px; height:15px; display:inline-block}
@@ -127,7 +100,6 @@
 .pk-chip-500 {--chip:#9455d9}
 .pk-chip-1000 {--chip:#e89e30}
 .pk-cards { display:flex; gap:clamp(2px,.5cqi,6px); justify-content:center }
-.pk-player .pk-cards {margin-bottom:4px}
 .pk-card { width:var(--card); height:calc(var(--card) * 1.4); position:relative; border-radius:7%; background:#032e283d; outline:1px dashed #d6ffe42e }
 .pk-card {perspective:800px}
 .pk-deal,.pk-turn {position:absolute; inset:0; border-radius:inherit}
@@ -136,20 +108,57 @@
 .pk-turn .bj-back {transform:none}
 .pk-card.pk-highlight {box-shadow:0 0 0 2px #ffda7b,0 0 16px #ffcf5380; transform:translateY(-3px)}
 .pk-info {
-  position:relative; overflow:hidden; padding:5px; border-radius:13px; border:1px solid #ffffff38;
-  background:linear-gradient(145deg,#193933,#081c20); box-shadow:0 6px 16px #0116146e; line-height:1.35;
+  display:grid; justify-items:center; grid-template-columns:minmax(0,1fr);
+  position:relative; padding:6px 3px; border-radius:15px; border:1px solid #96c9b861;
+  background:linear-gradient(155deg,#214940,#081c20 75%); line-height:1.24;
+  box-shadow:inset 0 1px #ffffff0d,0 6px 16px #0116146e;
 }
-.pk-self .pk-info {border-color:#72d9bc99; background:linear-gradient(145deg,#124f42,#0c2829)}
-.pk-clock {position:absolute; bottom:0; left:0; width:100%; height:3px; background:#ffffff18}
-.pk-clock div {height:100%; background:#ffda8a; transition:width .3s linear}
-.pk-name {display:flex; align-items:center; justify-content:center; gap:4px; font-weight:600}
-.pk-portrait b {position:absolute; bottom:-2px; right:-6px; font-size:10px; width:14px; line-height:14px; border-radius:100%; color:#211701; background:#ffdf95; box-shadow:0 0 0 1px #072420}
-.pk-name span {overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.pk-info button,.pk-info button:hover:not(:disabled) {
+  position:absolute; inset:0; width:100%; min-height:0; border:none; background:transparent; z-index:2;
+}
+.pk-info:has(button:is(:focus-visible,:hover,[aria-expanded=true])) {border-color:#fff1c1; box-shadow:0 0 0 2px #ffcf6d55}
+.pk-portrait {position:relative; display:flex; margin-bottom:6px}
+.pk-portrait .pk-avatar {border-radius:11%; height:var(--avatar)}
+.pk-portrait b,.pk-crown {
+  position:absolute; z-index:1; display:grid; place-items:center; right:-5px; bottom:-3px;
+  border-radius:50%; color:#211701; background:#ffdf95; box-shadow:0 0 0 1px #072420;
+}
+.pk-portrait b {font-size:11px; font-weight:800; width:18px; height:18px}
+.pk-portrait:has(.pk-pocket) b {left:-4px; right:auto}
+.pk-crown {
+  top:-6px; right:-5px; bottom:auto; padding:3px; width:24px; height:22px;
+  color:#ffdc76; background:#493618; box-shadow:0 0 0 1px #fbd583,0 2px 8px #180c0266;
+}
+.pk-name,.pk-info strong,.pk-status {max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.pk-name {font-weight:650}
 .pk-info strong {color:#ffe2a1}
-.pk-status {white-space:nowrap; overflow:hidden; text-overflow:ellipsis; color:#bbd6cd; font-size:.9em}
-.pk-current .pk-info {border-color:#ffda8a; box-shadow:0 0 0 3px #ffda8a45; background:#183d37}
+.pk-status {color:#bbd6cd; font-size:.9em}
+.pk-clock {position:absolute; bottom:0; left:7%; width:86%; height:4px; border-radius:4px; overflow:hidden; background:#ffffff18}
+.pk-clock div {height:100%; background:#ffda8a; transition:width .3s linear}
+.pk-self .pk-info {border-color:#72d9bc99; background:linear-gradient(145deg,#124f42,#0c2829)}
+.pk-current .pk-info {border-color:#ffda8a; box-shadow:0 0 0 3px #ffda8a45; background:linear-gradient(145deg,#305347,#092c29)}
 .pk-out {opacity:.68}
-.pk-winner .pk-info {border-color:#fad683; background:#2c3929; color:#ffdf95; box-shadow:0 0 16px #ffd36145}
+.pk-winner .pk-info {border-color:#fad683; color:#ffdf95; background:linear-gradient(150deg,#574524,#1d3023); box-shadow:0 0 0 1px #ffdc81,0 0 22px #ffbe4660}
+.pk-winner .pk-avatar {box-shadow:0 0 0 2px #f7cf7e}
+
+/* Both backs and faces occupy the portrait layer, so showdown never moves a seat. */
+.pk-pocket {
+  --card:calc(var(--avatar) * .63);
+  position:absolute; inset:0; display:grid; place-items:center;
+  transform:translate(32%,26%) scale(.48); transform-origin:center; pointer-events:none;
+}
+.pk-pocket.is-open {transform:none}
+.pk-portrait:has(.is-open) .pk-avatar {opacity:.22}
+.pk-pocket .pk-cards {gap:0; position:absolute}
+.pk-pocket .pk-card {outline:none; background:none; transform:rotate(-10deg)}
+.pk-pocket .pk-card + .pk-card {margin-left:calc(var(--card) * -.46); transform:rotate(10deg)}
+.pk-pocket.is-open .pk-card {transform:rotate(-5deg)}
+.pk-pocket.is-open .pk-card + .pk-card {margin-left:calc(var(--card) * -.29); transform:rotate(5deg)}
+@media (prefers-reduced-motion:no-preference) {
+  .pk-pocket {transition:transform .36s cubic-bezier(.2,.8,.2,1)}
+  .pk-portrait .pk-avatar {transition:opacity .3s}
+}
+
 .pk-toolbar,.pk-dock {font-size:14px; background:#03171dc9; padding:9px clamp(12px,2.6cqi,26px)}
 .pk-toolbar,.pk-row,.pk-rebuy,.pk-results,.pk-actions,.pk-tools,.pk-raise {
   display:flex; align-items:center; gap:8px; flex-wrap:wrap;
@@ -246,12 +255,18 @@
   .pk-ready span {font-size:12px}
   .pk-ready .pk-main {min-width:32%; max-width:48%; padding:6px 10px; flex-shrink:0}
   .pk-time span {font-size:11px}
-  .pk-felt {height:clamp(440px,calc(100svh - 300px),620px)}
+  .pk-felt {height:clamp(440px,calc(100svh - 286px),620px)}
   .pk-dealer {width:clamp(78px,22cqi,108px); line-height:1}
   .pk-dealer span {font-size:9px; padding:2px 8px}
   .pk-player {font-size:11px}
-  .pk-self {--card:min(10cqi,17.5cqh)}
-  .pk-info {padding:4px 3px; line-height:1.23; border-radius:9px}
+  .pk-toolbar > div:first-child {min-width:0}
+  .pk-toolbar p {white-space:nowrap}
+  .pk-info {padding:4px 3px; line-height:1.2; border-radius:10px}
+  .pk-portrait {margin-bottom:4px}
+  .pk-portrait b {width:13px; height:13px; font-size:9px}
+  .pk-crown {width:18px; height:16px; top:-8px; padding:2px}
+  .pk-player {--avatar:10.8cqi}
+  .pk-self {--card:8.7cqi}
   .pk-vacancy {font-size:11px; padding:5px 10px}
   .pk-tag {font-size:10px; white-space:nowrap}
   .pk-player .pk-bet {
@@ -285,51 +300,46 @@
   .pk-rebuy input[type="number"] {font-size:16px}
   .pk-results > span {margin-left:0}
 }
+@container (width > 560px) and (width <= 740px) {
+  .pk-player.pk-self .pk-bet {position:static; transform:none; justify-self:center}
+  .pk-self .pk-bet > span:first-child {display:none}
+  .pk-player.pk-self:has(.pk-bet) .pk-status {visibility:visible}
+}
 @container (max-width:560px) {
-  .pk-player,.pk-player:is(.pk-pos-0,.pk-pos-5) {width:min(29cqi,135px); --card:min(11.8cqi,8.5cqh,50px)}
-  .pk-self {--card:min(15.7cqi,12.7cqh,76px); width:min(33cqi,160px)}
-  [data-layout=waiting] .pk-center {top:52%; gap:2px; font-size:clamp(13px,4cqi,16px); white-space:nowrap}
-  [data-layout=waiting] :is(.pk-pos-2,.pk-pos-3) {top:67%}
-  [data-layout=waiting] .pk-pos-6 {top:82%}
-  [data-layout=waiting] .pk-player:not(.pk-self) {width:min(26cqi,132px)}
-  [data-layout=waiting] :is(.pk-pos-0,.pk-pos-5) {top:24%}
-  [data-layout=waiting] :is(.pk-pos-1,.pk-pos-4) {top:39%}
-  [data-layout=waiting] .pk-pos-1 {left:21%}
-  [data-layout=waiting] .pk-pos-4 {left:79%}
-  [data-layout=waiting] .pk-pos-2 {left:25%}
-  [data-layout=waiting] .pk-pos-3 {left:75%}
-  [data-layout=playing] :is(.pk-pos-0,.pk-pos-1,.pk-pos-2) {left:16.5%}
-  [data-layout=playing] :is(.pk-pos-3,.pk-pos-4,.pk-pos-5) {left:83.5%}
-  [data-layout=playing] :is(.pk-pos-0,.pk-pos-5) {top:11.5%}
-  [data-layout=playing] :is(.pk-pos-1,.pk-pos-4) {top:19%}
-  [data-layout=playing] .pk-felt:has(.pk-pos-0) .pk-pos-1,
-  [data-layout=playing] .pk-felt:has(.pk-pos-5) .pk-pos-4 {top:33.5%}
-  [data-layout=playing] :is(.pk-pos-0,.pk-pos-5),
-  [data-layout=playing] .pk-felt:has(.pk-pos-0) .pk-pos-1,
-  [data-layout=playing] .pk-felt:has(.pk-pos-5) .pk-pos-4 {
-    --card:min(11.8cqi,calc(15.5cqh - 46px),50px);
+  .pk-player {width:min(26cqi,126px); --avatar:min(20cqi,15cqh,94px)}
+  :is(.pk-pos-0,.pk-pos-1,.pk-pos-2) {left:15%}
+  :is(.pk-pos-3,.pk-pos-4,.pk-pos-5) {left:85%}
+  :is(.pk-pos-0,.pk-pos-5) {top:11.5%}
+  :is(.pk-pos-1,.pk-pos-4) {top:20%}
+  .pk-felt:has(.pk-pos-0) .pk-pos-1,.pk-felt:has(.pk-pos-5) .pk-pos-4 {top:33.3%}
+  :is(.pk-pos-0,.pk-pos-5),.pk-felt:has(.pk-pos-0) .pk-pos-1,.pk-felt:has(.pk-pos-5) .pk-pos-4 {
+    --avatar:min(19cqi,calc(21.5cqh - 59px),86px);
   }
-  [data-layout=playing] :is(.pk-pos-2,.pk-pos-3) {top:82%}
-  [data-layout=playing] .pk-pos-6 {top:84%}
+  :is(.pk-pos-2,.pk-pos-3) {top:83.5%}
+  .pk-self {--card:min(15.7cqi,12.7cqh,76px); top:83.5%; width:min(37cqi,174px)}
+  .pk-self:has(> .pk-cards) {--avatar:min(12cqi,8cqh,48px)}
+  .pk-self:has(> .pk-cards) .pk-info {
+    grid-template-columns:auto minmax(0,1fr); align-items:center; column-gap:5px; padding-inline:5px;
+  }
+  .pk-self:has(> .pk-cards) .pk-portrait {grid-row:1/4; margin-bottom:0}
+  .pk-self:has(> .pk-cards) .pk-bet {left:calc(50% + var(--avatar)/2 + 2px); max-width:calc(100% - var(--avatar) - 15px)}
+  .pk-self > .pk-cards {margin-bottom:6px}
+  .pk-dealer {width:clamp(74px,21cqi,105px)}
+  [data-layout=waiting] .pk-center {top:55%; gap:2px; font-size:clamp(13px,4cqi,16px); white-space:nowrap}
   [data-layout=playing] .pk-center {--card:min(16.5cqi,11.5cqh,72px); top:45%; gap:5px}
   [data-layout=playing] .pk-felt:has(.pk-pos-0,.pk-pos-5) .pk-center {
     top:56%; --card:min(16.5cqi,calc(16.4cqh - 27px),72px);
   }
   [data-layout=playing] .pk-tag {position:absolute; bottom:calc(100% + 9px)}
-  [data-layout=playing] .pk-dealer {width:clamp(74px,21cqi,105px)}
 }
 @container (max-width:560px) and (max-height:500px) {
-  [data-layout=playing] .pk-player .pk-info {font-size:10px; line-height:1.13; padding-block:2px 5px}
-  [data-layout=playing] .pk-player .pk-bet {bottom:3px}
-  [data-layout=playing] .pk-player .pk-cards {margin-bottom:4px}
-  [data-layout=playing] :is(.pk-pos-0,.pk-pos-5),
-  [data-layout=playing] .pk-felt:has(.pk-pos-0) .pk-pos-1,
-  [data-layout=playing] .pk-felt:has(.pk-pos-5) .pk-pos-4 {
-    --card:min(11.8cqi,calc(15.5cqh - 36px));
+  .pk-player .pk-info {font-size:10px; line-height:1.13; padding-block:3px 5px}
+  :is(.pk-pos-0,.pk-pos-5),.pk-felt:has(.pk-pos-0) .pk-pos-1,.pk-felt:has(.pk-pos-5) .pk-pos-4 {
+    --avatar:min(19cqi,calc(21.5cqh - 52px));
   }
+  .pk-player .pk-bet {bottom:3px}
+  .pk-self > .pk-cards {margin-bottom:4px}
   [data-layout=waiting] .pk-suits {display:none}
-  [data-layout=waiting] .pk-dealer {width:min(19cqi,79px)}
-  [data-layout=waiting] .pk-center {top:53%}
 }
 @container (max-width:365px) {
   .pk-frame button {padding-inline:4px}
@@ -337,74 +347,21 @@
   .pk-player {font-size:10px}
   .pk-pot {font-size:10px; padding-inline:7px}
   .pk-rebuy input[type="number"] {width:68px}
-  .pk-toolbar button {width:32px}
   .pk-toolbar {padding-inline:6px}
   .pk-toolbar p {font-size:10px}
+  .pk-toolbar .pk-tools {gap:2px}
+  .pk-toolbar button {width:30px}
 }
 @media (max-height:745px) and (max-width:804px) {
   .club-shell:has(.pk-frame) {padding-bottom:0}
-  .club-shell:has(.pk-frame) .club-nav {padding-block:0}
-  .club-shell:has(.pk-frame) .club-nav a {min-height:34px}
+  .club-shell:has(.pk-frame) .club-nav {display:none}
   .pk-toolbar {padding-block:4px}
-  .pk-felt {height:clamp(410px,calc(100svh - 256px),490px)}
-  .pk-player .pk-info {padding-block:2px 5px}
-  .pk-felt .pk-player .pk-cards {margin-bottom:4px}
-  .pk-player .pk-bet {bottom:3px}
+  .pk-felt {height:clamp(422px,calc(100svh - 220px),524px)}
   .pk-dock {height:174px; padding-block:3px; gap:4px}
 }
-
-/* Keep an entire seat clickable without moving its cards when a panel opens. */
-.pk-info {
-  --avatar:clamp(28px,3.5cqi,38px);
-  display:grid; grid-template-columns:auto minmax(0,1fr); align-items:center; column-gap:6px;
-  padding-inline:7px; box-shadow:inset 0 1px #ffffff0d,0 5px 12px #01161463;
-}
-.pk-info button,.pk-info button:hover:not(:disabled) {
-  position:absolute; inset:0; width:100%; min-height:0; border:none; background:transparent; z-index:2;
-}
-.pk-info:has(button:is(:focus-visible,:hover,[aria-expanded=true])) {border-color:#fff1c1; box-shadow:0 0 0 2px #ffcf6d55}
-.pk-portrait {grid-column:1; grid-row:1/4; position:relative; display:flex; justify-self:center}
-.pk-portrait svg {position:absolute; top:-4px; left:-6px; color:#ffdc76; stroke:#533706; filter:drop-shadow(0 1px 2px #0007)}
-.pk-info > strong,.pk-status,.pk-name {min-width:0; grid-column:2}
-.pk-info > strong {white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
-.pk-info .pk-clock {height:4px}
-.pk-current .pk-info {background:linear-gradient(145deg,#305347,#092c29)}
-.pk-winner .pk-info {background:linear-gradient(150deg,#574524,#1d3023); box-shadow:0 0 0 1px #ffdc81,0 0 22px #ffbe4660}
-.pk-winner .pk-avatar {box-shadow:0 0 0 2px #f7cf7e}
-.pk-player .pk-bet {pointer-events:none}
-@container (width > 740px) {
-  .pk-info {line-height:1.25}
-  .pk-player:not(.pk-self) .pk-info {
-    grid-template-columns:minmax(0,1fr); padding:6px 4px 4px; --avatar:min(5.7cqh,36px)
-  }
-  .pk-player:not(.pk-self) .pk-info > :is(.pk-name,strong,.pk-status,.pk-portrait) {grid-column:1; grid-row:auto}
-  .pk-player:not(.pk-self) .pk-portrait {margin-bottom:3px}
-  [data-layout=playing] :is(.pk-pos-2,.pk-pos-3) {top:77%}
-  [data-layout=playing] .pk-pos-1 {left:8.75%}
-  [data-layout=playing] .pk-pos-4 {left:91.25%}
-  [data-layout=waiting] :is(.pk-pos-0,.pk-pos-5) {top:17%}
-  [data-layout=waiting] :is(.pk-pos-1,.pk-pos-4) {top:42%}
-}
-@container (width > 740px) and (height >= 610px) {
-  .pk-self .pk-info {grid-template-columns:minmax(0,1fr); --avatar:34px}
-  .pk-self .pk-info > :is(.pk-name,strong,.pk-status,.pk-portrait) {grid-column:1; grid-row:auto}
-  .pk-self .pk-portrait {margin-bottom:3px}
-  [data-layout=playing] .pk-self {bottom:10px}
-}
-@container (width <= 740px) {
-  .pk-info {--avatar:23px; column-gap:4px; padding-inline:4px}
-  .pk-portrait {grid-row:1/3}
-  .pk-status {grid-column:1/-1}
-  .pk-portrait b {font-size:8px; width:11px; line-height:11px; right:-3px}
-  .pk-portrait svg {top:-2px; left:-3px; width:12px}
-  .pk-self .pk-info {--avatar:26px}
-  .pk-toolbar > div:first-child {min-width:0}
-  .pk-toolbar p {white-space:nowrap}
-}
-@container (width <= 365px) {
-  .pk-toolbar .pk-tools {gap:2px}
-  .pk-toolbar button {width:30px}
-  .pk-info,.pk-self .pk-info {--avatar:21px}
+@media (max-height:715px) and (min-width:805px) {
+  .club-shell:has(.pk-frame) .club-nav {display:none}
+  .club-shell:has(.pk-frame) {padding-bottom:0}
 }
 .pk-frame .pk-main {background:linear-gradient(170deg,#ffe4ab,#ebbb6c); box-shadow:inset 0 1px #fff6,0 3px 9px #0002}
 .pk-actions button {border-radius:13px; box-shadow:inset 0 1px #fff1,0 4px 10px #0002}

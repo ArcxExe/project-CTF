@@ -214,8 +214,10 @@ it("deals three backs in order, flips them, then shows each later street, winner
   advance(420); advance(0); check(5,4);
   advance(340); check(5,5);
   expect(count(".pk-pos-3 .bj-face")).toBe(0);
+  expect(count(".pk-pos-3 .pk-portrait .pk-pocket:not(.is-open) .bj-back")).toBe(2);
+  expect(count(".pk-self > .pk-cards .bj-face")).toBe(2);
   advance(420);
-  expect(count(".pk-pos-3 .bj-face")).toBe(2);
+  expect(count(".pk-pos-3 .pk-portrait .pk-pocket.is-open .bj-face")).toBe(2);
   expect(screen.queryByText("Победитель")).toBeNull();
   advance(850);
   expect(screen.getByText("Победитель")).toBeInTheDocument();

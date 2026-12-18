@@ -155,25 +155,29 @@ function Hand({ play: p, serverTime, busy, send, history, audio, ui }: Props & {
         const pos = occupied[i];
         const winner = deal.result && s.awardIndex >= 0;
         const showHand = i === me || deal.reveal;
+        const pocket = s.dealt && (i === me || !s.folded) && (s.cards.length > 0 || room.live || waiting) &&
+          <Cards count={2} cards={showHand ? s.cards : []} down highlights={i === showing ? combo?.cards : []}
+            order={(dealt.indexOf(s) - dealt.indexOf(players[p.dealer]) - 1 + dealt.length) % dealt.length} seats={dealt.length} />;
         const label = s.leaving ? "Выходит" : room.live && !s.dealt ? "Пропуск" : waiting && s.dealt ? (s.folded ? "Пас" : "В игре")
           : s.ready ? "Готов" : room.live ? s.last || "В игре" : s.stack < room.blind && i !== me && deal.rebuy ? "Нужны фишки"
           : s.cards.length ? (s.rank || (s.folded ? "Пас" : "Итог")) + " " + signed(s.won - s.paid) : "Ожидает";
         return <div key={s.slot} data-seat={s.slot + 1} className={["pk-player", "pk-pos-" + pos, i === me ? "pk-self" : "", i === turn ? "pk-current" : "",
           winner ? "pk-winner" : "", s.folded && !s.ready ? "pk-out" : ""].join(" ")}>
-          {s.dealt && (s.cards.length > 0 || room.live || waiting) &&
-            <Cards count={2} cards={showHand ? s.cards : []} down highlights={i === showing ? combo?.cards : []}
-              order={(dealt.indexOf(s) - dealt.indexOf(players[p.dealer]) - 1 + dealt.length) % dealt.length} seats={dealt.length} />}
+          {i === me && pocket}
           {room.live && s.bet > 0 && <div className="pk-bet" title={label}>
             <span>{label.replace(/ (до )?\d+$/, "")}</span><Chips amount={s.bet} />
           </div>}
           <div className="pk-info">
             <button type="button" aria-label={"Профиль " + s.name} title={s.name}
               aria-expanded={ui.panel === s.profileKey} onClick={() => s.profileKey && ui.toggle(s.profileKey)}/>
-            <span className="pk-portrait">
+            <div className="pk-portrait">
               <Avatar name={s.name} photo={s.profileKey ? ui.profiles[s.profileKey]?.avatar : null}/>
-              {winner && <Crown size={15} fill="currentColor"/>}
+              {i !== me && pocket && <div className={showHand && s.cards.length ? "pk-pocket is-open" : "pk-pocket"}>
+                {pocket}
+              </div>}
+              {winner && <Crown className="pk-crown" size={19} fill="currentColor"/>}
               {p.dealer === i && <b title="Баттон">D</b>}
-            </span>
+            </div>
             <div className="pk-name"><span title={s.name}>{i === me ? "Вы · " : ""}{s.name}</span></div>
             <strong>{(waiting ? s.stack - s.won : s.stack).toLocaleString("ru-RU")} ф.</strong>
             <div className="pk-status" title={label}>{label}</div>
