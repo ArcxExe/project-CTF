@@ -477,6 +477,44 @@ class AdminAnalyticsServiceTest {
     }
 
     @Test
+    @DisplayName("StudentTestAnalytics reports PENDING_REVIEW with zero score and computed duration")
+    void testStudentTestAnalyticsPendingReview() {
+        adminAnalyticsService.setQuizQuestionRepository(quizQuestionRepository);
+
+        UUID sId = UUID.randomUUID();
+        Student student = Student.builder()
+                .id(sId)
+                .firstName("Ольга")
+                .lastName("Проверяева")
+                .status(StudentStatus.ACTIVE)
+                .build();
+        UUID testId = UUID.randomUUID();
+        var test = com.arcx.ctfplatform.tests.entity.Test.builder()
+                .id(testId).title("КТ с текстом").status(TestStatus.PUBLISHED).build();
+        QuizAttempt pending = QuizAttempt.builder()
+                .studentId(sId)
+                .quizId(testId)
+                .status(QuizAttemptStatus.PENDING_REVIEW)
+                .score(15.0)
+                .startedAt(java.time.Instant.parse("2026-12-19T10:00:00Z"))
+                .completedAt(java.time.Instant.parse("2026-12-19T10:10:00Z"))
+                .build();
+
+        when(studentRepository.findAll()).thenReturn(List.of(student));
+        when(testRepository.findAll()).thenReturn(List.of(test));
+        when(quizQuestionRepository.findAll()).thenReturn(List.of());
+        when(quizAttemptRepository.findAll()).thenReturn(List.of(pending));
+
+        List<AdminAnalyticsService.StudentTestAnalytics> rows = adminAnalyticsService.getStudentTestAnalytics(null, null);
+        assertThat(rows).hasSize(1);
+        AdminAnalyticsService.StudentTestAnalytics row = rows.get(0);
+        assertThat(row.status()).isEqualTo("PENDING_REVIEW");
+        assertThat(row.score()).isEqualTo(0);
+        assertThat(row.percentage()).isEqualTo(0.0);
+        assertThat(row.durationSeconds()).isEqualTo(600L);
+    }
+
+    @Test
     @DisplayName("StudentChallengeAnalytics computes duration from student_task_opens, falls back to competition.startDate, and ignores post-solve opens")
     void testStudentChallengeAnalyticsDurationAndCompetitions() {
         CompetitionRepository compRepo = mock(CompetitionRepository.class);

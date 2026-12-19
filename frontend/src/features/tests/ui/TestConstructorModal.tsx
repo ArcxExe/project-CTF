@@ -120,7 +120,7 @@ export const TestConstructorModal = ({
                       className="min-h-[44px] min-w-0 flex-1 rounded-sm px-3 py-2.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
                       <div className="text-xs font-bold uppercase tracking-wider text-primary tabular-nums">
-                        {q.type} · {q.points} баллов · Порядок: {q.ordering}
+                        {q.type === "TEXT" ? "TEXT · Свободный ответ" : q.type} · {q.points} баллов · Порядок: {q.ordering}
                       </div>
                       <div className="mt-1 break-words text-sm font-medium text-foreground">
                         {q.text}

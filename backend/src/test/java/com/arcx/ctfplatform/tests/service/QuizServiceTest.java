@@ -902,4 +902,169 @@ class QuizServiceTest {
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("Тест не найден");
     }
+
+    @org.junit.jupiter.api.Test
+    @DisplayName("Free-text TEXT question: create allowed, addOption rejected, submit enters PENDING_REVIEW preserving case")
+    void textQuestionLifecycleAndPendingReview() {
+        com.arcx.ctfplatform.tests.repository.QuizAttemptAnswerRepository answerRepo =
+                org.mockito.Mockito.mock(com.arcx.ctfplatform.tests.repository.QuizAttemptAnswerRepository.class);
+        com.arcx.ctfplatform.leaderboard.service.LeaderboardService leaderboardService =
+                org.mockito.Mockito.mock(com.arcx.ctfplatform.leaderboard.service.LeaderboardService.class);
+        QuizService serviceWithAnswers = new QuizService(
+                attemptRepository, questionRepository, optionRepository, testRepository, studentRepository,
+                leaderboardService, null, null, null
+        );
+        serviceWithAnswers.setAnswerRepository(answerRepo);
+
+        UUID textQId = UUID.randomUUID();
+        QuizQuestion textQuestion = QuizQuestion.builder()
+                .id(textQId)
+                .testId(quizId)
+                .type("TEXT")
+                .text("Объясните принцип работы TLS")
+                .points(10)
+                .ordering(1)
+                .build();
+
+        when(testRepository.findById(quizId)).thenReturn(Optional.of(publishedTest));
+        when(questionRepository.save(any(QuizQuestion.class))).thenAnswer(inv -> {
+            QuizQuestion q = inv.getArgument(0);
+            if (q.getId() == null) q.setId(textQId);
+            return q;
+        });
+        when(questionRepository.findAllByTestIdOrderByOrderingAsc(quizId)).thenReturn(List.of(textQuestion));
+
+        QuizQuestion created = serviceWithAnswers.addQuestion(
+                quizId,
+                new QuizQuestionRequest("text", "Объясните принцип работы TLS", 10, 1, null)
+        );
+        assertThat(created.getType()).isEqualTo("TEXT");
+
+        when(questionRepository.findById(textQId)).thenReturn(Optional.of(textQuestion));
+        assertThatThrownBy(() -> serviceWithAnswers.addOption(
+                textQId,
+                new QuizOptionRequest("Вариант", true, false, null)
+        )).isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("свободным ответом");
+
+        UUID attemptId = UUID.randomUUID();
+        QuizAttempt inProgress = QuizAttempt.builder()
+                .id(attemptId)
+                .quizId(quizId)
+                .studentId(studentId)
+                .startedAt(Instant.now().minus(2, ChronoUnit.MINUTES))
+                .status(QuizAttemptStatus.IN_PROGRESS)
+                .score(0.0)
+                .build();
+        when(studentRepository.findByUserIdWithLock(userId)).thenReturn(Optional.of(student));
+        when(attemptRepository.findAllByQuizIdAndStudentId(quizId, studentId)).thenReturn(List.of(inProgress));
+        when(attemptRepository.findByIdWithLock(attemptId)).thenReturn(Optional.of(inProgress));
+        when(optionRepository.findAllByQuestionIdIn(List.of(textQId))).thenReturn(List.of());
+        when(answerRepo.findAllByAttemptId(attemptId)).thenReturn(List.of());
+        when(attemptRepository.save(any(QuizAttempt.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        org.mockito.Mockito.clearInvocations(leaderboardService);
+        String rawAnswer = "TLS Handshake:\nClientHello -> ServerHello";
+        QuizAttempt submitted = serviceWithAnswers.submitAnswers(
+                quizId,
+                userId,
+                List.of(new QuestionAnswerDTO(textQId, List.of("  " + rawAnswer + "  ")))
+        );
+
+        assertThat(submitted.getStatus()).isEqualTo(QuizAttemptStatus.PENDING_REVIEW);
+        assertThat(submitted.getScore()).isEqualTo(0.0);
+        assertThat(submitted.getRemainingSeconds()).isEqualTo(0L);
+        assertThat(submitted.getDraftAnswers().get(textQId.toString())).containsExactly(rawAnswer);
+        verify(leaderboardService, never()).broadcastUpdate();
+        verify(answerRepo).saveAll(org.mockito.ArgumentMatchers.argThat(iterable -> {
+            java.util.Iterator<com.arcx.ctfplatform.tests.entity.QuizAttemptAnswer> it = iterable.iterator();
+            if (!it.hasNext()) return false;
+            var row = it.next();
+            return textQId.equals(row.getQuestionId())
+                    && rawAnswer.equals(row.getTextAnswer())
+                    && row.getAutoIsCorrect() == null
+                    && row.getAwardedPoints() == 0.0
+                    && !row.isManuallyGraded();
+        }));
+
+        // Re-starting a PENDING_REVIEW attempt is blocked
+        when(attemptRepository.findAllByQuizIdAndStudentId(quizId, studentId)).thenReturn(List.of(submitted));
+        assertThatThrownBy(() -> serviceWithAnswers.startQuiz(quizId, userId))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("ожидает проверки");
+    }
+
+    @org.junit.jupiter.api.Test
+    @DisplayName("Guards: forbid changing question type after submission and deleting question with saved answers")
+    void guardQuestionTypeAndDeleteAfterSubmission() {
+        com.arcx.ctfplatform.tests.repository.QuizAttemptAnswerRepository answerRepo =
+                org.mockito.Mockito.mock(com.arcx.ctfplatform.tests.repository.QuizAttemptAnswerRepository.class);
+        quizService.setAnswerRepository(answerRepo);
+
+        UUID qId = UUID.randomUUID();
+        QuizQuestion existing = QuizQuestion.builder()
+                .id(qId)
+                .testId(quizId)
+                .type("RADIO")
+                .text("Old")
+                .points(5)
+                .ordering(1)
+                .build();
+
+        when(questionRepository.findById(qId)).thenReturn(Optional.of(existing));
+        when(attemptRepository.existsByQuizIdAndStatusIn(
+                quizId, List.of(QuizAttemptStatus.PENDING_REVIEW, QuizAttemptStatus.COMPLETED)
+        )).thenReturn(true);
+
+        assertThatThrownBy(() -> quizService.updateQuestion(
+                qId,
+                new com.arcx.ctfplatform.tests.dto.QuizQuestionUpdateRequest("TEXT", null, null, null, null)
+        )).isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("Нельзя изменить тип вопроса");
+
+        when(answerRepo.existsByQuestionId(qId)).thenReturn(true);
+        assertThatThrownBy(() -> quizService.deleteQuestion(qId))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("Нельзя удалить вопрос");
+    }
+
+    @org.junit.jupiter.api.Test
+    @DisplayName("Expired attempt with TEXT question auto-closes into PENDING_REVIEW preserving draft case")
+    void expiredAttemptWithTextGoesToPendingReview() {
+        com.arcx.ctfplatform.tests.repository.QuizAttemptAnswerRepository answerRepo =
+                org.mockito.Mockito.mock(com.arcx.ctfplatform.tests.repository.QuizAttemptAnswerRepository.class);
+        quizService.setAnswerRepository(answerRepo);
+
+        UUID textQId = UUID.randomUUID();
+        UUID attemptId = UUID.randomUUID();
+        QuizQuestion textQuestion = QuizQuestion.builder()
+                .id(textQId).testId(quizId).type("TEXT").text("Essay").points(10).ordering(1).build();
+        QuizAttempt expired = QuizAttempt.builder()
+                .id(attemptId)
+                .quizId(quizId)
+                .studentId(studentId)
+                .startedAt(Instant.now().minus(60, ChronoUnit.MINUTES))
+                .status(QuizAttemptStatus.IN_PROGRESS)
+                .draftAnswers(Map.of(textQId.toString(), List.of("CaseSensitive Answer")))
+                .build();
+
+        when(attemptRepository.findAllByStatus(QuizAttemptStatus.IN_PROGRESS)).thenReturn(List.of(expired));
+        when(testRepository.findAllById(any())).thenReturn(List.of(publishedTest));
+        when(studentRepository.findAllById(any())).thenReturn(List.of(student));
+        when(attemptRepository.findByIdWithLock(attemptId)).thenReturn(Optional.of(expired));
+        when(questionRepository.findAllByTestIdOrderByOrderingAsc(quizId)).thenReturn(List.of(textQuestion));
+        when(optionRepository.findAllByQuestionIdIn(List.of(textQId))).thenReturn(List.of());
+        when(answerRepo.findAllByAttemptId(attemptId)).thenReturn(List.of());
+        when(attemptRepository.save(any(QuizAttempt.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        quizService.autoSubmitExpired();
+
+        assertThat(expired.getStatus()).isEqualTo(QuizAttemptStatus.PENDING_REVIEW);
+        assertThat(expired.getScore()).isEqualTo(0.0);
+        assertThat(expired.isAutoClosedByTimeout()).isTrue();
+        verify(answerRepo).saveAll(org.mockito.ArgumentMatchers.argThat(iterable -> {
+            java.util.Iterator<com.arcx.ctfplatform.tests.entity.QuizAttemptAnswer> it = iterable.iterator();
+            return it.hasNext() && "CaseSensitive Answer".equals(it.next().getTextAnswer());
+        }));
+    }
 }

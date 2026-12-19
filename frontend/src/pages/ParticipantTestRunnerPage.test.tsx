@@ -18,6 +18,7 @@ vi.mock("@/shared/api/services/tests", async (importOriginal) => {
       getQuestions: vi.fn(),
       saveDraft: vi.fn(),
       submitAnswers: vi.fn(),
+      getMyReview: vi.fn(),
     },
   };
 });
@@ -102,6 +103,7 @@ describe("ParticipantTestRunnerPage", () => {
       status: "COMPLETED",
       score: 20,
     });
+    vi.mocked(testsApi.getMyReview).mockRejectedValue(new Error("No review"));
   });
 
   it("renders sticky status bar, updates answered count on selection, and submits attempt", async () => {
@@ -167,6 +169,115 @@ describe("ParticipantTestRunnerPage", () => {
       expect(testsApi.submitAnswers).toHaveBeenCalledWith("t1", {
         q3: ["s2", "s1", "s3"],
       });
+    });
+  });
+
+  it("renders TEXT textarea preserving case and shows PENDING_REVIEW state after submission", async () => {
+    const user = userEvent.setup();
+    vi.mocked(testsApi.getQuestions).mockResolvedValue([
+      {
+        id: "q-text",
+        testId: "t1",
+        text: "Опишите принцип работы TLS",
+        type: "TEXT",
+        points: 10,
+        ordering: 1,
+        options: [],
+      },
+    ]);
+    vi.mocked(testsApi.submitAnswers).mockResolvedValue({
+      id: "att1",
+      quizId: "t1",
+      studentId: "u1",
+      startedAt: new Date().toISOString(),
+      completedAt: new Date().toISOString(),
+      status: "PENDING_REVIEW",
+      score: 0,
+    });
+    vi.mocked(testsApi.getMyReview).mockResolvedValue({
+      attemptId: "att1",
+      quizId: "t1",
+      status: "PENDING_REVIEW",
+      autoClosedByTimeout: false,
+      answers: [
+        {
+          questionId: "q-text",
+          type: "TEXT",
+          text: "Опишите принцип работы TLS",
+          maxPoints: 10,
+          ordering: 1,
+          selectedOptionTexts: [],
+          textAnswer: "ClientHello -> ServerHello",
+        },
+      ],
+    });
+
+    renderRunner();
+
+    await waitFor(() => expect(screen.getByText("Опишите принцип работы TLS")).toBeInTheDocument());
+
+    const textarea = screen.getByPlaceholderText("Введите развёрнутый ответ...");
+    await user.type(textarea, "ClientHello -> ServerHello");
+
+    const stickyBar = screen.getByTestId("test-runner-sticky-bar");
+    expect(stickyBar).toHaveTextContent(/1\s*\/\s*1/);
+
+    await user.click(screen.getByRole("button", { name: /Завершить тест/i }));
+
+    await waitFor(() => {
+      expect(testsApi.submitAnswers).toHaveBeenCalledWith("t1", {
+        "q-text": ["ClientHello -> ServerHello"],
+      });
+      expect(screen.getByText("Работа отправлена на проверку")).toBeInTheDocument();
+      expect(screen.getByText("ClientHello -> ServerHello")).toBeInTheDocument();
+      expect(screen.queryByText(/Ваш результат:/)).not.toBeInTheDocument();
+    });
+  });
+
+  it("displays teacher review breakdown for COMPLETED attempt", async () => {
+    vi.mocked(testsApi.getAttempts).mockResolvedValue([
+      {
+        id: "att-done",
+        quizId: "t1",
+        studentId: "u1",
+        startedAt: "2026-12-19T10:00:00Z",
+        completedAt: "2026-12-19T10:15:00Z",
+        status: "COMPLETED",
+        score: 12.5,
+      },
+    ]);
+    vi.mocked(testsApi.getMyReview).mockResolvedValue({
+      attemptId: "att-done",
+      quizId: "t1",
+      status: "COMPLETED",
+      autoClosedByTimeout: false,
+      score: 12.5,
+      maxScore: 20,
+      reviewComment: "Отличная работа!",
+      answers: [
+        {
+          questionId: "q-text",
+          type: "TEXT",
+          text: "Опишите CSRF",
+          maxPoints: 10,
+          ordering: 1,
+          selectedOptionTexts: [],
+          textAnswer: "SameSite=Lax",
+          verdict: "PARTIAL",
+          awardedPoints: 7.5,
+          manualComment: "Не упомянут CSRF-токен",
+        },
+      ],
+    });
+
+    renderRunner();
+
+    await waitFor(() => {
+      expect(screen.getByText("Разбор ответов")).toBeInTheDocument();
+      expect(screen.getByText("Частично")).toBeInTheDocument();
+      expect(screen.getByText("7.5 / 10 б.")).toBeInTheDocument();
+      expect(screen.getByText("Не упомянут CSRF-токен")).toBeInTheDocument();
+      expect(screen.getByText("Отличная работа!")).toBeInTheDocument();
     });
   });
 });

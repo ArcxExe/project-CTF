@@ -20,24 +20,59 @@ public record QuizAttemptResponse(
         Instant serverNow,
         Long remainingSeconds,
         Map<String, List<String>> draftAnswers,
-        boolean autoClosedByTimeout
+        boolean autoClosedByTimeout,
+        Instant reviewedAt,
+        String reviewComment
 ) {
+    public QuizAttemptResponse(
+            UUID id,
+            UUID quizId,
+            UUID studentId,
+            Instant startedAt,
+            Instant completedAt,
+            Double score,
+            QuizAttemptStatus status,
+            Instant serverNow,
+            Long remainingSeconds,
+            Map<String, List<String>> draftAnswers,
+            boolean autoClosedByTimeout
+    ) {
+        this(
+                id,
+                quizId,
+                studentId,
+                startedAt,
+                completedAt,
+                score,
+                status,
+                serverNow,
+                remainingSeconds,
+                draftAnswers,
+                autoClosedByTimeout,
+                null,
+                null
+        );
+    }
+
     public static QuizAttemptResponse from(QuizAttempt attempt) {
         if (attempt == null) {
             return null;
         }
+        boolean pendingReview = attempt.getStatus() == QuizAttemptStatus.PENDING_REVIEW;
         return new QuizAttemptResponse(
                 attempt.getId(),
                 attempt.getQuizId(),
                 attempt.getStudentId(),
                 attempt.getStartedAt(),
                 attempt.getCompletedAt(),
-                attempt.getScore() != null ? attempt.getScore() : 0.0,
+                pendingReview ? 0.0 : (attempt.getScore() != null ? attempt.getScore() : 0.0),
                 attempt.getStatus(),
                 attempt.getServerNow(),
                 attempt.getRemainingSeconds(),
                 attempt.getDraftAnswers() != null ? attempt.getDraftAnswers() : Collections.emptyMap(),
-                attempt.isAutoClosedByTimeout()
+                attempt.isAutoClosedByTimeout(),
+                pendingReview ? null : attempt.getReviewedAt(),
+                pendingReview ? null : attempt.getReviewComment()
         );
     }
 }

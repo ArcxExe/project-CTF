@@ -45,6 +45,7 @@ import { AcademicResetModal } from "@/features/academic/ui/AcademicResetModal";
 import { AudienceScopeFields, formatAudienceScopeLabel } from "@/features/academic/ui/AudienceScopeFields";
 import { GradebookView } from "@/features/gradebook/GradebookView";
 import { TestConstructorModal } from "@/features/tests/ui/TestConstructorModal";
+import { QuizReviewModal } from "@/features/tests/ui/QuizReviewModal";
 import { gradebookApi, type GradebookRowDto } from "@/shared/api/services/gradebook";
 
 const STUDENT_STATUS_LABELS: Record<string, string> = {
@@ -1080,6 +1081,8 @@ const AdminTestsManagerPage = () => {
   // Quiz Question Constructor states
   const [isConstructorOpen, setIsConstructorOpen] = useState(false);
   const [constructorTest, setConstructorTest] = useState<CtfTest | null>(null);
+  const [reviewTest, setReviewTest] = useState<CtfTest | null>(null);
+  const [pendingReviewCounts, setPendingReviewCounts] = useState<Record<string, number>>({});
   const [questions, setQuestions] = useState<QuizQuestion[]>([]);
   const [selectedQuestionId, setSelectedQuestionId] = useState<string | null>(null);
   const [isQuestionsLoading, setIsQuestionsLoading] = useState(false);
@@ -1139,18 +1142,29 @@ const AdminTestsManagerPage = () => {
     });
   };
 
+  const refreshPendingReviewCounts = async () => {
+    try {
+      const counts = await adminTestsApi.getPendingReviewCounts();
+      setPendingReviewCounts(counts || {});
+    } catch {
+      // Non-blocking badge count
+    }
+  };
+
   const loadData = async () => {
     try {
-      const [testRows, competitionRows, streamRows, groupRows] = await Promise.all([
+      const [testRows, competitionRows, streamRows, groupRows, pendingCounts] = await Promise.all([
         adminTestsApi.getAll(),
         adminCompetitionsApi.getAll(),
         streamsApi.getAll().catch(() => [] as Stream[]),
         groupsApi.getAll().catch(() => [] as Group[]),
+        adminTestsApi.getPendingReviewCounts().catch(() => ({} as Record<string, number>)),
       ]);
       setTests(testRows);
       setCompetitions(competitionRows);
       setStreams(streamRows);
       setGroups(groupRows);
+      setPendingReviewCounts(pendingCounts);
       setSelectedTestId(testRows[0]?.id ?? "");
     } catch (error: unknown) {
       push({
@@ -1771,6 +1785,19 @@ const AdminTestsManagerPage = () => {
                 </Button>
                 <Button
                   size="sm"
+                  variant="secondary"
+                  className="min-h-[40px] md:min-h-[34px]"
+                  onClick={() => setReviewTest(test)}
+                >
+                  Проверка
+                  {(pendingReviewCounts[test.id] ?? 0) > 0 && (
+                    <Badge tone="warning" className="ml-1.5 tabular-nums">
+                      {pendingReviewCounts[test.id]}
+                    </Badge>
+                  )}
+                </Button>
+                <Button
+                  size="sm"
                   className="min-h-[40px] md:min-h-[34px]"
                   variant="danger"
                   onClick={() => void handleDeleteTest(test.id)}
@@ -1966,6 +1993,7 @@ const AdminTestsManagerPage = () => {
                   <option value="RADIO">Один выбор (Radio)</option>
                   <option value="CHECKBOX">Множ. выбор (Checkbox)</option>
                   <option value="SEQUENCE">Последовательность</option>
+                  <option value="TEXT">Свободный ответ (текст)</option>
                 </select>
               </label>
               <div className="min-w-0">
@@ -2001,6 +2029,22 @@ const AdminTestsManagerPage = () => {
         }
         optionsPanel={
           selectedQuestion ? (
+            selectedQuestion.type === "TEXT" ? (
+              <div className="flex min-h-0 flex-1 flex-col gap-3">
+                <div className="shrink-0 space-y-1">
+                  <h4 className="text-sm font-semibold text-foreground sm:text-base">
+                    Свободный текстовый ответ
+                  </h4>
+                  <div className="break-words text-sm text-muted-foreground">
+                    Вопрос: <strong className="text-foreground">{selectedQuestion.text}</strong>
+                  </div>
+                </div>
+                <div className="rounded-sm border border-dashed border-border bg-muted p-4 text-sm text-muted-foreground">
+                  Это вопрос со свободным текстовым ответом — студент вводит текст, а преподаватель
+                  проверяет ответ и выставляет баллы вручную через кнопку «Проверка».
+                </div>
+              </div>
+            ) : (
             <div className="flex min-h-0 flex-1 flex-col gap-3">
               <div className="shrink-0 space-y-1">
                 <h4 className="text-sm font-semibold text-foreground sm:text-base">
@@ -2142,12 +2186,25 @@ const AdminTestsManagerPage = () => {
                 </div>
               </form>
             </div>
+            )
           ) : (
             <div className="flex min-h-[200px] flex-1 items-center justify-center rounded-sm border border-dashed border-border p-4 text-center text-sm text-muted-foreground">
               Выберите вопрос, чтобы просмотреть варианты ответов.
             </div>
           )
         }
+      />
+
+      <QuizReviewModal
+        open={Boolean(reviewTest)}
+        test={reviewTest}
+        onClose={() => {
+          setReviewTest(null);
+          void refreshPendingReviewCounts();
+        }}
+        onReviewUpdated={() => {
+          void refreshPendingReviewCounts();
+        }}
       />
     </div>
   );

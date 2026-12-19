@@ -957,23 +957,28 @@ export const AdminAnalyticsPage = () => {
                             key: "status",
                             title: "Статус",
                             render: (r: any) => {
-                              let tone: "success" | "danger" | "info" | "neutral" = "neutral";
-                              let label = "Не приступал";
-                              if (r.status === "COMPLETED") {
-                                tone = "success";
-                                label = "Решен";
-                              } else if (r.status === "IN_PROGRESS") {
-                                tone = "info";
-                                label = "В процессе";
-                              }
-                              return <Badge tone={tone}>{label}</Badge>;
+                        const toneMap: Record<string, "success" | "danger" | "info" | "warning" | "neutral"> = {
+                          COMPLETED: "success",
+                          PENDING_REVIEW: "warning",
+                          IN_PROGRESS: "info",
+                        };
+                        const labelMap: Record<string, string> = {
+                          COMPLETED: "Решен",
+                          PENDING_REVIEW: "На проверке",
+                          IN_PROGRESS: "В процессе",
+                        };
+                        return (
+                          <Badge tone={toneMap[r.status] ?? "neutral"}>
+                            {labelMap[r.status] ?? "Не приступал"}
+                          </Badge>
+                        );
                             },
                           },
                           {
                             key: "score",
                             title: "Баллы (%)",
                             render: (r: any) => {
-                              if (r.status === "NOT_STARTED") return "—";
+                              if (r.status === "NOT_STARTED" || r.status === "PENDING_REVIEW") return "—";
                               const max = Number(r.maxScore ?? 0);
                               const pct =
                                 r.percentage !== undefined
@@ -1261,11 +1266,14 @@ export const AdminAnalyticsPage = () => {
                   key: "status",
                   title: "Статус",
                   render: (r: any) => {
-                    let tone: "success" | "danger" | "info" | "neutral" = "neutral";
+                    let tone: "success" | "danger" | "info" | "warning" | "neutral" = "neutral";
                     let label = "Не приступал";
                     if (r.status === "COMPLETED") {
                       tone = "success";
                       label = "Решен";
+                    } else if (r.status === "PENDING_REVIEW") {
+                      tone = "warning";
+                      label = "На проверке";
                     } else if (r.status === "IN_PROGRESS") {
                       tone = "info";
                       label = "В процессе";
@@ -1277,7 +1285,7 @@ export const AdminAnalyticsPage = () => {
                   key: "score",
                   title: "Баллы (%)",
                   render: (r: any) => {
-                    if (r.status === "NOT_STARTED") return "-";
+                    if (r.status === "NOT_STARTED" || r.status === "PENDING_REVIEW") return "—";
                     const max = Number(r.maxScore ?? 0);
                     const pct =
                       r.percentage !== undefined

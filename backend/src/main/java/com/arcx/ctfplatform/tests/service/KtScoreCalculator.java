@@ -240,7 +240,7 @@ public final class KtScoreCalculator {
             for (Test t : activeKtTests) {
                 int qSum = qPoints.getOrDefault(t.getId(), 0);
                 double maxAttempt = maxAttemptScoreByTest.getOrDefault(t.getId(), 0.0);
-                double testMax = Math.max((double) qSum, maxAttempt);
+                double testMax = qSum > 0 ? (double) qSum : maxAttempt;
                 if (testMax <= 0.0) {
                     continue;
                 }

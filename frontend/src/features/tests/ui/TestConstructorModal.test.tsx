@@ -129,4 +129,34 @@ describe("TestConstructorModal", () => {
       screen.getByText("Вопросов пока нет. Добавьте первый вопрос ниже."),
     ).toBeInTheDocument();
   });
+
+  it("displays TEXT free-text label in question list", () => {
+    render(
+      <TestConstructorModal
+        open
+        title="Конструктор вопросов: КТ1"
+        onClose={vi.fn()}
+        questions={[
+          {
+            id: "q-text",
+            testId: "t1",
+            text: "Объясните принцип работы TLS",
+            type: "TEXT",
+            points: 10,
+            ordering: 1,
+            options: [],
+          },
+        ]}
+        selectedQuestionId="q-text"
+        isQuestionsLoading={false}
+        onSelectQuestion={vi.fn()}
+        onStartEditQuestion={vi.fn()}
+        onDeleteQuestion={vi.fn()}
+        questionPanelFooter={<div>Форма вопроса</div>}
+        optionsPanel={<div>Свободный ответ</div>}
+      />,
+    );
+
+    expect(screen.getByText(/TEXT · Свободный ответ/i)).toBeInTheDocument();
+  });
 });
