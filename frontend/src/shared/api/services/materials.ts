@@ -1,9 +1,9 @@
 import {
   ApiError,
   apiRequest,
-  authTokenStorage,
-  clearQuizAnswerDrafts,
   downloadApiFile,
+  fetchWithAuthRefresh,
+  notifyUnauthorized,
 } from "@/shared/api/client";
 import type {
   CourseMaterial,
@@ -88,17 +88,11 @@ export const materialsApi = {
   },
 
   async fetchViewBlob(material: CourseMaterial): Promise<Blob> {
-    const response = await fetch(`${API_BASE_URL}/api/materials/${material.id}/view`, {
-      credentials: "include",
-    });
+    const response = await fetchWithAuthRefresh(`${API_BASE_URL}/api/materials/${material.id}/view`);
 
     if (!response.ok) {
       if (response.status === 401) {
-        authTokenStorage.clear();
-        clearQuizAnswerDrafts();
-        if (typeof window !== "undefined") {
-          window.dispatchEvent(new CustomEvent("auth:unauthorized"));
-        }
+        notifyUnauthorized();
       }
       const contentType = response.headers.get("Content-Type") ?? "";
       let message = `Не удалось открыть материал (${response.status})`;

@@ -73,7 +73,7 @@ export function clearQuizAnswerDrafts(): void {
   }
 }
 
-function notifyUnauthorized(): void {
+export function notifyUnauthorized(): void {
   authTokenStorage.clear();
   clearQuizAnswerDrafts();
   unauthorizedListeners.forEach((listener) => {
@@ -377,6 +377,124 @@ const getErrorMessage = (body: unknown, fallback: string) => {
   return localizeMessage(raw);
 };
 
+const REFRESH_SKIP_PATHS = [
+  "/api/auth/login",
+  "/api/auth/register",
+  "/api/auth/refresh",
+  "/api/auth/logout",
+  "/api/users/me/password",
+];
+
+let inFlightRefresh: Promise<boolean> | null = null;
+
+function extractPathname(input: string): string {
+  const candidate =
+    API_BASE_URL && input.startsWith(API_BASE_URL)
+      ? input.slice(API_BASE_URL.length)
+      : input;
+  try {
+    return new URL(candidate, "http://localhost").pathname;
+  } catch {
+    const clean = candidate.split(/[?#]/)[0];
+    return clean.startsWith("/") ? clean : `/${clean}`;
+  }
+}
+
+function shouldSkipRefresh(input: string): boolean {
+  const pathname = extractPathname(input);
+  return REFRESH_SKIP_PATHS.some(
+    (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`)
+  );
+}
+
+async function parseErrorBody(response: Response): Promise<unknown> {
+  const contentType = response.headers.get("Content-Type") ?? "";
+  try {
+    return contentType.includes("application/json")
+      ? await response.json()
+      : await response.text();
+  } catch {
+    return null;
+  }
+}
+
+function refreshSession(): Promise<boolean> {
+  if (inFlightRefresh) {
+    return inFlightRefresh;
+  }
+
+  inFlightRefresh = (async (): Promise<boolean> => {
+    try {
+      const headers = new Headers();
+      applyCsrfHeader(headers, "POST");
+
+      const response = await fetch(buildUrl("/api/auth/refresh"), {
+        method: "POST",
+        headers,
+        credentials: "include",
+      });
+
+      if (response.ok) {
+        return true;
+      }
+
+      if (response.status === 401) {
+        return false;
+      }
+
+      const body = await parseErrorBody(response);
+      throw new ApiError(getErrorMessage(body, `HTTP ${response.status}`), response.status);
+    } finally {
+      inFlightRefresh = null;
+    }
+  })();
+
+  return inFlightRefresh;
+}
+
+export async function fetchWithAuthRefresh(
+  input: string,
+  init: RequestInit = {},
+  options?: { skipRefresh?: boolean }
+): Promise<Response> {
+  const url = buildUrl(input);
+  const method = init.method ?? "GET";
+  const requestInit: RequestInit = {
+    ...init,
+    credentials: init.credentials ?? "include",
+  };
+
+  const response = await fetch(url, requestInit);
+
+  if (
+    response.status !== 401 ||
+    options?.skipRefresh ||
+    shouldSkipRefresh(input)
+  ) {
+    return response;
+  }
+
+  const refreshed = await refreshSession();
+  if (!refreshed) {
+    return response;
+  }
+
+  const retryHeaders = new Headers(init.headers);
+  if (isMutatingMethod(method)) {
+    const csrf = readCookie(CSRF_COOKIE_NAME);
+    if (csrf) {
+      retryHeaders.set("X-CSRF-TOKEN", csrf);
+    } else {
+      retryHeaders.delete("X-CSRF-TOKEN");
+    }
+  }
+
+  return fetch(url, {
+    ...requestInit,
+    headers: retryHeaders,
+  });
+}
+
 export async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
   const method = init.method ?? "GET";
@@ -386,7 +504,7 @@ export async function apiRequest<T>(path: string, init: RequestInit = {}): Promi
     headers.set("Content-Type", "application/json");
   }
 
-  const response = await fetch(buildUrl(path), {
+  const response = await fetchWithAuthRefresh(path, {
     ...init,
     headers,
     credentials: "include",
@@ -413,7 +531,7 @@ export async function downloadApiFile(
   fallbackFilename: string,
   errorPrefix = "Ошибка выгрузки файла"
 ): Promise<void> {
-  const response = await fetch(buildUrl(path), { credentials: "include" });
+  const response = await fetchWithAuthRefresh(path, { credentials: "include" });
 
   if (!response.ok) {
     if (response.status === 401) {
