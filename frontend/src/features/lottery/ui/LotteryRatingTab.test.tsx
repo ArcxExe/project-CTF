@@ -21,9 +21,10 @@ const sampleResponse: LotteryRatingResponse = {
       studentId: "s-1",
       studentName: "Иванов Иван Иванович",
       groupName: "БИСТ-22-1",
-      gamesCount: 12,
+      gamesCount: 15,
       wheelSpinsCount: 7,
       blackjackRoundsCount: 5,
+      crashRoundsCount: 3,
       wonLab: 4.5,
       wonCtf: 30,
       wonKt: 2,
@@ -40,6 +41,7 @@ const sampleResponse: LotteryRatingResponse = {
       gamesCount: 6,
       wheelSpinsCount: 2,
       blackjackRoundsCount: 4,
+      crashRoundsCount: 0,
       wonLab: 0,
       wonCtf: 10,
       wonKt: 5,
@@ -69,6 +71,7 @@ describe("LotteryRatingTab", () => {
     expect(lotteryApi.getRating).toHaveBeenCalledWith("ALL", false);
     expect(within(screen.getByRole("table")).getByText("БИСТ-22-1")).toBeInTheDocument();
     expect(screen.getByText("4.5")).toBeInTheDocument();
+    expect(screen.getByText("К: 7 · Б: 5 · Р: 3")).toBeVisible();
     expect(screen.getByText("(5×1, 4×1)")).toBeInTheDocument();
     expect(screen.getByText("Вы")).toBeInTheDocument();
 
@@ -79,7 +82,22 @@ describe("LotteryRatingTab", () => {
     expect(screen.queryByText("Вы")).not.toBeInTheDocument();
   });
 
-  it("switches game filters (Общий / Блэкджек / Колесо) and filters by group and search", async () => {
+  it.each([true, false])("shows only rocket players in the rocket rating (admin=%s)", async admin => {
+    const user = userEvent.setup();
+    render(<LotteryRatingTab admin={admin} />);
+    await screen.findByText("К: 7 · Б: 5 · Р: 3");
+    vi.mocked(lotteryApi.getRating).mockResolvedValueOnce({
+      ...sampleResponse, game:"CRASH",
+      rows:[{...sampleResponse.rows[0], gamesCount:3, wheelSpinsCount:0, blackjackRoundsCount:0}],
+    });
+    await user.click(screen.getByRole("button",{name:"Ракета"}));
+    expect(lotteryApi.getRating).toHaveBeenLastCalledWith("CRASH",admin);
+    expect(await screen.findByText("Иванов Иван Иванович")).toBeVisible();
+    expect(screen.queryByText("Петров Пётр Петрович")).toBeNull();
+    expect(screen.queryByText("К: 7 · Б: 5 · Р: 3")).toBeNull();
+  });
+
+  it("switches game filters and filters by group and search", async () => {
     const user = userEvent.setup();
     render(<LotteryRatingTab />);
 

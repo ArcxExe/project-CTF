@@ -34,6 +34,7 @@ import com.arcx.ctfplatform.common.storage.FileStorageService;
 import com.arcx.ctfplatform.leaderboard.service.LeaderboardService;
 import com.arcx.ctfplatform.lottery.repository.LotterySpinRepository;
 import com.arcx.ctfplatform.lottery.repository.BlackjackRoundRepository;
+import com.arcx.ctfplatform.lottery.repository.CrashRoundRepository;
 import com.arcx.ctfplatform.materials.repository.CourseMaterialRepository;
 import com.arcx.ctfplatform.tests.repository.QuizAttemptRepository;
 import com.arcx.ctfplatform.modifiers.repository.PromoCodeClaimRepository;
@@ -87,6 +88,9 @@ public class AcademicResetService {
 
     @Autowired(required = false)
     private BlackjackRoundRepository blackjackRounds;
+
+    @Autowired
+    private CrashRoundRepository crashRounds;
 
     public void setStudentTaskOpenRepository(StudentTaskOpenRepository studentTaskOpenRepository) {
         this.studentTaskOpenRepository = studentTaskOpenRepository;
@@ -256,6 +260,7 @@ public class AcademicResetService {
             promoCodeRepository.resetAllUsedCounts();
             scoreAdjustmentRepository.deleteAllAdjustments();
             if (blackjackRounds != null) blackjackRounds.deleteAllRounds();
+            if (crashRounds != null) crashRounds.deleteAllInBatch();
             if (lotterySpinRepository != null) {
                 lotterySpinRepository.deleteAllSpins();
             }
@@ -279,6 +284,7 @@ public class AcademicResetService {
                 promoCodeClaimRepository.deleteByStudentIdIn(batch);
                 scoreAdjustmentRepository.deleteByStudentIdIn(batch);
                 if (blackjackRounds != null) blackjackRounds.deleteForStudents(batch);
+                if (crashRounds != null) crashRounds.deleteForStudents(batch);
                 if (lotterySpinRepository != null) {
                     lotterySpinRepository.deleteByStudentIdIn(batch);
                 }

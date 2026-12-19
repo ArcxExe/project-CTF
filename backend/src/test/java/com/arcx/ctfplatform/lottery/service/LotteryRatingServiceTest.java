@@ -14,6 +14,7 @@ import com.arcx.ctfplatform.lottery.entity.LotterySpin;
 import com.arcx.ctfplatform.lottery.entity.LotterySpinStatus;
 import com.arcx.ctfplatform.lottery.entity.LotteryStakeSource;
 import com.arcx.ctfplatform.lottery.repository.BlackjackRoundRepository;
+import com.arcx.ctfplatform.lottery.repository.CrashRoundRepository;
 import com.arcx.ctfplatform.lottery.repository.LotterySpinRepository;
 import com.arcx.ctfplatform.users.entity.Role;
 import com.arcx.ctfplatform.users.entity.User;
@@ -44,6 +45,7 @@ class LotteryRatingServiceTest {
 
     @Mock private LotterySpinRepository spinRepository;
     @Mock private BlackjackRoundRepository blackjackRoundRepository;
+    @Mock private CrashRoundRepository crashRoundRepository;
     @Mock private StudentRepository studentRepository;
     @Mock private AcademicGroupRepository academicGroupRepository;
     @Mock private UserRepository userRepository;
@@ -63,6 +65,7 @@ class LotteryRatingServiceTest {
         service = new LotteryRatingService(
                 spinRepository,
                 blackjackRoundRepository,
+                crashRoundRepository,
                 studentRepository,
                 academicGroupRepository,
                 userRepository
@@ -188,6 +191,7 @@ class LotteryRatingServiceTest {
         LotteryRatingResponseDto resp = service.getRating(LotteryRatingGameFilter.WHEEL, auth);
 
         verify(blackjackRoundRepository, never()).findAllByFinishedAtIsNotNull();
+        verify(crashRoundRepository, never()).findAllByFinishedAtIsNotNull();
         assertThat(resp.currentStudentId()).isNull();
         assertThat(resp.rows()).hasSize(1);
         LotteryRatingRowDto row = resp.rows().getFirst();
@@ -209,6 +213,7 @@ class LotteryRatingServiceTest {
         LotteryRatingResponseDto resp = service.getRating(LotteryRatingGameFilter.BLACKJACK, null);
 
         verify(spinRepository, never()).findAll();
+        verify(crashRoundRepository, never()).findAllByFinishedAtIsNotNull();
         assertThat(resp.rows()).hasSize(2);
         // Tie on gamesCount (1 each) -> sorted by total lost DESC (student2 lost 20 > student1 lost 0)
         assertThat(resp.rows().get(0).studentId()).isEqualTo(student2.getId());
@@ -218,6 +223,33 @@ class LotteryRatingServiceTest {
 
         assertThat(resp.rows().get(1).studentId()).isEqualTo(student1.getId());
         assertThat(resp.rows().get(1).wonLab()).isEqualTo(3.0);
+    }
+
+    @Test
+    void countsFlightsInBothRatingsAndAttributesTransferredPointsOnlyOnce() {
+        var id = student1.getId();
+        var win = new CrashRoundRepository.Rating(id, LotteryStakeSource.LAB, new BigDecimal("4.25"),
+                List.of(new LotteryAllocation(LotteryStakeSource.KT, 1, 1.25, 1, 2.25),
+                        new LotteryAllocation(LotteryStakeSource.CTF, null, 2, 10, 12)));
+        var loss = new CrashRoundRepository.Rating(id, LotteryStakeSource.CTF, BigDecimal.TEN.negate(), List.of());
+        when(crashRoundRepository.findAllByFinishedAtIsNotNull()).thenReturn(List.of(win, loss));
+        when(studentRepository.findAllById(any())).thenReturn(List.of(student1));
+        when(academicGroupRepository.findAllById(any())).thenReturn(List.of(group1));
+        var row = service.getRating(LotteryRatingGameFilter.CRASH, null).rows().getFirst();
+        verify(spinRepository, never()).findAll();
+        verify(blackjackRoundRepository, never()).findAllByFinishedAtIsNotNull();
+        assertThat(row.gamesCount()).isEqualTo(2);
+        assertThat(row.crashRoundsCount()).isEqualTo(2);
+        assertThat(row.wonLab()).isEqualTo(1);
+        assertThat(row.wonKt()).isEqualTo(1.25);
+        assertThat(row.wonCtf()).isEqualTo(2);
+        assertThat(row.lostCtf()).isEqualTo(10);
+        when(blackjackRoundRepository.findAllByFinishedAtIsNotNull())
+                .thenReturn(List.of(bjRound(id, LotteryStakeSource.LAB, 2.0, 3.0)));
+        var total = service.getRating(LotteryRatingGameFilter.ALL, null).rows().getFirst();
+        assertThat(total.gamesCount()).isEqualTo(3);
+        assertThat(total.crashRoundsCount()).isEqualTo(2);
+        assertThat(total.wonLab()).isEqualTo(4);
     }
 
     @Test
