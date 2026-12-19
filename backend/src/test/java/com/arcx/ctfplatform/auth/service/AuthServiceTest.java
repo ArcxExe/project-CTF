@@ -396,6 +396,31 @@ class AuthServiceTest {
     }
 
     @Test
+    void registerShouldRejectStudentCodeWhileBindingRequestIsPending() {
+        UUID studentId = UUID.randomUUID();
+        Student student = Student.builder()
+                .id(studentId)
+                .studentCode("STU-PENDING")
+                .status(StudentStatus.ACTIVE)
+                .build();
+        RegisterRequest request = new RegisterRequest("second@ctf.local", "password123", "STU-PENDING", "second");
+
+        when(userRepository.existsByEmail("second@ctf.local")).thenReturn(false);
+        when(userRepository.existsByUsername("second")).thenReturn(false);
+        when(studentRepository.findByStudentCode("STU-PENDING")).thenReturn(Optional.of(student));
+        when(studentRepository.findByIdWithLock(studentId)).thenReturn(Optional.of(student));
+        when(bindingRequestRepository.existsByStudentIdAndStatus(studentId, StudentBindingRequestStatus.PENDING))
+                .thenReturn(true);
+
+        assertThatThrownBy(() -> authService.register(request))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage(AuthService.INVALID_REGISTRATION_CODE_MESSAGE);
+
+        verify(userRepository, never()).save(any(User.class));
+        verify(bindingRequestRepository, never()).save(any());
+    }
+
+    @Test
     void registerShouldRejectBlockedOrDisqualifiedStudentWithUnifiedMessage() {
         UUID blockedId = UUID.randomUUID();
         Student blockedStudent = Student.builder()

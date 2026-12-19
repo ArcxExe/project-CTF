@@ -46,8 +46,8 @@ public class CsrfProtectingFilter extends OncePerRequestFilter {
         }
 
         String path = request.getRequestURI();
-        // Login/register establish the session and cannot require a prior CSRF cookie; logout is idempotent.
-        if ("/api/auth/login".equals(path) || "/api/auth/register".equals(path) || "/api/auth/logout".equals(path)) {
+        // Login/register establish the session and cannot require a prior CSRF cookie.
+        if ("/api/auth/login".equals(path) || "/api/auth/register".equals(path)) {
             filterChain.doFilter(request, response);
             return;
         }
@@ -55,11 +55,10 @@ public class CsrfProtectingFilter extends OncePerRequestFilter {
         boolean hasAccessCookie = authCookieService.readCookie(request, AuthCookieService.ACCESS_COOKIE).isPresent();
         boolean hasRefreshCookie = "/api/auth/refresh".equals(path)
                 && authCookieService.readCookie(request, AuthCookieService.REFRESH_COOKIE).isPresent();
-        String authHeader = request.getHeader("Authorization");
-        boolean hasBearer = authHeader != null && authHeader.startsWith("Bearer ");
 
-        // Cookie-authenticated mutating requests must present a matching CSRF header.
-        if ((hasAccessCookie || hasRefreshCookie) && !hasBearer && !authCookieService.isValidCsrf(request)) {
+        // Cookie-authenticated mutating requests must present CSRF even if Authorization is also sent.
+        // Bearer-only clients without a session cookie are not subject to browser CSRF.
+        if ((hasAccessCookie || hasRefreshCookie) && !authCookieService.isValidCsrf(request)) {
             response.setStatus(HttpStatus.FORBIDDEN.value());
             response.setCharacterEncoding(StandardCharsets.UTF_8.name());
             response.setContentType(MediaType.APPLICATION_JSON_VALUE);
