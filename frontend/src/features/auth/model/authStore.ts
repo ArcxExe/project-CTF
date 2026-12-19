@@ -87,7 +87,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       const user = await authApi.getCurrentUser();
       set({ currentUser: user, isAuthenticated: true, sessionRestoreError: null });
     } catch (error) {
-      if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
+      if (error instanceof ApiError && error.status === 401) {
         authTokenStorage.clear();
         clearQuizAnswerDrafts();
         set({ currentUser: null, isAuthenticated: false, sessionRestoreError: null });

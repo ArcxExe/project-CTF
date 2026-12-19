@@ -10,6 +10,7 @@ import com.arcx.ctfplatform.audit.service.AuditService;
 import com.arcx.ctfplatform.auth.dto.AuthResponse;
 import com.arcx.ctfplatform.auth.dto.LoginRequest;
 import com.arcx.ctfplatform.auth.dto.RegisterRequest;
+import com.arcx.ctfplatform.auth.entity.RefreshTokenRevokeReason;
 import com.arcx.ctfplatform.common.security.JwtService;
 import com.arcx.ctfplatform.users.dto.ChangePasswordRequest;
 import com.arcx.ctfplatform.users.entity.Role;
@@ -452,6 +453,9 @@ class AuthServiceTest {
 
     @Test
     void changePasswordAndAdminResetPasswordShouldValidateAndPersistEncodedHash() {
+        RefreshTokenService refreshTokenService = mock(RefreshTokenService.class);
+        authService.setRefreshTokenService(refreshTokenService);
+
         User user = activeUser();
         when(userRepository.findById(user.getId())).thenReturn(Optional.of(user));
         when(passwordEncoder.matches("oldPass123", "encoded-password")).thenReturn(true);
@@ -462,6 +466,7 @@ class AuthServiceTest {
 
         assertThat(user.getPasswordHash()).isEqualTo("new-encoded-hash");
         verify(userRepository).save(user);
+        verify(refreshTokenService).revokeAllForUser(user.getId(), RefreshTokenRevokeReason.PASSWORD_CHANGE);
 
         UUID lockedAdminId = UUID.randomUUID();
         User lockedAdmin = User.builder()
@@ -481,6 +486,7 @@ class AuthServiceTest {
         assertThat(lockedAdmin.getStatus()).isEqualTo(UserStatus.ACTIVE);
         assertThat(lockedAdmin.getPasswordChangedAt()).isNotNull();
         verify(userRepository).save(lockedAdmin);
+        verify(refreshTokenService).revokeAllForUser(lockedAdminId, RefreshTokenRevokeReason.ADMIN_RESET);
     }
 
     @Test

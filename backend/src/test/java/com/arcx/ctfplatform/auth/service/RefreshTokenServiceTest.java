@@ -100,6 +100,34 @@ class RefreshTokenServiceTest {
     }
 
     @Test
+    void issueRefreshToken_clampsCreatedAtWhenPasswordChangedAtIsAheadOfNow() {
+        Instant passwordChangedAt = NOW.plusMillis(5);
+        Instant expectedCreatedAt = passwordChangedAt.truncatedTo(ChronoUnit.MILLIS);
+        User user = activeUser(passwordChangedAt);
+        when(refreshTokenRepository.save(any(RefreshToken.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        String rawToken = refreshTokenService.issueRefreshToken(user);
+
+        ArgumentCaptor<RefreshToken> captor = ArgumentCaptor.forClass(RefreshToken.class);
+        verify(refreshTokenRepository).save(captor.capture());
+        RefreshToken issued = captor.getValue();
+        assertThat(issued.getCreatedAt()).isEqualTo(expectedCreatedAt);
+        assertThat(issued.getExpiresAt()).isEqualTo(expectedCreatedAt.plusMillis(REFRESH_TTL_MILLIS));
+
+        when(refreshTokenRepository.findByTokenHashForUpdate(issued.getTokenHash()))
+                .thenReturn(Optional.of(issued));
+        when(userRepository.findById(user.getId())).thenReturn(Optional.of(user));
+        when(jwtService.generateAccessToken(user)).thenReturn("clamped-access-jwt");
+
+        RotationResult result = refreshTokenService.rotate(rawToken);
+
+        assertThat(result.status()).isEqualTo(RotationStatus.ROTATED);
+        assertThat(result.accessToken()).isEqualTo("clamped-access-jwt");
+        assertThat(result.refreshToken()).isNotBlank().isNotEqualTo(rawToken);
+        verify(refreshTokenRepository, never()).revokeActiveByFamilyId(any(), any(), any());
+    }
+
+    @Test
     void rotate_activeTokenMarksRotatedAndCreatesSuccessorInSameFamilyWithRollingExpiry() {
         String rawToken = "active-raw-token";
         String tokenHash = RefreshTokenService.hashToken(rawToken);
@@ -499,8 +527,8 @@ class RefreshTokenServiceTest {
                 .expiresAt(NOW.plus(10, ChronoUnit.DAYS))
                 .build();
 
-        when(refreshTokenRepository.findByTokenHash(knownHash)).thenReturn(Optional.of(token));
-        when(refreshTokenRepository.findByTokenHash(RefreshTokenService.hashToken("unknown")))
+        when(refreshTokenRepository.findByTokenHashForUpdate(knownHash)).thenReturn(Optional.of(token));
+        when(refreshTokenRepository.findByTokenHashForUpdate(RefreshTokenService.hashToken("unknown")))
                 .thenReturn(Optional.empty());
 
         refreshTokenService.revokeByRawToken(knownRaw, RefreshTokenRevokeReason.LOGOUT);

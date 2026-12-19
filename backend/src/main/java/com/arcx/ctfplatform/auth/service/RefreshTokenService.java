@@ -108,13 +108,20 @@ public class RefreshTokenService {
             throw new IllegalArgumentException("User with ID is required to issue a refresh token");
         }
         Instant now = nowMillis();
+        Instant createdAt = now;
+        if (user.getPasswordChangedAt() != null) {
+            Instant pwdChangedMillis = user.getPasswordChangedAt().truncatedTo(ChronoUnit.MILLIS);
+            if (now.isBefore(pwdChangedMillis)) {
+                createdAt = pwdChangedMillis;
+            }
+        }
         String rawToken = generateRawToken();
         RefreshToken token = RefreshToken.builder()
                 .userId(user.getId())
                 .familyId(UUID.randomUUID())
                 .tokenHash(hashToken(rawToken))
-                .createdAt(now)
-                .expiresAt(now.plusMillis(refreshTokenTtlMillis))
+                .createdAt(createdAt)
+                .expiresAt(createdAt.plusMillis(refreshTokenTtlMillis))
                 .build();
         refreshTokenRepository.save(token);
         return rawToken;
@@ -217,7 +224,7 @@ public class RefreshTokenService {
             throw new IllegalArgumentException("Revoke reason must not be null");
         }
         String tokenHash = hashToken(rawRefreshToken);
-        refreshTokenRepository.findByTokenHash(tokenHash)
+        refreshTokenRepository.findByTokenHashForUpdate(tokenHash)
                 .ifPresent(token -> refreshTokenRepository.revokeActiveByFamilyId(
                         token.getFamilyId(), nowMillis(), reason));
     }
