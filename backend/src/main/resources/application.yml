@@ -49,7 +49,9 @@ app:
   security:
     jwt:
       secret: ${JWT_SECRET}
-      access-token-ttl: ${JWT_ACCESS_TOKEN_TTL:3600000}
+      access-token-ttl: ${JWT_ACCESS_TOKEN_TTL:1800000}
+      refresh-token-ttl: ${JWT_REFRESH_TOKEN_TTL:2592000000}
+      refresh-reuse-grace-seconds: ${JWT_REFRESH_REUSE_GRACE_SECONDS:30}
     flag-pepper: ${FLAG_PEPPER:}
     flag-submit:
       max-wrong-per-minute: ${FLAG_SUBMIT_MAX_WRONG_PER_MINUTE:5}
