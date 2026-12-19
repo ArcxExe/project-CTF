@@ -32,6 +32,7 @@ const GAME_FILTERS: Array<{ value: LotteryRatingGameFilter; label: string }> = [
   { value: "ALL", label: "Общий" },
   { value: "BLACKJACK", label: "Блэкджек" },
   { value: "WHEEL", label: "Колесо" },
+  { value: "CRASH", label: "Ракета" },
 ];
 
 function formatNumber(n: number | null | undefined): string {
@@ -353,8 +354,9 @@ export function LotteryRatingTab({ admin = false }: { admin?: boolean }) {
                       <td className="py-2.5 pr-4 text-right">
                         <div className="font-semibold text-foreground">{row.gamesCount}</div>
                         {gameFilter === "ALL" && (
-                          <div className="text-[11px] text-muted-foreground">
-                            К: {row.wheelSpinsCount} · Б: {row.blackjackRoundsCount}
+                          <div className="whitespace-nowrap text-[11px] text-muted-foreground"
+                            title="К — Колесо, Б — Блэкджек, Р — Ракета">
+                            К: {row.wheelSpinsCount} · Б: {row.blackjackRoundsCount} · Р: {row.crashRoundsCount}
                           </div>
                         )}
                       </td>

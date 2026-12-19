@@ -7,32 +7,15 @@ import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
 import java.math.BigDecimal;
-import java.time.Instant;
 import java.util.List;
-import java.util.UUID;
 
 @Entity
 @Table(name = "blackjack_rounds")
 @Getter
 @Setter
-public class BlackjackRound {
-    @Id @GeneratedValue private UUID id;
-    @Version private int version;
-    private UUID studentId;
-    private UUID competitionId;
-    @Enumerated(EnumType.STRING)
-    private LotteryStakeSource stakeSource;
-    private Integer stakeSlot;
-    private BigDecimal stake;
+public class BlackjackRound extends ScoreRound {
     private BigDecimal stakeLimit;
     private int dealerEdge;
-    private Instant createdAt;
-    private Instant deadline;
-    private Instant finishedAt;
-    private BigDecimal delta;
-    private BigDecimal remaining = BigDecimal.ZERO;
-    @JdbcTypeCode(SqlTypes.JSON)
-    private List<LotteryAllocation> transfers = List.of();
 
     @JdbcTypeCode(SqlTypes.JSON)
     private Board board;

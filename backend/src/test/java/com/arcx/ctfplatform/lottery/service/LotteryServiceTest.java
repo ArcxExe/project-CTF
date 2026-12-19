@@ -133,7 +133,7 @@ class LotteryServiceTest {
                 scoreAdjustmentRepository,
                 leaderboardService,
                 timeProvider,
-                blackjackRounds
+                blackjackRounds, org.mockito.Mockito.mock(com.arcx.ctfplatform.lottery.repository.CrashRoundRepository.class)
         );
         lotteryService.setQuizQuestionRepository(quizQuestionRepository);
         lotteryService.setCompetitionRepository(competitionRepository);

@@ -13,6 +13,7 @@ import com.arcx.ctfplatform.lottery.entity.LotteryRewardType;
 import com.arcx.ctfplatform.lottery.entity.LotterySpin;
 import com.arcx.ctfplatform.lottery.entity.LotteryStakeSource;
 import com.arcx.ctfplatform.lottery.repository.BlackjackRoundRepository;
+import com.arcx.ctfplatform.lottery.repository.CrashRoundRepository;
 import com.arcx.ctfplatform.lottery.repository.LotterySpinRepository;
 import com.arcx.ctfplatform.users.entity.User;
 import com.arcx.ctfplatform.users.repository.UserRepository;
@@ -42,6 +43,7 @@ public class LotteryRatingService {
 
     private final LotterySpinRepository spinRepository;
     private final BlackjackRoundRepository blackjackRoundRepository;
+    private final CrashRoundRepository crashRoundRepository;
     private final StudentRepository studentRepository;
     private final AcademicGroupRepository academicGroupRepository;
     private final UserRepository userRepository;
@@ -72,9 +74,18 @@ public class LotteryRatingService {
                     if (round == null || round.getStudentId() == null || round.getFinishedAt() == null) {
                         continue;
                     }
-                    accMap.computeIfAbsent(round.getStudentId(), id -> new StudentAccumulator())
-                            .addBlackjackRound(round);
+                    var acc = accMap.computeIfAbsent(round.getStudentId(), id -> new StudentAccumulator());
+                    acc.blackjackRoundsCount++;
+                    acc.addRound(round.getStakeSource(), round.getDelta(), round.getTransfers());
                 }
+            }
+        }
+
+        if (effectiveGame == LotteryRatingGameFilter.ALL || effectiveGame == LotteryRatingGameFilter.CRASH) {
+            for (var flight : crashRoundRepository.findAllByFinishedAtIsNotNull()) {
+                var acc = accMap.computeIfAbsent(flight.studentId(), id -> new StudentAccumulator());
+                acc.crashRoundsCount++;
+                acc.addRound(flight.stakeSource(), flight.delta(), flight.transfers());
             }
         }
 
@@ -147,6 +158,7 @@ public class LotteryRatingService {
     private static final class StudentAccumulator {
         private int wheelSpinsCount = 0;
         private int blackjackRoundsCount = 0;
+        private int crashRoundsCount = 0;
         private BigDecimal wonLab = BigDecimal.ZERO;
         private BigDecimal wonCtf = BigDecimal.ZERO;
         private BigDecimal wonKt = BigDecimal.ZERO;
@@ -228,16 +240,15 @@ public class LotteryRatingService {
             };
         }
 
-        void addBlackjackRound(BlackjackRound round) {
-            blackjackRoundsCount++;
-            BigDecimal delta = round.getDelta();
-            for (var transfer : round.getTransfers()) {
+        void addRound(LotteryStakeSource source, BigDecimal delta, List<LotteryAllocation> transfers) {
+            if (delta == null) return;
+            // The stored delta already includes transfers. Attribute each credit to its destination once.
+            for (var transfer : transfers) {
                 BigDecimal amount = BigDecimal.valueOf(transfer.delta());
                 addWon(transfer.source(), amount);
                 delta = delta.subtract(amount);
             }
-            LotteryStakeSource source = round.getStakeSource();
-            if (delta == null || delta.signum() == 0 || source == null) {
+            if (delta.signum() == 0 || source == null) {
                 return;
             }
             if (delta.signum() > 0) {
@@ -264,7 +275,7 @@ public class LotteryRatingService {
         }
 
         int gamesCount() {
-            return wheelSpinsCount + blackjackRoundsCount;
+            return wheelSpinsCount + blackjackRoundsCount + crashRoundsCount;
         }
 
         LotteryRatingRowDto toDto(UUID studentId, String studentName, String groupName) {
@@ -286,6 +297,7 @@ public class LotteryRatingService {
                     gamesCount(),
                     wheelSpinsCount,
                     blackjackRoundsCount,
+                    crashRoundsCount,
                     round(wonLab),
                     round(wonCtf),
                     round(wonKt),

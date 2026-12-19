@@ -1,0 +1,62 @@
+.flight-scene {
+  position:relative; isolation:isolate; overflow:hidden; color:#fff; container-type:inline-size;
+  min-height:clamp(350px,35vw,500px); height:100%; border-radius:16px;
+  background:radial-gradient(ellipse at 56% 110%,#ff9b85 0%,#ac58db 28%,transparent 66%),
+    radial-gradient(ellipse at 12% 65%,#6132b0,transparent 62%),linear-gradient(155deg,#100e32 12%,#241954 57%,#6c40af);
+}
+.flight-sky, .flight-track { position:absolute; inset:0; width:100%; height:100%; pointer-events:none }
+.flight-hud { position:absolute; inset:16px 18px auto; display:flex; align-items:center; justify-content:space-between }
+.flight-hud span,.flight-hud button { display:flex; align-items:center; gap:8px; border-radius:20px; padding:7px 12px; background:#140d34a8; border:1px solid #ffffff30; font-size:12px; font-weight:600 }
+.flight-hud button { padding:8px 12px; min-height:36px }
+.flight-hud button:hover { background:#6351ae }
+.flight-hud i { width:7px; height:7px; background:#70fdd9; border-radius:50%; box-shadow:0 0 12px #4efec5 }
+.flight-display { position:absolute; z-index:1; top:22%; width:100%; display:grid; justify-items:center; text-align:center; gap:8px; pointer-events:none }
+.flight-display strong { font-size:clamp(44px,5vw,86px); font-weight:850; line-height:1.08; letter-spacing:-.055em; font-variant-numeric:tabular-nums; text-shadow:0 4px 26px #9876ff88 }
+.flight-display strong.flight-gold {
+  font-size:min(13cqw,clamp(54px,6.2vw,106px)); color:#ffdf74;
+  text-shadow:0 2px 0 #9b541c,0 0 18px #ffad3380,0 4px 28px #502164;
+}
+.flight-display span { border-radius:24px; background:#171133b5; padding:6px 16px; font-size:14px; font-weight:600; color:#ede2ff }
+.flight-caption { position:absolute; inset:auto 4px 14px; font-size:14px; text-align:center; color:#e5dcff; font-variant-numeric:tabular-nums }
+.flight-object { position:absolute; left:0; top:0; width:clamp(50px,10cqw,90px); aspect-ratio:8/15; pointer-events:none; will-change:transform }
+.flight-hud { z-index:2 }
+.flight-live .flight-ship { animation:none; filter:drop-shadow(0 4px 9px #38177caa) }
+.flight-live .flight-flame { animation-duration:.095s }
+.flight-glow { filter:blur(7px) }
+.flight-stream { opacity:.65; animation:flight-stream .7s linear infinite }
+@keyframes flight-stream { to {stroke-dashoffset:-120} }
+@media(prefers-reduced-motion:no-preference) {
+  .flight-live .flight-gold { animation:flight-gold .32s ease-out }
+  @keyframes flight-gold { from {transform:scale(.82);color:white} }
+}
+.flight-saved,.flight-burst { position:absolute; top:50%; left:50%; translate:-50% -50%; border-radius:50% }
+.flight-saved { width:30%; aspect-ratio:1; background:#fff; border:4px solid #72ffce; box-shadow:0 0 25px 5px #41ffc6 }
+.flight-saved::before,.flight-burst::before { content:""; position:absolute; inset:0; border-radius:50%; border:2px solid #fff; animation:flight-ring .78s ease-out both }
+@keyframes flight-ring { from { transform:scale(.4) } to { transform:scale(4); opacity:0 } }
+.flight-ship { width:100%; filter:drop-shadow(0 6px 10px #3523689e); animation:flight-hover 2.5s ease-in-out infinite }
+.flight-flame { transform-origin:0 28px; animation:flight-jet .16s ease-in-out infinite alternate; filter:drop-shadow(0 3px 6px #ff9955) }
+.flight-failed .flight-display strong {color:#ffacb5}
+.flight-failed .flight-hud i {background:#ff8399;box-shadow:0 0 12px #ff8399}
+.flight-burst { width:100%; aspect-ratio:1; background:radial-gradient(#fffcca 5%,#ffaf61 20%,#ff5984 34%,transparent 70%); animation:flight-pop .5s ease-out both }
+@keyframes flight-jet { to {transform:scaleY(.74)} }
+@keyframes flight-hover { 50% {transform:translateY(-4px)} }
+@keyframes flight-pop {from {transform:scale(.2)} 55% {transform:scale(2.1)} to {transform:scale(1.2);opacity:.65} }
+@media(max-width:640px) {
+  .flight-scene {min-height:260px}
+  .flight-hud {inset:10px 10px auto}
+  .flight-display span {font-size:12px; padding:4px 10px}
+  .flight-object {width:40px}
+  .flight-caption {font-size:12px; bottom:8px}
+}
+@container (max-width:560px) {
+  .flight-display {top:20%}
+  .flight-display strong {font-size:clamp(32px,11cqw,48px)}
+  .flight-object {width:clamp(32px,11cqw,54px)}
+  .flight-done .flight-display span {font-size:12px; padding:4px 8px}
+  .flight-done .flight-display span {position:absolute; top:calc(100% + 4px); white-space:nowrap; background:#171133ee}
+  .flight-hud button {padding:6px 9px; gap:4px}
+}
+@media(prefers-reduced-motion:reduce) {
+  .flight-stream {display:none}
+  .flight-flame,.flight-ship,.flight-burst,.flight-burst::before,.flight-saved::before {animation:none}
+}

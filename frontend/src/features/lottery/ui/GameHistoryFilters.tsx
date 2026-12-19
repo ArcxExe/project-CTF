@@ -4,7 +4,7 @@ import { StudentSearch } from "./StudentSearch";
 import { Button } from "@/shared/ui/Button/Button";
 import { STAKE_SOURCE_LABELS, type GameHistoryInfo } from "@/shared/types/lottery";
 
-const initial = { group: "", student: "", source: "", order: "newest", page: 0 };
+const initial = { group: "", student: "", source: "", order: "newest", outcome: "", page: 0 };
 const noGroup = "ungrouped";
 
 function queryString(filter: typeof initial) {
@@ -14,6 +14,8 @@ function queryString(filter: typeof initial) {
   if (filter.student) params.set("studentId", filter.student);
   if (filter.source) params.set("source", filter.source);
   if (filter.order === "oldest") params.set("oldest", "true");
+  else if (filter.order !== "newest") params.set("order", filter.order);
+  if (filter.outcome) params.set("outcome", filter.outcome);
   if (filter.page) params.set("page", String(filter.page));
   return params.size ? "?" + params : "";
 }
@@ -42,7 +44,9 @@ export function useHistoryFilters(load: (query: string) => Promise<void>) {
 
 export type HistoryFilters = ReturnType<typeof useHistoryFilters>;
 
-export function GameHistoryFilters({ info, controls, busy }: {
+export function GameHistoryFilters({ info, controls, busy, orders, outcomes }: {
+  orders?: Record<string, string>;
+  outcomes?: Record<string, string>;
   info: GameHistoryInfo;
   controls: HistoryFilters;
   busy: boolean;
@@ -81,7 +85,13 @@ export function GameHistoryFilters({ info, controls, busy }: {
           onChange={e => change({ order: e.target.value })}>
           <option value="newest">Сначала новые</option>
           <option value="oldest">Сначала старые</option>
+          {Object.entries(orders ?? {}).map(([id,label]) => <option key={id} value={id}>{label}</option>)}
         </select>
+        {outcomes && <select className="ui-input min-w-0" aria-label="Исход игры" value={filter.outcome}
+          onChange={e => change({ outcome: e.target.value })}>
+          <option value="">Все исходы</option>
+          {Object.entries(outcomes).map(([id,label]) => <option key={id} value={id}>{label}</option>)}
+        </select>}
       </div>
       <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
         <span role="status" className="mr-auto tabular-nums">

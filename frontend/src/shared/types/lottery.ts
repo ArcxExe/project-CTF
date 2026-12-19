@@ -171,7 +171,7 @@ export interface LotterySpinResult {
   state: StudentLotteryState;
 }
 
-export type LotteryRatingGameFilter = "ALL" | "WHEEL" | "BLACKJACK";
+export type LotteryRatingGameFilter = "ALL" | "WHEEL" | "BLACKJACK" | "CRASH";
 
 export interface LotteryRatingRow {
   studentId: string;
@@ -180,6 +180,7 @@ export interface LotteryRatingRow {
   gamesCount: number;
   wheelSpinsCount: number;
   blackjackRoundsCount: number;
+  crashRoundsCount: number;
   wonLab: number;
   wonCtf: number;
   wonKt: number;

@@ -36,6 +36,7 @@ import com.arcx.ctfplatform.lottery.entity.LotterySpinStatus;
 import com.arcx.ctfplatform.lottery.entity.LotteryStakeSource;
 import com.arcx.ctfplatform.lottery.repository.LotteryConfigRepository;
 import com.arcx.ctfplatform.lottery.repository.BlackjackRoundRepository;
+import com.arcx.ctfplatform.lottery.repository.CrashRoundRepository;
 import com.arcx.ctfplatform.lottery.repository.LotteryRewardRepository;
 import com.arcx.ctfplatform.lottery.repository.LotterySpinRepository;
 import com.arcx.ctfplatform.modifiers.entity.PromoCodeClaim;
@@ -114,6 +115,12 @@ public class LotteryService {
     private final TimeProvider timeProvider;
 
     private final BlackjackRoundRepository blackjackRounds;
+    private final CrashRoundRepository crashRounds;
+
+    public void requireNoFlight(Student student) {
+        if (crashRounds.existsByStudentIdAndFinishedAtIsNull(student.getId()))
+            throw new IllegalStateException("Сначала завершите полёт во вкладке «Ракета»");
+    }
 
     @Autowired(required = false)
     private QuizQuestionRepository quizQuestionRepository;
@@ -301,6 +308,7 @@ public class LotteryService {
             throw new IllegalStateException("Лотерейное колесо сейчас отключено преподавателем");
         }
 
+        requireNoFlight(student);
         if (blackjackRounds.existsByStudentIdAndFinishedAtIsNull(student.getId())) {
             throw new IllegalStateException("Сначала завершите раздачу в блэкджеке");
         }
