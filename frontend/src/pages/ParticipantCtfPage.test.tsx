@@ -54,6 +54,7 @@ const makeCompetition = (
 describe("ParticipantCtfPage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    localStorage.clear();
     vi.mocked(attemptsApi.getHistory).mockResolvedValue([]);
   });
 
@@ -141,5 +142,45 @@ describe("ParticipantCtfPage", () => {
     expect(screen.getByText("Решено 1 из 3")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "CTF Тренировочный" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "CTF Финал" })).toBeInTheDocument();
+  });
+
+  it("toggles competition description visibility independently and persists across remounts", async () => {
+    const user = userEvent.setup();
+
+    vi.mocked(competitionsApi.getAll).mockResolvedValue([
+      makeCompetition("c1", "CTF Первый", [makeTask("t1", "Task 1", "Web")]),
+      makeCompetition("c2", "CTF Второй", [makeTask("t2", "Task 2", "Crypto")]),
+    ]);
+
+    const { unmount } = render(
+      <MemoryRouter>
+        <ParticipantCtfPage />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText("Description for CTF Первый")).toBeInTheDocument();
+    expect(screen.getByText("Description for CTF Второй")).toBeInTheDocument();
+
+    const hideButtons = screen.getAllByRole("button", { name: "Скрыть описание" });
+    await user.click(hideButtons[0]);
+
+    expect(screen.queryByText("Description for CTF Первый")).not.toBeInTheDocument();
+    expect(screen.getByText("Description for CTF Второй")).toBeInTheDocument();
+
+    unmount();
+
+    render(
+      <MemoryRouter>
+        <ParticipantCtfPage />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText("Description for CTF Второй")).toBeInTheDocument();
+    expect(screen.queryByText("Description for CTF Первый")).not.toBeInTheDocument();
+
+    const showButton = screen.getByRole("button", { name: "Показать описание" });
+    await user.click(showButton);
+
+    expect(screen.getByText("Description for CTF Первый")).toBeInTheDocument();
   });
 });

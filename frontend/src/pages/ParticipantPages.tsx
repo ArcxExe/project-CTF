@@ -44,6 +44,7 @@ import { Card } from "@/shared/ui/Card/Card";
 import { DataTable } from "@/shared/ui/DataTable/DataTable";
 import { Input } from "@/shared/ui/Input/Input";
 import { Loader } from "@/shared/ui/Loader/Loader";
+import { CollapsibleDescription } from "@/shared/ui/CollapsibleDescription/CollapsibleDescription";
 import { MarkdownContent } from "@/shared/ui/MarkdownContent/MarkdownContent";
 import { PageHeader } from "@/shared/ui/PageHeader/PageHeader";
 import {
@@ -308,9 +309,11 @@ export const ParticipantCompetitionPage = () => {
                         </h3>
                         <Badge tone={windowStateTone}>{windowStateLabel}</Badge>
                       </div>
-                      {competition.description && (
-                        <MarkdownContent content={competition.description} compact />
-                      )}
+                      <CollapsibleDescription
+                        storageKey={competition.id}
+                        content={competition.description}
+                        compact
+                      />
                     </div>
                     {isActive && isNotStarted && startDate && (
                       <CompetitionCountdown

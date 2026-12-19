@@ -27,7 +27,7 @@ import { Button } from "@/shared/ui/Button/Button";
 import { Card } from "@/shared/ui/Card/Card";
 import { Input } from "@/shared/ui/Input/Input";
 import { Loader } from "@/shared/ui/Loader/Loader";
-import { MarkdownContent } from "@/shared/ui/MarkdownContent/MarkdownContent";
+import { CollapsibleDescription } from "@/shared/ui/CollapsibleDescription/CollapsibleDescription";
 import { PageHeader } from "@/shared/ui/PageHeader/PageHeader";
 import {
   CompetitionCountdown,
@@ -647,11 +647,12 @@ export const ParticipantCtfPage = () => {
                   <div className="flex flex-col items-start justify-between gap-2 border-b border-border pb-3 sm:flex-row sm:items-end">
                     <div className="min-w-0">
                       <h2 className="text-xl font-bold text-foreground">{competition.title}</h2>
-                      {competition.description && (
-                        <div className="mt-1">
-                          <MarkdownContent content={competition.description} compact />
-                        </div>
-                      )}
+                      <CollapsibleDescription
+                        className="mt-1"
+                        storageKey={competition.id}
+                        content={competition.description}
+                        compact
+                      />
                     </div>
                     <div className="flex shrink-0 flex-wrap items-center gap-2">
                       {endDate && (
