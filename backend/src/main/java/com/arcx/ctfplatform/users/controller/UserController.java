@@ -6,6 +6,7 @@ import java.util.UUID;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -16,6 +17,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.arcx.ctfplatform.auth.service.AuthService;
+import com.arcx.ctfplatform.auth.service.RefreshTokenService;
 import com.arcx.ctfplatform.common.config.IMapping;
 import com.arcx.ctfplatform.common.security.AuthCookieService;
 import com.arcx.ctfplatform.common.security.JwtService;
@@ -34,6 +36,12 @@ public class UserController {
     private final AuthService authService;
     private final JwtService jwtService;
     private final AuthCookieService authCookieService;
+    private RefreshTokenService refreshTokenService;
+
+    @Autowired(required = false)
+    public void setRefreshTokenService(RefreshTokenService refreshTokenService) {
+        this.refreshTokenService = refreshTokenService;
+    }
 
     @GetMapping("/api/users/me")
     public ResponseEntity<UserResponse> getMe(@AuthenticationPrincipal User user) {
@@ -49,8 +57,9 @@ public class UserController {
     ) {
         User updatedUser = authService.changePassword(user, request);
         String refreshedToken = jwtService.generateAccessToken(updatedUser);
+        String refreshToken = refreshTokenService != null ? refreshTokenService.issueRefreshToken(updatedUser) : null;
         String csrf = authCookieService.issueCsrfToken();
-        authCookieService.writeSessionCookies(response, refreshedToken, csrf);
+        authCookieService.writeSessionCookies(response, refreshedToken, refreshToken, csrf);
         return ResponseEntity.ok(Map.of("message", "Пароль успешно изменён"));
     }
 

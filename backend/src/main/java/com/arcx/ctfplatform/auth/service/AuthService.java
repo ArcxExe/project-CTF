@@ -10,6 +10,7 @@ import com.arcx.ctfplatform.audit.service.AuditService;
 import com.arcx.ctfplatform.auth.dto.AuthResponse;
 import com.arcx.ctfplatform.auth.dto.LoginRequest;
 import com.arcx.ctfplatform.auth.dto.RegisterRequest;
+import com.arcx.ctfplatform.auth.entity.RefreshTokenRevokeReason;
 import com.arcx.ctfplatform.common.security.JwtService;
 import com.arcx.ctfplatform.users.dto.ChangePasswordRequest;
 import com.arcx.ctfplatform.users.entity.Role;
@@ -56,6 +57,7 @@ public class AuthService {
     private final int maxFailedLoginAttempts;
     private final long loginLockoutMinutes;
     private StudentBindingRequestRepository bindingRequestRepository;
+    private RefreshTokenService refreshTokenService;
 
     public AuthService(
             UserRepository userRepository,
@@ -134,6 +136,11 @@ public class AuthService {
 
     public void setBindingRequestRepository(StudentBindingRequestRepository bindingRequestRepository) {
         this.bindingRequestRepository = bindingRequestRepository;
+    }
+
+    @Autowired(required = false)
+    public void setRefreshTokenService(RefreshTokenService refreshTokenService) {
+        this.refreshTokenService = refreshTokenService;
     }
 
     @Transactional
@@ -406,6 +413,11 @@ public class AuthService {
         user.setFailedLoginAttempts(0);
         user.setLoginLockedUntil(null);
         User saved = userRepository.save(user);
+        User effectiveUser = saved != null ? saved : user;
+
+        if (refreshTokenService != null && effectiveUser.getId() != null) {
+            refreshTokenService.revokeAllForUser(effectiveUser.getId(), RefreshTokenRevokeReason.PASSWORD_CHANGE);
+        }
 
         if (auditService != null) {
             auditService.logEvent(
@@ -419,7 +431,7 @@ public class AuthService {
                     null
             );
         }
-        return saved != null ? saved : user;
+        return effectiveUser;
     }
 
     @Transactional
@@ -438,6 +450,10 @@ public class AuthService {
             targetUser.setStatus(UserStatus.ACTIVE);
         }
         userRepository.save(targetUser);
+
+        if (refreshTokenService != null && targetUser.getId() != null) {
+            refreshTokenService.revokeAllForUser(targetUser.getId(), RefreshTokenRevokeReason.ADMIN_RESET);
+        }
 
         if (auditService != null && currentAdmin != null) {
             auditService.logEvent(

@@ -53,11 +53,13 @@ public class CsrfProtectingFilter extends OncePerRequestFilter {
         }
 
         boolean hasAccessCookie = authCookieService.readCookie(request, AuthCookieService.ACCESS_COOKIE).isPresent();
+        boolean hasRefreshCookie = "/api/auth/refresh".equals(path)
+                && authCookieService.readCookie(request, AuthCookieService.REFRESH_COOKIE).isPresent();
         String authHeader = request.getHeader("Authorization");
         boolean hasBearer = authHeader != null && authHeader.startsWith("Bearer ");
 
         // Cookie-authenticated mutating requests must present a matching CSRF header.
-        if (hasAccessCookie && !hasBearer && !authCookieService.isValidCsrf(request)) {
+        if ((hasAccessCookie || hasRefreshCookie) && !hasBearer && !authCookieService.isValidCsrf(request)) {
             response.setStatus(HttpStatus.FORBIDDEN.value());
             response.setCharacterEncoding(StandardCharsets.UTF_8.name());
             response.setContentType(MediaType.APPLICATION_JSON_VALUE);

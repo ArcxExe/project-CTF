@@ -28,6 +28,7 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
 
     static final int MAX_LOGIN_REQUESTS_PER_MINUTE = 10;
     static final int MAX_REGISTER_REQUESTS_PER_MINUTE = 5;
+    static final int MAX_REFRESH_REQUESTS_PER_MINUTE = 60;
     private static final long WINDOW_SECONDS = 60L;
     private static final int MAX_TRACKED_KEYS = 4096;
 
@@ -56,6 +57,9 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
         } else if ("/api/auth/register".equals(uri)) {
             maxRequests = MAX_REGISTER_REQUESTS_PER_MINUTE;
             bucketPrefix = "register:";
+        } else if ("/api/auth/refresh".equals(uri)) {
+            maxRequests = MAX_REFRESH_REQUESTS_PER_MINUTE;
+            bucketPrefix = "refresh:";
         } else {
             filterChain.doFilter(request, response);
             return;

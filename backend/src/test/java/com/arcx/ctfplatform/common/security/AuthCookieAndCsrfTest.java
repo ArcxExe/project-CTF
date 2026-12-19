@@ -1,6 +1,7 @@
 package com.arcx.ctfplatform.common.security;
 
 import com.arcx.ctfplatform.auth.service.AuthService;
+import com.arcx.ctfplatform.auth.service.RefreshTokenService;
 import com.arcx.ctfplatform.common.config.IMapping;
 import com.arcx.ctfplatform.common.time.TimeProvider;
 import com.arcx.ctfplatform.users.controller.UserController;
@@ -49,14 +50,17 @@ class AuthCookieAndCsrfTest {
     private JwtAuthenticationFilter jwtFilter;
     private AuthRateLimitFilter rateLimitFilter;
 
+    private static final long ACCESS_TTL_MILLIS = 1_800_000L;
+    private static final long REFRESH_TTL_MILLIS = 2_592_000_000L;
+
     @BeforeEach
     void setUp() {
         SecurityContextHolder.clearContext();
-        authCookieService = new AuthCookieService(false, 3_600_000L);
+        authCookieService = new AuthCookieService(false, ACCESS_TTL_MILLIS, REFRESH_TTL_MILLIS);
         ObjectMapper mapper = new ObjectMapper().findAndRegisterModules();
         TimeProvider timeProvider = new TimeProvider(Clock.systemUTC());
         csrfFilter = new CsrfProtectingFilter(authCookieService, mapper, timeProvider);
-        jwtService = new JwtService(TEST_SECRET, 3_600_000L, new StandardEnvironment());
+        jwtService = new JwtService(TEST_SECRET, ACCESS_TTL_MILLIS, new StandardEnvironment());
         jwtFilter = new JwtAuthenticationFilter(jwtService, userDetailsService, null, authCookieService);
         rateLimitFilter = new AuthRateLimitFilter(mapper, timeProvider);
     }
@@ -70,19 +74,93 @@ class AuthCookieAndCsrfTest {
     void writeAndClearSessionCookies() {
         MockHttpServletResponse response = new MockHttpServletResponse();
         String csrf = authCookieService.issueCsrfToken();
-        authCookieService.writeSessionCookies(response, "jwt-token-val", csrf);
+        authCookieService.writeSessionCookies(response, "jwt-token-val", "refresh-token-val", csrf);
 
         List<String> setCookies = response.getHeaders(HttpHeaders.SET_COOKIE);
-        assertThat(setCookies).hasSize(3);
-        assertThat(setCookies.get(0)).contains("ctf_access_token=jwt-token-val").contains("HttpOnly").contains("SameSite=Lax");
-        assertThat(setCookies.get(1)).contains("ctf_csrf=" + csrf).doesNotContain("HttpOnly");
-        assertThat(setCookies.get(2)).contains("ctf_session=1").doesNotContain("HttpOnly");
+        assertThat(setCookies).hasSize(4);
+        assertThat(setCookies.get(0))
+                .contains("ctf_access_token=jwt-token-val")
+                .contains("HttpOnly")
+                .contains("SameSite=Lax")
+                .contains("Path=/;")
+                .contains("Max-Age=1800");
+        assertThat(setCookies.get(1))
+                .contains("ctf_refresh_token=refresh-token-val")
+                .contains("HttpOnly")
+                .contains("SameSite=Lax")
+                .contains("Path=/api/auth")
+                .contains("Max-Age=2592000");
+        assertThat(setCookies.get(2))
+                .contains("ctf_csrf=" + csrf)
+                .doesNotContain("HttpOnly")
+                .contains("SameSite=Lax")
+                .contains("Path=/;")
+                .contains("Max-Age=2592000");
+        assertThat(setCookies.get(3))
+                .contains("ctf_session=1")
+                .doesNotContain("HttpOnly")
+                .contains("SameSite=Lax")
+                .contains("Path=/;")
+                .contains("Max-Age=2592000");
 
         MockHttpServletResponse clearResp = new MockHttpServletResponse();
         authCookieService.clearSessionCookies(clearResp);
         List<String> cleared = clearResp.getHeaders(HttpHeaders.SET_COOKIE);
-        assertThat(cleared).hasSize(3);
-        assertThat(cleared).allSatisfy(header -> assertThat(header).contains("Max-Age=0"));
+        assertThat(cleared).hasSize(4);
+        assertThat(cleared.get(0)).contains("ctf_access_token=").contains("Path=/;").contains("Max-Age=0");
+        assertThat(cleared.get(1)).contains("ctf_refresh_token=").contains("Path=/api/auth").contains("Max-Age=0");
+        assertThat(cleared.get(2)).contains("ctf_csrf=").contains("Path=/;").contains("Max-Age=0");
+        assertThat(cleared.get(3)).contains("ctf_session=").contains("Path=/;").contains("Max-Age=0");
+    }
+
+    @Test
+    void csrfFilterProtectsRefreshWhenOnlyRefreshCookieIsPresent() throws Exception {
+        MockHttpServletRequest missingHeader = new MockHttpServletRequest("POST", "/api/auth/refresh");
+        missingHeader.setCookies(
+                new Cookie(AuthCookieService.REFRESH_COOKIE, "refresh-123"),
+                new Cookie(AuthCookieService.CSRF_COOKIE, "expected-csrf")
+        );
+        MockHttpServletResponse res1 = new MockHttpServletResponse();
+        csrfFilter.doFilter(missingHeader, res1, new MockFilterChain());
+        assertThat(res1.getStatus()).isEqualTo(HttpStatus.FORBIDDEN.value());
+
+        MockHttpServletRequest wrongHeader = new MockHttpServletRequest("POST", "/api/auth/refresh");
+        wrongHeader.setCookies(
+                new Cookie(AuthCookieService.REFRESH_COOKIE, "refresh-123"),
+                new Cookie(AuthCookieService.CSRF_COOKIE, "expected-csrf")
+        );
+        wrongHeader.addHeader(AuthCookieService.CSRF_HEADER, "wrong-csrf");
+        MockHttpServletResponse res2 = new MockHttpServletResponse();
+        csrfFilter.doFilter(wrongHeader, res2, new MockFilterChain());
+        assertThat(res2.getStatus()).isEqualTo(HttpStatus.FORBIDDEN.value());
+
+        MockHttpServletRequest validHeader = new MockHttpServletRequest("POST", "/api/auth/refresh");
+        validHeader.setCookies(
+                new Cookie(AuthCookieService.REFRESH_COOKIE, "refresh-123"),
+                new Cookie(AuthCookieService.CSRF_COOKIE, "expected-csrf")
+        );
+        validHeader.addHeader(AuthCookieService.CSRF_HEADER, "expected-csrf");
+        MockHttpServletResponse res3 = new MockHttpServletResponse();
+        csrfFilter.doFilter(validHeader, res3, new MockFilterChain());
+        assertThat(res3.getStatus()).isEqualTo(HttpStatus.OK.value());
+    }
+
+    @Test
+    void rateLimitAllows60RefreshRequestsPerMinuteAndBlocks61st() throws Exception {
+        for (int i = 1; i <= 60; i++) {
+            MockHttpServletRequest req = new MockHttpServletRequest("POST", "/api/auth/refresh");
+            req.setRemoteAddr("203.0.113.77");
+            MockHttpServletResponse resp = new MockHttpServletResponse();
+            rateLimitFilter.doFilter(req, resp, new MockFilterChain());
+            assertThat(resp.getStatus()).as("request %d", i).isEqualTo(HttpStatus.OK.value());
+        }
+
+        MockHttpServletRequest blockedReq = new MockHttpServletRequest("POST", "/api/auth/refresh");
+        blockedReq.setRemoteAddr("203.0.113.77");
+        MockHttpServletResponse blockedResp = new MockHttpServletResponse();
+        rateLimitFilter.doFilter(blockedReq, blockedResp, new MockFilterChain());
+        assertThat(blockedResp.getStatus()).isEqualTo(HttpStatus.TOO_MANY_REQUESTS.value());
+        assertThat(blockedResp.getHeader(HttpHeaders.RETRY_AFTER)).isEqualTo("60");
     }
 
     @Test
@@ -192,17 +270,25 @@ class AuthCookieAndCsrfTest {
         String oldJwt = jwtService.generateAccessToken(beforeChange);
 
         AuthService authService = mock(AuthService.class);
+        RefreshTokenService refreshTokenService = mock(RefreshTokenService.class);
         @SuppressWarnings("unchecked")
         IMapping<User, UserResponse> userMapper = mock(IMapping.class);
         ChangePasswordRequest req = new ChangePasswordRequest("oldPass123", "newPass1234");
         when(authService.changePassword(beforeChange, req)).thenReturn(afterChange);
+        when(refreshTokenService.issueRefreshToken(afterChange)).thenReturn("new-refresh-token");
 
         UserController controller = new UserController(userMapper, authService, jwtService, authCookieService);
+        controller.setRefreshTokenService(refreshTokenService);
         MockHttpServletResponse controllerResp = new MockHttpServletResponse();
         controller.changeMyPassword(beforeChange, req, controllerResp);
 
         List<String> setCookies = controllerResp.getHeaders(HttpHeaders.SET_COOKIE);
-        assertThat(setCookies).hasSize(3);
+        assertThat(setCookies).hasSize(4);
+        assertThat(setCookies.get(1))
+                .contains("ctf_refresh_token=new-refresh-token")
+                .contains("HttpOnly")
+                .contains("Path=/api/auth")
+                .contains("Max-Age=2592000");
         String newJwt = controllerResp.getCookie(AuthCookieService.ACCESS_COOKIE).getValue();
         assertThat(newJwt).isNotBlank().isNotEqualTo(oldJwt);
 
