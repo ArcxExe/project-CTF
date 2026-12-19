@@ -161,6 +161,12 @@ public class RefreshTokenService {
 
         if (token.getRevokedAt() != null) {
             if (token.getRevokedReason() == RefreshTokenRevokeReason.ROTATED) {
+                boolean familyAlreadyRevoked = refreshTokenRepository
+                        .existsByFamilyIdAndRevokedReasonIsNotNullAndRevokedReasonNot(
+                                token.getFamilyId(), RefreshTokenRevokeReason.ROTATED);
+                if (familyAlreadyRevoked) {
+                    return INVALID_RESULT;
+                }
                 if (!now.isAfter(token.getRevokedAt().plusSeconds(graceSeconds))) {
                     String accessToken = jwtService.generateAccessToken(user);
                     return new RotationResult(RotationStatus.GRACE_HIT, accessToken, null, user);

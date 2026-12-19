@@ -200,6 +200,8 @@ class RefreshTokenServiceTest {
 
         when(refreshTokenRepository.findByTokenHashForUpdate(tokenHash)).thenReturn(Optional.of(existing));
         when(userRepository.findById(user.getId())).thenReturn(Optional.of(user));
+        when(refreshTokenRepository.existsByFamilyIdAndRevokedReasonIsNotNullAndRevokedReasonNot(
+                familyId, RefreshTokenRevokeReason.ROTATED)).thenReturn(false);
 
         RotationResult result = refreshTokenService.rotate(rawToken);
 
@@ -230,6 +232,74 @@ class RefreshTokenServiceTest {
         assertThat(targetCaptor.getValue()).doesNotContain(rawToken).doesNotContain(tokenHash);
         assertThat(oldValueCaptor.getValue()).isNull();
         assertThat(newValueCaptor.getValue()).doesNotContain(rawToken).doesNotContain(tokenHash);
+    }
+
+    @Test
+    void rotate_withinGraceWindowAfterFamilyRevokedReturnsInvalid() {
+        String rawToken = "rotated-before-logout-token";
+        String tokenHash = RefreshTokenService.hashToken(rawToken);
+        UUID familyId = UUID.randomUUID();
+        User user = activeUser(NOW.minus(1, ChronoUnit.DAYS));
+        RefreshToken existing = RefreshToken.builder()
+                .id(UUID.randomUUID())
+                .userId(user.getId())
+                .familyId(familyId)
+                .tokenHash(tokenHash)
+                .createdAt(NOW.minus(1, ChronoUnit.HOURS))
+                .expiresAt(NOW.plus(20, ChronoUnit.DAYS))
+                .revokedAt(NOW.minusSeconds(10))
+                .revokedReason(RefreshTokenRevokeReason.ROTATED)
+                .build();
+
+        when(refreshTokenRepository.findByTokenHashForUpdate(tokenHash)).thenReturn(Optional.of(existing));
+        when(userRepository.findById(user.getId())).thenReturn(Optional.of(user));
+        when(refreshTokenRepository.existsByFamilyIdAndRevokedReasonIsNotNullAndRevokedReasonNot(
+                familyId, RefreshTokenRevokeReason.ROTATED)).thenReturn(true);
+
+        RotationResult result = refreshTokenService.rotate(rawToken);
+
+        assertThat(result.status()).isEqualTo(RotationStatus.INVALID);
+        assertThat(result.accessToken()).isNull();
+        assertThat(result.refreshToken()).isNull();
+        assertThat(result.user()).isNull();
+
+        verify(refreshTokenRepository, never()).revokeActiveByFamilyId(any(), any(), any());
+        verify(refreshTokenRepository, never()).save(any());
+        verifyNoInteractions(jwtService, auditService);
+    }
+
+    @Test
+    void rotate_afterGraceWindowWhenFamilyAlreadyRevokedSkipsRedundantAuditAndReturnsInvalid() {
+        String rawToken = "reused-after-family-revoked-token";
+        String tokenHash = RefreshTokenService.hashToken(rawToken);
+        UUID familyId = UUID.randomUUID();
+        User user = activeUser(NOW.minus(1, ChronoUnit.DAYS));
+        RefreshToken existing = RefreshToken.builder()
+                .id(UUID.randomUUID())
+                .userId(user.getId())
+                .familyId(familyId)
+                .tokenHash(tokenHash)
+                .createdAt(NOW.minus(1, ChronoUnit.HOURS))
+                .expiresAt(NOW.plus(20, ChronoUnit.DAYS))
+                .revokedAt(NOW.minusSeconds(31))
+                .revokedReason(RefreshTokenRevokeReason.ROTATED)
+                .build();
+
+        when(refreshTokenRepository.findByTokenHashForUpdate(tokenHash)).thenReturn(Optional.of(existing));
+        when(userRepository.findById(user.getId())).thenReturn(Optional.of(user));
+        when(refreshTokenRepository.existsByFamilyIdAndRevokedReasonIsNotNullAndRevokedReasonNot(
+                familyId, RefreshTokenRevokeReason.ROTATED)).thenReturn(true);
+
+        RotationResult result = refreshTokenService.rotate(rawToken);
+
+        assertThat(result.status()).isEqualTo(RotationStatus.INVALID);
+        assertThat(result.accessToken()).isNull();
+        assertThat(result.refreshToken()).isNull();
+        assertThat(result.user()).isNull();
+
+        verify(refreshTokenRepository, never()).revokeActiveByFamilyId(any(), any(), any());
+        verify(refreshTokenRepository, never()).save(any());
+        verifyNoInteractions(jwtService, auditService);
     }
 
     @Test

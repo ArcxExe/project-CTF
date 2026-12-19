@@ -23,6 +23,10 @@ public interface RefreshTokenRepository extends JpaRepository<RefreshToken, UUID
 
     Optional<RefreshToken> findByTokenHash(String tokenHash);
 
+    boolean existsByFamilyIdAndRevokedReasonIsNotNullAndRevokedReasonNot(
+            UUID familyId,
+            RefreshTokenRevokeReason reason);
+
     @Modifying
     @Query("UPDATE RefreshToken r SET r.revokedAt = :now, r.revokedReason = :reason " +
            "WHERE r.familyId = :familyId AND r.revokedAt IS NULL")
