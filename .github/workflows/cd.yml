@@ -216,6 +216,33 @@ jobs:
             rm -f .env.incoming
           fi
 
+          EXISTING_FLAG_PEPPER="$(grep -E '^[[:space:]]*FLAG_PEPPER=' .env 2>/dev/null | tail -n 1 | cut -d= -f2- | tr -d "\"'[:space:]\r" || true)"
+          if [ -z "$EXISTING_FLAG_PEPPER" ]; then
+            echo "FLAG_PEPPER is missing or empty in $DEPLOY_PATH/.env; generating a random value..."
+            if command -v openssl >/dev/null 2>&1; then
+              NEW_FLAG_PEPPER="$(openssl rand -base64 32 | tr -d '\n')"
+            else
+              NEW_FLAG_PEPPER="$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')"
+            fi
+            CURRENT_JWT_SECRET="$(grep -E '^[[:space:]]*JWT_SECRET=' .env 2>/dev/null | tail -n 1 | cut -d= -f2- | tr -d "\"'[:space:]\r" || true)"
+            if [ -n "$CURRENT_JWT_SECRET" ] && [ "$NEW_FLAG_PEPPER" = "$CURRENT_JWT_SECRET" ]; then
+              echo "::error::Generated FLAG_PEPPER unexpectedly matched JWT_SECRET"
+              exit 1
+            fi
+            (
+              umask 077
+              tmp_env="$(mktemp .env.tmp.XXXXXX)"
+              grep -Ev '^[[:space:]]*FLAG_PEPPER=' .env > "$tmp_env" || true
+              if [ -s "$tmp_env" ] && [ -n "$(tail -c 1 "$tmp_env")" ]; then
+                printf '\n' >> "$tmp_env"
+              fi
+              printf 'FLAG_PEPPER=%s\n' "$NEW_FLAG_PEPPER" >> "$tmp_env"
+              chmod 600 "$tmp_env"
+              mv "$tmp_env" .env
+            )
+            echo "::warning::Generated missing FLAG_PEPPER in $DEPLOY_PATH/.env. Legacy plaintext flags will continue to work and re-hash automatically; any existing v1: hashes created with a previous derived pepper would need to be re-saved."
+          fi
+
           mkdir -p certs
           rm -rf backend/build/libs frontend/dist
           tar -xzf deploy.tar.gz
