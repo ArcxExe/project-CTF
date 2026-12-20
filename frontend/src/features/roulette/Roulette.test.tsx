@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { playWinFanfare } from "@/features/lottery/lib/casinoAudio";
+import { playWinFanfare, startRouletteBallSound } from "@/features/lottery/lib/casinoAudio";
 import { rouletteApi, type SpinView, type State } from "./api";
 import RouletteAdmin from "./RouletteAdmin";
 import RoulettePage from "./RoulettePage";
@@ -23,6 +23,7 @@ vi.mock("./api", () => ({
 vi.mock("@/features/lottery/lib/casinoAudio", () => ({
   playWinFanfare: vi.fn(),
   playLoseSound: vi.fn(),
+  startRouletteBallSound: vi.fn(() => vi.fn()),
 }));
 
 const base: State = {
@@ -184,6 +185,7 @@ describe("Рулетка", () => {
     fireEvent.click(screen.getByRole("button", { name: /Крутить/ }));
     await act(async () => { await Promise.resolve(); });
 
+    expect(startRouletteBallSound).toHaveBeenCalledWith(5500, 0.58, 0.8);
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(playWinFanfare).not.toHaveBeenCalled();
 

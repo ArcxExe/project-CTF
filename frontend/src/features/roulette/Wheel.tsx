@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { startRouletteBallSound } from "@/features/lottery/lib/casinoAudio";
 import { AMERICAN_WHEEL_ORDER, pocketColor, pocketIndex } from "./wheelOrder";
 
 const CX = 50;
@@ -248,14 +249,21 @@ export function Wheel({
   const ballAngle = useRef(0);
   const wheelAngle = useRef(0);
   const frame = useRef(0);
+  const stopSound = useRef<(() => void) | null>(null);
   const onSettledRef = useRef(onSettled);
   onSettledRef.current = onSettled;
 
-  useEffect(() => () => cancelAnimationFrame(frame.current), []);
+  useEffect(() => () => {
+    cancelAnimationFrame(frame.current);
+    stopSound.current?.();
+    stopSound.current = null;
+  }, []);
 
   useEffect(() => {
     if (!spinning) {
       lastPocket.current = null;
+      stopSound.current?.();
+      stopSound.current = null;
       return;
     }
     if (!pocket || pocket === lastPocket.current) return;
@@ -278,6 +286,8 @@ export function Wheel({
 
     const started = performance.now();
     cancelAnimationFrame(frame.current);
+    stopSound.current?.();
+    stopSound.current = startRouletteBallSound(SPIN_MS, DROP_AT, LOCK_AT);
 
     const tick = (now: number) => {
       const t = Math.min(1, (now - started) / SPIN_MS);
@@ -299,6 +309,8 @@ export function Wheel({
       setBallTop(top);
       if (t < 1) frame.current = requestAnimationFrame(tick);
       else {
+        stopSound.current?.();
+        stopSound.current = null;
         wheelAngle.current = wheelTo;
         ballAngle.current = pocketAt(1) + lockOffset;
         setRotation(wheelTo);
