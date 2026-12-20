@@ -491,4 +491,41 @@ describe("AdminAnalyticsPage", () => {
       expect(screen.getByText("Практикум CTF (норма 40–80)")).toBeInTheDocument();
     });
   });
+
+  it("renders PENDING_REVIEW status badge and dash score in tests analytics tab", async () => {
+    vi.mocked(analyticsApi.getStudentTestAnalytics).mockResolvedValue([
+      {
+        studentId: "stu-1",
+        studentName: "Иван Иванов",
+        groupName: "БИТ-21",
+        testId: "test-pending",
+        testTitle: "КТ с текстом",
+        status: "PENDING_REVIEW",
+        score: 0,
+        maxScore: 25,
+        percentage: 0,
+        passingScore: 50,
+        date: "2026-12-19T10:15:00Z",
+        startedAt: "2026-12-19T10:00:00Z",
+        completedAt: "2026-12-19T10:15:00Z",
+        durationSeconds: 900,
+      },
+    ]);
+
+    const user = userEvent.setup();
+    render(<AdminAnalyticsPage />);
+
+    await waitFor(() => {
+      expect(screen.getByText("Прохождение тестов и КТ студентами")).toBeInTheDocument();
+    });
+
+    const studentCard = document.getElementById("detailed-student-analytics");
+    expect(studentCard).not.toBeNull();
+    const testsTab = within(studentCard!).getByRole("tab", { name: /Тесты \(1\)/ });
+    await user.click(testsTab);
+
+    expect(within(studentCard!).getAllByText("КТ с текстом").length).toBeGreaterThan(0);
+    expect(within(studentCard!).getAllByText("На проверке").length).toBeGreaterThan(0);
+    expect(within(studentCard!).getAllByText("—").length).toBeGreaterThan(0);
+  });
 });

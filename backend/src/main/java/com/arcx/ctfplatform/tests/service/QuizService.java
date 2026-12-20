@@ -15,11 +15,13 @@ import com.arcx.ctfplatform.tests.dto.QuizQuestionRequest;
 import com.arcx.ctfplatform.tests.dto.QuizQuestionUpdateRequest;
 import com.arcx.ctfplatform.tests.dto.QuizQuestionWithOptionsAdminResponse;
 import com.arcx.ctfplatform.tests.entity.QuizAttempt;
+import com.arcx.ctfplatform.tests.entity.QuizAttemptAnswer;
 import com.arcx.ctfplatform.tests.entity.QuizAttemptStatus;
 import com.arcx.ctfplatform.tests.entity.QuizOption;
 import com.arcx.ctfplatform.tests.entity.QuizQuestion;
 import com.arcx.ctfplatform.tests.entity.Test;
 import com.arcx.ctfplatform.tests.entity.TestStatus;
+import com.arcx.ctfplatform.tests.repository.QuizAttemptAnswerRepository;
 import com.arcx.ctfplatform.tests.repository.QuizAttemptRepository;
 import com.arcx.ctfplatform.tests.repository.QuizOptionRepository;
 import com.arcx.ctfplatform.tests.repository.QuizQuestionRepository;
@@ -58,9 +60,10 @@ import java.util.stream.Collectors;
 @Service
 public class QuizService {
 
-    private static final Set<String> ALLOWED_QUESTION_TYPES = Set.of("RADIO", "CHECKBOX", "SEQUENCE");
+    private static final Set<String> ALLOWED_QUESTION_TYPES = Set.of("RADIO", "CHECKBOX", "SEQUENCE", "TEXT");
     public static final int MAX_ANSWERS_PER_SUBMISSION = 500;
     public static final int MAX_OPTIONS_PER_ANSWER = 100;
+    public static final int MAX_TEXT_ANSWER_LENGTH = 10_000;
 
     public static final Comparator<QuizOption> CANONICAL_OPTION_COMPARATOR = Comparator
             .comparing(QuizOption::getSequenceOrder, Comparator.nullsLast(Comparator.naturalOrder()))
@@ -79,6 +82,12 @@ public class QuizService {
     private final AuditService auditService;
     private final UserRepository userRepository;
     private final PlatformTransactionManager transactionManager;
+    @Autowired(required = false)
+    private QuizAttemptAnswerRepository answerRepository;
+
+    public void setAnswerRepository(QuizAttemptAnswerRepository answerRepository) {
+        this.answerRepository = answerRepository;
+    }
 
     public QuizService(
             QuizAttemptRepository attemptRepository,
@@ -145,6 +154,12 @@ public class QuizService {
 
         List<QuizAttempt> attempts = attemptRepository.findAllByQuizIdAndStudentId(quizId, student.getId());
         Instant now = Instant.now();
+
+        boolean hasPendingReview = attempts.stream()
+                .anyMatch(a -> a.getStatus() == QuizAttemptStatus.PENDING_REVIEW);
+        if (hasPendingReview) {
+            throw new IllegalStateException("Вы уже сдали этот тест, работа ожидает проверки");
+        }
 
         boolean hasCompleted = attempts.stream()
                 .anyMatch(a -> a.getStatus() == QuizAttemptStatus.COMPLETED);
@@ -235,16 +250,19 @@ public class QuizService {
             throw new IllegalStateException("Время на прохождение теста истекло");
         }
 
-        Set<UUID> validQuestionIds = questionRepository.findAllByTestIdOrderByOrderingAsc(test.getId()).stream()
-                .map(QuizQuestion::getId)
-                .filter(Objects::nonNull)
-                .collect(Collectors.toSet());
+        Map<UUID, QuizQuestion> questionsById = questionRepository.findAllByTestIdOrderByOrderingAsc(test.getId()).stream()
+                .filter(q -> q != null && q.getId() != null)
+                .collect(Collectors.toMap(QuizQuestion::getId, q -> q, (a, b) -> a));
 
         Map<String, List<String>> draftMap = new LinkedHashMap<>();
         if (answers != null) {
             for (QuestionAnswerDTO dto : answers) {
-                if (dto != null && dto.questionId() != null && validQuestionIds.contains(dto.questionId())) {
-                    draftMap.put(dto.questionId().toString(), normalizeAnswerValues(dto.answers()));
+                if (dto != null && dto.questionId() != null && questionsById.containsKey(dto.questionId())) {
+                    QuizQuestion question = questionsById.get(dto.questionId());
+                    draftMap.put(
+                            dto.questionId().toString(),
+                            QuizGradingSupport.normalizeAnswerForQuestion(question, dto.answers(), true)
+                    );
                 }
             }
         }
@@ -295,22 +313,27 @@ public class QuizService {
         }
 
         List<QuizQuestion> questions = questionRepository.findAllByTestIdOrderByOrderingAsc(test.getId());
+        Map<UUID, QuizQuestion> questionsById = questions.stream()
+                .filter(q -> q != null && q.getId() != null)
+                .collect(Collectors.toMap(QuizQuestion::getId, q -> q, (a, b) -> a));
         List<UUID> questionIds = questions.stream().map(QuizQuestion::getId).collect(Collectors.toList());
         List<QuizOption> options = questionIds.isEmpty()
                 ? Collections.emptyList()
                 : optionRepository.findAllByQuestionIdIn(questionIds);
 
-        Map<UUID, List<String>> answerMap = (answers == null ? Collections.<QuestionAnswerDTO>emptyList() : answers)
-                .stream()
-                .filter(Objects::nonNull)
-                .filter(a -> a.questionId() != null)
-                .collect(Collectors.toMap(
-                        QuestionAnswerDTO::questionId,
-                        a -> normalizeAnswerValues(a.answers()),
-                        (a, b) -> b
-                ));
+        Map<UUID, List<String>> answerMap = new LinkedHashMap<>();
+        if (answers != null) {
+            for (QuestionAnswerDTO dto : answers) {
+                if (dto == null || dto.questionId() == null) {
+                    continue;
+                }
+                QuizQuestion question = questionsById.get(dto.questionId());
+                answerMap.put(dto.questionId(), QuizGradingSupport.normalizeAnswerForQuestion(question, dto.answers(), true));
+            }
+        }
 
-        int totalScore = gradeQuestions(questions, options, answerMap, true);
+        boolean requiresManualReview = questions.stream().anyMatch(QuizGradingSupport::isTextQuestion);
+        double autoTotalScore = persistAndGradeAttemptAnswers(attempt, questions, options, answerMap, true);
 
         Map<String, List<String>> savedDraftSnapshot = new LinkedHashMap<>();
         answerMap.forEach((k, v) -> {
@@ -319,18 +342,28 @@ public class QuizService {
             }
         });
 
-        attempt.setScore(totalScore);
         attempt.setCompletedAt(now);
-        attempt.setStatus(QuizAttemptStatus.COMPLETED);
         attempt.setAutoClosedByTimeout(false);
         attempt.setDraftAnswers(savedDraftSnapshot);
+        if (requiresManualReview) {
+            attempt.setScore(0.0);
+            attempt.setStatus(QuizAttemptStatus.PENDING_REVIEW);
+        } else {
+            attempt.setScore(autoTotalScore);
+            attempt.setStatus(QuizAttemptStatus.COMPLETED);
+        }
 
         if (activeAttempts.size() > 1) {
             attemptRepository.deleteAll(activeAttempts.subList(1, activeAttempts.size()));
         }
         QuizAttempt saved = attemptRepository.save(attempt);
-        broadcastLeaderboard();
+        if (!requiresManualReview) {
+            broadcastLeaderboard();
+        }
         if (auditService != null) {
+            String auditNewValue = requiresManualReview
+                    ? "PENDING_REVIEW"
+                    : "COMPLETED (score=" + autoTotalScore + ")";
             auditService.logEvent(
                     userId,
                     student.getStudentCode() != null ? student.getStudentCode() : userId.toString(),
@@ -338,7 +371,7 @@ public class QuizService {
                     "QUIZ_SUBMIT",
                     quizId.toString(),
                     "IN_PROGRESS",
-                    "COMPLETED (score=" + totalScore + ")",
+                    auditNewValue,
                     null
             );
         }
@@ -400,6 +433,14 @@ public class QuizService {
 
         if (request.type() != null) {
             String normalizedType = validateAndNormalizeQuestionType(request.type());
+            if (!normalizedType.equalsIgnoreCase(question.getType())
+                    && question.getTestId() != null
+                    && attemptRepository.existsByQuizIdAndStatusIn(
+                    question.getTestId(),
+                    List.of(QuizAttemptStatus.PENDING_REVIEW, QuizAttemptStatus.COMPLETED)
+            )) {
+                throw new IllegalStateException("Нельзя изменить тип вопроса после того, как студенты уже сдали тест");
+            }
             question.setType(normalizedType);
         }
         if (request.text() != null) {
@@ -469,6 +510,9 @@ public class QuizService {
     public void deleteQuestion(UUID questionId) {
         QuizQuestion question = questionRepository.findById(questionId)
                 .orElseThrow(() -> new IllegalArgumentException("Question not found"));
+        if (answerRepository != null && answerRepository.existsByQuestionId(questionId)) {
+            throw new IllegalStateException("Нельзя удалить вопрос, на который уже есть сданные ответы");
+        }
         UUID testId = question.getTestId();
         String oldSummary = "testId=" + testId + ", type=" + question.getType() + ", points=" + question.getPoints();
         questionRepository.deleteById(questionId);
@@ -486,6 +530,10 @@ public class QuizService {
         }
         QuizQuestion question = questionRepository.findById(questionId)
                 .orElseThrow(() -> new IllegalArgumentException("Question not found"));
+
+        if (QuizGradingSupport.isTextQuestion(question)) {
+            throw new IllegalArgumentException("Для вопроса со свободным ответом варианты не добавляются");
+        }
 
         if ("SEQUENCE".equalsIgnoreCase(question.getType()) && request.sequenceOrder() == null) {
             throw new IllegalArgumentException("Для вопроса на последовательность необходимо указать порядковый номер варианта (sequenceOrder)");
@@ -578,7 +626,9 @@ public class QuizService {
                         List<QuizOption> remaining = optionRepository.findAllByQuestionIdIn(List.of(question.getId())).stream()
                                 .filter(o -> !optionId.equals(o.getId()))
                                 .toList();
-                        if ("SEQUENCE".equalsIgnoreCase(question.getType())) {
+                        if (QuizGradingSupport.isTextQuestion(question)) {
+                            // Options are unused for free-text questions
+                        } else if ("SEQUENCE".equalsIgnoreCase(question.getType())) {
                             if (remaining.size() < 2) {
                                 throw new IllegalStateException("Нельзя удалить вариант: у вопроса SEQUENCE опубликованного теста должно быть минимум 2 варианта");
                             }
@@ -689,7 +739,7 @@ public class QuizService {
     }
 
     private void ensurePublishedGradedQuestionKeepsCorrectOption(QuizQuestion question, UUID excludedOptionId) {
-        if (question.getPoints() == null || question.getPoints() <= 0 || question.getTestId() == null) {
+        if (QuizGradingSupport.isTextQuestion(question) || question.getPoints() == null || question.getPoints() <= 0 || question.getTestId() == null) {
             return;
         }
         boolean published = testRepository.findById(question.getTestId())
@@ -720,53 +770,68 @@ public class QuizService {
                 .toList();
     }
 
-    private int gradeQuestions(
+    private double persistAndGradeAttemptAnswers(
+            QuizAttempt attempt,
             List<QuizQuestion> questions,
             List<QuizOption> options,
             Map<UUID, List<String>> answerMap,
             boolean strictRadioLimit
     ) {
-        int totalScore = 0;
+        double totalScore = 0.0;
+        Map<UUID, QuizAttemptAnswer> existingByQuestionId = new HashMap<>();
+        if (answerRepository != null && attempt.getId() != null) {
+            for (QuizAttemptAnswer existing : answerRepository.findAllByAttemptId(attempt.getId())) {
+                if (existing != null && existing.getQuestionId() != null) {
+                    existingByQuestionId.put(existing.getQuestionId(), existing);
+                }
+            }
+        }
+        List<QuizAttemptAnswer> toSave = new ArrayList<>();
         for (QuizQuestion q : questions) {
             List<String> studentAnswer = answerMap.getOrDefault(q.getId(), Collections.emptyList());
             if (studentAnswer == null) {
                 studentAnswer = Collections.emptyList();
             }
-            int qPoints = q.getPoints() != null ? q.getPoints() : 0;
             List<QuizOption> qOptions = options.stream()
                     .filter(o -> o.getQuestionId().equals(q.getId()))
                     .sorted(CANONICAL_OPTION_COMPARATOR)
                     .toList();
 
-            if ("SEQUENCE".equalsIgnoreCase(q.getType())) {
-                List<String> correctSequence = qOptions.stream()
-                        .map(o -> o.getId().toString().toLowerCase(Locale.ROOT))
-                        .toList();
-                if (!correctSequence.isEmpty() && correctSequence.equals(studentAnswer)) {
-                    totalScore += qPoints;
+            QuizGradingSupport.AutoGradeResult grade = QuizGradingSupport.gradeQuestion(q, qOptions, studentAnswer, strictRadioLimit);
+            totalScore += grade.points();
+
+            if (answerRepository != null && attempt.getId() != null) {
+                QuizAttemptAnswer row = existingByQuestionId.getOrDefault(
+                        q.getId(),
+                        QuizAttemptAnswer.builder()
+                                .attemptId(attempt.getId())
+                                .questionId(q.getId())
+                                .build()
+                );
+                if (QuizGradingSupport.isTextQuestion(q)) {
+                    row.setSelectedOptionIds(new ArrayList<>());
+                    row.setTextAnswer(studentAnswer.isEmpty() ? null : studentAnswer.get(0));
+                    row.setAutoIsCorrect(null);
+                    row.setAutoPoints(0.0);
+                    row.setAwardedPoints(0.0);
+                    row.setManualIsCorrect(null);
+                    row.setManuallyGraded(false);
+                } else {
+                    row.setSelectedOptionIds(new ArrayList<>(studentAnswer));
+                    row.setTextAnswer(null);
+                    row.setAutoIsCorrect(grade.isCorrect());
+                    row.setAutoPoints(grade.points());
+                    row.setAwardedPoints(grade.points());
+                    row.setManualIsCorrect(null);
+                    row.setManuallyGraded(false);
                 }
-            } else if ("RADIO".equalsIgnoreCase(q.getType())) {
-                if (strictRadioLimit && studentAnswer.size() > 1) {
-                    throw new IllegalArgumentException("Для вопроса с одиночным выбором можно выбрать не более одного варианта");
-                }
-                List<String> correctOptionIds = qOptions.stream()
-                        .filter(QuizOption::isCorrect)
-                        .map(o -> o.getId().toString().toLowerCase(Locale.ROOT))
-                        .toList();
-                if (correctOptionIds.size() == 1 && studentAnswer.size() == 1 && correctOptionIds.get(0).equals(studentAnswer.get(0))) {
-                    totalScore += qPoints;
-                }
-            } else {
-                List<String> correctOptionIds = qOptions.stream()
-                        .filter(QuizOption::isCorrect)
-                        .map(o -> o.getId().toString().toLowerCase(Locale.ROOT))
-                        .toList();
-                if (!correctOptionIds.isEmpty() && new HashSet<>(correctOptionIds).equals(new HashSet<>(studentAnswer))) {
-                    totalScore += qPoints;
-                }
+                toSave.add(row);
             }
         }
-        return totalScore;
+        if (answerRepository != null && !toSave.isEmpty()) {
+            answerRepository.saveAll(toSave);
+        }
+        return KtScoreCalculator.roundToTwoDecimals(totalScore);
     }
 
     private String validateAndNormalizeQuestionType(String type) {
@@ -889,7 +954,8 @@ public class QuizService {
             return null;
         }
         attempt.setServerNow(now);
-        if (attempt.getStatus() == QuizAttemptStatus.COMPLETED) {
+        if (attempt.getStatus() == QuizAttemptStatus.COMPLETED
+                || attempt.getStatus() == QuizAttemptStatus.PENDING_REVIEW) {
             attempt.setRemainingSeconds(0L);
             return attempt;
         }
@@ -914,38 +980,55 @@ public class QuizService {
             boolean broadcastImmediately
     ) {
         double finalScore = attempt.getScore() != null ? attempt.getScore() : 0.0;
-        if (test != null && test.getId() != null && attempt.getDraftAnswers() != null && !attempt.getDraftAnswers().isEmpty()) {
+        boolean requiresManualReview = false;
+        if (test != null && test.getId() != null) {
+            List<QuizQuestion> questions = questionRepository.findAllByTestIdOrderByOrderingAsc(test.getId());
+            requiresManualReview = questions.stream().anyMatch(QuizGradingSupport::isTextQuestion);
+            Map<UUID, QuizQuestion> questionsById = questions.stream()
+                    .filter(q -> q != null && q.getId() != null)
+                    .collect(Collectors.toMap(QuizQuestion::getId, q -> q, (a, b) -> a));
+
             Map<UUID, List<String>> parsedDraft = new HashMap<>();
-            for (Map.Entry<String, List<String>> entry : attempt.getDraftAnswers().entrySet()) {
-                if (entry.getKey() == null) {
-                    continue;
-                }
-                try {
-                    UUID qId = UUID.fromString(entry.getKey().trim());
-                    parsedDraft.put(qId, normalizeAnswerValuesSafe(entry.getValue()));
-                } catch (IllegalArgumentException ignored) {
-                    // Ignore malformed draft question key
+            if (attempt.getDraftAnswers() != null && !attempt.getDraftAnswers().isEmpty()) {
+                for (Map.Entry<String, List<String>> entry : attempt.getDraftAnswers().entrySet()) {
+                    if (entry.getKey() == null) {
+                        continue;
+                    }
+                    try {
+                        UUID qId = UUID.fromString(entry.getKey().trim());
+                        QuizQuestion q = questionsById.get(qId);
+                        parsedDraft.put(qId, QuizGradingSupport.normalizeAnswerForQuestion(q, entry.getValue(), false));
+                    } catch (IllegalArgumentException ignored) {
+                        // Ignore malformed draft question key
+                    }
                 }
             }
-            if (!parsedDraft.isEmpty()) {
-                List<QuizQuestion> questions = questionRepository.findAllByTestIdOrderByOrderingAsc(test.getId());
+            if (!questions.isEmpty()) {
                 List<UUID> qIds = questions.stream().map(QuizQuestion::getId).toList();
                 List<QuizOption> options = qIds.isEmpty()
                         ? Collections.emptyList()
                         : optionRepository.findAllByQuestionIdIn(qIds);
-                finalScore = gradeQuestions(questions, options, parsedDraft, false);
+                finalScore = persistAndGradeAttemptAnswers(attempt, questions, options, parsedDraft, false);
             }
         }
 
-        attempt.setScore(finalScore);
+        if (requiresManualReview) {
+            attempt.setScore(0.0);
+            attempt.setStatus(QuizAttemptStatus.PENDING_REVIEW);
+        } else {
+            attempt.setScore(finalScore);
+            attempt.setStatus(QuizAttemptStatus.COMPLETED);
+        }
         attempt.setCompletedAt(now);
-        attempt.setStatus(QuizAttemptStatus.COMPLETED);
         attempt.setAutoClosedByTimeout(true);
         QuizAttempt saved = attemptRepository.save(attempt);
-        if (broadcastImmediately) {
+        if (broadcastImmediately && !requiresManualReview) {
             broadcastLeaderboard();
         }
         if (auditService != null) {
+            String auditVal = requiresManualReview
+                    ? "PENDING_REVIEW"
+                    : "COMPLETED (score=" + saved.getScore() + ")";
             auditService.logEvent(
                     userId,
                     "SYSTEM",
@@ -953,7 +1036,7 @@ public class QuizService {
                     "QUIZ_AUTO_SUBMIT",
                     saved.getQuizId().toString(),
                     "IN_PROGRESS",
-                    "COMPLETED (score=" + saved.getScore() + ")",
+                    auditVal,
                     null
             );
         }

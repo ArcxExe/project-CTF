@@ -15,9 +15,15 @@ public interface QuizAttemptRepository extends JpaRepository<QuizAttempt, UUID> 
     Optional<QuizAttempt> findByIdWithLock(@org.springframework.data.repository.query.Param("id") UUID id);
 
     Optional<QuizAttempt> findByQuizIdAndStudentIdAndStatus(UUID quizId, UUID studentId, QuizAttemptStatus status);
+    List<QuizAttempt> findAllByQuizId(UUID quizId);
+    List<QuizAttempt> findAllByQuizIdAndStatusIn(UUID quizId, java.util.Collection<QuizAttemptStatus> statuses);
+    boolean existsByQuizIdAndStatusIn(UUID quizId, java.util.Collection<QuizAttemptStatus> statuses);
     List<QuizAttempt> findAllByQuizIdAndStudentId(UUID quizId, UUID studentId);
     List<QuizAttempt> findAllByStudentId(UUID studentId);
     List<QuizAttempt> findAllByStatus(QuizAttemptStatus status);
+
+    @org.springframework.data.jpa.repository.Query("SELECT qa.quizId, COUNT(qa) FROM QuizAttempt qa WHERE qa.status = :status GROUP BY qa.quizId")
+    List<Object[]> countGroupedByQuizIdForStatus(@org.springframework.data.repository.query.Param("status") QuizAttemptStatus status);
 
     @org.springframework.data.jpa.repository.Query("SELECT qa FROM QuizAttempt qa, Test t WHERE qa.quizId = t.id AND t.type = :type")
     List<QuizAttempt> findAllByTestType(@org.springframework.data.repository.query.Param("type") com.arcx.ctfplatform.tests.entity.TestType type);

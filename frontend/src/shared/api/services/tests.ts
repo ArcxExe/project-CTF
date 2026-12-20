@@ -35,7 +35,7 @@ export interface QuizOption {
 export interface QuizQuestion {
   id: string;
   testId: string;
-  type: "RADIO" | "CHECKBOX" | "SEQUENCE";
+  type: "RADIO" | "CHECKBOX" | "SEQUENCE" | "TEXT";
   text: string;
   points: number;
   ordering: number;
@@ -49,11 +49,116 @@ export interface QuizAttempt {
   startedAt: string;
   completedAt?: string;
   score: number;
-  status: "IN_PROGRESS" | "COMPLETED";
+  status: "IN_PROGRESS" | "PENDING_REVIEW" | "COMPLETED";
   serverNow?: string | null;
   remainingSeconds?: number | null;
   draftAnswers?: Record<string, string[]>;
   autoClosedByTimeout?: boolean;
+  reviewedAt?: string | null;
+  reviewComment?: string | null;
+}
+
+export interface AdminQuizAttemptSummary {
+  attemptId: string;
+  quizId: string;
+  studentId: string;
+  studentName: string;
+  studentCode: string;
+  groupName: string;
+  status: "IN_PROGRESS" | "PENDING_REVIEW" | "COMPLETED";
+  startedAt: string;
+  completedAt?: string | null;
+  autoClosedByTimeout: boolean;
+  score: number | null;
+  maxScore: number;
+  totalQuestions: number;
+  textQuestionsCount: number;
+  ungradedQuestionsCount: number;
+  reviewedByName?: string | null;
+  reviewedAt?: string | null;
+  hasManualKtOverride: boolean;
+}
+
+export interface AdminQuizAnswerReviewItem {
+  questionId: string;
+  type: "RADIO" | "CHECKBOX" | "SEQUENCE" | "TEXT";
+  text: string;
+  maxPoints: number;
+  ordering: number;
+  options: QuizOption[];
+  selectedOptionIds: string[];
+  textAnswer?: string | null;
+  autoIsCorrect?: boolean | null;
+  autoPoints: number;
+  manualIsCorrect?: boolean | null;
+  awardedPoints: number;
+  manuallyGraded: boolean;
+  manualComment?: string | null;
+  gradedByName?: string | null;
+  gradedAt?: string | null;
+}
+
+export interface AdminQuizAttemptReview {
+  attemptId: string;
+  quizId: string;
+  testTitle: string;
+  ktNumber?: number | null;
+  studentId: string;
+  studentName: string;
+  studentCode: string;
+  groupName: string;
+  status: "IN_PROGRESS" | "PENDING_REVIEW" | "COMPLETED";
+  startedAt: string;
+  completedAt?: string | null;
+  autoClosedByTimeout: boolean;
+  score: number | null;
+  maxScore: number;
+  reviewedByName?: string | null;
+  reviewedAt?: string | null;
+  reviewComment?: string | null;
+  hasManualKtOverride: boolean;
+  ungradedTextQuestionsCount: number;
+  answers: AdminQuizAnswerReviewItem[];
+}
+
+export interface QuizReviewAnswerInput {
+  questionId: string;
+  isCorrect?: boolean | null;
+  awardedPoints?: number | null;
+  comment?: string | null;
+}
+
+export interface QuizReviewUpdatePayload {
+  answers: QuizReviewAnswerInput[];
+  reviewComment?: string | null;
+  finalize: boolean;
+}
+
+export interface StudentQuizAnswerReviewItem {
+  questionId: string;
+  type: "RADIO" | "CHECKBOX" | "SEQUENCE" | "TEXT";
+  text: string;
+  maxPoints: number;
+  ordering: number;
+  selectedOptionTexts: string[];
+  textAnswer?: string | null;
+  isCorrect?: boolean | null;
+  verdict?: "CORRECT" | "PARTIAL" | "INCORRECT" | null;
+  awardedPoints?: number | null;
+  manualComment?: string | null;
+}
+
+export interface StudentQuizReview {
+  attemptId: string;
+  quizId: string;
+  status: "PENDING_REVIEW" | "COMPLETED";
+  completedAt?: string | null;
+  autoClosedByTimeout: boolean;
+  score?: number | null;
+  maxScore?: number | null;
+  reviewedAt?: string | null;
+  reviewComment?: string | null;
+  answers: StudentQuizAnswerReviewItem[];
 }
 
 export function computeInitialRemainingMs(
@@ -61,7 +166,12 @@ export function computeInitialRemainingMs(
   timeLimitMinutes: number | null | undefined,
   fallbackNowMs: number = Date.now(),
 ): number | null {
-  if (attempt.status === "COMPLETED" || !timeLimitMinutes || timeLimitMinutes <= 0) {
+  if (
+    attempt.status === "COMPLETED" ||
+    attempt.status === "PENDING_REVIEW" ||
+    !timeLimitMinutes ||
+    timeLimitMinutes <= 0
+  ) {
     return null;
   }
   if (typeof attempt.remainingSeconds === "number" && Number.isFinite(attempt.remainingSeconds)) {
@@ -230,6 +340,10 @@ export const testsApi = {
       method: "POST",
       body: JSON.stringify(payload)
     });
+  },
+
+  async getMyReview(quizId: string): Promise<StudentQuizReview> {
+    return apiRequest<StudentQuizReview>(`/api/quizzes/${quizId}/my-review`);
   }
 };
 
@@ -396,5 +510,63 @@ export const adminTestsApi = {
     await apiRequest<void>(`/api/admin/quizzes/options/${id}`, {
       method: "DELETE",
     });
+  },
+
+  async getPendingReviewCounts(): Promise<Record<string, number>> {
+    return apiRequest<Record<string, number>>("/api/admin/quizzes/pending-counts");
+  },
+
+  async getAttemptSummaries(
+    testId: string,
+    params?: { status?: "ALL" | "PENDING_REVIEW" | "COMPLETED"; groupId?: string; search?: string },
+  ): Promise<AdminQuizAttemptSummary[]> {
+    const query = new URLSearchParams();
+    if (params?.status) query.set("status", params.status);
+    if (params?.groupId) query.set("groupId", params.groupId);
+    if (params?.search && params.search.trim()) query.set("search", params.search.trim());
+    const qs = query.toString();
+    return apiRequest<AdminQuizAttemptSummary[]>(
+      `/api/admin/quizzes/tests/${testId}/attempts${qs ? `?${qs}` : ""}`,
+    );
+  },
+
+  async getAttemptReview(attemptId: string): Promise<AdminQuizAttemptReview> {
+    const response = await apiRequest<any>(`/api/admin/quizzes/attempts/${attemptId}/review`);
+    return {
+      ...response,
+      answers: (response.answers || []).map((item: any) => ({
+        ...item,
+        options: (item.options || []).map((o: any) => ({
+          id: o.id,
+          questionId: o.questionId,
+          text: o.optionText ?? o.text ?? "",
+          isCorrect: o.correct !== undefined ? o.correct : o.isCorrect,
+          sequenceOrder: o.sequenceOrder,
+        })),
+      })),
+    };
+  },
+
+  async saveAttemptReview(
+    attemptId: string,
+    payload: QuizReviewUpdatePayload,
+  ): Promise<AdminQuizAttemptReview> {
+    const response = await apiRequest<any>(`/api/admin/quizzes/attempts/${attemptId}/review`, {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    });
+    return {
+      ...response,
+      answers: (response.answers || []).map((item: any) => ({
+        ...item,
+        options: (item.options || []).map((o: any) => ({
+          id: o.id,
+          questionId: o.questionId,
+          text: o.optionText ?? o.text ?? "",
+          isCorrect: o.correct !== undefined ? o.correct : o.isCorrect,
+          sequenceOrder: o.sequenceOrder,
+        })),
+      })),
+    };
   },
 };

@@ -474,6 +474,9 @@ public class TestService {
             if (q.getPoints() == null || q.getPoints() <= 0) {
                 continue;
             }
+            if ("TEXT".equalsIgnoreCase(q.getType())) {
+                continue;
+            }
             List<QuizOption> qOptions = allOptions.stream()
                     .filter(o -> Objects.equals(o.getQuestionId(), q.getId()))
                     .toList();

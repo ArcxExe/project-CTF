@@ -483,10 +483,12 @@ export const ParticipantTestPage = () => {
           {tests.map((test) => {
             const attempt = attempts.find((a) => a.quizId === test.id);
             const isCompleted = attempt?.status === "COMPLETED";
+            const isPendingReview = attempt?.status === "PENDING_REVIEW";
             const isInProgress = attempt?.status === "IN_PROGRESS";
 
             let btnText = "Начать тест";
             if (isCompleted) btnText = "Тест пройден";
+            else if (isPendingReview) btnText = "На проверке";
             else if (isInProgress) btnText = "Продолжить тест";
 
             return (
@@ -497,6 +499,7 @@ export const ParticipantTestPage = () => {
                       <div className="flex flex-wrap items-center gap-2">
                         <h3 className="text-lg font-semibold text-foreground">{test.title}</h3>
                         {isCompleted && <Badge tone="success">Завершён</Badge>}
+                        {isPendingReview && <Badge tone="warning">На проверке</Badge>}
                         {isInProgress && <Badge tone="info">Активная попытка</Badge>}
                         {test.visibilityScope === "TARGETED" && (
                           <Badge tone="neutral">{formatAudienceScopeLabel(test)}</Badge>
@@ -510,6 +513,11 @@ export const ParticipantTestPage = () => {
                       {isCompleted && attempt && (
                         <p className="text-sm font-semibold text-success tabular-nums">
                           Статус: завершён · Ваш результат: {attempt.score} баллов
+                        </p>
+                      )}
+                      {isPendingReview && (
+                        <p className="text-sm font-semibold text-warning">
+                          Статус: работа отправлена и ожидает проверки преподавателем
                         </p>
                       )}
                       {isInProgress && (
@@ -536,19 +544,19 @@ export const ParticipantTestPage = () => {
                   </div>
 
                   <div className="flex flex-col-reverse gap-2 border-t border-border pt-4 sm:flex-row sm:justify-end">
-                    {isCompleted && (
+                    {(isCompleted || isPendingReview) && (
                       <Button
                         variant="secondary"
                         className="w-full sm:w-auto"
                         onClick={() => navigate(`/participant/test/${test.id}`)}
                       >
-                        Смотреть результат
+                        {isPendingReview ? "Смотреть статус" : "Смотреть результат"}
                       </Button>
                     )}
                     <Button
                       className="w-full sm:w-auto"
                       onClick={() => navigate(`/participant/test/${test.id}`)}
-                      disabled={isCompleted}
+                      disabled={isCompleted || isPendingReview}
                     >
                       {btnText}
                     </Button>

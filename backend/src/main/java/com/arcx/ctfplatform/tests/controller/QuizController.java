@@ -4,6 +4,8 @@ import com.arcx.ctfplatform.tests.dto.OptionForStudentDTO;
 import com.arcx.ctfplatform.tests.dto.QuestionAnswerDTO;
 import com.arcx.ctfplatform.tests.dto.QuestionForStudentDTO;
 import com.arcx.ctfplatform.tests.dto.QuizAttemptResponse;
+import com.arcx.ctfplatform.tests.dto.StudentQuizReviewResponse;
+import com.arcx.ctfplatform.tests.service.QuizReviewService;
 import com.arcx.ctfplatform.tests.service.QuizService;
 import com.arcx.ctfplatform.users.entity.User;
 import jakarta.validation.Valid;
@@ -32,6 +34,7 @@ import java.util.UUID;
 public class QuizController {
 
     private final QuizService quizService;
+    private final QuizReviewService quizReviewService;
 
     @PostMapping("/{quizId}/start")
     @PreAuthorize("hasRole('STUDENT')")
@@ -66,6 +69,14 @@ public class QuizController {
             @AuthenticationPrincipal User user,
             @RequestBody(required = false) @Size(max = 500) List<@Valid QuestionAnswerDTO> answers) {
         return ResponseEntity.ok(QuizAttemptResponse.from(quizService.submitAnswers(quizId, user.getId(), answers)));
+    }
+
+    @GetMapping("/{quizId}/my-review")
+    @PreAuthorize("hasRole('STUDENT')")
+    public ResponseEntity<StudentQuizReviewResponse> getMyReview(
+            @PathVariable UUID quizId,
+            @AuthenticationPrincipal User user) {
+        return ResponseEntity.ok(quizReviewService.getStudentReview(quizId, user.getId()));
     }
 
     @GetMapping("/{quizId}/questions")

@@ -84,6 +84,15 @@ public class QuizAttempt {
     @Builder.Default
     private boolean autoClosedByTimeout = false;
 
+    @Column(name = "reviewed_by")
+    private UUID reviewedBy;
+
+    @Column(name = "reviewed_at")
+    private Instant reviewedAt;
+
+    @Column(name = "review_comment", columnDefinition = "TEXT")
+    private String reviewComment;
+
     @Transient
     private Instant serverNow;
 

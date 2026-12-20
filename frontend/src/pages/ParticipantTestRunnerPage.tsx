@@ -7,7 +7,12 @@ import { QUIZ_DRAFT_STORAGE_PREFIX } from "@/shared/api/client";
 import { cn } from "@/shared/lib/cn";
 import { stripMarkdown } from "@/shared/lib/markdown";
 import { testsApi, computeInitialRemainingMs } from "@/shared/api/services/tests";
-import type { QuizQuestion, QuizAttempt, CtfTest } from "@/shared/api/services/tests";
+import type {
+  QuizQuestion,
+  QuizAttempt,
+  CtfTest,
+  StudentQuizReview,
+} from "@/shared/api/services/tests";
 import { Badge } from "@/shared/ui/Badge/Badge";
 import { Button } from "@/shared/ui/Button/Button";
 import { Card } from "@/shared/ui/Card/Card";
@@ -33,6 +38,11 @@ const buildDraftStorageKey = (userId: string | undefined, attemptId: string | un
   return `${QUIZ_DRAFT_STORAGE_PREFIX}${userId}_${attemptId}`;
 };
 
+const isAttemptSubmitted = (status?: QuizAttempt["status"]): boolean =>
+  status === "COMPLETED" || status === "PENDING_REVIEW";
+
+const MAX_TEXT_ANSWER_LENGTH = 10000;
+
 const sanitizeHydratedAnswers = (
   raw: Record<string, string[]> | null | undefined,
   loadedQuestions: QuizQuestion[],
@@ -44,6 +54,13 @@ const sanitizeHydratedAnswers = (
   for (const question of loadedQuestions) {
     const candidate = raw[question.id];
     if (!Array.isArray(candidate)) {
+      continue;
+    }
+    if (question.type === "TEXT") {
+      const firstText = candidate.find((item) => typeof item === "string" && item.trim().length > 0);
+      if (firstText) {
+        sanitized[question.id] = [firstText];
+      }
       continue;
     }
     const validOptionIds = new Set(question.options.map((opt) => opt.id));
@@ -74,6 +91,7 @@ export const ParticipantTestRunnerPage = () => {
 
   const [test, setTest] = useState<CtfTest | null>(null);
   const [attempt, setAttempt] = useState<QuizAttempt | null>(null);
+  const [studentReview, setStudentReview] = useState<StudentQuizReview | null>(null);
   const [questions, setQuestions] = useState<QuizQuestion[]>([]);
   const [answers, setAnswers] = useState<Record<string, string[]>>({});
   const answersRef = useRef<Record<string, string[]>>(answers);
@@ -121,6 +139,7 @@ export const ParticipantTestRunnerPage = () => {
     autoSubmitRetriesRef.current = 0;
     clearAutoSubmitRetryTimer();
     setAttempt(null);
+    setStudentReview(null);
     setQuestions([]);
     setAnswers({});
     setSequenceInputs({});
@@ -148,11 +167,11 @@ export const ParticipantTestRunnerPage = () => {
         if (!currentTest) throw new Error("Тест не найден или ещё не опубликован");
         setTest(currentTest);
 
-        const completedAttempt = existingAttempts.find(
-          (a) => a.quizId === testId && a.status === "COMPLETED",
+        const submittedAttempt = existingAttempts.find(
+          (a) => a.quizId === testId && isAttemptSubmitted(a.status),
         );
-        if (completedAttempt) {
-          setAttempt(completedAttempt);
+        if (submittedAttempt) {
+          setAttempt(submittedAttempt);
           return;
         }
 
@@ -160,7 +179,7 @@ export const ParticipantTestRunnerPage = () => {
         const attemptReceivedAtPerfMs = performance.now();
         if (cancelled) return;
 
-        if (newAttempt.status === "COMPLETED") {
+        if (isAttemptSubmitted(newAttempt.status)) {
           setAttempt(newAttempt);
           return;
         }
@@ -254,8 +273,8 @@ export const ParticipantTestRunnerPage = () => {
       suppressErrorToast = false,
     ): Promise<boolean> => {
       const currentAttempt = attemptRef.current;
-      if (!currentAttempt || currentAttempt.status === "COMPLETED" || isSubmittingRef.current || !testId) {
-        return Boolean(currentAttempt?.status === "COMPLETED");
+      if (!currentAttempt || isAttemptSubmitted(currentAttempt.status) || isSubmittingRef.current || !testId) {
+        return Boolean(isAttemptSubmitted(currentAttempt?.status));
       }
 
       isSubmittingRef.current = true;
@@ -307,7 +326,7 @@ export const ParticipantTestRunnerPage = () => {
   const triggerAutoSubmitWithRetryRef = useRef<() => void>(() => {});
   triggerAutoSubmitWithRetryRef.current = () => {
     const activeAttempt = attemptRef.current;
-    if (!activeAttempt || activeAttempt.status === "COMPLETED") {
+    if (!activeAttempt || isAttemptSubmitted(activeAttempt.status)) {
       clearAutoSubmitRetryTimer();
       return;
     }
@@ -319,7 +338,7 @@ export const ParticipantTestRunnerPage = () => {
         return;
       }
       const latestAttempt = attemptRef.current;
-      if (!latestAttempt || latestAttempt.status === "COMPLETED") {
+      if (!latestAttempt || isAttemptSubmitted(latestAttempt.status)) {
         clearAutoSubmitRetryTimer();
         return;
       }
@@ -339,9 +358,29 @@ export const ParticipantTestRunnerPage = () => {
     });
   };
 
+  useEffect(() => {
+    if (!testId || !attempt || !isAttemptSubmitted(attempt.status)) {
+      return;
+    }
+    let cancelled = false;
+    void testsApi
+      .getMyReview(testId)
+      .then((review) => {
+        if (!cancelled) {
+          setStudentReview(review);
+        }
+      })
+      .catch(() => {
+        // Optional breakdown; do not block summary rendering
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [testId, attempt?.id, attempt?.status]);
+
   // Monotonic server-synced timer effect (decoupled from submit callbacks to prevent retry loops)
   useEffect(() => {
-    if (!attempt || attempt.status === "COMPLETED" || !timerAnchor || timerAnchor.attemptId !== attempt.id) {
+    if (!attempt || isAttemptSubmitted(attempt.status) || !timerAnchor || timerAnchor.attemptId !== attempt.id) {
       return;
     }
 
@@ -412,6 +451,14 @@ export const ParticipantTestRunnerPage = () => {
   }, [answers, attempt, testId, currentUserId, isTimeExpired]);
 
   const areInputsLocked = isSubmitting || isTimeExpired;
+
+  const handleTextAnswerChange = (questionId: string, value: string) => {
+    if (areInputsLocked) return;
+    setAnswers((prev) => ({
+      ...prev,
+      [questionId]: value.length > 0 ? [value] : [],
+    }));
+  };
 
   const handleAnswerChange = (questionId: string, value: string, type: "RADIO" | "CHECKBOX" | "SEQUENCE") => {
     if (areInputsLocked) return;
@@ -525,52 +572,187 @@ export const ParticipantTestRunnerPage = () => {
   if (!test) return null;
 
   const isTimerDanger = timeLeft !== null && timeLeft <= 60000;
-  const answeredCount = questions.filter((q) => (answers[q.id]?.length ?? 0) > 0).length;
+  const answeredCount = questions.filter((q) =>
+    q.type === "TEXT"
+      ? (answers[q.id]?.[0]?.trim().length ?? 0) > 0
+      : (answers[q.id]?.length ?? 0) > 0,
+  ).length;
   const progressPct = questions.length > 0 ? Math.round((answeredCount / questions.length) * 100) : 0;
 
   return (
     <div className="space-y-5">
       <PageHeader title={test.title} subtitle={test.description ? stripMarkdown(test.description) : undefined} />
 
-      {attempt?.status === "COMPLETED" ? (
-        <Card>
-          <div className="space-y-4">
-            <div className="flex items-center gap-2.5">
-              <CheckCircle2 className="h-6 w-6 shrink-0 text-success" aria-hidden="true" />
-              <h2 className="text-xl font-bold text-foreground">Тест завершен</h2>
-            </div>
-            {attempt.autoClosedByTimeout && (
-              <div
-                role="alert"
-                className="rounded-sm border border-amber-500/30 bg-amber-500/[0.12] px-3.5 py-2.5 text-sm font-semibold text-warning"
-              >
-                Попытка была закрыта автоматически по истечении лимита времени.
+      {attempt?.status === "PENDING_REVIEW" ? (
+        <div className="space-y-5">
+          <Card>
+            <div className="space-y-4">
+              <div className="flex items-center gap-2.5">
+                <Clock className="h-6 w-6 shrink-0 text-warning" aria-hidden="true" />
+                <h2 className="text-xl font-bold text-foreground">Работа отправлена на проверку</h2>
               </div>
-            )}
-            <p className="text-base text-foreground">
-              Ваш результат:{" "}
-              <strong className="tabular-nums">
-                {attempt?.score}
-                {(() => {
-                  const maxScore =
-                    test.maxScore > 0
-                      ? test.maxScore
-                      : questions.reduce((acc, q) => acc + (q.points || 0), 0);
-                  if (maxScore > 0) {
-                    const pct = Math.min(100, Math.round(((attempt?.score ?? 0) / maxScore) * 1000) / 10);
-                    return ` из ${maxScore} баллов (${pct}%)`;
-                  }
-                  return " баллов";
-                })()}
-              </strong>
-            </p>
-            <div>
-              <Button className="w-full sm:w-auto" onClick={() => navigate("/participant/test")}>
-                Вернуться к списку тестов
-              </Button>
+              {attempt.autoClosedByTimeout && (
+                <div
+                  role="alert"
+                  className="rounded-sm border border-amber-500/30 bg-amber-500/[0.12] px-3.5 py-2.5 text-sm font-semibold text-warning"
+                >
+                  Попытка была закрыта автоматически по истечении лимита времени.
+                </div>
+              )}
+              <p className="text-sm text-muted-foreground">
+                Тест содержит вопросы со свободным ответом. Преподаватель проверит ваши ответы,
+                после чего итоговый балл появится здесь и в рейтинге.
+              </p>
+              <div>
+                <Button className="w-full sm:w-auto" onClick={() => navigate("/participant/test")}>
+                  Вернуться к списку тестов
+                </Button>
+              </div>
             </div>
-          </div>
-        </Card>
+          </Card>
+
+          {studentReview && studentReview.answers.length > 0 && (
+            <Card>
+              <div className="space-y-4">
+                <h3 className="text-base font-semibold text-foreground">Ваши отправленные ответы</h3>
+                <div className="space-y-3">
+                  {studentReview.answers.map((item, idx) => (
+                    <div
+                      key={item.questionId}
+                      className="space-y-2 rounded-sm border border-border bg-bg p-3.5"
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <p className="min-w-0 flex-1 text-sm font-medium text-foreground">
+                          <span className="mr-1.5 tabular-nums text-primary">{idx + 1}.</span>
+                          {item.text}
+                        </p>
+                        <Badge tone="warning">Ожидает проверки</Badge>
+                      </div>
+                      {item.type === "TEXT" ? (
+                        <div className="whitespace-pre-wrap break-words rounded-sm border border-border bg-surface p-2.5 text-sm text-foreground">
+                          {item.textAnswer || <span className="text-muted-foreground">Ответ не дан</span>}
+                        </div>
+                      ) : (
+                        <p className="text-sm text-muted-foreground">
+                          {item.selectedOptionTexts.length > 0
+                            ? `Выбрано: ${item.selectedOptionTexts.join(", ")}`
+                            : "Ответ не дан"}
+                        </p>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </Card>
+          )}
+        </div>
+      ) : attempt?.status === "COMPLETED" ? (
+        <div className="space-y-5">
+          <Card>
+            <div className="space-y-4">
+              <div className="flex items-center gap-2.5">
+                <CheckCircle2 className="h-6 w-6 shrink-0 text-success" aria-hidden="true" />
+                <h2 className="text-xl font-bold text-foreground">Тест завершен</h2>
+              </div>
+              {attempt.autoClosedByTimeout && (
+                <div
+                  role="alert"
+                  className="rounded-sm border border-amber-500/30 bg-amber-500/[0.12] px-3.5 py-2.5 text-sm font-semibold text-warning"
+                >
+                  Попытка была закрыта автоматически по истечении лимита времени.
+                </div>
+              )}
+              <p className="text-base text-foreground">
+                Ваш результат:{" "}
+                <strong className="tabular-nums">
+                  {attempt?.score}
+                  {(() => {
+                    const maxScore =
+                      test.maxScore > 0
+                        ? test.maxScore
+                        : studentReview?.maxScore ?? questions.reduce((acc, q) => acc + (q.points || 0), 0);
+                    if (maxScore > 0) {
+                      const pct = Math.min(100, Math.round(((attempt?.score ?? 0) / maxScore) * 1000) / 10);
+                      return ` из ${maxScore} баллов (${pct}%)`;
+                    }
+                    return " баллов";
+                  })()}
+                </strong>
+              </p>
+              {(studentReview?.reviewComment || attempt.reviewComment) && (
+                <div className="rounded-sm border border-border bg-muted px-3.5 py-2.5 text-sm text-foreground">
+                  <span className="font-semibold">Комментарий преподавателя: </span>
+                  {studentReview?.reviewComment ?? attempt.reviewComment}
+                </div>
+              )}
+              <div>
+                <Button className="w-full sm:w-auto" onClick={() => navigate("/participant/test")}>
+                  Вернуться к списку тестов
+                </Button>
+              </div>
+            </div>
+          </Card>
+
+          {studentReview && studentReview.answers.length > 0 && (
+            <Card>
+              <div className="space-y-4">
+                <h3 className="text-base font-semibold text-foreground">Разбор ответов</h3>
+                <div className="space-y-3">
+                  {studentReview.answers.map((item, idx) => {
+                    const verdictTone =
+                      item.verdict === "CORRECT"
+                        ? "success"
+                        : item.verdict === "PARTIAL"
+                          ? "warning"
+                          : "danger";
+                    const verdictLabel =
+                      item.verdict === "CORRECT"
+                        ? "Верно"
+                        : item.verdict === "PARTIAL"
+                          ? "Частично"
+                          : "Неверно";
+                    return (
+                      <div
+                        key={item.questionId}
+                        className="space-y-2 rounded-sm border border-border bg-bg p-3.5"
+                      >
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <p className="min-w-0 flex-1 text-sm font-medium text-foreground">
+                            <span className="mr-1.5 tabular-nums text-primary">{idx + 1}.</span>
+                            {item.text}
+                          </p>
+                          <div className="flex shrink-0 items-center gap-2">
+                            {item.verdict && <Badge tone={verdictTone}>{verdictLabel}</Badge>}
+                            <Badge tone="neutral" className="tabular-nums">
+                              {item.awardedPoints ?? 0} / {item.maxPoints} б.
+                            </Badge>
+                          </div>
+                        </div>
+                        {item.type === "TEXT" ? (
+                          <div className="whitespace-pre-wrap break-words rounded-sm border border-border bg-surface p-2.5 text-sm text-foreground">
+                            {item.textAnswer || <span className="text-muted-foreground">Ответ не дан</span>}
+                          </div>
+                        ) : (
+                          <p className="text-sm text-muted-foreground">
+                            {item.selectedOptionTexts.length > 0
+                              ? `Ваш ответ: ${item.selectedOptionTexts.join(", ")}`
+                              : "Ответ не дан"}
+                          </p>
+                        )}
+                        {item.manualComment && (
+                          <div className="rounded-sm border border-border bg-muted px-3 py-2 text-xs text-foreground">
+                            <span className="font-semibold">Комментарий преподавателя: </span>
+                            {item.manualComment}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </Card>
+          )}
+        </div>
       ) : (
         <div className="space-y-5">
           <div
@@ -635,7 +817,10 @@ export const ParticipantTestRunnerPage = () => {
           )}
 
           {questions.map((q, index) => {
-            const isAnswered = (answers[q.id]?.length ?? 0) > 0;
+            const isAnswered =
+              q.type === "TEXT"
+                ? (answers[q.id]?.[0]?.trim().length ?? 0) > 0
+                : (answers[q.id]?.length ?? 0) > 0;
             const orderedIds = q.type === "SEQUENCE" ? getSequenceOrder(q, answers[q.id]) : [];
 
             return (
@@ -797,6 +982,26 @@ export const ParticipantTestRunnerPage = () => {
                         value={sequenceInputs[q.id] || ""}
                         onChange={(e) => handleSequenceInputChange(q.id, e.target.value, q.options)}
                       />
+                    </div>
+                  )}
+
+                  {q.type === "TEXT" && (
+                    <div className="space-y-1.5">
+                      <label className="ui-field w-full">
+                        <span className="ui-field__label">Ваш ответ</span>
+                        <textarea
+                          className="ui-input min-h-[120px] resize-y"
+                          rows={5}
+                          maxLength={MAX_TEXT_ANSWER_LENGTH}
+                          disabled={areInputsLocked}
+                          placeholder="Введите развёрнутый ответ..."
+                          value={answers[q.id]?.[0] ?? ""}
+                          onChange={(e) => handleTextAnswerChange(q.id, e.target.value)}
+                        />
+                      </label>
+                      <div className="flex justify-end text-xs text-muted-foreground tabular-nums">
+                        {(answers[q.id]?.[0] ?? "").length} / {MAX_TEXT_ANSWER_LENGTH}
+                      </div>
                     </div>
                   )}
                 </div>

@@ -267,6 +267,8 @@ class TestServiceTest {
         QuizOption wrongOpt = QuizOption.builder()
                 .id(UUID.randomUUID()).questionId(qId).optionText("Wrong").isCorrect(false).build();
 
+        testService.setQuizQuestionRepository(quizQuestionRepository);
+        testService.setQuizOptionRepository(quizOptionRepository);
         when(testRepository.findById(testId)).thenReturn(Optional.of(existing));
         when(quizQuestionRepository.findAllByTestIdOrderByOrderingAsc(testId)).thenReturn(List.of(brokenRadio));
         when(quizOptionRepository.findAllByQuestionIdIn(List.of(qId))).thenReturn(List.of(wrongOpt));
@@ -339,5 +341,43 @@ class TestServiceTest {
 
         assertThrows(AccessDeniedException.class,
                 () -> testService.getChallengesForTestForCaller(testGroup2.getId(), studentUser));
+    }
+
+    @Test
+    void publishTestWithTextQuestionWithoutOptionsSucceeds() {
+        UUID testId = UUID.randomUUID();
+        var existing = com.arcx.ctfplatform.tests.entity.Test.builder()
+                .id(testId)
+                .title("Test with TEXT")
+                .status(TestStatus.DRAFT)
+                .timeLimitMinutes(30)
+                .build();
+        var textQuestion = QuizQuestion.builder()
+                .id(UUID.randomUUID())
+                .testId(testId)
+                .type("TEXT")
+                .text("Describe SQLi")
+                .points(10)
+                .ordering(1)
+                .build();
+
+        testService.setQuizQuestionRepository(quizQuestionRepository);
+        testService.setQuizOptionRepository(quizOptionRepository);
+        when(testRepository.findById(testId)).thenReturn(Optional.of(existing));
+        when(quizQuestionRepository.findAllByTestIdOrderByOrderingAsc(testId)).thenReturn(List.of(textQuestion));
+        when(quizOptionRepository.findAllByQuestionIdIn(any())).thenReturn(List.of());
+        when(testRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(testMapper.mapping(any())).thenAnswer(inv -> {
+            com.arcx.ctfplatform.tests.entity.Test t = inv.getArgument(0);
+            return new TestResponse(t.getId(), t.getTitle(), t.getDescription(), t.getStatus(),
+                    t.getTimeLimitMinutes(), t.getPassingScore(), t.getQuestionsCount(), t.getCompetitionId(),
+                    null, null, t.getType(), t.getKtNumber(), 10);
+        });
+
+        TestResponse res = testService.updateTest(
+                testId,
+                new TestRequest("Test with TEXT", null, TestStatus.PUBLISHED, 30, 50, 1, null, null, null)
+        );
+        assertEquals(TestStatus.PUBLISHED, res.status());
     }
 }

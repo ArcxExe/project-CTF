@@ -900,8 +900,9 @@ public class AdminAnalyticsService {
 
                 if (attempt != null) {
                     status = attempt.getStatus().name();
-                    score = attempt.getScore() != null ? (int) Math.round(attempt.getScore()) : 0;
-                    if (maxScore > 0) {
+                    boolean isPendingReview = attempt.getStatus() == com.arcx.ctfplatform.tests.entity.QuizAttemptStatus.PENDING_REVIEW;
+                    score = isPendingReview ? 0 : (attempt.getScore() != null ? (int) Math.round(attempt.getScore()) : 0);
+                    if (!isPendingReview && maxScore > 0) {
                         percentage = roundStatic(Math.max(0.0, Math.min((score / (double) maxScore) * 100.0, 100.0)));
                     }
                     Instant started = attempt.getStartedAt();
@@ -916,7 +917,8 @@ public class AdminAnalyticsService {
                     if (time != null) {
                         date = time.toString();
                     }
-                    if (attempt.getStatus() == com.arcx.ctfplatform.tests.entity.QuizAttemptStatus.COMPLETED
+                    if ((attempt.getStatus() == com.arcx.ctfplatform.tests.entity.QuizAttemptStatus.COMPLETED
+                            || isPendingReview)
                             && started != null && completed != null) {
                         durationSeconds = Math.max(0L, Duration.between(started, completed).getSeconds());
                     } else if (attempt.getStatus() == com.arcx.ctfplatform.tests.entity.QuizAttemptStatus.IN_PROGRESS
@@ -1520,10 +1522,10 @@ public class AdminAnalyticsService {
         if (second == null) {
             return first;
         }
-        boolean firstCompleted = first.getStatus() == com.arcx.ctfplatform.tests.entity.QuizAttemptStatus.COMPLETED;
-        boolean secondCompleted = second.getStatus() == com.arcx.ctfplatform.tests.entity.QuizAttemptStatus.COMPLETED;
-        if (firstCompleted != secondCompleted) {
-            return firstCompleted ? first : second;
+        int firstRank = attemptStatusRank(first.getStatus());
+        int secondRank = attemptStatusRank(second.getStatus());
+        if (firstRank != secondRank) {
+            return firstRank > secondRank ? first : second;
         }
         double firstScore = first.getScore() != null ? first.getScore() : -1.0;
         double secondScore = second.getScore() != null ? second.getScore() : -1.0;
@@ -1546,6 +1548,16 @@ public class AdminAnalyticsService {
             }
         }
         return first;
+    }
+
+    private static int attemptStatusRank(com.arcx.ctfplatform.tests.entity.QuizAttemptStatus status) {
+        if (status == com.arcx.ctfplatform.tests.entity.QuizAttemptStatus.COMPLETED) {
+            return 2;
+        }
+        if (status == com.arcx.ctfplatform.tests.entity.QuizAttemptStatus.PENDING_REVIEW) {
+            return 1;
+        }
+        return 0;
     }
 
     private static double roundStatic(double value) {

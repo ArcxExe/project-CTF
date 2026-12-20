@@ -74,7 +74,7 @@ export interface StudentTestAnalytics {
   groupName: string;
   testId: string;
   testTitle: string;
-  status: "COMPLETED" | "IN_PROGRESS" | "NOT_STARTED";
+  status: "COMPLETED" | "PENDING_REVIEW" | "IN_PROGRESS" | "NOT_STARTED";
   score: number;
   maxScore?: number;
   percentage?: number;
