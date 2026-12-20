@@ -193,7 +193,8 @@ public class AuthService {
         if (student.getUserId() != null
                 || student.getStatus() == StudentStatus.BLOCKED
                 || student.getStatus() == StudentStatus.DISQUALIFIED
-                || student.getStatus() == StudentStatus.PENDING_BINDING_VERIFICATION) {
+                || student.getStatus() == StudentStatus.PENDING_BINDING_VERIFICATION
+                || hasPendingBinding(student.getId())) {
             throw new IllegalArgumentException(INVALID_REGISTRATION_CODE_MESSAGE);
         }
 
@@ -214,7 +215,11 @@ public class AuthService {
                     .userId(savedUser.getId())
                     .status(StudentBindingRequestStatus.PENDING)
                     .build();
-            bindingRequestRepository.save(bindingRequest);
+            try {
+                bindingRequestRepository.save(bindingRequest);
+            } catch (org.springframework.dao.DataIntegrityViolationException ex) {
+                throw new IllegalArgumentException(INVALID_REGISTRATION_CODE_MESSAGE);
+            }
         } else {
             student.setUserId(savedUser.getId());
             student.setStatus(StudentStatus.PENDING_BINDING_VERIFICATION);
@@ -500,6 +505,13 @@ public class AuthService {
             }
         }
         return now;
+    }
+
+    private boolean hasPendingBinding(UUID studentId) {
+        return studentId != null
+                && bindingRequestRepository != null
+                && bindingRequestRepository.existsByStudentIdAndStatus(
+                        studentId, StudentBindingRequestStatus.PENDING);
     }
 
     private Student resolveStudentByCodeOrToken(String rawCode) {

@@ -199,6 +199,22 @@ class AuthCookieAndCsrfTest {
         MockHttpServletResponse res4 = new MockHttpServletResponse();
         csrfFilter.doFilter(bearerReq, res4, new MockFilterChain());
         assertThat(res4.getStatus()).isEqualTo(HttpStatus.OK.value());
+
+        MockHttpServletRequest cookieAndBearer = new MockHttpServletRequest("POST", "/api/challenges/1/submit");
+        cookieAndBearer.setCookies(new Cookie(AuthCookieService.ACCESS_COOKIE, "jwt-123"));
+        cookieAndBearer.addHeader(HttpHeaders.AUTHORIZATION, "Bearer ");
+        MockHttpServletResponse res5 = new MockHttpServletResponse();
+        csrfFilter.doFilter(cookieAndBearer, res5, new MockFilterChain());
+        assertThat(res5.getStatus()).isEqualTo(HttpStatus.FORBIDDEN.value());
+
+        MockHttpServletRequest logoutWithoutCsrf = new MockHttpServletRequest("POST", "/api/auth/logout");
+        logoutWithoutCsrf.setCookies(
+                new Cookie(AuthCookieService.ACCESS_COOKIE, "jwt-123"),
+                new Cookie(AuthCookieService.CSRF_COOKIE, "expected-csrf")
+        );
+        MockHttpServletResponse res6 = new MockHttpServletResponse();
+        csrfFilter.doFilter(logoutWithoutCsrf, res6, new MockFilterChain());
+        assertThat(res6.getStatus()).isEqualTo(HttpStatus.FORBIDDEN.value());
     }
 
     @Test
