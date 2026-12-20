@@ -3,21 +3,36 @@ import { stakeChoices } from "./StakeBar";
 
 export type StakeOption = ReturnType<typeof stakeChoices>[number];
 
+export function spinCap(option: StakeOption) {
+  return Math.max(0, Math.min(option.limit.max, option.current, option.max ?? option.current));
+}
+
 export function chipMax(option: StakeOption, pendingTotal: number) {
   const leftBalance = option.current - pendingTotal;
   const leftLimit = option.limit.max - pendingTotal;
   return Math.max(0, Math.min(leftBalance, leftLimit, option.max ?? option.current));
 }
 
+export function pendingChipMax(option: StakeOption, betCount: number) {
+  const cap = spinCap(option);
+  if (betCount <= 0) return cap;
+  return Math.floor(cap / betCount / option.step) * option.step;
+}
+
 export function stepValid(amount: number, step: number) {
   return Math.abs(amount / step - Math.round(amount / step)) < 1e-7;
 }
 
-export function parseStakeAmount(raw: string, option: StakeOption | undefined, pendingTotal: number) {
+export function parseStakeAmount(
+  raw: string,
+  option: StakeOption | undefined,
+  pendingTotal: number,
+  maxOverride?: number,
+) {
   if (!option) return null;
   const amount = Number(raw);
   if (!Number.isInteger(amount) || amount <= 0) return null;
-  const max = chipMax(option, pendingTotal);
+  const max = maxOverride ?? chipMax(option, pendingTotal);
   if (amount < option.limit.min || amount > max || !stepValid(amount, option.step)) return null;
   return amount;
 }

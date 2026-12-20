@@ -9,7 +9,7 @@ import { SpinHistory } from "./SpinHistory";
 import { stakeChoices } from "./StakeBar";
 import { SPIN_MS, Wheel } from "./Wheel";
 import { rouletteApi, type BetRequest, type State, type TransferTarget } from "./api";
-import { chipMax, parseStakeAmount, spinAllowed } from "./stakes";
+import { chipMax, parseStakeAmount, pendingChipMax, spinAllowed, spinCap } from "./stakes";
 import "./roulette.css";
 
 export default function RoulettePage() {
@@ -39,11 +39,23 @@ export default function RoulettePage() {
   const { overflow } = state;
   const selected = choices.find(c => sourceKey === `${c.source}:${c.slot ?? ""}`) ?? choices[0];
   const totalPending = pending.reduce((s, b) => s + b.stake, 0);
-  const maxChip = selected ? chipMax(selected, totalPending) : 0;
-  const chipAmount = parseStakeAmount(stakeInput ?? String(selected?.limit.min ?? ""), selected, totalPending);
+  const remainingBudget = selected ? chipMax(selected, totalPending) : 0;
+  const chipInputMax = selected ? pendingChipMax(selected, pending.length) : 0;
+  const chipAmount = parseStakeAmount(stakeInput ?? String(selected?.limit.min ?? ""), selected, 0, chipInputMax);
   const canAddChip = !!chipAmount && pending.length < 20;
   const canSpin = spinAllowed(selected, totalPending, state) && pending.length > 0 && !busy && !overflow;
   const blocked = !choices.length || state.pendingSpin;
+
+  function handleStakeChange(raw: string) {
+    const cleaned = raw.replace(/[^\d]/g, "");
+    setStakeInput(cleaned);
+    if (!selected) return;
+    const nextAmount = parseStakeAmount(cleaned, selected, 0, pendingChipMax(selected, pending.length));
+    if (nextAmount && pending.length > 0) {
+      setPending(prev => prev.map(b => ({ ...b, stake: nextAmount })));
+      setError("");
+    }
+  }
 
   async function spin() {
     if (!state || !selected || !canSpin || overflow) return;
@@ -100,7 +112,7 @@ export default function RoulettePage() {
       return;
     }
     if (!canAddChip || !chipAmount) {
-      setError(maxChip < (selected?.limit.min ?? 0)
+      setError(chipInputMax < (selected?.limit.min ?? 0)
         ? "Недостаточно баллов для минимальной ставки."
         : "Проверьте номинал фишки, шаг и лимиты.");
       return;
@@ -108,7 +120,7 @@ export default function RoulettePage() {
     setError("");
     const full: BetRequest = { ...bet, stake: chipAmount };
     const nextTotal = totalPending + chipAmount;
-    const cap = Math.min(selected!.limit.max, selected!.current);
+    const cap = spinCap(selected!);
     if (nextTotal > cap) {
       setError(`Сумма ставок не больше ${cap} за спин.`);
       return;
@@ -163,16 +175,16 @@ export default function RoulettePage() {
                         type="number"
                         disabled={busy}
                         min={selected.limit.min}
-                        max={maxChip}
+                        max={chipInputMax}
                         step={selected.step}
                         value={stakeInput ?? String(selected.limit.min)}
-                        placeholder={`до ${maxChip.toLocaleString("ru-RU")} · лимит ${selected.limit.max.toLocaleString("ru-RU")}`}
-                        onChange={e => setStakeInput(e.target.value.replace(/[^\d]/g, ""))}
+                        placeholder={`до ${chipInputMax.toLocaleString("ru-RU")} · лимит ${selected.limit.max.toLocaleString("ru-RU")}`}
+                        onChange={e => handleStakeChange(e.target.value)}
                       />
                       <div className="space-y-1 text-xs rl-muted">
                         <p>От {selected.limit.min} до {selected.limit.max} за спин · только целое число{selected.step > 1 ? ` · шаг ${selected.step.toLocaleString("ru-RU")}` : ""}</p>
                         <p>Доступно {selected.current.toLocaleString("ru-RU")}{selected.max != null && ` из ${selected.max}`}</p>
-                        <p>На поле уже {totalPending.toLocaleString("ru-RU")} · осталось поставить до {maxChip.toLocaleString("ru-RU")}</p>
+                        <p>На поле уже {totalPending.toLocaleString("ru-RU")} · осталось поставить до {remainingBudget.toLocaleString("ru-RU")}</p>
                         {selected.max != null && <p>Сверх максимума баллы можно перенести на другие работы. Когда категория заполнена, доступны другие категории и CTF.</p>}
                         {!chipAmount && <p className="text-danger">Номинал вне лимита или баланса.</p>}
                       </div>

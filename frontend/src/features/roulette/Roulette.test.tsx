@@ -162,4 +162,50 @@ describe("Рулетка", () => {
     expect(screen.getByRole("dialog", { name: /Выберите цель/ })).toBeInTheDocument();
     expect(playWinFanfare).toHaveBeenCalledWith(false);
   });
+
+  it("rescales placed bets when denomination changes without requiring a reset", async () => {
+    vi.mocked(rouletteApi.state).mockResolvedValue(base);
+    render(<MemoryRouter><RoulettePage /></MemoryRouter>);
+
+    const select = await screen.findByLabelText("Источник баллов");
+    fireEvent.change(select, { target: { value: "LAB:1" } });
+
+    const chipInput = screen.getByLabelText("Номинал одной фишки");
+    fireEvent.change(chipInput, { target: { value: "5" } });
+    fireEvent.click(screen.getByRole("button", { name: "Красное" }));
+    expect(screen.getByRole("button", { name: /Крутить · 5/ })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "RED · 5" })).toBeInTheDocument();
+
+    // Increasing past the remaining budget (5) updates the placed bet up to the spin cap (10).
+    expect(chipInput).toHaveAttribute("max", "10");
+    fireEvent.change(chipInput, { target: { value: "8" } });
+    expect(screen.getByRole("button", { name: /Крутить · 8/ })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "RED · 8" })).toBeInTheDocument();
+
+    // Adding a second bet that would exceed the cap shows the cap message.
+    fireEvent.click(screen.getByRole("button", { name: "Чёрное" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("Сумма ставок не больше 10 за спин.");
+
+    // Lowering the denomination updates the placed bet and allows adding a second bet.
+    fireEvent.change(chipInput, { target: { value: "3" } });
+    fireEvent.click(screen.getByRole("button", { name: "Чёрное" }));
+    expect(screen.getByRole("button", { name: /Крутить · 6/ })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "RED · 3" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "BLACK · 3" })).toBeInTheDocument();
+
+    // With 2 bets placed and cap 10, max per chip is 5. Empty or over-limit values keep existing bets.
+    expect(chipInput).toHaveAttribute("max", "5");
+    fireEvent.change(chipInput, { target: { value: "" } });
+    expect(screen.getByRole("button", { name: /Крутить · 6/ })).toBeEnabled();
+    fireEvent.change(chipInput, { target: { value: "6" } });
+    expect(screen.getByRole("button", { name: /Крутить · 6/ })).toBeEnabled();
+    expect(screen.getByText("Номинал вне лимита или баланса.")).toBeInTheDocument();
+
+    // Setting a valid denomination updates all placed bets together.
+    fireEvent.change(chipInput, { target: { value: "4" } });
+    expect(screen.getByRole("button", { name: /Крутить · 8/ })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "RED · 4" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "BLACK · 4" })).toBeInTheDocument();
+    expect(screen.queryByText("Номинал вне лимита или баланса.")).toBeNull();
+  });
 });
