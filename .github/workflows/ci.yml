@@ -38,7 +38,7 @@ jobs:
       - name: Run unit tests
         run: |
           set -o pipefail
-          ./gradlew test --no-daemon --stacktrace 2>&1 | tee /tmp/gradle-test.log || {
+          ./gradlew test --stacktrace 2>&1 | tee /tmp/gradle-test.log || {
             MSG=$(grep -E "error:|FAILED|AssertionError|AssertionFailedError|Exception|Caused by:|> Task|cannot find symbol" -A 4 /tmp/gradle-test.log | head -n 50 | sed ':a;N;$!ba;s/\n/%0A/g')
             if [ -z "$MSG" ]; then
               MSG=$(tail -n 50 /tmp/gradle-test.log | sed ':a;N;$!ba;s/\n/%0A/g')
@@ -48,7 +48,7 @@ jobs:
           }
 
       - name: Build bootJar
-        run: ./gradlew bootJar --no-daemon
+        run: ./gradlew bootJar
 
       - name: Upload backend bootJar for runtime image validation
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -145,10 +145,54 @@ jobs:
             exit 1
           fi
 
+      - name: Detect full Dockerfile build changes
+        id: changes
+        run: |
+          set -euo pipefail
+          build_backend_full="true"
+          build_frontend_full="true"
+
+          BASE_REF=""
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            git fetch --no-tags --depth=1 origin "${{ github.base_ref }}" || true
+            if git rev-parse --verify "origin/${{ github.base_ref }}" >/dev/null 2>&1; then
+              BASE_REF="origin/${{ github.base_ref }}"
+            fi
+          elif [ "${{ github.event_name }}" = "push" ]; then
+            BEFORE_SHA="${{ github.event.before }}"
+            if [ -n "$BEFORE_SHA" ] && [ "$BEFORE_SHA" != "0000000000000000000000000000000000000000" ]; then
+              git fetch --no-tags --depth=1 origin "$BEFORE_SHA" || true
+              if git cat-file -e "${BEFORE_SHA}^{commit}" 2>/dev/null; then
+                BASE_REF="$BEFORE_SHA"
+              fi
+            fi
+          fi
+
+          if [ -n "$BASE_REF" ]; then
+            CHANGED="$(git diff --name-only "$BASE_REF" HEAD || true)"
+            if [ -n "$CHANGED" ]; then
+              if echo "$CHANGED" | grep -qE '^(backend/(Dockerfile|\.dockerignore|build\.gradle|settings\.gradle|gradle\.properties|gradle/)|docker-compose\.yml|\.github/workflows/ci\.yml)$'; then
+                build_backend_full="true"
+              else
+                build_backend_full="false"
+              fi
+              if echo "$CHANGED" | grep -qE '^(frontend/(Dockerfile|\.dockerignore|package\.json|package-lock\.json|index\.html|tsconfig.*\.json|vite\.config\.ts|postcss\.config\.js|tailwind\.config\.ts|nginx\.conf|40-enable-tls\.sh)|docker-compose\.yml|\.github/workflows/ci\.yml)$'; then
+                build_frontend_full="true"
+              else
+                build_frontend_full="false"
+              fi
+            fi
+          fi
+
+          echo "backend_full=$build_backend_full" >> "$GITHUB_OUTPUT"
+          echo "frontend_full=$build_frontend_full" >> "$GITHUB_OUTPUT"
+          echo "build_backend_full=$build_backend_full build_frontend_full=$build_frontend_full"
+
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       - name: Build backend Docker image
+        if: steps.changes.outputs.backend_full == 'true'
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: ./backend
@@ -158,6 +202,7 @@ jobs:
           cache-to: type=gha,scope=backend,mode=max
 
       - name: Build frontend Docker image
+        if: steps.changes.outputs.frontend_full == 'true'
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: ./frontend

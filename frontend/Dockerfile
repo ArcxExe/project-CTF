@@ -6,7 +6,8 @@ COPY package*.json ./
 RUN --mount=type=cache,target=/root/.npm \
     npm ci
 
-COPY . .
+COPY index.html tsconfig.json tsconfig.app.json tsconfig.node.json vite.config.ts postcss.config.js tailwind.config.ts ./
+COPY src ./src
 RUN npm run build
 
 FROM nginx:1.27-alpine
