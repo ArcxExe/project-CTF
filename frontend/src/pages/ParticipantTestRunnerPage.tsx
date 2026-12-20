@@ -18,6 +18,7 @@ import { Button } from "@/shared/ui/Button/Button";
 import { Card } from "@/shared/ui/Card/Card";
 import { Input } from "@/shared/ui/Input/Input";
 import { Loader } from "@/shared/ui/Loader/Loader";
+import { MarkdownContent } from "@/shared/ui/MarkdownContent/MarkdownContent";
 import { PageHeader } from "@/shared/ui/PageHeader/PageHeader";
 import "./pages.css";
 
@@ -628,6 +629,11 @@ export const ParticipantTestRunnerPage = () => {
                         </p>
                         <Badge tone="warning">Ожидает проверки</Badge>
                       </div>
+                      {item.description && item.description.trim().length > 0 && (
+                        <div className="rounded-sm border border-border/60 bg-surface/60 px-3 py-2 text-sm">
+                          <MarkdownContent content={item.description} compact />
+                        </div>
+                      )}
                       {item.type === "TEXT" ? (
                         <div className="whitespace-pre-wrap break-words rounded-sm border border-border bg-surface p-2.5 text-sm text-foreground">
                           {item.textAnswer || <span className="text-muted-foreground">Ответ не дан</span>}
@@ -728,6 +734,11 @@ export const ParticipantTestRunnerPage = () => {
                             </Badge>
                           </div>
                         </div>
+                        {item.description && item.description.trim().length > 0 && (
+                          <div className="rounded-sm border border-border/60 bg-surface/60 px-3 py-2 text-sm">
+                            <MarkdownContent content={item.description} compact />
+                          </div>
+                        )}
                         {item.type === "TEXT" ? (
                           <div className="whitespace-pre-wrap break-words rounded-sm border border-border bg-surface p-2.5 text-sm text-foreground">
                             {item.textAnswer || <span className="text-muted-foreground">Ответ не дан</span>}
@@ -838,6 +849,12 @@ export const ParticipantTestRunnerPage = () => {
                       </Badge>
                     </div>
                   </div>
+
+                  {q.description && q.description.trim().length > 0 && (
+                    <div className="rounded-sm border border-border bg-muted/40 px-3.5 py-2.5 text-sm">
+                      <MarkdownContent content={q.description} compact />
+                    </div>
+                  )}
 
                   {q.type === "RADIO" && (
                     <div className="grid gap-2.5">

@@ -8,6 +8,7 @@ public record AdminQuizAnswerReviewItem(
         UUID questionId,
         String type,
         String text,
+        String description,
         double maxPoints,
         int ordering,
         List<QuizOptionAdminResponse> options,

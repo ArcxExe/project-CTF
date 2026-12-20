@@ -130,7 +130,7 @@ describe("TestConstructorModal", () => {
     ).toBeInTheDocument();
   });
 
-  it("displays TEXT free-text label in question list", () => {
+  it("displays TEXT free-text label and stripped Markdown description in question list", () => {
     render(
       <TestConstructorModal
         open
@@ -141,6 +141,7 @@ describe("TestConstructorModal", () => {
             id: "q-text",
             testId: "t1",
             text: "Объясните принцип работы TLS",
+            description: "Укажите **ключевые** этапы `handshake`",
             type: "TEXT",
             points: 10,
             ordering: 1,
@@ -158,5 +159,6 @@ describe("TestConstructorModal", () => {
     );
 
     expect(screen.getByText(/TEXT · Свободный ответ/i)).toBeInTheDocument();
+    expect(screen.getByText(/Укажите ключевые этапы handshake/i)).toBeInTheDocument();
   });
 });

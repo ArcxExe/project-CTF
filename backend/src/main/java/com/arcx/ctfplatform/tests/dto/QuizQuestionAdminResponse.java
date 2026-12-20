@@ -9,6 +9,7 @@ public record QuizQuestionAdminResponse(
         UUID testId,
         String type,
         String text,
+        String description,
         Integer points,
         Integer ordering
 ) {
@@ -21,6 +22,7 @@ public record QuizQuestionAdminResponse(
                 question.getTestId(),
                 question.getType(),
                 question.getText(),
+                question.getDescription(),
                 question.getPoints(),
                 question.getOrdering()
         );

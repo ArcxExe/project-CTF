@@ -30,6 +30,7 @@ import { DataTable } from "@/shared/ui/DataTable/DataTable";
 import { Input } from "@/shared/ui/Input/Input";
 import { Loader } from "@/shared/ui/Loader/Loader";
 import { MarkdownEditor } from "@/shared/ui/MarkdownEditor/MarkdownEditor";
+import { MarkdownContent } from "@/shared/ui/MarkdownContent/MarkdownContent";
 import { Modal } from "@/shared/ui/Modal/Modal";
 import { PageHeader } from "@/shared/ui/PageHeader/PageHeader";
 import "./pages.css";
@@ -1090,6 +1091,7 @@ const AdminTestsManagerPage = () => {
 
   const [questionForm, setQuestionForm] = useState({
     text: "",
+    description: "",
     type: "RADIO" as QuizQuestion["type"],
     points: "10",
   });
@@ -1128,6 +1130,7 @@ const AdminTestsManagerPage = () => {
     setEditingQuestionId(null);
     setQuestionForm({
       text: "",
+      description: "",
       type: "RADIO",
       points: "10",
     });
@@ -1393,6 +1396,7 @@ const AdminTestsManagerPage = () => {
     setEditingQuestionId(q.id);
     setQuestionForm({
       text: q.text,
+      description: q.description ?? "",
       type: q.type,
       points: String(q.points),
     });
@@ -1425,6 +1429,7 @@ const AdminTestsManagerPage = () => {
         }
         const updated = await adminTestsApi.updateQuestion(editingQuestionId, {
           text: questionForm.text,
+          description: questionForm.description,
           type: questionForm.type,
           points: Number(questionForm.points),
           ordering: existingQuestion.ordering || 1,
@@ -1453,6 +1458,7 @@ const AdminTestsManagerPage = () => {
         const nextOrdering = questions.reduce((max, q) => Math.max(max, q.ordering), 0) + 1;
         const created = await adminTestsApi.addQuestion(constructorTest.id, {
           text: questionForm.text,
+          description: questionForm.description,
           type: questionForm.type,
           points: Number(questionForm.points),
           ordering: nextOrdering,
@@ -1977,6 +1983,13 @@ const AdminTestsManagerPage = () => {
               onChange={(e) => setQuestionForm((c) => ({ ...c, text: e.target.value }))}
               required
             />
+            <MarkdownEditor
+              label="Описание (Markdown)"
+              rows={3}
+              placeholder="Уточнения, код, формулы, ссылки или изображения..."
+              value={questionForm.description}
+              onChange={(value) => setQuestionForm((c) => ({ ...c, description: value }))}
+            />
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <label className="ui-field min-w-0">
                 <span className="ui-field__label">Тип</span>
@@ -2038,6 +2051,11 @@ const AdminTestsManagerPage = () => {
                   <div className="break-words text-sm text-muted-foreground">
                     Вопрос: <strong className="text-foreground">{selectedQuestion.text}</strong>
                   </div>
+                  {selectedQuestion.description && selectedQuestion.description.trim().length > 0 && (
+                    <div className="mt-2 rounded-sm border border-border bg-bg p-3">
+                      <MarkdownContent content={selectedQuestion.description} compact />
+                    </div>
+                  )}
                 </div>
                 <div className="rounded-sm border border-dashed border-border bg-muted p-4 text-sm text-muted-foreground">
                   Это вопрос со свободным текстовым ответом — студент вводит текст, а преподаватель
@@ -2053,6 +2071,11 @@ const AdminTestsManagerPage = () => {
                 <div className="break-words text-sm text-muted-foreground">
                   Вопрос: <strong className="text-foreground">{selectedQuestion.text}</strong>
                 </div>
+                {selectedQuestion.description && selectedQuestion.description.trim().length > 0 && (
+                  <div className="mt-2 rounded-sm border border-border bg-bg p-3">
+                    <MarkdownContent content={selectedQuestion.description} compact />
+                  </div>
+                )}
               </div>
 
               <div className="min-h-0 flex-1 space-y-2 lg:overflow-y-auto lg:pr-1">

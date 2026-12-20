@@ -37,6 +37,7 @@ export interface QuizQuestion {
   testId: string;
   type: "RADIO" | "CHECKBOX" | "SEQUENCE" | "TEXT";
   text: string;
+  description?: string;
   points: number;
   ordering: number;
   options: QuizOption[];
@@ -83,6 +84,7 @@ export interface AdminQuizAnswerReviewItem {
   questionId: string;
   type: "RADIO" | "CHECKBOX" | "SEQUENCE" | "TEXT";
   text: string;
+  description?: string | null;
   maxPoints: number;
   ordering: number;
   options: QuizOption[];
@@ -138,6 +140,7 @@ export interface StudentQuizAnswerReviewItem {
   questionId: string;
   type: "RADIO" | "CHECKBOX" | "SEQUENCE" | "TEXT";
   text: string;
+  description?: string | null;
   maxPoints: number;
   ordering: number;
   selectedOptionTexts: string[];
@@ -300,6 +303,7 @@ export const testsApi = {
       testId: item.testId,
       type: item.type,
       text: item.text,
+      description: item.description ?? "",
       points: item.points,
       ordering: item.ordering,
       options: (item.options || []).map((opt: any) => ({
@@ -411,6 +415,7 @@ export const adminTestsApi = {
       testId: entry.question.testId,
       type: entry.question.type,
       text: entry.question.text,
+      description: entry.question.description ?? "",
       points: entry.question.points,
       ordering: entry.question.ordering,
       options: (entry.options || []).map((o: any) => ({
@@ -423,7 +428,10 @@ export const adminTestsApi = {
     }));
   },
 
-  async addQuestion(testId: string, payload: { type: string, text: string, points: number, ordering: number }): Promise<QuizQuestion> {
+  async addQuestion(
+    testId: string,
+    payload: { type: string; text: string; description?: string; points: number; ordering: number },
+  ): Promise<QuizQuestion> {
     const response = await apiRequest<any>(`/api/admin/quizzes/tests/${testId}/questions`, {
       method: "POST",
       body: JSON.stringify(payload),
@@ -433,6 +441,7 @@ export const adminTestsApi = {
       testId: response.testId,
       type: response.type,
       text: response.text,
+      description: response.description ?? "",
       points: response.points,
       ordering: response.ordering,
       options: [],
@@ -449,6 +458,7 @@ export const adminTestsApi = {
       testId: response.testId,
       type: response.type,
       text: response.text,
+      description: response.description ?? "",
       points: response.points,
       ordering: response.ordering,
       options: [],

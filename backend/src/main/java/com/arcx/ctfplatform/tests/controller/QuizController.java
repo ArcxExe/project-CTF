@@ -100,6 +100,7 @@ public class QuizController {
                     q.getTestId(),
                     q.getType(),
                     q.getText(),
+                    q.getDescription(),
                     q.getPoints(),
                     q.getOrdering(),
                     studentOpts

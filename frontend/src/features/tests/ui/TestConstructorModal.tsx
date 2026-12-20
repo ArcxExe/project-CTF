@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { Pencil, Trash2 } from "lucide-react";
 import type { QuizQuestion } from "@/shared/api/services/tests";
 import { cn } from "@/shared/lib/cn";
+import { stripMarkdown } from "@/shared/lib/markdown";
 import { Loader } from "@/shared/ui/Loader/Loader";
 import { Modal } from "@/shared/ui/Modal/Modal";
 
@@ -88,7 +89,7 @@ export const TestConstructorModal = ({
       <div className="flex flex-col gap-4 lg:grid lg:max-h-[75dvh] lg:grid-cols-[1.2fr_1fr] lg:grid-rows-[minmax(0,1fr)] lg:gap-6 lg:overflow-hidden">
         <div
           className={cn(
-            "min-h-0 min-w-0 flex-col gap-3 lg:max-h-[75dvh] lg:border-r lg:border-border lg:pr-6",
+            "min-h-0 min-w-0 flex-col gap-3 lg:max-h-[75dvh] lg:overflow-y-auto lg:border-r lg:border-border lg:pr-6",
             activeTab === "questions" ? "flex" : "hidden lg:flex",
           )}
         >
@@ -97,7 +98,7 @@ export const TestConstructorModal = ({
             <span className="tabular-nums">{totalPoints}</span>
           </h4>
 
-          <div className="min-h-0 flex-1 space-y-2 lg:overflow-y-auto lg:pr-1">
+          <div className="min-h-0 flex-1 space-y-2 lg:min-h-[120px] lg:overflow-y-auto lg:pr-1">
             {isQuestionsLoading ? (
               <Loader label="Загрузка вопросов..." />
             ) : questions.length > 0 ? (
@@ -125,6 +126,11 @@ export const TestConstructorModal = ({
                       <div className="mt-1 break-words text-sm font-medium text-foreground">
                         {q.text}
                       </div>
+                      {q.description && q.description.trim().length > 0 && (
+                        <div className="mt-0.5 line-clamp-1 break-words text-xs text-muted-foreground">
+                          {stripMarkdown(q.description)}
+                        </div>
+                      )}
                     </button>
                     <div className="flex shrink-0 items-center gap-1 pr-2 pt-2">
                       <button

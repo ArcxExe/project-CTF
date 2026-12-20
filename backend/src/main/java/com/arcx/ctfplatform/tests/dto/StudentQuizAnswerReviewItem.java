@@ -7,6 +7,7 @@ public record StudentQuizAnswerReviewItem(
         UUID questionId,
         String type,
         String text,
+        String description,
         double maxPoints,
         int ordering,
         List<String> selectedOptionTexts,

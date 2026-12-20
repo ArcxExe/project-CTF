@@ -14,6 +14,7 @@ import { Badge } from "@/shared/ui/Badge/Badge";
 import { Button } from "@/shared/ui/Button/Button";
 import { Input } from "@/shared/ui/Input/Input";
 import { Loader } from "@/shared/ui/Loader/Loader";
+import { MarkdownContent } from "@/shared/ui/MarkdownContent/MarkdownContent";
 import { Modal } from "@/shared/ui/Modal/Modal";
 
 export interface QuizReviewModalProps {
@@ -497,6 +498,11 @@ export const QuizReviewModal = ({ open, test, onClose, onReviewUpdated }: QuizRe
                           <div className="mt-1 break-words text-sm font-medium text-foreground">
                             {item.text}
                           </div>
+                          {item.description && item.description.trim().length > 0 && (
+                            <div className="mt-2 rounded-sm border border-border/60 bg-surface/60 px-3 py-2 text-sm">
+                              <MarkdownContent content={item.description} compact />
+                            </div>
+                          )}
                         </div>
                         <div className="flex shrink-0 flex-wrap items-center gap-1.5">
                           {!isText && (

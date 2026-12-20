@@ -130,7 +130,7 @@ class QuizReviewServiceTest {
         radioQ = QuizQuestion.builder()
                 .id(radioQId).testId(testId).type("RADIO").text("Что такое XSS?").points(5).ordering(1).build();
         textQ = QuizQuestion.builder()
-                .id(textQId).testId(testId).type("TEXT").text("Опишите защиту от CSRF").points(10).ordering(2).build();
+                .id(textQId).testId(testId).type("TEXT").text("Опишите защиту от CSRF").description("**Важно:** укажите заголовок").points(10).ordering(2).build();
         correctOpt = QuizOption.builder()
                 .id(correctOptId).questionId(radioQId).optionText("Cross-Site Scripting").isCorrect(true).sequenceOrder(1).build();
         wrongOpt = QuizOption.builder()
@@ -301,6 +301,7 @@ class QuizReviewServiceTest {
         assertThat(pendingView.score()).isNull();
         assertThat(pendingView.reviewComment()).isNull();
         assertThat(pendingView.answers().get(1).textAnswer()).isEqualTo("My Essay");
+        assertThat(pendingView.answers().get(1).description()).isEqualTo("**Важно:** укажите заголовок");
         assertThat(pendingView.answers().get(1).awardedPoints()).isNull();
         assertThat(pendingView.answers().get(1).verdict()).isNull();
 

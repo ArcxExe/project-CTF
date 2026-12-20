@@ -70,6 +70,7 @@ const pendingReviewData: AdminQuizAttemptReview = {
       questionId: "q-text",
       type: "TEXT",
       text: "Опишите защиту от CSRF",
+      description: "Проверьте наличие **SameSite**",
       maxPoints: 10,
       ordering: 2,
       options: [],
@@ -167,7 +168,10 @@ describe("QuizReviewModal", () => {
     await waitFor(() => expect(screen.getByText("Иванов Иван")).toBeInTheDocument());
     await user.click(screen.getByText("Иванов Иван"));
 
-    await waitFor(() => expect(screen.getByText("SameSite=Lax + CSRF Token")).toBeInTheDocument());
+    await waitFor(() => {
+      expect(screen.getByText("SameSite=Lax + CSRF Token")).toBeInTheDocument();
+      expect(screen.getByText("SameSite").tagName).toBe("STRONG");
+    });
     expect(screen.getByRole("alert")).toHaveTextContent(/ручной override для КТ1/i);
 
     // Finalize is disabled until TEXT question is graded
@@ -218,7 +222,10 @@ describe("QuizReviewModal", () => {
 
     await waitFor(() => expect(screen.getByText("Иванов Иван")).toBeInTheDocument());
     await user.click(screen.getByText("Иванов Иван"));
-    await waitFor(() => expect(screen.getByText("SameSite=Lax + CSRF Token")).toBeInTheDocument());
+    await waitFor(() => {
+      expect(screen.getByText("SameSite=Lax + CSRF Token")).toBeInTheDocument();
+      expect(screen.getByText("SameSite").tagName).toBe("STRONG");
+    });
 
     const correctButtons = screen.getAllByRole("button", { name: "Правильно" });
     await user.click(correctButtons[1]); // TEXT question -> 10 points

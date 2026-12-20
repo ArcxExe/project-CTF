@@ -179,6 +179,7 @@ describe("ParticipantTestRunnerPage", () => {
         id: "q-text",
         testId: "t1",
         text: "Опишите принцип работы TLS",
+        description: "Упомяните **ClientHello** и `TLS 1.3`",
         type: "TEXT",
         points: 10,
         ordering: 1,
@@ -214,7 +215,11 @@ describe("ParticipantTestRunnerPage", () => {
 
     renderRunner();
 
-    await waitFor(() => expect(screen.getByText("Опишите принцип работы TLS")).toBeInTheDocument());
+    await waitFor(() => {
+      expect(screen.getByText("Опишите принцип работы TLS")).toBeInTheDocument();
+      expect(screen.getByText("ClientHello").tagName).toBe("STRONG");
+      expect(screen.getByText("TLS 1.3").tagName).toBe("CODE");
+    });
 
     const textarea = screen.getByPlaceholderText("Введите развёрнутый ответ...");
     await user.type(textarea, "ClientHello -> ServerHello");

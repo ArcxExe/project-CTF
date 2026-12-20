@@ -401,6 +401,7 @@ public class QuizService {
                 .testId(testId)
                 .type(normalizedType)
                 .text(request.text().trim())
+                .description(normalizeOptionalDescription(request.description()))
                 .points(request.points())
                 .ordering(request.ordering())
                 .build();
@@ -448,6 +449,9 @@ public class QuizService {
                 throw new IllegalArgumentException("Question text is required");
             }
             question.setText(request.text().trim());
+        }
+        if (request.description() != null) {
+            question.setDescription(normalizeOptionalDescription(request.description()));
         }
         if (request.points() != null) {
             if (request.points() < 0) {
@@ -501,7 +505,8 @@ public class QuizService {
                         questionUpdates.getText(),
                         questionUpdates.getPoints(),
                         questionUpdates.getOrdering(),
-                        questionUpdates.getTestId()
+                        questionUpdates.getTestId(),
+                        questionUpdates.getDescription()
                 )
         );
     }
@@ -832,6 +837,14 @@ public class QuizService {
             answerRepository.saveAll(toSave);
         }
         return KtScoreCalculator.roundToTwoDecimals(totalScore);
+    }
+
+    private static String normalizeOptionalDescription(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        String trimmed = raw.trim();
+        return trimmed.isEmpty() ? null : trimmed;
     }
 
     private String validateAndNormalizeQuestionType(String type) {

@@ -8,6 +8,7 @@ public record QuestionForStudentDTO(
         UUID quizId,
         String type,
         String text,
+        String description,
         Integer points,
         Integer ordering,
         List<OptionForStudentDTO> options

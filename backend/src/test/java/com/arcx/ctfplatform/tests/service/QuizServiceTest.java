@@ -1067,4 +1067,38 @@ class QuizServiceTest {
             return it.hasNext() && "CaseSensitive Answer".equals(it.next().getTextAnswer());
         }));
     }
+
+    @org.junit.jupiter.api.Test
+    @DisplayName("Question description supports Markdown creation, update, and clearing to null")
+    void questionDescriptionCreateUpdateAndClear() {
+        UUID qId = UUID.randomUUID();
+        when(testRepository.findById(quizId)).thenReturn(Optional.of(publishedTest));
+        when(questionRepository.save(any(QuizQuestion.class))).thenAnswer(inv -> {
+            QuizQuestion q = inv.getArgument(0);
+            if (q.getId() == null) q.setId(qId);
+            return q;
+        });
+        when(questionRepository.findById(qId)).thenAnswer(inv -> Optional.of(
+                QuizQuestion.builder().id(qId).testId(quizId).type("TEXT").text("Q").description("**old**").points(5).ordering(1).build()
+        ));
+        when(questionRepository.findAllByTestIdOrderByOrderingAsc(quizId)).thenReturn(List.of());
+
+        QuizQuestion created = quizService.addQuestion(
+                quizId,
+                new QuizQuestionRequest("TEXT", "Вопрос", 5, 1, null, "  **Жирный** `код`  ")
+        );
+        assertThat(created.getDescription()).isEqualTo("**Жирный** `код`");
+
+        QuizQuestion updated = quizService.updateQuestion(
+                qId,
+                new com.arcx.ctfplatform.tests.dto.QuizQuestionUpdateRequest(null, null, null, null, null, "### Заголовок\nТекст")
+        );
+        assertThat(updated.getDescription()).isEqualTo("### Заголовок\nТекст");
+
+        QuizQuestion cleared = quizService.updateQuestion(
+                qId,
+                new com.arcx.ctfplatform.tests.dto.QuizQuestionUpdateRequest(null, null, null, null, null, "   ")
+        );
+        assertThat(cleared.getDescription()).isNull();
+    }
 }

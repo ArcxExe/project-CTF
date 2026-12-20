@@ -37,6 +37,9 @@ public class QuizQuestion {
     @Column(nullable = false, columnDefinition = "TEXT")
     private String text;
 
+    @Column(name = "description", columnDefinition = "TEXT")
+    private String description;
+
     @Column(nullable = false)
     private Integer points;
 
