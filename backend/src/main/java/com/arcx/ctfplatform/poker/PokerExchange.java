@@ -73,6 +73,7 @@ class PokerExchange {
         var w = a.wallet();
         if (req.version != w.version || req.revision != config.revision())
             throw new IllegalStateException("Баланс или курс изменился. Обновите кошелёк");
+        scores.requireNoFlight(s);
         if (a.room() != null || blackjack.existsByStudentIdAndFinishedAtIsNull(id)
                 || spins.findFirstByStudentIdAndStatusOrderByCreatedAtDesc(id, LotterySpinStatus.PENDING_TARGET).isPresent())
             throw new IllegalStateException("Перед обменом покиньте стол и завершите игры в Додепе");

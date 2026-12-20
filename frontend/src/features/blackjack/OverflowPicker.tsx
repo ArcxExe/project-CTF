@@ -6,6 +6,7 @@ import { sourceLabel } from "./History";
 
 type Overflow = NonNullable<State["overflow"]>;
 interface Props {
+  ctfCarry?: number;
   overflow: Overflow;
   balances: State["balances"];
   busy: boolean;
@@ -15,7 +16,7 @@ interface Props {
 
 const format = (n: number) => n.toLocaleString("ru-RU", { maximumFractionDigits: 2 });
 
-export function OverflowPicker({ overflow, balances, busy, error, onTransfer }: Props) {
+export function OverflowPicker({ overflow, balances, busy, error, onTransfer, ctfCarry }: Props) {
   const [open, setOpen] = useState(true);
   const { remaining, targets, source } = overflow;
   const ctf = targets.find(t => t.source === "CTF");
@@ -62,11 +63,13 @@ export function OverflowPicker({ overflow, balances, busy, error, onTransfer }: 
           })}
         </div>
         {ctf && <div className="space-y-2">
-          <p className="text-xs text-muted-foreground">В CTF остаток округляется до целого, минимум 1 балл.</p>
+          <p className="text-xs text-muted-foreground">{ctfCarry == null
+            ? "В CTF остаток округляется до целого, минимум 1 балл."
+            : `В CTF начисляются целые баллы. Накоплено ${format(ctfCarry)} б. После переноса останется ${format(ctfCarry + remaining - ctf.amount)} б. до следующего переноса.`}</p>
           <Button type="button" fullWidth disabled={busy} onClick={() => onTransfer(ctf)}
             className="h-auto flex-col items-start gap-1 py-2.5 text-left">
             <span className="flex w-full justify-between gap-2 font-semibold">
-              <span>Зачислить остаток в CTF (+{format(ctf.amount)} б.)</span>
+              <span>{ctf.amount ? `Зачислить остаток в CTF (+${format(ctf.amount)} б.)` : "Сохранить дробную часть для CTF"}</span>
               <span>{format(balances.ctf)} б.</span>
             </span>
             <span className="text-xs opacity-90">Станет: {format(balances.ctf + ctf.amount)} б.</span>

@@ -5,7 +5,8 @@ import java.util.Locale;
 public enum LotteryRatingGameFilter {
     ALL,
     WHEEL,
-    BLACKJACK;
+    BLACKJACK,
+    CRASH;
 
     public static LotteryRatingGameFilter parse(String raw) {
         if (raw == null || raw.isBlank()) {

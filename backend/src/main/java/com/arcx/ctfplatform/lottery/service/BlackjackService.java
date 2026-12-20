@@ -12,9 +12,7 @@ import com.arcx.ctfplatform.lottery.entity.BlackjackRound.Board;
 import com.arcx.ctfplatform.lottery.repository.BlackjackConfigRepository;
 import com.arcx.ctfplatform.lottery.repository.BlackjackRoundRepository;
 import com.arcx.ctfplatform.lottery.repository.LotterySpinRepository;
-import com.arcx.ctfplatform.modifiers.entity.ScoreAdjustment;
 import com.arcx.ctfplatform.modifiers.repository.ScoreAdjustmentRepository;
-import com.arcx.ctfplatform.tests.service.KtScoreCalculator;
 import com.arcx.ctfplatform.users.entity.User;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.Authentication;
@@ -22,12 +20,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.EnumMap;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -36,6 +32,7 @@ import java.util.stream.Collectors;
 
 import static com.arcx.ctfplatform.lottery.entity.LotteryStakeSource.*;
 import static com.arcx.ctfplatform.lottery.service.BlackjackEngine.*;
+import static com.arcx.ctfplatform.lottery.service.RoundScores.*;
 
 @Service
 @RequiredArgsConstructor
@@ -140,6 +137,7 @@ public class BlackjackService {
         Student student = lottery.resolveEligibleStudentWithLock(auth);
         BlackjackConfig c = config();
         if (!c.isEnabled()) throw new IllegalStateException("Блэкджек отключён преподавателем");
+        lottery.requireNoFlight(student);
         if ((c.getDealerEdge() == 100) != request.expectedDealerAlwaysWins()) {
             throw new IllegalStateException("Условия раздачи изменились. Проверьте их перед ставкой");
         }
@@ -181,57 +179,10 @@ public class BlackjackService {
         return rows.stream().filter(r -> r.getRemaining().signum() > 0).findFirst().orElse(null);
     }
 
-    private Overflow overflow(BlackjackRound r, StudentLotteryBalancesDto balances) {
-        if (r == null) return null;
-        BigDecimal left = r.getRemaining();
-        List<Target> targets = new ArrayList<>();
-        for (var lab : balances.labs()) {
-            addTarget(targets, LAB, lab.slot(), new Balance(lab.current(), lab.max()), left);
-        }
-        for (var kt : balances.kts()) {
-            addTarget(targets, KT, kt.slot(),
-                    new Balance(kt.current(), Math.min(kt.max(), KtScoreCalculator.MAX_MANUAL_KT_SCORE)), left);
-        }
-        if (targets.stream().anyMatch(t -> t.source() == r.getStakeSource())) {
-            targets.removeIf(t -> t.source() != r.getStakeSource());
-        } else {
-            // Match the wheel: CTF takes the entire remainder in whole points.
-            targets.add(new Target(CTF, null, left.setScale(0, RoundingMode.HALF_UP).max(BigDecimal.ONE)));
-        }
-        return new Overflow(r.getId(), r.getVersion(), r.getStakeSource(), r.getStakeSlot(), left, targets);
-    }
-
-    private void addTarget(List<Target> targets, LotteryStakeSource source, int slot, Balance balance, BigDecimal left) {
-        BigDecimal amount = balance.max().subtract(balance.current()).min(left).setScale(2, RoundingMode.HALF_UP);
-        if (amount.signum() > 0) targets.add(new Target(source, slot, amount));
-    }
-
     public State transfer(Authentication auth, Transfer request) {
         Student student = lottery.resolveEligibleStudentWithLock(auth);
         BlackjackRound r = unallocated(rounds.findTop30ByStudentIdOrderByCreatedAtDesc(student.getId()));
-        if (r == null || !r.getId().equals(request.id()) || r.getVersion() != request.version()) {
-            throw new IllegalStateException("Остаток уже изменился. Обновите страницу");
-        }
-        var context = lottery.computeCtfContext(student);
-        var balances = lottery.buildBalances(student, context);
-        Target target = overflow(r, balances).targets().stream()
-                .filter(t -> t.source() == request.source() && Objects.equals(t.slot(), request.slot()))
-                .findFirst().orElseThrow(() -> new IllegalArgumentException("Выберите доступную цель переноса"));
-        BigDecimal previous = balance(target.source(), target.slot(), balances).current();
-        BigDecimal next = previous.add(target.amount());
-        switch (target.source()) {
-            case LAB -> lottery.applyLabMutation(student, target.slot(), next.doubleValue(), false);
-            case KT -> lottery.applyKtMutation(student, target.slot(), next.doubleValue());
-            case CTF -> adjustments.save(ScoreAdjustment.builder().studentId(student.getId())
-                    .competitionId(context.activeCompId()).points(target.amount().intValueExact())
-                    .reason("Блэкджек «Додеп» (перенос остатка)").build());
-        }
-        var transfers = new ArrayList<>(r.getTransfers());
-        transfers.add(new LotteryAllocation(target.source(), target.slot(), target.amount().doubleValue(),
-                previous.doubleValue(), next.doubleValue()));
-        r.setTransfers(transfers);
-        r.setDelta(r.getDelta().add(target.amount()));
-        r.setRemaining(target.source() == CTF ? BigDecimal.ZERO : r.getRemaining().subtract(target.amount()));
+        Target target = RoundScores.transfer(lottery, adjustments, student, r, request, "Блэкджек");
         rounds.saveAndFlush(r);
         lottery.logStudentAudit(student, "BLACKJACK_TRANSFER", "BLACKJACK:" + r.getId(), target.toString());
         lottery.broadcastLeaderboardUpdate();
@@ -270,31 +221,6 @@ public class BlackjackService {
         save(student, r, balance(r, lottery.buildBalances(student)), "TIMEOUT");
     }
 
-    private record Balance(BigDecimal current, BigDecimal max) {
-        Balance(double value, double cap) {
-            this(BigDecimal.valueOf(value), BigDecimal.valueOf(cap));
-        }
-    }
-
-    private Balance balance(BlackjackRound r, StudentLotteryBalancesDto balances) {
-        return balance(r.getStakeSource(), r.getStakeSlot(), balances);
-    }
-
-    private Balance balance(LotteryStakeSource source, Integer slot, StudentLotteryBalancesDto balances) {
-        if (source == CTF && slot == null) return new Balance(balances.ctf(), Integer.MAX_VALUE);
-        if (slot != null && slot > 0) {
-            if (source == LAB && slot <= balances.labs().size()) {
-                StudentLotteryBalancesDto.LabBalanceDto lab = balances.labs().get(slot - 1);
-                return new Balance(lab.current(), lab.max());
-            }
-            if (source == KT && slot <= balances.kts().size()) {
-                StudentLotteryBalancesDto.KtBalanceDto kt = balances.kts().get(slot - 1);
-                return new Balance(kt.current(), Math.min(kt.max(), KtScoreCalculator.MAX_MANUAL_KT_SCORE));
-            }
-        }
-        throw new IllegalArgumentException("Неверный источник баллов");
-    }
-
     private boolean canIncrease(BlackjackRound r, Balance balance) {
         BigDecimal next = r.getStake().multiply(BigDecimal.valueOf(units(r.getBoard()) + 1L));
         return next.compareTo(r.getStakeLimit().min(balance.current())) <= 0;
@@ -306,24 +232,7 @@ public class BlackjackService {
         if (finished(r.getBoard())) {
             r.setFinishedAt(now);
             BigDecimal net = net(r.getBoard(), r.getStake());
-            BigDecimal room = balance.max().subtract(balance.current()).max(BigDecimal.ZERO);
-            BigDecimal delta = net.min(room).max(balance.current().negate()).setScale(2, RoundingMode.HALF_UP);
-            r.setDelta(delta);
-            if (net.signum() > 0 && r.getStakeSource() != CTF) {
-                r.setRemaining(net.subtract(delta).max(BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP));
-            }
-            // Apply only the net result. A push must never change lab acceptance or KT overrides.
-            if (delta.signum() != 0) {
-                double target = balance.current().add(delta).doubleValue();
-                switch (r.getStakeSource()) {
-                    case CTF -> adjustments.save(ScoreAdjustment.builder().studentId(student.getId())
-                            .competitionId(r.getCompetitionId()).points(delta.intValueExact())
-                            .reason("Блэкджек «Додеп»").build());
-                    case LAB -> lottery.applyLabMutation(student, r.getStakeSlot(), target, delta.signum() < 0);
-                    case KT -> lottery.applyKtMutation(student, r.getStakeSlot(), target);
-                }
-                lottery.broadcastLeaderboardUpdate();
-            }
+            RoundScores.settle(lottery, adjustments, student, r, balance, net, "Блэкджек");
         }
         rounds.saveAndFlush(r);
         lottery.logStudentAudit(student, "BLACKJACK_" + event, "BLACKJACK:" + r.getId(),

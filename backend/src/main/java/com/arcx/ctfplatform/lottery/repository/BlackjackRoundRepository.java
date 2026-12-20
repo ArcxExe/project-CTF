@@ -24,6 +24,7 @@ public interface BlackjackRoundRepository extends JpaRepository<BlackjackRound, 
     List<AdminHistory.Player> historyPlayers(Instant cutoff);
 
     boolean existsByStudentIdAndFinishedAtIsNull(UUID studentId);
+    boolean existsByStudentIdAndRemainingGreaterThan(UUID studentId, java.math.BigDecimal remaining);
     Optional<BlackjackRound> findByStudentIdAndFinishedAtIsNull(UUID studentId);
     List<BlackjackRound> findTop30ByStudentIdOrderByCreatedAtDesc(UUID studentId);
     List<BlackjackRound> findAllByFinishedAtIsNotNull();
