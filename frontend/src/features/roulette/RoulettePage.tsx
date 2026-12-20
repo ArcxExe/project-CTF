@@ -143,59 +143,6 @@ export default function RoulettePage() {
         {error && !overflow && <p role="alert" className="text-sm text-danger">{error}</p>}
 
         <div className="rl-stage">
-          <section className="rl-panel rl-stake-panel space-y-4">
-              {overflow ? (
-                <OverflowPicker key={overflow.id} overflow={overflow} balances={state.balances}
-                  busy={busy} error={error} onTransfer={target => void transfer(target)} />
-              ) : (
-                <>
-              <h2 className="rl-panel__title">Ставка в баллах</h2>
-              {blocked ? (
-                <p className="text-sm text-warning">
-                  {state.pendingSpin ? "Сначала примените результат на вкладке колеса." : "Нет доступных источников баллов."}
-                </p>
-              ) : (
-                <>
-                  <label className="ui-field">
-                    <span className="ui-field__label">Источник баллов</span>
-                    <select className="ui-input" disabled={busy} value={sourceKey} onChange={e => {
-                      setSourceKey(e.target.value);
-                      setStakeInput(undefined);
-                      setError("");
-                    }}>
-                      {choices.map(c => (
-                        <option key={`${c.source}:${c.slot ?? ""}`} value={`${c.source}:${c.slot ?? ""}`}>{c.label}</option>
-                      ))}
-                    </select>
-                  </label>
-                  {selected && (
-                    <>
-                      <Input
-                        label="Номинал одной фишки"
-                        type="number"
-                        disabled={busy}
-                        min={selected.limit.min}
-                        max={chipInputMax}
-                        step={selected.step}
-                        value={stakeInput ?? String(selected.limit.min)}
-                        placeholder={`до ${chipInputMax.toLocaleString("ru-RU")} · лимит ${selected.limit.max.toLocaleString("ru-RU")}`}
-                        onChange={e => handleStakeChange(e.target.value)}
-                      />
-                      <div className="space-y-1 text-xs rl-muted">
-                        <p>От {selected.limit.min} до {selected.limit.max} за спин · только целое число{selected.step > 1 ? ` · шаг ${selected.step.toLocaleString("ru-RU")}` : ""}</p>
-                        <p>Доступно {selected.current.toLocaleString("ru-RU")}{selected.max != null && ` из ${selected.max}`}</p>
-                        <p>На поле уже {totalPending.toLocaleString("ru-RU")} · осталось поставить до {remainingBudget.toLocaleString("ru-RU")}</p>
-                        {selected.max != null && <p>Сверх максимума баллы можно перенести на другие работы. Когда категория заполнена, доступны другие категории и CTF.</p>}
-                        {!chipAmount && <p className="text-danger">Номинал вне лимита или баланса.</p>}
-                      </div>
-                    </>
-                  )}
-                </>
-              )}
-                </>
-              )}
-          </section>
-
           <div className="rl-wheel-slot">
             <Wheel
               pocket={lastPocket}
@@ -203,41 +150,97 @@ export default function RoulettePage() {
               onSettled={() => finishSpin.current?.()}
             />
           </div>
-        </div>
 
-        <section className="rl-table-stage space-y-3">
-          <BettingTable
-            pending={pending}
-            onToggle={toggleBet}
-            disabled={busy || !!overflow}
-          />
+          <div className="rl-control-col">
+            <section className="rl-panel rl-stake-panel space-y-3">
+              {overflow ? (
+                <OverflowPicker key={overflow.id} overflow={overflow} balances={state.balances}
+                  busy={busy} error={error} onTransfer={target => void transfer(target)} />
+              ) : blocked ? (
+                <p className="text-sm text-warning">
+                  {state.pendingSpin ? "Сначала примените результат на вкладке колеса." : "Нет доступных источников баллов."}
+                </p>
+              ) : (
+                <>
+                  <div className="rl-stake-row">
+                    <label className="ui-field min-w-0">
+                      <span className="ui-field__label">Источник баллов</span>
+                      <select className="ui-input" disabled={busy} value={sourceKey} onChange={e => {
+                        setSourceKey(e.target.value);
+                        setStakeInput(undefined);
+                        setError("");
+                      }}>
+                        {choices.map(c => (
+                          <option key={`${c.source}:${c.slot ?? ""}`} value={`${c.source}:${c.slot ?? ""}`}>{c.label}</option>
+                        ))}
+                      </select>
+                    </label>
+                    {selected && (
+                      <>
+                        <Input
+                          label="Номинал фишки"
+                          type="number"
+                          disabled={busy}
+                          min={selected.limit.min}
+                          max={chipInputMax}
+                          step={selected.step}
+                          value={stakeInput ?? String(selected.limit.min)}
+                          placeholder={`до ${chipInputMax.toLocaleString("ru-RU")}`}
+                          onChange={e => handleStakeChange(e.target.value)}
+                        />
+                        <div className="rl-stake-meta rl-muted tabular-nums">
+                          <p>От {selected.limit.min} до {selected.limit.max} за спин{selected.step > 1 ? ` · шаг ${selected.step.toLocaleString("ru-RU")}` : ""}</p>
+                          <p>Доступно: <strong className="text-[#fff5f5]">{selected.current.toLocaleString("ru-RU")}{selected.max != null && ` из ${selected.max}`}</strong></p>
+                          <p>На поле: <strong className="rl-stake-meta__pending">{totalPending.toLocaleString("ru-RU")}</strong>{totalPending > 0 && ` (осталось до ${remainingBudget.toLocaleString("ru-RU")})`}</p>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                  {selected && !chipAmount && (
+                    <p className="text-xs text-danger">Номинал вне лимита или баланса.</p>
+                  )}
+                  {selected && selected.max != null && (
+                    <p className="text-xs rl-muted">
+                      Сверх максимума баллы можно перенести на другие работы. Когда категория заполнена, доступны другие категории и CTF.
+                    </p>
+                  )}
+                </>
+              )}
+            </section>
 
-          {pending.length > 0 && (
-            <form className="rl-pending" onSubmit={e => e.preventDefault()}>
-              {pending.map(b => (
-                <button
-                  type="button"
-                  key={`${b.type}:${b.pocket}`}
-                  className="rl-chip"
-                  disabled={busy || !!overflow}
-                  onClick={() => toggleBet(b)}
-                >
-                  {b.type}{b.pocket ? ` ${b.pocket}` : ""} · {b.stake}
-                </button>
-              ))}
-            </form>
-          )}
+            <BettingTable
+              pending={pending}
+              onToggle={toggleBet}
+              disabled={busy || !!overflow}
+            />
 
-          <div className="rl-actions rl-actions--center">
-            <button type="button" className="rl-spin-btn" disabled={!canSpin} onClick={() => void spin()}>
-              {busy ? <LoaderCircle className="animate-spin" size={18} aria-hidden /> : null}
-              Крутить · {totalPending.toLocaleString("ru-RU")}
-            </button>
-            <button type="button" className="rl-ghost-btn" disabled={busy || !!overflow || !pending.length} onClick={() => setPending([])}>
-              Сбросить ставки
-            </button>
+            {pending.length > 0 && (
+              <form className="rl-pending" onSubmit={e => e.preventDefault()}>
+                {pending.map(b => (
+                  <button
+                    type="button"
+                    key={`${b.type}:${b.pocket}`}
+                    className="rl-chip"
+                    disabled={busy || !!overflow}
+                    onClick={() => toggleBet(b)}
+                  >
+                    {b.type}{b.pocket ? ` ${b.pocket}` : ""} · {b.stake}
+                  </button>
+                ))}
+              </form>
+            )}
+
+            <div className="rl-actions">
+              <button type="button" className="rl-spin-btn" disabled={!canSpin} onClick={() => void spin()}>
+                {busy ? <LoaderCircle className="animate-spin" size={18} aria-hidden /> : null}
+                Крутить · {totalPending.toLocaleString("ru-RU")}
+              </button>
+              <button type="button" className="rl-ghost-btn" disabled={busy || !!overflow || !pending.length} onClick={() => setPending([])}>
+                Сбросить ставки
+              </button>
+            </div>
           </div>
-        </section>
+        </div>
 
         <SpinHistory history={state.history} busy={busy} onClear={async () => {
           setBusy(true);

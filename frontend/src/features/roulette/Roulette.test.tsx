@@ -179,7 +179,7 @@ describe("Рулетка", () => {
 
     const select = screen.getByLabelText("Источник баллов");
     fireEvent.change(select, { target: { value: "LAB:1" } });
-    fireEvent.change(screen.getByLabelText("Номинал одной фишки"), { target: { value: "5" } });
+    fireEvent.change(screen.getByLabelText("Номинал фишки"), { target: { value: "5" } });
     fireEvent.click(screen.getByRole("button", { name: "Красное" }));
     fireEvent.click(screen.getByRole("button", { name: /Крутить/ }));
     await act(async () => { await Promise.resolve(); });
@@ -202,7 +202,7 @@ describe("Рулетка", () => {
     const select = await screen.findByLabelText("Источник баллов");
     fireEvent.change(select, { target: { value: "LAB:1" } });
 
-    const chipInput = screen.getByLabelText("Номинал одной фишки");
+    const chipInput = screen.getByLabelText("Номинал фишки");
     fireEvent.change(chipInput, { target: { value: "5" } });
     fireEvent.click(screen.getByRole("button", { name: "Красное" }));
     expect(screen.getByRole("button", { name: /Крутить · 5/ })).toBeEnabled();
