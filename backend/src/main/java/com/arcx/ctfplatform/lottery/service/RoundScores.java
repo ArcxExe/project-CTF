@@ -26,7 +26,7 @@ final class RoundScores {
         }
     }
 
-    static Balance balance(ScoreRound r, StudentLotteryBalancesDto balances) {
+    static Balance balance(DistributableRound r, StudentLotteryBalancesDto balances) {
         return balance(r.getStakeSource(), r.getStakeSlot(), balances);
     }
 
@@ -45,7 +45,7 @@ final class RoundScores {
         throw new IllegalArgumentException("Неверный источник баллов");
     }
 
-    static Overflow overflow(ScoreRound r, StudentLotteryBalancesDto balances) {
+    static Overflow overflow(DistributableRound r, StudentLotteryBalancesDto balances) {
         if (r == null) return null;
         BigDecimal left = r.getRemaining();
         List<Target> targets = new ArrayList<>();
@@ -74,7 +74,7 @@ final class RoundScores {
     }
 
     static Target transfer(LotteryService lottery, ScoreAdjustmentRepository adjustments, Student student,
-                           ScoreRound r, Transfer request, String game) {
+                           DistributableRound r, Transfer request, String game) {
         if (r == null || !r.getId().equals(request.id()) || r.getVersion() != request.version()) {
             throw new IllegalStateException("Остаток уже изменился. Обновите страницу");
         }
@@ -109,7 +109,7 @@ final class RoundScores {
     }
 
     static void settle(LotteryService lottery, ScoreAdjustmentRepository adjustments, Student student,
-                       ScoreRound r, Balance balance, BigDecimal net, String game) {
+                       DistributableRound r, Balance balance, BigDecimal net, String game) {
         BigDecimal room = balance.max().subtract(balance.current()).max(BigDecimal.ZERO);
         BigDecimal delta = net.min(room).max(balance.current().negate()).setScale(2, RoundingMode.HALF_UP);
         r.setDelta(delta);

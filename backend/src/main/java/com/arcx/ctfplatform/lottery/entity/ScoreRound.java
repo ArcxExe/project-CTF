@@ -14,7 +14,7 @@ import java.util.UUID;
 @MappedSuperclass
 @Getter
 @Setter
-public abstract class ScoreRound {
+public abstract class ScoreRound implements DistributableRound {
     @Id @GeneratedValue private UUID id;
     @Version private int version;
     private UUID studentId;

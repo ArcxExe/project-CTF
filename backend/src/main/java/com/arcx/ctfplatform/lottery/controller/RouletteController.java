@@ -1,6 +1,7 @@
 package com.arcx.ctfplatform.lottery.controller;
 
 import com.arcx.ctfplatform.lottery.dto.AdminHistory;
+import com.arcx.ctfplatform.lottery.dto.BlackjackDto.Transfer;
 import com.arcx.ctfplatform.lottery.dto.RouletteDto.*;
 import com.arcx.ctfplatform.lottery.service.RouletteService;
 import com.arcx.ctfplatform.users.entity.User;
@@ -29,6 +30,11 @@ public class RouletteController {
     @PostMapping("/api/lottery/roulette/spin")
     public State spin(Authentication auth, @Valid @RequestBody SpinRequest request) {
         return roulette.spin(auth, request);
+    }
+
+    @PostMapping("/api/lottery/roulette/transfer")
+    public State transfer(Authentication auth, @Valid @RequestBody Transfer request) {
+        return roulette.transfer(auth, request);
     }
 
     @GetMapping("/api/admin/lottery/roulette")

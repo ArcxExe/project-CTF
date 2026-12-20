@@ -15,8 +15,9 @@ import java.util.UUID;
 @Table(name = "roulette_spins")
 @Getter
 @Setter
-public class RouletteSpin {
+public class RouletteSpin implements DistributableRound {
     @Id @GeneratedValue private UUID id;
+    @Version private int version;
     private UUID studentId;
     private UUID competitionId;
     @Enumerated(EnumType.STRING)
@@ -28,10 +29,23 @@ public class RouletteSpin {
     private String pocket;
     private boolean rigged;
     private BigDecimal totalDelta;
+    private BigDecimal remaining = BigDecimal.ZERO;
+    @JdbcTypeCode(SqlTypes.JSON)
+    private List<LotteryAllocation> transfers = List.of();
     private Instant createdAt;
 
     @JdbcTypeCode(SqlTypes.JSON)
     private List<BetSnapshot> bets;
+
+    @Override
+    public BigDecimal getDelta() {
+        return totalDelta;
+    }
+
+    @Override
+    public void setDelta(BigDecimal delta) {
+        this.totalDelta = delta;
+    }
 
     public record BetSnapshot(
             String type,

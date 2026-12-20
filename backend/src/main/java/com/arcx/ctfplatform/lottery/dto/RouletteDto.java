@@ -1,6 +1,7 @@
 package com.arcx.ctfplatform.lottery.dto;
 
 import com.arcx.ctfplatform.lottery.entity.BlackjackConfig.Limit;
+import com.arcx.ctfplatform.lottery.entity.LotteryAllocation;
 import com.arcx.ctfplatform.lottery.entity.LotteryStakeSource;
 import com.arcx.ctfplatform.lottery.service.RouletteEngine.BetType;
 import jakarta.validation.Valid;
@@ -28,10 +29,11 @@ public final class RouletteDto {
     public record BetResult(BetType type, String pocket, BigDecimal stake, boolean won, BigDecimal delta) {}
 
     public record SpinView(UUID id, LotteryStakeSource source, Integer slot, BigDecimal totalStake,
-                           String pocket, List<BetResult> bets, BigDecimal totalDelta, Instant createdAt) {}
+                           String pocket, List<BetResult> bets, BigDecimal totalDelta, Instant createdAt,
+                           BigDecimal remaining, List<LotteryAllocation> transfers) {}
 
     public record State(boolean enabled, Map<LotteryStakeSource, Limit> limits, StudentLotteryBalancesDto balances,
-                        boolean pendingSpin, int houseEdge, List<SpinView> history) {}
+                        boolean pendingSpin, int houseEdge, List<SpinView> history, BlackjackDto.Overflow overflow) {}
 
     public record Entry(String student, int houseEdge, boolean rigged, SpinView spin, UUID studentId) {}
 

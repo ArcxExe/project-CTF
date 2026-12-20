@@ -4,6 +4,8 @@ import com.arcx.ctfplatform.academic.entity.Student;
 import com.arcx.ctfplatform.academic.repository.StudentRepository;
 import com.arcx.ctfplatform.common.time.TimeProvider;
 import com.arcx.ctfplatform.lottery.dto.AdminHistory;
+import com.arcx.ctfplatform.lottery.dto.BlackjackDto.Target;
+import com.arcx.ctfplatform.lottery.dto.BlackjackDto.Transfer;
 import com.arcx.ctfplatform.lottery.dto.RouletteDto.*;
 import com.arcx.ctfplatform.lottery.dto.StudentLotteryBalancesDto;
 import com.arcx.ctfplatform.lottery.entity.*;
@@ -12,9 +14,7 @@ import com.arcx.ctfplatform.lottery.entity.LotterySpinStatus;
 import com.arcx.ctfplatform.lottery.repository.LotterySpinRepository;
 import com.arcx.ctfplatform.lottery.repository.RouletteConfigRepository;
 import com.arcx.ctfplatform.lottery.repository.RouletteSpinRepository;
-import com.arcx.ctfplatform.modifiers.entity.ScoreAdjustment;
 import com.arcx.ctfplatform.modifiers.repository.ScoreAdjustmentRepository;
-import com.arcx.ctfplatform.tests.service.KtScoreCalculator;
 import com.arcx.ctfplatform.users.entity.User;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.Authentication;
@@ -22,19 +22,19 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.security.SecureRandom;
 import java.time.Instant;
 import java.util.*;
 
 import static com.arcx.ctfplatform.lottery.entity.LotteryStakeSource.*;
 import static com.arcx.ctfplatform.lottery.service.RouletteEngine.*;
+import static com.arcx.ctfplatform.lottery.service.RoundScores.*;
 
 @Service
 @RequiredArgsConstructor
 @Transactional
 public class RouletteService {
-    private final SecureRandom random = new SecureRandom();
+    private Random random = new SecureRandom();
     private final LotteryService lottery;
     private final RouletteConfigRepository configs;
     private final RouletteSpinRepository spins;
@@ -42,6 +42,10 @@ public class RouletteService {
     private final StudentRepository students;
     private final ScoreAdjustmentRepository adjustments;
     private final TimeProvider clock;
+
+    void setRandom(Random random) {
+        this.random = random != null ? random : new SecureRandom();
+    }
 
     private RouletteConfig config() {
         return configs.findById((short) 1).orElseThrow();
@@ -122,6 +126,9 @@ public class RouletteService {
             throw new IllegalStateException("Условия игры изменились. Обновите страницу");
         }
         if (pendingWheel(student)) throw new IllegalStateException("Сначала примените результат колеса");
+        if (unallocated(spins.findTop30ByStudentIdOrderByCreatedAtDesc(student.getId())) != null) {
+            throw new IllegalStateException("Сначала распределите остаток выигрыша");
+        }
 
         Limit limit = c.getLimits().get(request.source());
         List<BetLine> lines = parseBets(request.bets());
@@ -144,9 +151,6 @@ public class RouletteService {
         }
 
         SpinOutcome outcome = RouletteEngine.spin(random, c.getHouseEdge(), lines);
-        BigDecimal room = balance.max().subtract(balance.current()).max(BigDecimal.ZERO);
-        BigDecimal delta = outcome.totalDelta().min(room).max(balance.current().negate())
-                .setScale(2, RoundingMode.HALF_UP);
 
         RouletteSpin row = new RouletteSpin();
         row.setStudentId(student.getId());
@@ -157,7 +161,6 @@ public class RouletteService {
         row.setHouseEdge(c.getHouseEdge());
         row.setPocket(outcome.pocket().code());
         row.setRigged(outcome.rigged());
-        row.setTotalDelta(delta);
         row.setCreatedAt(clock.now());
         row.setBets(outcome.lines().stream()
                 .map(l -> new RouletteSpin.BetSnapshot(l.type().name(),
@@ -166,22 +169,27 @@ public class RouletteService {
                 .toList());
         if (request.source() == CTF) row.setCompetitionId(context.activeCompId());
 
-        if (delta.signum() != 0) {
-            double target = balance.current().add(delta).doubleValue();
-            switch (request.source()) {
-                case CTF -> adjustments.save(ScoreAdjustment.builder().studentId(student.getId())
-                        .competitionId(row.getCompetitionId()).points(delta.intValueExact())
-                        .reason("Рулетка «Додеп»").build());
-                case LAB -> lottery.applyLabMutation(student, request.slot(), target, delta.signum() < 0);
-                case KT -> lottery.applyKtMutation(student, request.slot(), target);
-            }
-            lottery.broadcastLeaderboardUpdate();
-        }
+        RoundScores.settle(lottery, adjustments, student, row, balance, outcome.totalDelta(), "Рулетка");
 
         spins.saveAndFlush(row);
         lottery.logStudentAudit(student, "ROULETTE_SPIN", "ROULETTE:" + row.getId(),
-                "pocket=" + row.getPocket() + ", delta=" + delta + ", stake=" + totalStake);
-        return snapshot(student, lottery.buildBalances(student));
+                "pocket=" + row.getPocket() + ", delta=" + row.getTotalDelta()
+                        + ", remaining=" + row.getRemaining() + ", stake=" + totalStake);
+        return snapshot(student, row.getTotalDelta().signum() != 0 ? lottery.buildBalances(student) : balances);
+    }
+
+    private RouletteSpin unallocated(List<RouletteSpin> rows) {
+        return rows.stream().filter(r -> r.getRemaining() != null && r.getRemaining().signum() > 0).findFirst().orElse(null);
+    }
+
+    public State transfer(Authentication auth, Transfer request) {
+        Student student = lottery.resolveEligibleStudentWithLock(auth);
+        RouletteSpin row = unallocated(spins.findTop30ByStudentIdOrderByCreatedAtDesc(student.getId()));
+        Target target = RoundScores.transfer(lottery, adjustments, student, row, request, "Рулетка");
+        spins.saveAndFlush(row);
+        lottery.logStudentAudit(student, "ROULETTE_TRANSFER", "ROULETTE:" + row.getId(), target.toString());
+        lottery.broadcastLeaderboardUpdate();
+        return snapshot(student);
     }
 
     private List<BetLine> parseBets(List<BetRequest> bets) {
@@ -211,27 +219,6 @@ public class RouletteService {
                 && value.remainder(step(source)).signum() == 0;
     }
 
-    private record Balance(BigDecimal current, BigDecimal max) {
-        Balance(double value, double cap) {
-            this(BigDecimal.valueOf(value), BigDecimal.valueOf(cap));
-        }
-    }
-
-    private Balance balance(LotteryStakeSource source, Integer slot, StudentLotteryBalancesDto balances) {
-        if (source == CTF && slot == null) return new Balance(balances.ctf(), Integer.MAX_VALUE);
-        if (slot != null && slot > 0) {
-            if (source == LAB && slot <= balances.labs().size()) {
-                var lab = balances.labs().get(slot - 1);
-                return new Balance(lab.current(), lab.max());
-            }
-            if (source == KT && slot <= balances.kts().size()) {
-                var kt = balances.kts().get(slot - 1);
-                return new Balance(kt.current(), Math.min(kt.max(), KtScoreCalculator.MAX_MANUAL_KT_SCORE));
-            }
-        }
-        throw new IllegalArgumentException("Неверный источник баллов");
-    }
-
     private State snapshot(Student student) {
         return snapshot(student, lottery.buildBalances(student));
     }
@@ -239,11 +226,13 @@ public class RouletteService {
     private State snapshot(Student student, StudentLotteryBalancesDto balances) {
         RouletteConfig c = config();
         Instant cutoff = spins.historyCutoff(student.getUserId(), false).orElse(Instant.EPOCH);
-        List<SpinView> history = spins.findTop30ByStudentIdOrderByCreatedAtDesc(student.getId()).stream()
+        List<RouletteSpin> rows = spins.findTop30ByStudentIdOrderByCreatedAtDesc(student.getId());
+        List<SpinView> history = rows.stream()
                 .filter(s -> s.getCreatedAt().isAfter(cutoff))
                 .map(this::view)
                 .toList();
-        return new State(c.isEnabled(), c.getLimits(), balances, pendingWheel(student), c.getHouseEdge(), history);
+        return new State(c.isEnabled(), c.getLimits(), balances, pendingWheel(student), c.getHouseEdge(),
+                history, overflow(unallocated(rows), balances));
     }
 
     private SpinView view(RouletteSpin s) {
@@ -251,6 +240,8 @@ public class RouletteService {
                 .map(b -> new BetResult(BetType.valueOf(b.type()), b.pocket(), b.stake(), b.won(), b.delta()))
                 .toList();
         return new SpinView(s.getId(), s.getStakeSource(), s.getStakeSlot(), s.getTotalStake(),
-                s.getPocket(), bets, s.getTotalDelta(), s.getCreatedAt());
+                s.getPocket(), bets, s.getTotalDelta(), s.getCreatedAt(),
+                s.getRemaining() != null ? s.getRemaining() : BigDecimal.ZERO,
+                s.getTransfers() != null ? s.getTransfers() : List.of());
     }
 }

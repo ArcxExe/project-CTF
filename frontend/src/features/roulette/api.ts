@@ -1,7 +1,10 @@
 import { apiRequest } from "@/shared/api/client";
+import type { State as BlackjackState } from "@/features/blackjack/api";
 import type { GameHistoryInfo, LotteryStakeSource, StudentLotteryBalances } from "@/shared/types/lottery";
 
 export type Source = LotteryStakeSource;
+export type Overflow = NonNullable<BlackjackState["overflow"]>;
+export type TransferTarget = { source: Source; slot: number | null };
 export type Limit = { enabled: boolean; min: number; max: number };
 export type Limits = Record<Source, Limit>;
 export type BetType =
@@ -20,6 +23,8 @@ export interface SpinView {
   pocket: string;
   bets: BetResult[];
   totalDelta: number;
+  remaining: number;
+  transfers: (TransferTarget & { delta: number })[];
   createdAt: string;
 }
 export interface State {
@@ -29,6 +34,7 @@ export interface State {
   pendingSpin: boolean;
   houseEdge: number;
   history: SpinView[];
+  overflow: Overflow | null;
 }
 export interface Settings { enabled: boolean; houseEdge: number; limits: Limits }
 export interface Entry {
@@ -56,6 +62,8 @@ export const rouletteApi = {
     bets: BetRequest[];
     expectedHouseEdge: number;
   }) => apiRequest<State>(url + "/spin", { method: "POST", body: JSON.stringify(body) }),
+  transfer: ({ id, version }: Overflow, { source, slot }: TransferTarget) =>
+    apiRequest<State>(url + "/transfer", { method: "POST", body: JSON.stringify({ id, version, source, slot }) }),
   admin: (query = "") => apiRequest<AdminState>(adminUrl + query),
   clearAdminHistory: () => apiRequest<AdminState>(adminUrl + "/history", { method: "DELETE" }),
   configure: (settings: Settings) =>

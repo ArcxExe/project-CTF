@@ -2,12 +2,13 @@ import { useEffect, useRef, useState } from "react";
 import { Navigate, useNavigate } from "react-router-dom";
 import { ArrowLeft, LoaderCircle } from "lucide-react";
 import { Input } from "@/shared/ui/Input/Input";
+import { OverflowPicker } from "@/features/blackjack/OverflowPicker";
 import { playLoseSound, playWinFanfare } from "@/features/lottery/lib/casinoAudio";
 import { BettingTable } from "./BettingTable";
 import { SpinHistory } from "./SpinHistory";
 import { stakeChoices } from "./StakeBar";
 import { SPIN_MS, Wheel } from "./Wheel";
-import { rouletteApi, type BetRequest, type State } from "./api";
+import { rouletteApi, type BetRequest, type State, type TransferTarget } from "./api";
 import { chipMax, parseStakeAmount, spinAllowed } from "./stakes";
 import "./roulette.css";
 
@@ -35,16 +36,17 @@ export default function RoulettePage() {
   if (!state.enabled) return <Navigate to="/participant/lottery" replace />;
 
   const choices = stakeChoices(state);
+  const { overflow } = state;
   const selected = choices.find(c => sourceKey === `${c.source}:${c.slot ?? ""}`) ?? choices[0];
   const totalPending = pending.reduce((s, b) => s + b.stake, 0);
   const maxChip = selected ? chipMax(selected, totalPending) : 0;
   const chipAmount = parseStakeAmount(stakeInput ?? String(selected?.limit.min ?? ""), selected, totalPending);
   const canAddChip = !!chipAmount && pending.length < 20;
-  const canSpin = spinAllowed(selected, totalPending, state) && pending.length > 0 && !busy;
+  const canSpin = spinAllowed(selected, totalPending, state) && pending.length > 0 && !busy && !overflow;
   const blocked = !choices.length || state.pendingSpin;
 
   async function spin() {
-    if (!state || !selected || !canSpin) return;
+    if (!state || !selected || !canSpin || overflow) return;
     setBusy(true);
     setError("");
     try {
@@ -64,7 +66,7 @@ export default function RoulettePage() {
         setState(next);
         setPending([]);
         const d = next.history[0]?.totalDelta ?? 0;
-        if (d > 0) playWinFanfare(false);
+        if (d > 0 || next.overflow) playWinFanfare(false);
         else if (d < 0) playLoseSound();
         setBusy(false);
       };
@@ -72,6 +74,20 @@ export default function RoulettePage() {
       window.setTimeout(finish, SPIN_MS + 400);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Не удалось крутить");
+      setBusy(false);
+    }
+  }
+
+  async function transfer(target: TransferTarget) {
+    if (!overflow || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      setState(await rouletteApi.transfer(overflow, target));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Не удалось распределить баллы");
+      await rouletteApi.state().then(setState).catch(() => {});
+    } finally {
       setBusy(false);
     }
   }
@@ -112,10 +128,15 @@ export default function RoulettePage() {
             Рулетка
           </h1>
         </header>
-        {error && <p role="alert" className="text-sm text-danger">{error}</p>}
+        {error && !overflow && <p role="alert" className="text-sm text-danger">{error}</p>}
 
         <div className="rl-stage">
           <section className="rl-panel rl-stake-panel space-y-4">
+              {overflow ? (
+                <OverflowPicker key={overflow.id} overflow={overflow} balances={state.balances}
+                  busy={busy} error={error} onTransfer={target => void transfer(target)} />
+              ) : (
+                <>
               <h2 className="rl-panel__title">Ставка в баллах</h2>
               {blocked ? (
                 <p className="text-sm text-warning">
@@ -152,10 +173,13 @@ export default function RoulettePage() {
                         <p>От {selected.limit.min} до {selected.limit.max} за спин · только целое число{selected.step > 1 ? ` · шаг ${selected.step.toLocaleString("ru-RU")}` : ""}</p>
                         <p>Доступно {selected.current.toLocaleString("ru-RU")}{selected.max != null && ` из ${selected.max}`}</p>
                         <p>На поле уже {totalPending.toLocaleString("ru-RU")} · осталось поставить до {maxChip.toLocaleString("ru-RU")}</p>
+                        {selected.max != null && <p>Сверх максимума баллы можно перенести на другие работы. Когда категория заполнена, доступны другие категории и CTF.</p>}
                         {!chipAmount && <p className="text-danger">Номинал вне лимита или баланса.</p>}
                       </div>
                     </>
                   )}
+                </>
+              )}
                 </>
               )}
           </section>
@@ -173,7 +197,7 @@ export default function RoulettePage() {
           <BettingTable
             pending={pending}
             onToggle={toggleBet}
-            disabled={busy}
+            disabled={busy || !!overflow}
           />
 
           {pending.length > 0 && (
@@ -183,7 +207,7 @@ export default function RoulettePage() {
                   type="button"
                   key={`${b.type}:${b.pocket}`}
                   className="rl-chip"
-                  disabled={busy}
+                  disabled={busy || !!overflow}
                   onClick={() => toggleBet(b)}
                 >
                   {b.type}{b.pocket ? ` ${b.pocket}` : ""} · {b.stake}
@@ -197,7 +221,7 @@ export default function RoulettePage() {
               {busy ? <LoaderCircle className="animate-spin" size={18} aria-hidden /> : null}
               Крутить · {totalPending.toLocaleString("ru-RU")}
             </button>
-            <button type="button" className="rl-ghost-btn" disabled={busy || !pending.length} onClick={() => setPending([])}>
+            <button type="button" className="rl-ghost-btn" disabled={busy || !!overflow || !pending.length} onClick={() => setPending([])}>
               Сбросить ставки
             </button>
           </div>

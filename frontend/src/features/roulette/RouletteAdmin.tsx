@@ -7,6 +7,7 @@ import { Input } from "@/shared/ui/Input/Input";
 import { Loader } from "@/shared/ui/Loader/Loader";
 import { PageHeader } from "@/shared/ui/PageHeader/PageHeader";
 import { STAKE_SOURCE_LABELS } from "@/shared/types/lottery";
+import { score, sourceLabel } from "@/features/blackjack/History";
 import { useHistoryFilters } from "@/features/lottery/ui/GameHistoryFilters";
 import { rouletteApi, type AdminState, type Limit, type Source } from "./api";
 
@@ -119,7 +120,19 @@ export default function RouletteAdmin() {
               <tr key={e.spin.id} className="border-b border-border/50">
                 <td className="p-2">{e.student}</td>
                 <td>{e.spin.pocket}</td>
-                <td>{e.spin.totalDelta}</td>
+                <td>
+                  <div>{score(e.spin.totalDelta)}</div>
+                  {e.spin.transfers.map((t, i) => (
+                    <div key={i} className="text-xs text-muted-foreground">
+                      {sourceLabel(t)} · {score(t.delta)}
+                    </div>
+                  ))}
+                  {e.spin.remaining > 0 && (
+                    <div className="text-xs text-warning">
+                      Остаток · {e.spin.remaining.toLocaleString("ru-RU")}
+                    </div>
+                  )}
+                </td>
                 <td>{e.houseEdge}%</td>
                 <td>{e.rigged ? "да" : "нет"}</td>
               </tr>

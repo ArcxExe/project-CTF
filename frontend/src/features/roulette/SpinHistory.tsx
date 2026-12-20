@@ -3,6 +3,7 @@ import { CircleDot, Trash2 } from "lucide-react";
 import { Button } from "@/shared/ui/Button/Button";
 import { Modal } from "@/shared/ui/Modal/Modal";
 import { STAKE_SOURCE_LABELS } from "@/shared/types/lottery";
+import { score, sourceLabel } from "@/features/blackjack/History";
 import type { SpinView } from "./api";
 import { formatBetType } from "./stakes";
 
@@ -88,8 +89,20 @@ export function SpinHistory({
                   <td className="py-2.5 pr-3 text-xs rl-muted">
                     {h.bets.map(b => formatBetType(b.type, b.pocket)).join(", ")}
                   </td>
-                  <td className={`whitespace-nowrap py-2.5 pr-0 font-medium ${h.totalDelta >= 0 ? "text-success" : "text-danger"}`}>
-                    {h.totalDelta > 0 ? "+" : ""}{h.totalDelta.toLocaleString("ru-RU")}
+                  <td className="whitespace-nowrap py-2.5 pr-0">
+                    <span className={`font-medium ${h.totalDelta >= 0 ? "text-success" : "text-danger"}`}>
+                      {score(h.totalDelta)}
+                    </span>
+                    {h.transfers.map((t, i) => (
+                      <div key={i} className="text-xs rl-muted">
+                        {sourceLabel(t)} · {score(t.delta)}
+                      </div>
+                    ))}
+                    {h.remaining > 0 && (
+                      <div className="text-xs text-warning">
+                        Остаток · {h.remaining.toLocaleString("ru-RU")} (к распределению)
+                      </div>
+                    )}
                   </td>
                 </tr>
               ))}
