@@ -1,15 +1,29 @@
 import { useState } from "react";
 import { CircleDot, Trash2 } from "lucide-react";
+import { Badge } from "@/shared/ui/Badge/Badge";
 import { Button } from "@/shared/ui/Button/Button";
 import { Modal } from "@/shared/ui/Modal/Modal";
 import { STAKE_SOURCE_LABELS } from "@/shared/types/lottery";
 import { score, sourceLabel } from "@/features/blackjack/History";
 import type { SpinView } from "./api";
 import { formatBetType } from "./stakes";
+import { pocketColor } from "./wheelOrder";
 
 const dateTime = new Intl.DateTimeFormat("ru-RU", {
   day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit",
 });
+
+const pocketDotClass = {
+  red: "bg-[#c41e2a]",
+  black: "bg-[#141414] ring-1 ring-[#f6e8e8]/45",
+  green: "bg-[#0a9e52]",
+} as const;
+
+const pocketColorLabel = {
+  red: "красное",
+  black: "чёрное",
+  green: "зеро",
+} as const;
 
 export function SpinHistory({
   history,
@@ -33,6 +47,14 @@ export function SpinHistory({
       setError(e instanceof Error ? e.message : "Не удалось очистить историю");
     }
   }
+
+  const wins = history.filter(h => h.totalDelta > 0 || h.remaining > 0).length;
+  const losses = history.filter(h => h.totalDelta < 0).length;
+  const draws = history.length - wins - losses;
+  const allBets = history.flatMap(h => h.bets);
+  const wonBets = allBets.filter(b => b.won).length;
+  const netDelta = history.reduce((sum, h) => sum + h.totalDelta, 0);
+  const pendingTotal = history.reduce((sum, h) => sum + h.remaining, 0);
 
   return (
     <section className="rl-panel rl-history-panel">
@@ -65,49 +87,104 @@ export function SpinHistory({
         <div className="py-6 text-center text-sm rl-muted">Спинов пока нет</div>
       ) : (
         <div className="overflow-x-auto">
-          <table className="rl-history-table w-full min-w-[520px] border-collapse text-sm" aria-label="История спинов">
+          <table className="rl-history-table w-full min-w-[680px] border-collapse text-sm" aria-label="История спинов">
             <thead>
               <tr className="border-b border-[#6b3030] text-left text-xs uppercase rl-muted">
-                <th className="py-2.5 pr-3 font-semibold">Дата</th>
-                <th className="py-2.5 pr-3 font-semibold">Ставка</th>
-                <th className="py-2.5 pr-3 font-semibold">Карман</th>
-                <th className="py-2.5 pr-3 font-semibold">Позиции</th>
-                <th className="py-2.5 pr-0 font-semibold">Итог</th>
+                {["Дата", "Ставка", "Карман", "Позиции и расчёт", "Баллы", "Исход", "Статус"].map(label => (
+                  <th key={label} scope="col" className="py-2.5 pr-3 font-semibold last:pr-0">{label}</th>
+                ))}
               </tr>
             </thead>
             <tbody className="divide-y divide-[#5a2828]">
-              {history.map(h => (
-                <tr key={h.id} className="hover:bg-[#ffffff08]">
-                  <td className="whitespace-nowrap py-2.5 pr-3 text-xs rl-muted">
-                    <time dateTime={h.createdAt}>{dateTime.format(new Date(h.createdAt))}</time>
-                  </td>
-                  <td className="whitespace-nowrap py-2.5 pr-3">
-                    {STAKE_SOURCE_LABELS[h.source]}{h.slot != null && ` ${h.slot}`}:{" "}
-                    <span className="font-semibold">{h.totalStake.toLocaleString("ru-RU")}</span>
-                  </td>
-                  <td className="py-2.5 pr-3 font-medium">{h.pocket}</td>
-                  <td className="py-2.5 pr-3 text-xs rl-muted">
-                    {h.bets.map(b => formatBetType(b.type, b.pocket)).join(", ")}
-                  </td>
-                  <td className="whitespace-nowrap py-2.5 pr-0">
-                    <span className={`font-medium ${h.totalDelta >= 0 ? "text-success" : "text-danger"}`}>
-                      {score(h.totalDelta)}
-                    </span>
-                    {h.transfers.map((t, i) => (
-                      <div key={i} className="text-xs rl-muted">
-                        {sourceLabel(t)} · {score(t.delta)}
+              {history.map(h => {
+                const color = pocketColor(h.pocket);
+                const won = h.totalDelta > 0 || h.remaining > 0;
+                const lost = h.totalDelta < 0;
+                return (
+                  <tr key={h.id} className="hover:bg-[#ffffff08]">
+                    <td className="whitespace-nowrap py-2.5 pr-3 text-xs rl-muted">
+                      <time dateTime={h.createdAt}>{dateTime.format(new Date(h.createdAt))}</time>
+                    </td>
+                    <td className="whitespace-nowrap py-2.5 pr-3">
+                      <div>
+                        {STAKE_SOURCE_LABELS[h.source]}{h.slot != null && ` ${h.slot}`}:{" "}
+                        <span className="font-semibold">{h.totalStake.toLocaleString("ru-RU")}</span>
                       </div>
-                    ))}
-                    {h.remaining > 0 && (
-                      <div className="text-xs text-warning">
-                        Остаток · {h.remaining.toLocaleString("ru-RU")} (к распределению)
+                      {h.bets.length > 1 && (
+                        <div className="text-xs rl-muted">Ставок: {h.bets.length}</div>
+                      )}
+                    </td>
+                    <td className="whitespace-nowrap py-2.5 pr-3">
+                      <span className="inline-flex items-center gap-1.5 font-medium">
+                        <span aria-hidden className={`inline-block h-2.5 w-2.5 rounded-full ${pocketDotClass[color]}`} />
+                        {h.pocket}
+                      </span>
+                      <div className="text-xs rl-muted">{pocketColorLabel[color]}</div>
+                    </td>
+                    <td className="py-2.5 pr-3">
+                      <div className="flex flex-wrap gap-1.5">
+                        {h.bets.map((b, i) => (
+                          <span
+                            key={`${b.type}:${b.pocket ?? ""}:${i}`}
+                            className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-xs tabular-nums ${
+                              b.won
+                                ? "border-emerald-500/35 bg-emerald-500/10 text-emerald-300"
+                                : "border-rose-500/30 bg-rose-500/10 text-rose-300"
+                            }`}
+                          >
+                            <span>{formatBetType(b.type, b.pocket)}</span>
+                            <span className="opacity-70">({b.stake.toLocaleString("ru-RU")})</span>
+                            <span className="font-semibold">{score(b.delta)}</span>
+                          </span>
+                        ))}
                       </div>
-                    )}
-                  </td>
-                </tr>
-              ))}
+                    </td>
+                    <td className="whitespace-nowrap py-2.5 pr-3">
+                      <span className={`font-medium tabular-nums ${
+                        !h.totalDelta ? "rl-muted" : h.totalDelta > 0 ? "text-success" : "text-danger"
+                      }`}>
+                        {score(h.totalDelta)}
+                      </span>
+                      {h.transfers.map((t, i) => (
+                        <div key={i} className="text-xs rl-muted tabular-nums">
+                          {sourceLabel(t)} · {score(t.delta)}
+                        </div>
+                      ))}
+                      {h.remaining > 0 && (
+                        <div className="text-xs text-warning tabular-nums">
+                          Остаток · {h.remaining.toLocaleString("ru-RU")}
+                        </div>
+                      )}
+                    </td>
+                    <td className="whitespace-nowrap py-2.5 pr-3">
+                      <Badge tone={won ? "success" : lost ? "danger" : "neutral"}>
+                        {won ? "Победа" : lost ? "Проигрыш" : "В ноль"}
+                      </Badge>
+                    </td>
+                    <td className="whitespace-nowrap py-2.5">
+                      {h.remaining > 0
+                        ? <Badge tone="warning">К распределению</Badge>
+                        : <Badge tone="success">Готово</Badge>}
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
+        </div>
+      )}
+      {history.length > 0 && (
+        <div className="mt-4 flex flex-wrap gap-x-4 gap-y-1 border-t border-[#6b3030] pt-3 text-xs rl-muted tabular-nums">
+          <span>В плюсе {wins} · В минусе {losses} · В ноль {draws}</span>
+          {allBets.length > 0 && (
+            <span>Сыграло ставок: {wonBets} из {allBets.length} ({(100 * wonBets / allBets.length).toFixed(0)}%)</span>
+          )}
+          <span>
+            Итог: <strong className={!netDelta ? "rl-muted" : netDelta > 0 ? "text-success" : "text-danger"}>{score(netDelta)}</strong>
+          </span>
+          {pendingTotal > 0 && (
+            <span className="text-warning">К распределению: {pendingTotal.toLocaleString("ru-RU")}</span>
+          )}
         </div>
       )}
     </section>

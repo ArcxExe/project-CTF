@@ -53,7 +53,7 @@ afterEach(() => {
 });
 
 describe("Рулетка", () => {
-  it("shows transfers and remaining credit in spin history", () => {
+  it("shows bet breakdown, pocket color, outcome badges, transfers and summary in spin history", () => {
     const spin: SpinView = {
       id: "s1",
       source: "LAB",
@@ -66,11 +66,42 @@ describe("Рулетка", () => {
       transfers: [{ source: "KT", slot: 1, delta: 2 }],
       createdAt: new Date().toISOString(),
     };
-    render(<SpinHistory history={[spin]} />);
+    const push: SpinView = {
+      id: "s2",
+      source: "CTF",
+      slot: null,
+      totalStake: 20,
+      pocket: "31",
+      bets: [
+        { type: "EVEN", pocket: null, stake: 10, won: false, delta: -10 },
+        { type: "BLACK", pocket: null, stake: 10, won: true, delta: 10 },
+      ],
+      totalDelta: 0,
+      remaining: 0,
+      transfers: [],
+      createdAt: new Date().toISOString(),
+    };
+    render(<SpinHistory history={[spin, push]} />);
     const table = within(screen.getByRole("table", { name: "История спинов" }));
+    expect(table.getAllByRole("columnheader").map(h => h.textContent))
+      .toEqual(["Дата", "Ставка", "Карман", "Позиции и расчёт", "Баллы", "Исход", "Статус"]);
+    expect(table.getByText("красное")).toBeInTheDocument();
+    expect(table.getByText("чёрное")).toBeInTheDocument();
+    expect(table.getByText("Красное")).toBeInTheDocument();
+    expect(table.getByText("Чёт")).toBeInTheDocument();
+    expect(table.getByText("Чёрное")).toBeInTheDocument();
+    expect(table.getByText("-10")).toBeInTheDocument();
+    expect(table.getByText("+10")).toBeInTheDocument();
     expect(table.getByText("+2")).toBeInTheDocument();
     expect(table.getByText("КТ 1 · +2")).toBeInTheDocument();
-    expect(table.getByText("Остаток · 3 (к распределению)")).toBeInTheDocument();
+    expect(table.getByText("Остаток · 3")).toBeInTheDocument();
+    expect(table.getByText("Победа")).toBeInTheDocument();
+    expect(table.getByText("В ноль")).toBeInTheDocument();
+    expect(table.getByText("К распределению")).toBeInTheDocument();
+    expect(table.getByText("Готово")).toBeInTheDocument();
+    expect(table.getByText("0")).not.toHaveClass("text-success");
+    expect(screen.getByText("В плюсе 1 · В минусе 0 · В ноль 1")).toBeInTheDocument();
+    expect(screen.getByText("Сыграло ставок: 2 из 3 (67%)")).toBeInTheDocument();
   });
 
   it("opens overflow picker, blocks spinning, and distributes LAB -> KT/CTF", async () => {
