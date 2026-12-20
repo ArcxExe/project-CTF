@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { playWinFanfare } from "@/features/lottery/lib/casinoAudio";
 import { rouletteApi, type SpinView, type State } from "./api";
+import RouletteAdmin from "./RouletteAdmin";
 import RoulettePage from "./RoulettePage";
 import { SpinHistory } from "./SpinHistory";
 
@@ -207,5 +208,52 @@ describe("Рулетка", () => {
     expect(screen.getByRole("button", { name: "RED · 4" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "BLACK · 4" })).toBeInTheDocument();
     expect(screen.queryByText("Номинал вне лимита или баланса.")).toBeNull();
+  });
+
+  it("renders admin history filters and passes search/sort query params to rouletteApi.admin", async () => {
+    const spin: SpinView = {
+      id: "s1",
+      source: "LAB",
+      slot: 1,
+      totalStake: 5,
+      pocket: "7",
+      bets: [{ type: "RED", pocket: null, stake: 5, won: true, delta: 5 }],
+      totalDelta: 0,
+      remaining: 5,
+      transfers: [],
+      createdAt: "2026-12-20T12:00:00Z",
+    };
+    const adminResponse = {
+      settings: { enabled: true, houseEdge: 20, limits: base.limits },
+      history: [{ studentId: "st-1", student: "Иван Иванов", houseEdge: 20, rigged: false, spin }],
+      historyInfo: {
+        total: 1,
+        pageSize: 100,
+        players: [{ id: "st-1", name: "Иван Иванов", groupId: "g-1", groupName: "3-104" }],
+      },
+    };
+    vi.mocked(rouletteApi.admin).mockResolvedValue(adminResponse);
+
+    const user = userEvent.setup();
+    render(<MemoryRouter><RouletteAdmin /></MemoryRouter>);
+
+    const table = within(await screen.findByRole("table", { name: "История спинов студентов" }));
+    expect(table.getAllByRole("columnheader").map(h => h.textContent))
+      .toEqual(["Время", "Студент", "Ставка", "Выпало", "Баллы", "Исход", "Статус"]);
+    expect(table.getByText("Иван Иванов")).toBeInTheDocument();
+    expect(table.getByText("3-104")).toBeInTheDocument();
+    expect(table.getByText("Победа")).toBeInTheDocument();
+    expect(table.getByText("К распределению")).toBeInTheDocument();
+    expect(table.getByText("Остаток · 5")).toBeInTheDocument();
+
+    expect(screen.getByText("Показано 1–1 из 1")).toBeInTheDocument();
+    expect(screen.getByLabelText("Фильтр по группе")).toBeInTheDocument();
+    expect(screen.getByLabelText("Фильтр по студенту")).toBeInTheDocument();
+
+    await user.selectOptions(screen.getByLabelText("Источник ставки"), "LAB");
+    expect(rouletteApi.admin).toHaveBeenLastCalledWith("?source=LAB");
+
+    await user.selectOptions(screen.getByLabelText("Сортировка истории"), "oldest");
+    expect(rouletteApi.admin).toHaveBeenLastCalledWith("?source=LAB&oldest=true");
   });
 });
