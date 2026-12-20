@@ -478,6 +478,12 @@
   color: #f0e0e0;
 }
 
+.rl-club .rl-badge-neutral {
+  background: rgba(255, 255, 255, 0.08);
+  color: #D4C5C5;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+}
+
 .rl-club .ui-input::placeholder {
   opacity: 0.42;
   color: #c9a0a0;

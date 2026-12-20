@@ -157,7 +157,8 @@ export function SpinHistory({
                       )}
                     </td>
                     <td className="whitespace-nowrap py-2.5 pr-3">
-                      <Badge tone={won ? "success" : lost ? "danger" : "neutral"}>
+                      <Badge tone={won ? "success" : lost ? "danger" : "neutral"}
+                        className={!won && !lost ? "rl-badge-neutral" : undefined}>
                         {won ? "Победа" : lost ? "Проигрыш" : "В ноль"}
                       </Badge>
                     </td>

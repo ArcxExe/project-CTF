@@ -96,7 +96,7 @@ describe("Рулетка", () => {
     expect(table.getByText("КТ 1 · +2")).toBeInTheDocument();
     expect(table.getByText("Остаток · 3")).toBeInTheDocument();
     expect(table.getByText("Победа")).toBeInTheDocument();
-    expect(table.getByText("В ноль")).toBeInTheDocument();
+    expect(table.getByText("В ноль")).toHaveClass("rl-badge-neutral");
     expect(table.getByText("К распределению")).toBeInTheDocument();
     expect(table.getByText("Готово")).toBeInTheDocument();
     expect(table.getByText("0")).not.toHaveClass("text-success");
