@@ -7,6 +7,7 @@ import { LotteryRatingTab } from "@/features/lottery/ui/LotteryRatingTab";
 import { BlackjackTable } from "./BlackjackTable";
 import { BlackjackAdmin } from "./BlackjackAdmin";
 import { PokerLink } from "@/features/poker/PokerLink";
+import { RouletteLink } from "@/features/roulette/RouletteLink";
 
 type Tab = "wheel" | "blackjack" | "crash" | "rating";
 
@@ -37,6 +38,7 @@ export function GameTabs({ admin, children }: { admin?: boolean; children: React
           <Rocket size={17} /> Ракета
         </Button>
         <PokerLink admin={admin} />
+        <RouletteLink admin={admin} />
         <Button variant={tab === "rating" ? "primary" : "secondary"} aria-pressed={tab === "rating"} onClick={() => select("rating")}>
           <Trophy size={17} /> Рейтинг
         </Button>

@@ -1,0 +1,213 @@
+import { useEffect, useRef, useState } from "react";
+import { Navigate, useNavigate } from "react-router-dom";
+import { ArrowLeft, LoaderCircle } from "lucide-react";
+import { Input } from "@/shared/ui/Input/Input";
+import { playLoseSound, playWinFanfare } from "@/features/lottery/lib/casinoAudio";
+import { BettingTable } from "./BettingTable";
+import { SpinHistory } from "./SpinHistory";
+import { stakeChoices } from "./StakeBar";
+import { SPIN_MS, Wheel } from "./Wheel";
+import { rouletteApi, type BetRequest, type State } from "./api";
+import { chipMax, parseStakeAmount, spinAllowed } from "./stakes";
+import "./roulette.css";
+
+export default function RoulettePage() {
+  const navigate = useNavigate();
+  const [state, setState] = useState<State>();
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [pending, setPending] = useState<BetRequest[]>([]);
+  const [sourceKey, setSourceKey] = useState("");
+  const [stakeInput, setStakeInput] = useState<string>();
+  const [lastPocket, setLastPocket] = useState<string | null>(null);
+  const [animating, setAnimating] = useState(false);
+  const finishSpin = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    rouletteApi.state().then(s => {
+      setState(s);
+      const choices = stakeChoices(s);
+      if (choices.length) setSourceKey(`${choices[0].source}:${choices[0].slot ?? ""}`);
+    }).catch(e => setError(e instanceof Error ? e.message : "Ошибка загрузки"));
+  }, []);
+
+  if (!state) return <main className="rl-club"><p className="p-6">{error || "Загрузка рулетки…"}</p></main>;
+  if (!state.enabled) return <Navigate to="/participant/lottery" replace />;
+
+  const choices = stakeChoices(state);
+  const selected = choices.find(c => sourceKey === `${c.source}:${c.slot ?? ""}`) ?? choices[0];
+  const totalPending = pending.reduce((s, b) => s + b.stake, 0);
+  const maxChip = selected ? chipMax(selected, totalPending) : 0;
+  const chipAmount = parseStakeAmount(stakeInput ?? String(selected?.limit.min ?? ""), selected, totalPending);
+  const canAddChip = !!chipAmount && pending.length < 20;
+  const canSpin = spinAllowed(selected, totalPending, state) && pending.length > 0 && !busy;
+  const blocked = !choices.length || state.pendingSpin;
+
+  async function spin() {
+    if (!state || !selected || !canSpin) return;
+    setBusy(true);
+    setError("");
+    try {
+      const next = await rouletteApi.spin({
+        source: selected.source,
+        slot: selected.slot,
+        bets: pending,
+        expectedHouseEdge: state.houseEdge,
+      });
+      const pocket = next.history[0]?.pocket ?? null;
+      setLastPocket(pocket);
+      setAnimating(true);
+      const finish = () => {
+        if (finishSpin.current !== finish) return;
+        finishSpin.current = null;
+        setAnimating(false);
+        setState(next);
+        setPending([]);
+        const d = next.history[0]?.totalDelta ?? 0;
+        if (d > 0) playWinFanfare(false);
+        else if (d < 0) playLoseSound();
+        setBusy(false);
+      };
+      finishSpin.current = finish;
+      window.setTimeout(finish, SPIN_MS + 400);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Не удалось крутить");
+      setBusy(false);
+    }
+  }
+
+  function toggleBet(bet: { type: BetRequest["type"]; pocket?: string | null }) {
+    const k = `${bet.type}:${bet.pocket ?? ""}`;
+    if (pending.some(b => `${b.type}:${b.pocket ?? ""}` === k)) {
+      setPending(prev => prev.filter(b => `${b.type}:${b.pocket ?? ""}` !== k));
+      setError("");
+      return;
+    }
+    if (!canAddChip || !chipAmount) {
+      setError(maxChip < (selected?.limit.min ?? 0)
+        ? "Недостаточно баллов для минимальной ставки."
+        : "Проверьте номинал фишки, шаг и лимиты.");
+      return;
+    }
+    setError("");
+    const full: BetRequest = { ...bet, stake: chipAmount };
+    const nextTotal = totalPending + chipAmount;
+    const cap = Math.min(selected!.limit.max, selected!.current);
+    if (nextTotal > cap) {
+      setError(`Сумма ставок не больше ${cap} за спин.`);
+      return;
+    }
+    setPending(prev => [...prev, full]);
+  }
+
+  return (
+    <main className="rl-club">
+      <div className="rl-shell">
+        <header className="rl-top-bar">
+          <button type="button" className="rl-back-btn" disabled={busy} onClick={() => navigate("/participant/lottery")}>
+            <ArrowLeft size={16} aria-hidden /> Додеп
+          </button>
+          <h1 className="rl-title">
+            <span className="rl-title__kind">Американская</span>
+            Рулетка
+          </h1>
+        </header>
+        {error && <p role="alert" className="text-sm text-danger">{error}</p>}
+
+        <div className="rl-stage">
+          <section className="rl-panel rl-stake-panel space-y-4">
+              <h2 className="rl-panel__title">Ставка в баллах</h2>
+              {blocked ? (
+                <p className="text-sm text-warning">
+                  {state.pendingSpin ? "Сначала примените результат на вкладке колеса." : "Нет доступных источников баллов."}
+                </p>
+              ) : (
+                <>
+                  <label className="ui-field">
+                    <span className="ui-field__label">Источник баллов</span>
+                    <select className="ui-input" disabled={busy} value={sourceKey} onChange={e => {
+                      setSourceKey(e.target.value);
+                      setStakeInput(undefined);
+                      setError("");
+                    }}>
+                      {choices.map(c => (
+                        <option key={`${c.source}:${c.slot ?? ""}`} value={`${c.source}:${c.slot ?? ""}`}>{c.label}</option>
+                      ))}
+                    </select>
+                  </label>
+                  {selected && (
+                    <>
+                      <Input
+                        label="Номинал одной фишки"
+                        type="number"
+                        disabled={busy}
+                        min={selected.limit.min}
+                        max={maxChip}
+                        step={selected.step}
+                        value={stakeInput ?? String(selected.limit.min)}
+                        placeholder={`до ${maxChip.toLocaleString("ru-RU")} · лимит ${selected.limit.max.toLocaleString("ru-RU")}`}
+                        onChange={e => setStakeInput(e.target.value.replace(/[^\d]/g, ""))}
+                      />
+                      <div className="space-y-1 text-xs rl-muted">
+                        <p>От {selected.limit.min} до {selected.limit.max} за спин · только целое число{selected.step > 1 ? ` · шаг ${selected.step.toLocaleString("ru-RU")}` : ""}</p>
+                        <p>Доступно {selected.current.toLocaleString("ru-RU")}{selected.max != null && ` из ${selected.max}`}</p>
+                        <p>На поле уже {totalPending.toLocaleString("ru-RU")} · осталось поставить до {maxChip.toLocaleString("ru-RU")}</p>
+                        {!chipAmount && <p className="text-danger">Номинал вне лимита или баланса.</p>}
+                      </div>
+                    </>
+                  )}
+                </>
+              )}
+          </section>
+
+          <div className="rl-wheel-slot">
+            <Wheel
+              pocket={lastPocket}
+              spinning={animating}
+              onSettled={() => finishSpin.current?.()}
+            />
+          </div>
+        </div>
+
+        <section className="rl-table-stage space-y-3">
+          <BettingTable
+            pending={pending}
+            onToggle={toggleBet}
+            disabled={busy}
+          />
+
+          {pending.length > 0 && (
+            <form className="rl-pending" onSubmit={e => e.preventDefault()}>
+              {pending.map(b => (
+                <button
+                  type="button"
+                  key={`${b.type}:${b.pocket}`}
+                  className="rl-chip"
+                  disabled={busy}
+                  onClick={() => toggleBet(b)}
+                >
+                  {b.type}{b.pocket ? ` ${b.pocket}` : ""} · {b.stake}
+                </button>
+              ))}
+            </form>
+          )}
+
+          <div className="rl-actions rl-actions--center">
+            <button type="button" className="rl-spin-btn" disabled={!canSpin} onClick={() => void spin()}>
+              {busy ? <LoaderCircle className="animate-spin" size={18} aria-hidden /> : null}
+              Крутить · {totalPending.toLocaleString("ru-RU")}
+            </button>
+            <button type="button" className="rl-ghost-btn" disabled={busy || !pending.length} onClick={() => setPending([])}>
+              Сбросить ставки
+            </button>
+          </div>
+        </section>
+
+        <SpinHistory history={state.history} busy={busy} onClear={async () => {
+          setBusy(true);
+          try { setState(await rouletteApi.clearHistory()); } finally { setBusy(false); }
+        }} />
+      </div>
+    </main>
+  );
+}
