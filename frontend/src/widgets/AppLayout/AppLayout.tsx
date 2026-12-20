@@ -118,6 +118,8 @@ const participantGroups: NavGroup[] = [
 const EXTRA_SECTION_TITLES: Array<{ prefix: string; title: string }> = [
   { prefix: "/participant/poker", title: "Покер" },
   { prefix: "/admin/poker", title: "Покер" },
+  { prefix: "/participant/roulette", title: "Рулетка" },
+  { prefix: "/admin/roulette", title: "Рулетка" },
   { prefix: "/participant/competitions/", title: "Соревнование" },
   { prefix: "/participant/tasks/", title: "CTF" },
 ];
