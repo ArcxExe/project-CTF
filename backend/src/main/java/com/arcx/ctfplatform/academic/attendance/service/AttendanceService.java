@@ -236,7 +236,7 @@ public class AttendanceService {
     public List<StudentAttendanceRowDto> bulkMarkGroup(UUID groupId, SessionType sessionType, int cycleNumber,
                                                        AttendanceStatus defaultStatus, UUID adminId) {
         validateSession(sessionType, cycleNumber);
-        List<Student> students = loadStudents(groupId, null);
+        List<Student> students = loadStudentsWithLock(groupId);
         if (students.isEmpty()) {
             return List.of();
         }
@@ -299,6 +299,13 @@ public class AttendanceService {
 
     private List<Student> loadStudents(UUID groupId) {
         return loadStudents(groupId, null);
+    }
+
+    private List<Student> loadStudentsWithLock(UUID groupId) {
+        List<Student> students = groupId != null
+                ? studentRepository.findByAcademicGroupIdWithLock(groupId)
+                : studentRepository.findAllWithLock();
+        return new ArrayList<>(students);
     }
 
     private StudentAttendanceRowDto buildStudentRow(Student student) {

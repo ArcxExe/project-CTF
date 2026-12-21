@@ -57,6 +57,14 @@ public interface StudentRepository extends JpaRepository<Student, UUID> {
     @Query("SELECT s FROM Student s LEFT JOIN FETCH s.academicGroup WHERE s.academicGroup.id = :groupId")
     List<Student> findByAcademicGroupId(@Param("groupId") UUID groupId);
 
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT s FROM Student s WHERE s.academicGroup.id = :groupId ORDER BY s.id ASC")
+    List<Student> findByAcademicGroupIdWithLock(@Param("groupId") UUID groupId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT s FROM Student s ORDER BY s.id ASC")
+    List<Student> findAllWithLock();
+
     @Query("SELECT s FROM Student s LEFT JOIN FETCH s.academicGroup WHERE s.academicGroup.academicFlow.id = :flowId")
     List<Student> findByAcademicFlowId(@Param("flowId") UUID flowId);
 

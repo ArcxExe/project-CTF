@@ -153,6 +153,7 @@ class AttendanceServiceTest {
     @DisplayName("bulkMarkGroup marks every student of the group present for the session")
     void testBulkMarkGroup() {
         StudentAttendance existing = attendance(petrov, SessionType.PRACTICE, 5, AttendanceStatus.ABSENT);
+        when(studentRepository.findByAcademicGroupIdWithLock(groupId)).thenReturn(List.of(petrov, ivanov));
         when(studentRepository.findByAcademicGroupId(groupId)).thenReturn(List.of(petrov, ivanov));
         when(attendanceRepository.findCells(any(), eq(SessionType.PRACTICE), eq(5))).thenReturn(List.of(existing));
         when(attendanceRepository.findByStudentIdIn(any())).thenReturn(List.of());
@@ -162,14 +163,18 @@ class AttendanceServiceTest {
 
         assertThat(sheet).hasSize(2);
         assertThat(existing.getStatus()).isEqualTo(AttendanceStatus.PRESENT);
-        verify(attendanceRepository).saveAll(any());
-        verify(attendanceRepository).flush();
+        org.mockito.InOrder order = org.mockito.Mockito.inOrder(studentRepository, attendanceRepository);
+        order.verify(studentRepository).findByAcademicGroupIdWithLock(groupId);
+        order.verify(attendanceRepository).findCells(any(), eq(SessionType.PRACTICE), eq(5));
+        order.verify(attendanceRepository).saveAll(any());
+        order.verify(attendanceRepository).flush();
     }
 
     @Test
     @DisplayName("bulkMarkGroup with null defaultStatus deletes existing marks")
     void testBulkMarkGroupReset() {
         StudentAttendance existing = attendance(petrov, SessionType.LECTURE, 1, AttendanceStatus.PRESENT);
+        when(studentRepository.findByAcademicGroupIdWithLock(groupId)).thenReturn(List.of(petrov, ivanov));
         when(studentRepository.findByAcademicGroupId(groupId)).thenReturn(List.of(petrov, ivanov));
         when(attendanceRepository.findCells(any(), eq(SessionType.LECTURE), eq(1))).thenReturn(List.of(existing));
         when(attendanceRepository.findByStudentIdIn(any())).thenReturn(List.of());
@@ -178,8 +183,30 @@ class AttendanceServiceTest {
                 groupId, SessionType.LECTURE, 1, null, adminId);
 
         assertThat(sheet).hasSize(2);
-        verify(attendanceRepository).deleteAll(List.of(existing));
-        verify(attendanceRepository).flush();
+        org.mockito.InOrder order = org.mockito.Mockito.inOrder(studentRepository, attendanceRepository);
+        order.verify(studentRepository).findByAcademicGroupIdWithLock(groupId);
+        order.verify(attendanceRepository).findCells(any(), eq(SessionType.LECTURE), eq(1));
+        order.verify(attendanceRepository).deleteAll(List.of(existing));
+        order.verify(attendanceRepository).flush();
+    }
+
+    @Test
+    @DisplayName("bulkMarkGroup with null groupId locks all students before reading cells")
+    void testBulkMarkGroupNullGroupLocksAll() {
+        when(studentRepository.findAllWithLock()).thenReturn(List.of(ivanov));
+        when(studentRepository.findAllWithAcademicGroup()).thenReturn(List.of(ivanov));
+        when(attendanceRepository.findCells(any(), eq(SessionType.LECTURE), eq(1))).thenReturn(List.of());
+        when(attendanceRepository.findByStudentIdIn(any())).thenReturn(List.of());
+
+        List<StudentAttendanceRowDto> sheet = attendanceService.bulkMarkGroup(
+                null, SessionType.LECTURE, 1, AttendanceStatus.PRESENT, adminId);
+
+        assertThat(sheet).hasSize(1);
+        org.mockito.InOrder order = org.mockito.Mockito.inOrder(studentRepository, attendanceRepository);
+        order.verify(studentRepository).findAllWithLock();
+        order.verify(attendanceRepository).findCells(any(), eq(SessionType.LECTURE), eq(1));
+        order.verify(attendanceRepository).saveAll(any());
+        order.verify(attendanceRepository).flush();
     }
 
     @Test
