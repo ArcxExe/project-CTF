@@ -3,6 +3,7 @@ package com.arcx.ctfplatform.academic.attendance.service;
 import java.text.Collator;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -240,6 +241,15 @@ public class AttendanceService {
         if (students.isEmpty()) {
             return List.of();
         }
+
+        // Take a pessimistic write lock on the group's student rows in a deterministic id order
+        // before reading the attendance cells. Two concurrent bulkMarkGroup() requests (or a
+        // bulkMarkGroup() racing updateCell()) then serialize on the same rows instead of both
+        // observing "no cell" and inserting the same (student_id, session_type, cycle_number).
+        students = students.stream()
+                .sorted(Comparator.comparing(Student::getId))
+                .map(student -> studentRepository.findByIdWithLock(student.getId()).orElse(student))
+                .toList();
 
         List<UUID> studentIds = students.stream().map(Student::getId).toList();
         Map<UUID, StudentAttendance> cells = attendanceRepository.findCells(studentIds, sessionType, cycleNumber)
