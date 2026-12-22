@@ -86,6 +86,30 @@ class PokerPostgresTest {
     }
 
     @Test
+    void lobbyAndHistoryExposeOnlyRatesAndKeepReturnsToEarlierValues() throws Exception {
+        var auth = student("rates");
+        configure(true,100);
+        game.configure(UUID.randomUUID(), new Change(store.config(false).revision(),
+                new PokerStore.Settings(true,20,120,80,10,30,Set.of(),false,false,Map.of())));
+        assertThat(game.state(auth).rates()).isEqualTo(new PokerStore.Rates(20,120,80));
+        configure(true,100);
+        permissions(true,false,Set.of(),Map.of(recordFor(auth).getId(), ALLOW));
+        mvc.perform(get("/api/poker/rates").with(authentication(auth)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(3))
+                .andExpect(jsonPath("$[0].at").isNumber())
+                .andExpect(jsonPath("$[0].lab").value(100))
+                .andExpect(jsonPath("$[1].ctf").value(20))
+                .andExpect(jsonPath("$[1].lab").value(120))
+                .andExpect(jsonPath("$[1].kt").value(80))
+                .andExpect(jsonPath("$[2].lab").value(100))
+                .andExpect(jsonPath("$[2].length()").value(4));
+        permissions(true,false,Set.of(),Map.of(recordFor(auth).getId(), DENY));
+        assertThat(game.state(auth).rates()).isNull();
+        assertThatThrownBy(() -> game.rateHistory(auth)).hasMessage("Покер закрыт");
+    }
+
+    @Test
     void personalRulesOverrideGroupsButNotTheGlobalSwitch() throws Exception {
         var a = student("included"); var b = student("excluded"); var c = student("regular");
         var group = groups.saveAndFlush(AcademicGroup.builder().name("Access group").build());
@@ -362,6 +386,212 @@ class PokerPostgresTest {
         Room r = game.state(a).play().room();
         return new Command(m,r.id(),r.version(),0,0,false,false);
     }
+
+    private Command kick(Play play, int index) {
+        return new Command(KICK,play.room().id(),play.room().version(),0,0,false,false,
+                null,null,null,play.players().get(index).profileKey());
+    }
+
+    @Test
+    void onlyCreatorCanKickOthersAndReadyPlayersStartImmediately() throws Exception {
+        var a = student("owner"); var b = student("guest"); var c = student("away");
+        game.command(a,new Command(CREATE,null,0,300,3,true,false));
+        var room = game.state(a).play().room();
+        var join = new Command(JOIN,room.id(),room.version(),300,0,false,false);
+        game.command(b,join); game.command(c,join);
+        game.command(a,move(a,READY)); game.command(b,move(b,READY));
+        var table = game.state(a).play();
+        assertThat(table.players()).extracting(Player::canKick).containsExactly(false,true,true);
+        assertThat(game.state(b).play().players()).noneMatch(Player::canKick);
+        assertThat(json.writeValueAsString(table)).doesNotContain("creatorId",recordFor(a).getId().toString());
+        assertThatThrownBy(() -> game.command(a,kick(table,0))).hasMessageContaining("Нельзя");
+        assertThatThrownBy(() -> game.command(b,kick(table,2))).hasMessageContaining("Нельзя");
+        mvc.perform(post("/api/poker").with(authentication(a)).contentType("application/json")
+                        .content(json.writeValueAsBytes(kick(table,2))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.play.room.live").value(true))
+                .andExpect(jsonPath("$.play.players.length()").value(2));
+        assertThat(game.access(c)).isEqualTo(new Access(true,false,0));
+        game.command(c,join);
+        var live = game.state(a).play();
+        assertThat(live.players().get(2).dealt()).isFalse();
+        var pendingMove = move(a,FOLD);
+        var removeWaiting = kick(live,2);
+        game.command(a,removeWaiting);
+        assertThat(game.state(c).play()).isNull();
+        game.command(c,join);
+        assertThatThrownBy(() -> game.command(a,removeWaiting)).hasMessageContaining("покинул");
+        game.command(a,pendingMove);
+        assertThat(game.state(c).play().players()).hasSize(3);
+        assertThat(game.history(c,0)).isEmpty();
+    }
+
+    @Test
+    void kickPreservesActiveTurnAndSettlesChipsBeforeReleasingSeat() {
+        var a = student("host"); var b = student("opponent");
+        exchange.exchange(a,deposit(true)); exchange.exchange(b,deposit(true));
+        game.command(a,new Command(CREATE,null,1,400,2,false,false));
+        var room = game.state(a).play().room();
+        var join = new Command(JOIN,room.id(),room.version(),400,0,false,false);
+        game.command(b,join);
+        game.command(a,move(a,READY)); game.command(b,move(b,READY));
+        game.command(a,move(a,CALL));
+        var before = game.state(b).play();
+        var raise = move(b,ALL_IN);
+        game.command(a,kick(game.state(a).play(),1));
+        var after = game.state(b).play();
+        assertThat(after.turn()).isEqualTo(before.me());
+        assertThat(after.deadline()).isEqualTo(before.deadline());
+        assertThat(after.players().get(after.me()).kickPending()).isTrue();
+        assertThat(game.state(a).play().players().get(1).canKick()).isFalse();
+        game.command(b,raise);
+        game.command(a,move(a,FOLD));
+        assertThat(game.access(b)).isEqualTo(new Access(true,false,610));
+        assertThat(game.access(a)).isEqualTo(new Access(true,true,590));
+        assertThat(game.history(b,0)).filteredOn(item -> item.event().equals("HAND")).hasSize(1);
+        game.command(b,join);
+        assertThat(game.state(b).play().players().get(1).kickPending()).isFalse();
+    }
+
+    @Test
+    void creatorPrivilegesDoNotFollowTheFirstSeat() {
+        var a = student("original"); var b = student("remaining"); var c = student("replacement");
+        game.command(a,new Command(CREATE,null,0,300,3,true,false));
+        var room = game.state(a).play().room();
+        var join = new Command(JOIN,room.id(),room.version(),300,0,false,false);
+        game.command(b,join); game.command(a,move(a,LEAVE)); game.command(c,join);
+        var play = game.state(c).play();
+        assertThat(play.me()).isZero();
+        assertThat(play.players()).noneMatch(Player::canKick);
+        assertThatThrownBy(() -> game.command(c,kick(play,1))).hasMessageContaining("Нельзя");
+        game.command(a,join);
+        assertThat(game.state(a).play().players()).noneMatch(Player::canKick);
+        assertThat(game.state(b).play().players()).extracting(Player::canKick).containsExactly(true,false,true);
+        game.command(b,move(b,LEAVE));
+        assertThat(game.state(c).play().players()).extracting(Player::host).containsExactly(true,false);
+    }
+
+    @Test
+    void idleSuccessorCannotBlockTheFirstReadyPlayerOrBeReplacedByANewArrival() {
+        var a = student("original"); var b = student("idle"); var c = student("waiting"); var d = student("new");
+        game.command(a,new Command(CREATE,null,0,300,4,true,false));
+        var r = game.state(a).play().room();
+        var join = new Command(JOIN,r.id(),r.version(),300,0,false,false);
+        game.command(b,join); game.command(c,join);
+        game.command(a,move(a,LEAVE));
+        game.command(d,join); game.command(d,move(d,READY));
+        assertThat(game.state(b).play().players()).extracting(Player::host).containsExactly(false,true,false);
+        game.command(c,move(c,READY));
+        var play = game.state(c).play();
+        assertThat(play.players()).extracting(Player::host).containsExactly(false,false,true);
+        game.command(c,kick(play,1));
+        assertThat(game.state(c).play().room().live()).isTrue();
+    }
+
+    @Test
+    void readyPlayerInheritsAndCanRemoveIdlePlayerEvenAfterAdminRemovesHost() {
+        var a = student("original"); var b = student("idle"); var c = student("ready"); var d = student("other");
+        game.command(a,new Command(CREATE,null,0,300,4,true,false));
+        var r = game.state(a).play().room();
+        var join = new Command(JOIN,r.id(),r.version(),300,0,false,false);
+        for (var student : List.of(b,c,d)) game.command(student,join);
+        for (var student : List.of(c,d)) game.command(student,move(student,READY));
+        permissions(true,false,Set.of(),Map.of(recordFor(a).getId(),DENY));
+        var play = game.state(c).play();
+        assertThat(play.players()).extracting(Player::host).containsExactly(false,true,false);
+        game.command(c,kick(play,0));
+        assertThat(game.state(c).play().room().live()).isTrue();
+        game.command(c,move(c,LEAVE));
+        assertThat(game.state(d).play().players()).singleElement().matches(Player::host);
+    }
+
+    @Test
+    void leavingOffTurnTransfersRightsWithoutChangingTheDeadlineOrInterruptingPlay() {
+        var a = student("original"); var b = student("next");
+        game.command(a,new Command(CREATE,null,0,300,2,true,false));
+        var r = game.state(a).play().room();
+        game.command(b,new Command(JOIN,r.id(),r.version(),300,0,false,false));
+        game.command(a,move(a,READY)); game.command(b,move(b,READY));
+        game.command(a,move(a,CALL));
+        var before = game.state(b).play();
+        var check = move(b,CHECK);
+        game.command(a,move(a,LEAVE));
+        var after = game.state(b).play();
+        assertThat(after.players()).extracting(Player::host).containsExactly(false,true);
+        assertThat(after.deadline()).isEqualTo(before.deadline());
+        assertThatThrownBy(() -> game.chat(a,r.id(),new ChatPost("Bye"))).hasMessageContaining("только игрокам");
+        game.command(b,check);
+        assertThat(game.state(b).play().board()).hasSize(3);
+    }
+
+    @Test
+    void waitingHostLeavingDoesNotInvalidateAnActivePlayersMove() {
+        var a = student("original"); var b = student("next"); var c = student("other");
+        game.command(a,new Command(CREATE,null,0,300,3,true,false));
+        var r = game.state(a).play().room();
+        var join = new Command(JOIN,r.id(),r.version(),300,0,false,false);
+        game.command(b,join); game.command(c,join);
+        var table = store.table(r.id(),true);
+        table.seats.getFirst().stack = 0;
+        store.store(table,game.now());
+        game.command(b,move(b,READY)); game.command(c,move(c,READY));
+        var fold = move(b,FOLD);
+        game.command(a,move(a,LEAVE));
+        assertThat(game.state(b).play().players().getFirst().host()).isTrue();
+        game.command(b,fold);
+        assertThat(game.state(b).play().room().live()).isFalse();
+    }
+
+    @Test
+    void chatIsScopedToCurrentSeatsSurvivesHandsAndIsDeletedWithItsTable() throws Exception {
+        var a = student("alice"); var b = student("bob"); var c = student("outsider");
+        for (var owner : List.of(a,c)) game.command(owner,new Command(CREATE,null,0,300,3,true,false));
+        var r = game.state(a).play().room();
+        var other = game.state(c).play().room();
+        game.command(b,new Command(JOIN,r.id(),r.version(),300,0,false,false));
+        game.command(a,move(a,READY)); game.command(b,move(b,READY));
+        var before = game.state(a).play();
+        var fold = move(a,FOLD);
+        String url = "/api/poker/tables/" + r.id() + "/chat";
+        mvc.perform(post(url).with(authentication(b)).contentType("application/json")
+                        .content(json.writeValueAsBytes(new ChatPost("  Привет!  "))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[0].name").value("bob"));
+        mvc.perform(get(url).with(authentication(a))).andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].text").value("Привет!"))
+                .andExpect(jsonPath("$[0].author").value(before.players().get(1).profileKey().toString()));
+        assertThat(game.chat(c,other.id(),null)).isEmpty();
+        assertThatThrownBy(() -> game.chat(c,r.id(),null)).hasMessageContaining("только игрокам");
+        assertThatThrownBy(() -> game.chat(c,r.id(),new ChatPost("test"))).hasMessageContaining("только игрокам");
+        for (String text : List.of("   ","a".repeat(301),"a\u0000b"))
+            assertThatThrownBy(() -> game.chat(a,r.id(),new ChatPost(text))).isInstanceOf(IllegalArgumentException.class);
+        var after = game.state(a).play();
+        assertThat(after.chatVersion()).isGreaterThan(before.chatVersion());
+        assertThat(after.deadline()).isEqualTo(before.deadline());
+        assertThat(after.room().version()).isEqualTo(before.room().version());
+        game.command(a,fold);
+        assertThat(game.chat(a,r.id(),null)).hasSize(1);
+        game.command(a,move(a,LEAVE));
+        assertThatThrownBy(() -> game.chat(a,r.id(),null)).hasMessageContaining("только игрокам");
+        assertThat(game.chat(b,r.id(),null)).hasSize(1);
+        game.command(b,move(b,LEAVE));
+        assertThat(store.chat(r.id())).isEmpty();
+        game.command(a,new Command(CREATE,null,game.state(a).version(),300,3,true,false));
+        assertThat(game.state(a).play().chatVersion()).isZero();
+    }
+
+    @Test
+    void boundedChatKeepsOnlyLastHundredWithoutDelayingExpiry() {
+        var a = student("alice");
+        game.command(a,new Command(CREATE,null,0,300,3,true,false));
+        var id = game.state(a).play().room().id();
+        long updated = store.table(id,false).updated;
+        for (int i=0; i<=100; i++) store.postChat(id,game.now(),UUID.randomUUID(),"alice","message " + i);
+        var messages = game.chat(a,id,null);
+        assertThat(messages).hasSize(100);
+        assertThat(messages.getFirst().text()).isEqualTo("message 1");
+        assertThat(messages.getLast().text()).isEqualTo("message 100");
+        assertThat(store.table(id,false).updated).isEqualTo(updated);
+    }
+
     @Test
     void multiplayerPrivacyDrainAndSettlement() throws Exception {
         var a = student("one"); var b = student("two");
@@ -429,6 +659,46 @@ class PokerPostgresTest {
         assertThat(play.rebuyMax()).isEqualTo(596);
         var tooMuch = new Command(REBUY,r.id(),play.room().version(),597,0,false,false);
         assertThatThrownBy(() -> game.command(a,tooMuch)).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void privateHostCanRotatePasswordDuringPlayAndAfterSuccession() throws Exception {
+        var a = student("host"); var b = student("guest"); var c = student("incoming");
+        game.command(a,new Command(CREATE,null,0,300,3,true,false,null,null,"first"));
+        var r = game.state(a).play().room();
+        var join = new Command(JOIN,r.id(),r.version(),300,0,false,false,null,null,"first");
+        game.command(b,join);
+        game.command(a,move(a,READY)); game.command(b,move(b,READY));
+        var before = game.state(b).play();
+        var fold = move(a,FOLD);
+        for (var user : List.of(b,c))
+            assertThatThrownBy(() -> game.changePassword(user,r.id(),"forbidden")).hasMessageContaining("владелец");
+        for (var invalid : List.of("", "123", "я".repeat(37)))
+            assertThatThrownBy(() -> game.changePassword(a,r.id(),invalid)).isInstanceOf(IllegalArgumentException.class);
+        mvc.perform(put("/api/poker/tables/" + r.id() + "/password").with(authentication(a))
+                .contentType("application/json").content(json.writeValueAsBytes(new TablePassword("second"))))
+                .andExpect(status().isOk()).andExpect(content().string(""));
+        assertThat(game.state(b).play()).isEqualTo(before);
+        assertThatThrownBy(() -> game.command(c,join)).hasMessageContaining("пароль");
+        var second = new Command(JOIN,r.id(),r.version(),300,0,false,false,null,null,"second");
+        game.command(c,second);
+        game.command(a,fold);
+        game.command(a,move(a,LEAVE));
+        assertThatThrownBy(() -> game.changePassword(a,r.id(),"wrong")).hasMessageContaining("владелец");
+        game.changePassword(b,r.id(),"third");
+        assertThat(game.state(c).play().room().count()).isEqualTo(2);
+        assertThatThrownBy(() -> game.command(a,second)).hasMessageContaining("пароль");
+        game.command(a,new Command(JOIN,r.id(),r.version(),300,0,false,false,null,null,"third"));
+        assertThat(game.state(a).play().room().count()).isEqualTo(3);
+    }
+
+    @Test
+    void passwordChangeCannotLockAPublicTable() {
+        var a = student("owner");
+        game.command(a,new Command(CREATE,null,0,300,2,true,false));
+        var room = game.state(a).play().room();
+        assertThatThrownBy(() -> game.changePassword(a,room.id(),"secret")).hasMessageContaining("приватного");
+        assertThat(game.state(a).play().room().locked()).isFalse();
     }
 
     @Test
@@ -529,9 +799,10 @@ class PokerPostgresTest {
         assertThat(skipped.players().getFirst().dealt()).isFalse();
         assertThat(skipped.players().getFirst().cards()).isEmpty();
         assertThat(skipped.rebuyMax()).isEqualTo(300);
+        var pendingFold = move(b,FOLD);
         game.command(a,new Command(REBUY,id,skipped.room().version(),200,0,false,false));
         assertThat(game.state(a).play().players().getFirst().dealt()).isFalse();
-        game.command(b,move(b,FOLD));
+        game.command(b,pendingFold);
         assertThat(game.state(a).play().room().live()).isFalse();
         assertThat(game.state(a).play().players().getFirst().stack()).isEqualTo(200);
         assertThat(game.access(a).balance()).isEqualTo(300);

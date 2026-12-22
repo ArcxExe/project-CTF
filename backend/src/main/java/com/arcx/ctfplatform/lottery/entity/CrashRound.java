@@ -11,13 +11,12 @@ import java.math.BigDecimal;
 @Entity
 @Table(name = "crash_rounds")
 @Getter @Setter
-public class CrashRound extends ScoreRound {
+public class CrashRound extends CarryRound {
     @JdbcTypeCode(SqlTypes.JSON)
     private CrashConfig.Rules rules;
     private BigDecimal crashAt;
     private BigDecimal autoAt;
     private BigDecimal multiplier;
-    private BigDecimal ctfCarry = BigDecimal.ZERO;
     @Enumerated(EnumType.STRING)
     private Outcome outcome;
 

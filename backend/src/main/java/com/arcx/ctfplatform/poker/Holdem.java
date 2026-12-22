@@ -90,18 +90,21 @@ final class Holdem {
 
     static class Seat {
         public UUID id;
+        public UUID seatKey;
+        public long joinOrder;
         public String name;
         public long stack, start, paid, bet, won, actedAt = -1;
         public int bank = 60;
         public int awardIndex = -1;
         public int slot = -1;
         public List<String> actions = new ArrayList<>();
-        public boolean ready, folded, leaving, accessRevoked;
+        public boolean ready, folded, leaving, accessRevoked, kickPending;
         public List<Integer> cards = new ArrayList<>();
         public String last = "";
         public Seat() {}
         Seat(UUID id, String name, long stack) {
             this.id = id; this.name = name; this.stack = stack;
+            this.seatKey = UUID.randomUUID();
         }
         // Cards fix membership for the whole hand, regardless of an all-in or a later rebuy.
         boolean dealt() { return !cards.isEmpty(); }
@@ -114,7 +117,8 @@ final class Holdem {
     }
 
     static class Table {
-        public UUID id = UUID.randomUUID(), groupId;
+        public UUID id = UUID.randomUUID(), groupId, creatorId;
+        public Long provisionalHostCutoff;
         public String title;
         public String passwordHash;
         public boolean practice, live, showdown, closing;
@@ -128,14 +132,39 @@ final class Holdem {
         Seat find(UUID player) {
             return seats.stream().filter(s -> s.id.equals(player)).findFirst().orElse(null);
         }
+        // Keep the current host until they leave. A replacement must be staying for the next hand.
+        void ensureHost() {
+            if (closing) return;
+            var candidates = seats.stream().filter(s -> !s.leaving && !s.accessRevoked && !s.kickPending).toList();
+            if (candidates.stream().anyMatch(s -> s.id.equals(creatorId))) return;
+            var next = candidates.stream()
+                    .min(Comparator.comparing((Seat s) -> !s.ready).thenComparingLong(s -> s.joinOrder))
+                    .orElse(null);
+            creatorId = next == null ? null : next.id;
+            // When nobody is ready the oldest seat may itself be idle. Allow the first
+            // remaining player to ready up to take over until the interim host acts.
+            provisionalHostCutoff = candidates.size() > 1 && !next.ready
+                    ? candidates.stream().mapToLong(s -> s.joinOrder).max().orElseThrow() : null;
+        }
+        void confirmHost(Seat actor) {
+            if (provisionalHostCutoff == null) return;
+            if (actor.id.equals(creatorId)) provisionalHostCutoff = null;
+            else if (actor.ready && actor.joinOrder <= provisionalHostCutoff) {
+                creatorId = actor.id;
+                provisionalHostCutoff = null;
+            }
+        }
         // Keep physical seats stable for every viewer, including after a vacancy is filled.
         void sit(Seat seat) {
+            long lastOrder = seats.stream().mapToLong(s -> s.joinOrder).max().orElse(0);
+            seat.joinOrder = Math.max(lastOrder, provisionalHostCutoff == null ? 0 : provisionalHostCutoff) + 1;
             int index = 0;
             while (index < seats.size() && seats.get(index).slot == index) index++;
             seat.slot = index;
             if (index <= dealer) dealer++;
             if (index <= turn) turn++;
             seats.add(index, seat);
+            ensureHost();
         }
         void remove(Seat seat) {
             if (live && seat.dealt()) throw new IllegalStateException("Идёт раздача");
@@ -143,6 +172,7 @@ final class Holdem {
             if (pos <= dealer) dealer--;
             if (pos < turn) turn--;
             seats.remove(pos);
+            ensureHost();
         }
         boolean readyToStart() {
             if (live || closing) return false;

@@ -6,10 +6,11 @@ import { AdminJournal } from "./History";
 import PokerPage from "./PokerPage";
 import PokerAdmin from "./PokerAdmin";
 import { ClubNav } from "./Lobby";
+import { rateSeries } from "./rateSeries";
 
 const state: State = {
   access: { enabled: true, seated: false, balance: 600 }, practiceOnly: false, grouped: true,
-  blind: 10, seconds: 30, serverTime: 1, version: 5, play: null,
+  blind: 10, seconds: 30, serverTime: 100, version: 5, play: null, rates: { ctf: 10, lab: 100, kt: 100 },
   rooms: [{ id: "one", title: "Стол A", capacity: 3, count: 2, practice: false, groupOnly: false,
     version: 7, locked: true, live: true, blind: 10, seconds: 30 }],
 };
@@ -79,6 +80,91 @@ function lobby() {
   render(<MemoryRouter><PokerPage /></MemoryRouter>);
   return move;
 }
+
+it("shows rates in the lobby and loads history only when a chart opens", async () => {
+  const history = vi.spyOn(poker, "rateHistory").mockResolvedValue([
+    { at: 0, ctf: 8, lab: 100, kt: 200 }, { at: 80, ctf: 10, lab: 100, kt: 100 },
+  ]);
+  lobby();
+  const strip = within(await screen.findByRole("region", { name: "Курс фишек" }));
+  expect(strip.getByRole("button", { name: "КТ 100 ф." })).toBeVisible();
+  expect(history).not.toHaveBeenCalled();
+  fireEvent.click(strip.getByRole("button", { name: "CTF 10 ф." }));
+  const dialog = within(await screen.findByRole("dialog"));
+  const chart = await dialog.findByRole("slider", { name: "Курс CTF" });
+  const dots = chart.querySelectorAll(".rate-dot");
+  expect(dots).toHaveLength(3);
+  expect(dots[0]).toHaveStyle({ left: "0%", top: "90%" });
+  expect(dots[1]).toHaveStyle({ left: "80%", top: "10%" });
+  expect(dots[2]).toHaveStyle({ left: "100%", top: "10%" });
+  expect(chart.querySelector(".rate-marker")).toBeNull();
+  vi.spyOn(chart, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 100, 100));
+  fireEvent(chart, new MouseEvent("pointermove", { bubbles: true, clientX: 65 }));
+  expect(chart.querySelector(".rate-marker")).toHaveStyle({ left: "80%" });
+  expect(chart.querySelectorAll(".rate-dot")).toHaveLength(3);
+  expect(chart).toHaveAttribute("aria-valuenow", "80");
+  expect(chart.getAttribute("aria-valuetext")).toMatch(/^10 ф/);
+  fireEvent.keyDown(chart, { key: "ArrowLeft" });
+  expect(chart).toHaveAttribute("aria-valuenow", "0");
+  fireEvent.keyDown(chart, { key: "Home" });
+  expect(chart.getAttribute("aria-valuetext")).toMatch(/^8 ф/);
+  fireEvent.keyDown(chart, { key: "ArrowRight" });
+  expect(chart.getAttribute("aria-valuetext")).toMatch(/^10 ф/);
+  expect(dialog.getByRole("heading", { name: "Обмен баллов" })).toBeVisible();
+  expect(dialog.getByRole("button", { name: "Баллы CTF, 1 балл = 10 ф." })).toHaveAttribute("aria-pressed","true");
+  expect(dialog.getByRole("button", { name: "Баллы контрольных точек, 1 балл = 100 ф." })).toBeVisible();
+  const lab = dialog.getByRole("button", { name: "Баллы лабораторных работ, 1 балл = 100 ф." });
+  fireEvent.click(lab);
+  expect(lab).toHaveAttribute("aria-pressed","true");
+  expect(dialog.getByRole("slider", { name: "Курс ЛР" })).toBeVisible();
+  fireEvent.click(dialog.getByText("Всё время"));
+  expect(dialog.getByText("Без изменений")).toBeVisible();
+  expect(history).toHaveBeenCalledTimes(1);
+  fireEvent.click(dialog.getByLabelText("Закрыть"));
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+it("lights the bottom endpoints of the LED digits without duplicating corners", async () => {
+  vi.spyOn(poker, "rateHistory").mockResolvedValue([]);
+  lobby();
+  fireEvent.click(await screen.findByText("График курса"));
+  const row = screen.getByRole("button", { name: "Баллы CTF, 1 балл = 10 ф." });
+  const [one, zero] = row.querySelectorAll(".rate-led:last-child svg > g");
+  expect(one.querySelectorAll('circle[cx="10"][cy="18"]')).toHaveLength(1);
+  expect(zero.querySelectorAll('circle[cx="10"][cy="18"]')).toHaveLength(1);
+  expect(zero.querySelectorAll("circle")).toHaveLength(24);
+});
+
+it("lets the student retry loading and does not invent an empty trend", async () => {
+  vi.spyOn(poker, "rateHistory").mockRejectedValueOnce(new Error()).mockResolvedValue([]);
+  lobby();
+  fireEvent.click(await screen.findByText("График курса"));
+  fireEvent.click(await screen.findByText("Повторить"));
+  expect(await screen.findByText("История курса пока пуста")).toBeVisible();
+  expect(screen.queryByRole("slider")).toBeNull();
+});
+
+it("connects only actual rate changes with straight lines at their timestamps", () => {
+  const history = [
+    { at: 0, ctf: 10, lab: 40, kt: 100 }, { at: 10, ctf: 10, lab: 90, kt: 100 },
+    { at: 20, ctf: 20, lab: 90, kt: 100 }, { at: 80, ctf: 15, lab: 90, kt: 100 },
+  ];
+  expect(rateSeries(history, "ctf", 0, 100)?.line).toBe("M0 90L20 10L80 50L100 50");
+  expect(rateSeries(history, "kt", 0, 100)?.line).toBe("M0 50L100 50");
+});
+
+it("carries the previous price into a window and skips unrelated changes", () => {
+  const day = 86400000;
+  const history = [
+    { at: day, ctf: 5, lab: 40, kt: 100 }, { at: 4*day, ctf: 8, lab: 40, kt: 100 },
+    { at: 6*day, ctf: 8, lab: 90, kt: 100 }, { at: 7*day, ctf: 10, lab: 90, kt: 100 },
+  ];
+  expect(rateSeries(history, "ctf", 7, 12*day)).toMatchObject({
+    points: [{ at: 5*day, value: 8 }, { at: 7*day, value: 10 }], change: 0.25,
+  });
+  expect(rateSeries(history, "lab", 30, 12*day)?.start).toBe(day);
+  expect(rateSeries(history, "ctf", 1, 8*day)?.points).toEqual([{ at: 7*day, value: 10 }]);
+});
 
 it("saves a separate poker name and can reset the name and avatar to CTF defaults", async () => {
   const profile = { nickname: "Лис", ctfName: "ctf_user", avatar: "YQ==",

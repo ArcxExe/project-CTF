@@ -9,7 +9,7 @@ import "./lobby.css";
 import { Exchange } from "./Exchange";
 import { Table } from "./Table";
 import { History, Leaders } from "./History";
-import { poker, message, type State, type Command, type Room } from "./api";
+import { poker, message, validTablePassword, type State, type Command, type Room } from "./api";
 
 export default function PokerPage() {
   const [data, setData] = useState<State>();
@@ -84,7 +84,7 @@ function BuyIn({ room, data, busy, error, close, send }: {
   const enough = practice || amount <= data.access.balance;
   const [locked, setLocked] = useState(room?.locked ?? false);
   const [password, setPassword] = useState("");
-  const valid = !locked || (password.trim() && [...password].length >= 4 && new TextEncoder().encode(password).length <= 72);
+  const valid = !locked || validTablePassword(password);
   const full = room && room.count >= room.capacity;
   const disabled = busy || full || !valid || !enough || !Number.isInteger(amount) || amount < blind*20 || amount > blind*100;
   const key = locked ? password : undefined;

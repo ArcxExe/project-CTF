@@ -47,7 +47,7 @@ class LotteryRatingControllerTest {
         UUID studentId = UUID.randomUUID();
         LotteryRatingRowDto row = new LotteryRatingRowDto(
                 studentId, "Иванов Иван", "БИСТ-22-1",
-                4, 2, 2, 0, 3.0, 15.0, 0.0, 2.0, 20.0, 0.0,
+                4, 2, 2, 0, 0, 3.0, 15.0, 0.0, 2.0, 20.0, 0.0,
                 1, Map.of(5, 1)
         );
         when(lotteryRatingService.getRating(eq(LotteryRatingGameFilter.ALL), any()))

@@ -1,0 +1,42 @@
+.slot-reels.slot-closed {
+  display:block;
+  background:
+    radial-gradient(ellipse at 50% 10%,#c8501b4d,transparent 72%),
+    repeating-linear-gradient(90deg,#3d001333 0,transparent 4%,#0005 8%,transparent 10%),
+    radial-gradient(ellipse,#781524,#21030c 78%);
+}
+.slot-hanger { position:absolute; inset:0; filter:drop-shadow(0 1.6cqw 1.1cqw #12000199); }
+.slot-hanger > svg { position:absolute; inset:0; width:100%; height:86%; }
+.slot-wood {
+  position:absolute; inset:34% 9% 13%; isolation:isolate;
+  display:flex; flex-direction:column; justify-content:center; align-items:center;
+  border-radius:1.25cqw; border:.35cqw solid #e0a652;
+  background:
+    radial-gradient(ellipse at 93% 77%,#61301088,transparent 36%),
+    radial-gradient(ellipse at 14% 22%,#fff3b9,transparent 58%),
+    linear-gradient(176deg,#b86626,#ffd88c 37%,#e5a355 78%,#bc6a2b);
+  box-shadow:inset 0 .4cqw .3cqw #fff7b1,inset 0 -.6cqw 1.3cqw #85451b,
+    0 .6cqw 0 #793608,0 1cqw 0 #451809;
+  color:#461b0a; text-shadow:0 .16cqw 0 #fff5b7;
+}
+.slot-wood > svg {
+  position:absolute; inset:0; width:100%; height:100%; border-radius:inherit;
+  mix-blend-mode:overlay; z-index:-1; opacity:.85;
+}
+.slot-wood::before {
+  content:""; position:absolute; inset:1.1cqw; border-radius:.65cqw;
+  border:.17cqw solid #834410aa; box-shadow:0 .12cqw #fff7c088;
+}
+.slot-wood strong { font:900 6cqw/1.15 Georgia,serif; letter-spacing:-.025em; }
+.slot-wood span { margin-top:.85cqw; font:700 3.7cqw/1.15 Georgia,serif; letter-spacing:.04em; }
+.slot-wood i {
+  position:absolute; top:1.6cqw; left:7.7%; width:3.7cqw; height:3.7cqw; border-radius:50%;
+  background:radial-gradient(circle,#371401 36%,#996136 38%,#ffe6a5 55%,#85430e 68%);
+  box-shadow:0 .25cqw .3cqw #4e1f06;
+}
+.slot-wood i + i { left:auto; right:7.7%; }
+.slot-wood i::before {
+  content:""; position:absolute; bottom:46%; left:35%; width:31%; height:160%; border-radius:1cqw;
+  background:linear-gradient(90deg,#834610,#fff4bb 35%,#e3ad59 65%,#773500);
+  box-shadow:.2cqw .1cqw .25cqw #502000;
+}

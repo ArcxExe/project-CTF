@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { X } from "lucide-react";
+import { UserMinus, X } from "lucide-react";
 import { Avatar, PlayerStats } from "./Profile";
 import { poker, type Play, type PublicProfile } from "./api";
 
@@ -19,7 +19,7 @@ export function useTablePanel(play: Play) {
     return () => { active = false; };
   }, [roster, completed, attempt]);
   const player = play.players.find(p => p.profileKey === panel);
-  const removed = !!panel && panel !== "guide" && !player;
+  const removed = !!panel && panel !== "guide" && panel !== "chat" && !player;
   useEffect(() => {
     if (!panel) return;
     if (removed) { select(null); return; }
@@ -69,20 +69,41 @@ function Guide({ rank }: { rank?: string }) {
   </ol>;
 }
 
-export function TablePanel({ ui, play, waiting }: { ui: ReturnType<typeof useTablePanel>; play: Play; waiting: boolean }) {
+export function TablePanel({ ui, play, waiting, busy, kick }: {
+  ui: ReturnType<typeof useTablePanel>; play: Play; waiting: boolean; busy: boolean; kick: (key: string) => void;
+}) {
   const { panel, player, profiles, failed } = ui;
+  const [confirming, setConfirming] = useState(false);
   if (!panel || (panel !== "guide" && !player)) return null;
   const profile = profiles[panel];
+  const canKick = player?.canKick && player !== play.players[play.me] && !player.kickPending && !play.closing;
   const title = panel === "guide" ? "Комбинации" : "Профиль игрока";
   return <aside className="pk-panel" aria-label={title}>
     <header>
-      {player ? <><Avatar name={player.name} photo={profile?.avatar}/><strong>{player.name}</strong></> : title}
+      {player ? <><Avatar name={player.name} photo={profile?.avatar}/><strong>{player.name}
+        {player.host && <small className="pk-host-label">Владелец стола</small>}</strong></> : title}
       <button type="button" aria-label="Закрыть панель" onClick={ui.close}><X size={17}/></button>
     </header>
-    {player ? <div className="pk-bio">
-      {waiting && !play.room.live ? <p>Подводим итог…</p> :
-        failed ? <button type="button" onClick={ui.reload}>Загрузить ещё раз</button> :
-        profile ? <PlayerStats stats={profile.stats}/> : <p>Загрузка…</p>}
-    </div> : <Guide rank={waiting ? undefined : myRank(play)}/>}
+    {!player ? <Guide rank={waiting ? undefined : myRank(play)}/> :
+      canKick && confirming ? <div className="pk-bio pk-kick-confirm">
+        <p>{play.room.live && player.dealt ? "Игрок покинет стол после расчёта раздачи." : "Место освободится сразу."} Игрок сможет войти снова.</p>
+        <div>
+          <button type="button" onClick={() => setConfirming(false)}>Отмена</button>
+          <button type="button" className="pk-kick" disabled={busy} onClick={() => {
+            setConfirming(false);
+            kick(panel);
+          }}>Выгнать</button>
+        </div>
+      </div> : <>
+        <div className="pk-bio">
+          {waiting && !play.room.live ? <p>Подводим итог…</p> :
+            failed ? <button type="button" onClick={ui.reload}>Загрузить ещё раз</button> :
+            profile ? <PlayerStats stats={profile.stats}/> : <p>Загрузка…</p>}
+          {player.kickPending && <p className="pk-kick-pending" role="status">Выход после раздачи</p>}
+        </div>
+        {canKick && <button type="button" className="pk-kick" disabled={busy} onClick={() => setConfirming(true)}>
+          <UserMinus size={16}/> Выгнать из комнаты
+        </button>}
+      </>}
   </aside>;
 }

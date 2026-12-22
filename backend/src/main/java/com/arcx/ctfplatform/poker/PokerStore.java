@@ -33,6 +33,9 @@ class PokerStore {
         }
     }
     record Config(long revision, Settings settings) {}
+    record Rates(int ctf, int lab, int kt) {}
+    record RatePoint(long at, int ctf, int lab, int kt) {}
+    record ChatMessage(long id, long at, UUID author, String name, String text) {}
     record Account(PokerWallet wallet, UUID room) {}
     record Item(String student, String groupName, Instant at, String event, long delta, long balance, Object detail) {}
     record Group(UUID id, String name) {}
@@ -57,6 +60,18 @@ class PokerStore {
     void configure(UUID actor, Settings settings) {
         db.update("update poker_settings set revision=revision+1, config=?::jsonb where id=1", write(settings));
         db.update("insert into poker_settings_log(actor,config) values (?,?::jsonb)", actor, write(settings));
+    }
+    List<RatePoint> rateHistory() {
+        return db.query("""
+                with rates as (
+                    select id, created_at, (config->>'ctf')::int ctf, (config->>'lab')::int lab,
+                           (config->>'kt')::int kt from poker_settings_log
+                ), changes as (
+                    select *, lag(array[ctf,lab,kt]) over (order by id) as previous_rates from rates
+                )
+                select created_at, ctf, lab, kt from changes
+                where previous_rates is distinct from array[ctf,lab,kt] order by id
+                """, (r, i) -> new RatePoint(r.getTimestamp(1).getTime(), r.getInt(2), r.getInt(3), r.getInt(4)));
     }
     List<AccessStudent> accessStudents() {
         return db.query("""
@@ -153,6 +168,23 @@ class PokerStore {
                 where l.event='HAND' group by s.id,g.name,u.username,p.nickname order by sum(l.delta) desc, s.id limit 100
                 """, (r,i) -> new Leader(r.getString(1),r.getString(2),r.getLong(3),r.getLong(4)));
     }
+    long chatVersion(UUID table) {
+        return db.queryForObject("select coalesce(max(id),0) from poker_chat where table_id=?", Long.class, table);
+    }
+    List<ChatMessage> chat(UUID table) {
+        return db.query("select id,sent_at,seat_key,nickname,body from poker_chat where table_id=? order by id",
+                (r,i) -> new ChatMessage(r.getLong(1), r.getLong(2), r.getObject(3, UUID.class),
+                        r.getString(4), r.getString(5)), table);
+    }
+    void postChat(UUID table, long now, UUID author, String name, String text) {
+        db.update("insert into poker_chat(table_id,sent_at,seat_key,nickname,body) values (?,?,?,?,?)",
+                table, now, author, name, text);
+        db.update("""
+                delete from poker_chat where table_id=? and id < (
+                    select id from poker_chat where table_id=? order by id desc offset 99 limit 1
+                )
+                """, table, table);
+    }
     List<UUID> expired(long now) {
         return db.queryForList("select id from poker_tables where expires<=? order by expires limit 100", UUID.class, now);
     }
@@ -161,6 +193,8 @@ class PokerStore {
         for (int i = 0; i < t.seats.size(); i++) {
             if (t.seats.get(i).slot < 0) t.seats.get(i).slot = i;
         }
+        // Repair tables saved before host succession was supported.
+        t.ensureHost();
         return t;
     }
     List<Holdem.Table> rooms() {
@@ -170,7 +204,8 @@ class PokerStore {
         return db.query("select state from poker_tables where id=?" + (lock ? " for update" : ""),
                 (r,i) -> readTable(r.getString(1)), id).stream().findFirst().orElse(null);
     }
-    void saveWaitingSeat(Holdem.Table t) {
+    void saveWithoutChangingTurn(Holdem.Table t) {
+        t.ensureHost();
         db.update("update poker_tables set state=?::jsonb where id=?", write(t), t.id);
     }
     void markClosing(UUID id) {
@@ -181,6 +216,7 @@ class PokerStore {
             db.update("delete from poker_tables where id=?", t.id);
             return;
         }
+        t.ensureHost();
         t.version++; t.updated = now;
         db.update("""
                 insert into poker_tables(id,state,expires) values (?,?::jsonb,?)

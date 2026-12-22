@@ -27,14 +27,20 @@ public class PokerService {
     private final PasswordEncoder passwords;
     private final PokerProfiles profiles;
 
-    enum Move { CREATE, JOIN, LEAVE, REBUY, READY, FOLD, CHECK, CALL, RAISE, ALL_IN }
+    enum Move { CREATE, JOIN, LEAVE, KICK, REBUY, READY, FOLD, CHECK, CALL, RAISE, ALL_IN }
     record Command(@NotNull Move move, UUID id, long version, long amount, int capacity, boolean practice,
-                   boolean groupOnly, Integer hand, Boolean ready, String password) {
+                   boolean groupOnly, Integer hand, Boolean ready, String password, UUID targetKey) {
+        Command(Move move, UUID id, long version, long amount, int capacity, boolean practice, boolean groupOnly,
+                Integer hand, Boolean ready, String password) {
+            this(move, id, version, amount, capacity, practice, groupOnly, hand, ready, password, null);
+        }
         Command(Move move, UUID id, long version, long amount, int capacity, boolean practice, boolean groupOnly) {
             this(move, id, version, amount, capacity, practice, groupOnly, null, null, null);
         }
     }
     record Change(long revision, @Valid @NotNull Settings settings) {}
+    record ChatPost(@NotBlank @Size(max = 300) String text) {}
+    record TablePassword(@NotBlank @Size(max = 72) String password) {}
     record Room(UUID id, String title, boolean practice, boolean groupOnly, int blind, int seconds,
                 int count, int capacity, boolean live, long version, boolean locked) {
         Room(Table t) {
@@ -44,17 +50,17 @@ public class PokerService {
     }
     record Player(String name, long stack, long bet, long paid, long won, boolean ready, boolean folded,
                   boolean leaving, String last, int bank, List<Integer> cards, String rank, int awardIndex, int slot,
-                  boolean dealt, UUID profileKey) {}
+                  boolean dealt, UUID profileKey, boolean canKick, boolean kickPending, boolean host) {}
     private record HandRecord(UUID tableId, String title, int hand, List<Integer> board, List<String> log,
                               int slot, List<Integer> cards, String rank, List<String> actions, boolean folded,
                               long start, long paid, long won, long end, boolean winner) {}
     record Play(Room room, List<Player> players, int me, int dealer, int turn, long deadline, int hand,
                 String street, List<Integer> board, long pot, long call, long minimum, long maximum,
                 boolean mayRaise, boolean closing, List<String> log, Combination combination,
-                List<Award> awards, long rebuyMax) {}
+                List<Award> awards, long rebuyMax, long chatVersion) {}
     record Access(boolean enabled, boolean seated, long balance) {}
     record State(Access access, boolean practiceOnly, boolean grouped, int blind, int seconds,
-                 long serverTime, long version, List<Room> rooms, Play play) {}
+                 long serverTime, long version, List<Room> rooms, Play play, Rates rates) {}
     record Admin(Config config, List<Group> groups, List<Room> rooms, List<HistoryPlayer> historyStudents,
                  List<AccessStudent> students) {}
 
@@ -103,7 +109,7 @@ public class PokerService {
                 }
             }
             if (!changed) continue;
-            if (t.live) store.saveWaitingSeat(t);
+            if (t.live) store.saveWithoutChangingTurn(t);
             else {
                 long now = now();
                 boolean start = t.readyToStart();
@@ -127,7 +133,14 @@ public class PokerService {
     }
     // A seat key is only meaningful at this table. No student IDs in public responses.
     private UUID profileKey(Table t, Seat s) {
+        // A rejoin gets a fresh key. Keep profile lookup stable for older tables.
+        if (s.seatKey != null) return s.seatKey;
         return UUID.nameUUIDFromBytes((t.id + ":" + s.id).getBytes(StandardCharsets.UTF_8));
+    }
+
+    private boolean canKick(Table t, Seat actor, Seat target) {
+        return actor.id.equals(t.creatorId) && !t.closing && !actor.leaving && !actor.accessRevoked
+                && actor != target && !target.leaving && !target.kickPending;
     }
 
     PokerProfiles.Profile profile(Authentication auth, PokerProfiles.Edit edit) {
@@ -159,14 +172,33 @@ public class PokerService {
         return result;
     }
 
+    List<ChatMessage> chat(Authentication auth, UUID tableId, ChatPost post) {
+        var cfg = store.config(false).settings();
+        var student = scores.resolveEligibleStudentWithLock(auth);
+        // Serialize posts with departures and expiry without touching the hand version or deadline.
+        var table = store.table(tableId, true);
+        Seat seat = table == null ? null : table.find(student.getId());
+        if (seat == null || seat.leaving || seat.accessRevoked || !visible(table, student, cfg))
+            throw new IllegalStateException("Чат доступен только игрокам за столом");
+        if (post != null) {
+            String text = post.text().strip();
+            if (text.isBlank() || text.length() > 300 || text.chars().anyMatch(Character::isISOControl))
+                throw new IllegalArgumentException("Введите сообщение до 300 символов");
+            store.postChat(table.id, now(), profileKey(table, seat), seat.name, text);
+        }
+        return store.chat(table.id);
+    }
+
     private Play play(Table t, Seat own, long balance) {
         var players = t.seats.stream().map(s -> new Player(s.name, s.stack, s.bet, s.paid, s.won, s.ready, s.folded,
                 s.leaving, s.last, s.bank, s == own || t.showdown && !s.folded ? s.cards : List.of(),
-                rankName(t, s), s.awardIndex, s.slot, s.dealt(), profileKey(t,s))).toList();
+                rankName(t, s), s.awardIndex, s.slot, s.dealt(), profileKey(t,s), canKick(t, own, s),
+                s.kickPending && (s == own || own.id.equals(t.creatorId)), s.id.equals(t.creatorId))).toList();
         return new Play(new Room(t), players, t.seats.indexOf(own), t.dealer, t.turn, t.deadline, t.hand,
                 STREETS.get(t.street), t.board, t.seats.stream().mapToLong(s -> s.paid).sum(),
                 t.call(own), t.minimum(), own.stack + own.bet, t.mayRaise(own), t.closing || own.accessRevoked, t.log,
-                own.folded ? null : combination(t.board, own.cards), t.awards, rebuyMax(t, own, balance));
+                own.folded ? null : combination(t.board, own.cards), t.awards, rebuyMax(t, own, balance),
+                store.chatVersion(t.id));
     }
     Access access(Authentication auth) {
         var cfg = store.config(false).settings();
@@ -184,13 +216,19 @@ public class PokerService {
         var rooms = seat == null && access.enabled() ? store.rooms().stream().filter(r -> visible(r, s, cfg))
                 .map(Room::new).toList() : List.<Room>of();
         return new State(access, cfg.practiceOnly(), s.getGroupId() != null, cfg.blind(), cfg.seconds(), now(),
-                a.wallet().version, rooms, seat == null ? null : play(t, seat, access.balance()));
+                a.wallet().version, rooms, seat == null ? null : play(t, seat, access.balance()),
+                access.enabled() && seat == null ? new Rates(cfg.ctf(), cfg.lab(), cfg.kt()) : null);
     }
 
     List<Item> history(Authentication auth, int page) {
         var s = scores.resolveEligibleStudentWithLock(auth);
         return store.history(s.getId(), Math.max(0, page));
     }
+    List<RatePoint> rateHistory(Authentication auth) {
+        if (!access(auth).enabled()) throw new IllegalStateException("Покер закрыт");
+        return store.rateHistory();
+    }
+
     List<Leader> leaders(Authentication auth) {
         if (!access(auth).enabled()) throw new IllegalStateException("Покер закрыт");
         return store.leaders();
@@ -201,7 +239,28 @@ public class PokerService {
                 && password.getBytes(StandardCharsets.UTF_8).length <= 72;
     }
 
-    // Passwords are immutable. Check before locking so verification cannot delay a live turn.
+    private void requirePrivateHost(Table table, Student student, Settings cfg) {
+        Seat seat = table == null ? null : table.find(student.getId());
+        if (seat == null || table.passwordHash == null || !seat.id.equals(table.creatorId)
+                || seat.leaving || seat.kickPending || seat.accessRevoked || !visible(table, student, cfg))
+            throw new IllegalStateException("Сменить пароль может только владелец приватного стола");
+    }
+
+    void changePassword(Authentication auth, UUID id, String password) {
+        var cfg = store.config(false).settings();
+        var student = scores.resolveEligibleStudentWithLock(auth);
+        requirePrivateHost(store.table(id, false), student, cfg);
+        if (!validPassword(password))
+            throw new IllegalArgumentException("Пароль должен содержать от 4 символов и не более 72 байт");
+        // Hash outside the table lock, then recheck ownership on the latest hand.
+        String hash = passwords.encode(password);
+        var table = store.table(id, true);
+        requirePrivateHost(table, student, cfg);
+        table.passwordHash = hash;
+        store.saveWithoutChangingTurn(table);
+    }
+
+    // Verify before locking and reject a join if the host changed the password meanwhile.
     private Table joinTarget(UUID id, Student student, Settings cfg, String password) {
         Table preview = store.table(id, false);
         if (preview == null || !visible(preview, student, cfg) || preview.seats.size() >= preview.capacity)
@@ -249,7 +308,7 @@ public class PokerService {
             String name = profiles.find(List.of(s.getId())).get(s.getId()).displayName();
             t.sit(new Seat(s.getId(), name, c.amount));
             // A waiting seat has no cards or blinds. Preserve the active player's action version.
-            if (t.live) store.saveWaitingSeat(t);
+            if (t.live) store.saveWithoutChangingTurn(t);
             else store.store(t, now);
             store.save(s.getId(), account.wallet(), t.id);
             return;
@@ -257,6 +316,7 @@ public class PokerService {
         Seat own = t.find(s.getId());
         if (own == null) throw new IllegalStateException("Вы не за столом");
         boolean live = t.live;
+        boolean myTurn = live && t.seats.get(t.turn) == own;
         int hand = t.hand;
         switch (c.move) {
             case REBUY -> {
@@ -274,24 +334,33 @@ public class PokerService {
                 if (own.stack < t.blind) throw new IllegalStateException("Сначала пополните фишки за столом");
                 own.ready = c.ready == null ? !own.ready : c.ready;
             }
+            case KICK -> {
+                Seat target = t.seats.stream().filter(seat -> profileKey(t, seat).equals(c.targetKey))
+                        .findFirst().orElseThrow(() -> new IllegalStateException("Игрок уже покинул стол"));
+                if (!canKick(t, own, target) || !visible(t, s, cfg))
+                    throw new IllegalStateException("Нельзя выгнать этого игрока");
+                // Never force a fold or invalidate the current player's pending action.
+                if (live && target.dealt()) target.kickPending = true;
+                else detach(t, target);
+            }
             case LEAVE -> {
                 if (live && own.dealt()) {
                     own.leaving = true;
-                    if (t.seats.get(t.turn) == own) { t.deadline = now; t.timeout(now); }
-                } else {
-                    detach(t, own);
-                    if (live) {
-                        store.saveWaitingSeat(t);
-                        return;
-                    }
-                }
+                    if (myTurn) { t.deadline = now; t.timeout(now); }
+                } else detach(t, own);
             }
             default -> {
                 if (!live || now >= t.deadline || own.leaving) throw new IllegalStateException("Время хода истекло");
                 t.act(own.id, Action.valueOf(c.move.name()), c.amount, now);
             }
         }
-        if ((c.move == Move.READY || c.move == Move.LEAVE) && t.readyToStart()) t.start(now);
+        if (c.move != Move.LEAVE) t.confirmHost(own);
+        // Seat management must not invalidate another player's pending action.
+        if (live && (c.move == Move.KICK || c.move == Move.REBUY || c.move == Move.LEAVE && !myTurn)) {
+            store.saveWithoutChangingTurn(t);
+            return;
+        }
+        if ((c.move == Move.READY || c.move == Move.LEAVE || c.move == Move.KICK) && t.readyToStart()) t.start(now);
         finish(t, live || t.hand != hand, now);
     }
 
@@ -322,7 +391,7 @@ public class PokerService {
                         new HandRecord(t.id, t.title, t.hand, t.board, t.log, seat.slot, seat.cards,
                                 combo == null ? "" : combo.rank(), seat.actions, seat.folded,
                                 seat.start, seat.paid, seat.won, seat.stack, seat.awardIndex >= 0));
-                if (seat.leaving || seat.accessRevoked || t.closing) t.remove(seat);
+                if (seat.leaving || seat.accessRevoked || seat.kickPending || t.closing) t.remove(seat);
                 store.save(seat.id, w, t.find(seat.id) == null ? null : t.id);
             }
         }

@@ -11,6 +11,7 @@ public record LotteryRatingRowDto(
         int wheelSpinsCount,
         int blackjackRoundsCount,
         int crashRoundsCount,
+        int slotRoundsCount,
         double wonLab,
         double wonCtf,
         double wonKt,

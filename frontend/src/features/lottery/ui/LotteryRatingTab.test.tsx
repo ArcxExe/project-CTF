@@ -25,6 +25,7 @@ const sampleResponse: LotteryRatingResponse = {
       wheelSpinsCount: 7,
       blackjackRoundsCount: 5,
       crashRoundsCount: 3,
+      slotRoundsCount: 0,
       wonLab: 4.5,
       wonCtf: 30,
       wonKt: 2,
@@ -42,6 +43,7 @@ const sampleResponse: LotteryRatingResponse = {
       wheelSpinsCount: 2,
       blackjackRoundsCount: 4,
       crashRoundsCount: 0,
+      slotRoundsCount: 0,
       wonLab: 0,
       wonCtf: 10,
       wonKt: 5,
@@ -95,6 +97,12 @@ describe("LotteryRatingTab", () => {
     expect(await screen.findByText("Иванов Иван Иванович")).toBeVisible();
     expect(screen.queryByText("Петров Пётр Петрович")).toBeNull();
     expect(screen.queryByText("К: 7 · Б: 5 · Р: 3")).toBeNull();
+  });
+
+  it("requests slot statistics separately", async () => {
+    render(<LotteryRatingTab />);
+    await userEvent.click(await screen.findByRole("button", {name:"Слоты"}));
+    expect(lotteryApi.getRating).toHaveBeenLastCalledWith("SLOTS",false);
   });
 
   it("switches game filters and filters by group and search", async () => {

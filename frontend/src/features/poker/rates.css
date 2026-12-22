@@ -1,0 +1,117 @@
+.club-rates, .rate-history { font-variant-numeric: tabular-nums; font-size: 14px }
+.club-rates {
+  display: grid; grid-template-columns: auto repeat(3, 1fr) auto; align-items: center;
+  margin-top: 16px; padding: 13px 20px; border: 1px solid var(--border); border-radius: 17px;
+  background: linear-gradient(105deg, #12352e, #0a211f 62%);
+}
+.club-rates > div, .club-rates button { display: flex; gap: 10px; align-items: center }
+.club-rates > div { padding-right: 26px }
+.club-rates svg { color: var(--primary); flex-shrink: 0 }
+.club-rates small { display: block; font-size: 12px; color: var(--text-secondary) }
+.club-rates button { justify-content: center; color: var(--text-secondary); min-height: 42px; border-left: 1px solid var(--border) }
+.club-rates strong { color: var(--text); font-size: 17px; white-space: nowrap }
+.club-rates .rate-open {
+  padding: 0 15px; border-radius: 11px; color: var(--primary); font-weight: 600;
+  border: 1px solid #f5d29355; background: #f5d2930a;
+}
+.club-rates button:hover, .rate-history button:hover { background: var(--surface-hover); color: var(--text) }
+.rate-history { color: var(--text-secondary) }
+.rate-board {
+  container-type: inline-size;
+  background: linear-gradient(145deg, #26272a, #090a0c 48%, #131417) padding-box,
+              linear-gradient(165deg, #64696b, #24282b 35%, #0a0b0c 72%, #45494b) border-box;
+  border: 5px solid transparent; border-radius: 11px; padding: 9px clamp(6px, 2vw, 20px) 13px;
+  box-shadow: inset 0 0 0 2px #07080a, inset 0 0 16px #000a, 0 4px 11px #0005;
+  color: #f7f7f6; text-align: center;
+}
+.rate-board h3, .rate-columns {
+  font: italic 900 clamp(21px, 4cqw, 29px)/1.2 Arial, sans-serif;
+  letter-spacing: .04em; text-transform: uppercase; text-shadow: 0 2px 3px black;
+}
+.rate-board h3 { display: flex; gap: 4%; align-items: center; margin: 2px 6px 5px }
+.rate-board h3::before, .rate-board h3::after {
+  content: ""; flex: 1; height: 2px; background: linear-gradient(90deg, transparent, #85888a);
+}
+.rate-board h3::after { transform: rotate(180deg) }
+.rate-columns, .rate-board button {
+  display: grid; grid-template-columns: 27% 1fr 27%; align-items: center; padding: 0 1.5%;
+}
+.rate-columns { font-size: clamp(11px, 2.1cqw, 16px); margin-bottom: 3px }
+.rate-columns span:last-child { grid-column: 3 }
+.rate-board button {
+  width: 100%; padding-block: 4px; border-radius: 7px; color: inherit;
+  transition: background .15s, box-shadow .15s;
+}
+.rate-board button:hover { background: #ffffff0d }
+.rate-board button[aria-pressed=true] {
+  color: var(--primary); background: #f5d29310; box-shadow: inset 0 0 0 1px #f5d29385;
+}
+.rate-label {
+  padding: 0 5px; font-size: clamp(12px, 2.55cqw, 18px); font-weight: 700;
+  line-height: 1.12; text-wrap: balance;
+}
+.rate-led {
+  display: grid; place-items: center; height: clamp(36px, 7cqw, 48px); padding: 3px 5px;
+  background: radial-gradient(#3b1010 0.6px, transparent 1px) 0 0 / 4px 4px, #090202;
+  border-radius: 4px; box-shadow: inset 0 2px 6px black, 0 1px 1px #ffffff24;
+}
+.rate-led svg {
+  height: 100%; width: auto; max-width: 100%; min-width: 0; overflow: visible;
+  fill: #ff6860;
+  filter: drop-shadow(0 0 1px red) drop-shadow(0 0 3px red);
+}
+.rate-controls { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; justify-content: space-between; margin: 16px 0 10px }
+.rate-controls strong { color: var(--text); font-size: 16px }
+.rate-period, .rate-readout, .rate-dates { display: flex; align-items: center; justify-content: space-between }
+.rate-period { width: fit-content; background: #05151499; border-radius: 12px; padding: 4px }
+.rate-period button { border-radius: 9px; font-size: 13px; padding: 8px 16px }
+.rate-period [aria-pressed=true] { background: #21433b; color: var(--primary) }
+.rate-chart, .rate-message { background: #071b1b; border: 1px solid var(--border); border-radius: 14px; padding: 16px }
+.rate-readout b { margin-right: 6px; color: var(--text); font-size: 18px }
+.rate-readout .up { color: #5ae1ac }
+.rate-readout .down { color: var(--danger) }
+.rate-plot {
+  position: relative; margin: 10px 55px 8px 4px; height: clamp(136px, calc(90dvh - 580px), 255px);
+  color: #58dfb5; cursor: crosshair; touch-action: pan-y; user-select: none;
+  background: linear-gradient(90deg, #adced51c 1px, transparent 1px) 0 0 / 10% 100%,
+              repeating-linear-gradient(transparent 0 10%, #adced51c 10% calc(10% + 1px), transparent calc(10% + 1px) 20%);
+}
+.rate-plot svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none }
+.rate-grid { position: absolute; left: calc(100% + 10px); transform: translateY(-50%); color: var(--text-secondary); font-size: 12px }
+.rate-dot, .rate-marker span {
+  position: absolute; transform: translate(-50%, -50%); aspect-ratio: 1;
+  background: currentColor; border: 1px solid #071b1b; border-radius: 50%; pointer-events: none;
+}
+.rate-marker { position: absolute; inset-block: 0; border-left: 1px dashed #caffef70; pointer-events: none }
+.rate-marker span { left: -1px; width: 11px; background: var(--primary); box-shadow: 0 0 0 3px #f5d29335 }
+.rate-dates { font-size: 12px }
+.rate-history p { font-size: 13px; margin-top: 16px }
+.rate-message { min-height: 150px; display: grid; place-content: center; gap: 10px }
+.rate-message button { color: var(--primary); padding: 10px }
+@media (max-width: 790px) {
+  .club-rates { grid-template-columns: repeat(3, 1fr); padding: 12px 0; row-gap: 12px }
+  .club-rates > div { grid-area: 1 / 1 / 2 / 3; justify-self: start; padding-left: 14px; gap: 6px }
+  .club-rates .rate-open { grid-area: 1 / 2 / 2 / 4; justify-self: end; margin-right: 12px; padding: 0 10px; font-size: 13px; gap: 5px }
+  .club-rates button:not(.rate-open) { flex-direction: column; gap: 1px; font-size: 12px }
+  .club-rates button:first-of-type { border-left: none }
+}
+@media (max-width: 520px) {
+  .rate-board button { min-height: 48px }
+  .rate-led { padding-inline: 2px }
+  .rate-label { padding: 0 2px }
+  .rate-period { width: 100% }
+  .rate-period button { flex: auto; padding: 10px 2px }
+  .rate-chart { padding: 10px }
+  .rate-dates { font-size: 10px }
+  .rate-readout { font-size: 12px }
+  .rate-readout b { display: block; font-size: 16px }
+}
+@media (max-width: 365px) {
+  .club-rates > div svg { display: none }
+}
+@media (max-height: 815px) {
+  .rate-led { height: 36px }
+  .rate-controls { margin: 10px 0 8px }
+  .rate-history p { margin-top: 10px }
+  .rate-chart { padding-block: 10px }
+}

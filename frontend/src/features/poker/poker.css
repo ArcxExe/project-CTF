@@ -1,4 +1,5 @@
 .pk-frame {
+  position:relative;
   container-type:inline-size;
   background:radial-gradient(ellipse at 50% 46%,#124638,#081e22 78%);
   border-radius:18px;
@@ -136,7 +137,10 @@
   color:#ffdc76; background:#493618; box-shadow:0 0 0 1px #fbd583,0 2px 8px #180c0266;
 }
 .pk-name,.pk-info strong,.pk-status {max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
-.pk-name {font-weight:650}
+.pk-name {display:flex; align-items:center; justify-content:center; gap:3px; font-weight:650}
+.pk-name span {overflow:hidden; text-overflow:ellipsis}
+.pk-host-icon {flex:none; color:#ffda91}
+.pk-host-label {display:block; color:#f5ce8b; font-weight:500}
 .pk-info strong {color:#ffe2a1}
 .pk-status {color:#bbd6cd; font-size:.9em}
 .pk-clock {position:absolute; bottom:0; left:7%; width:86%; height:4px; border-radius:4px; overflow:hidden; background:#ffffff18}
@@ -171,9 +175,17 @@
 }
 .pk-toolbar,.pk-row,.pk-rebuy {justify-content:space-between}
 .pk-toolbar {border-bottom:1px solid #ffffff20}
+.pk-frame .pk-toolbar .pk-password {
+  display:flex; align-items:center; gap:6px; width:auto; max-width:100%; min-height:0;
+  padding:0; background:transparent; border:none; color:#ffdb94; font-size:12px;
+}
+.pk-password b {color:#fff; font-size:14px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis}
+.pk-password svg {flex:none}
+.pk-password:hover span {text-decoration:underline}
 .pk-toolbar p,.pk-rebuy p,.pk-row span {color:#bdd5ce; font-size:13px}
+.pk-dock,.pk-chat-window,.pk-chat-toggle {--dock-height:156px}
 .pk-dock {
-  height:156px; border-top:1px solid #ffffff20; display:grid; align-content:center;
+  height:var(--dock-height); border-top:1px solid #ffffff20; display:grid; align-content:center;
   gap:9px; overflow-y:auto; background:linear-gradient(#0b2525,#071918);
 }
 .pk-dock:has(.pk-rebuy),.pk-dock:has(.pk-results) {align-content:safe center}
@@ -270,7 +282,7 @@
   .pk-toolbar button {padding:0; width:36px; min-height:36px}
   .pk-toolbar button:last-child {color:#ffc3bb}
   .pk-toolbar .pk-long,.pk-time .pk-long {display:none}
-  .pk-dock {height:190px}
+  .pk-dock,.pk-chat-window,.pk-chat-toggle {--dock-height:190px}
   .pk-ready {flex-wrap:nowrap}
   .pk-ready span {font-size:12px}
   .pk-ready .pk-main {min-width:32%; max-width:48%; padding:6px 10px; flex-shrink:0}
@@ -368,7 +380,8 @@
   .club-shell:has(.pk-frame) .club-nav {display:none}
   .pk-toolbar {padding-block:4px}
   .pk-felt {height:clamp(422px,calc(100svh - 220px),524px)}
-  .pk-dock {height:174px; padding-block:3px; gap:4px}
+  .pk-dock,.pk-chat-window,.pk-chat-toggle {--dock-height:174px}
+  .pk-dock {padding-block:3px; gap:4px}
 }
 @media (max-height:715px) and (min-width:805px) {
   .club-shell:has(.pk-frame) .club-nav {display:none}
@@ -407,6 +420,11 @@
 .pk-panel header button {flex:none; display:grid; place-items:center; padding:0; min-height:30px; width:30px}
 .pk-bio,.pk-guide {overflow-y:auto; overscroll-behavior:contain; scrollbar-width:thin}
 .pk-bio {padding:14px}
+.pk-panel .pk-kick {display:flex; align-items:center; gap:7px; color:#ffb7ab; background:#942f322e; border-color:#f08c7b63}
+.pk-panel > .pk-kick {flex:none; margin:0 12px 10px}
+.pk-kick-confirm > div {display:flex; gap:8px; margin-top:10px}
+.pk-kick-confirm button {flex:1}
+.pk-kick-pending {margin-top:8px; color:#ffde9d}
 .pk-guide {position:relative; padding:6px; font-size:12px}
 .pk-guide li,.pk-guide li span:last-child {display:flex; align-items:center; gap:3px}
 .pk-guide li {justify-content:space-between; padding:6px; border:1px solid transparent; border-radius:8px}
@@ -434,10 +452,56 @@
 }
 @container (width <= 560px) {
   .pk-panel {max-height:32%}
+  .pk-felt .pk-panel:has(.pk-kick) {max-height:min(230px, 55%)}
   .pk-felt:has(.pk-pos-0,.pk-pos-5) .pk-panel {max-height:40%}
   .pk-panel header {padding-block:3px; --avatar:28px}
   .pk-bio {padding:7px 12px}
   .pk-bio .pk-stats {gap:3px; font-size:12px; line-height:1.25}
   .pk-bio .pk-stats > div:first-child {padding-bottom:3px}
   .pk-bio .pk-stats p {font-size:11px; line-height:1.2}
+}
+
+.pk-frame .pk-chat-toggle,.pk-chat-window {
+  position:absolute; z-index:6; left:12px; bottom:calc(var(--dock-height) + 10px);
+  background:linear-gradient(145deg,#194c43,#0b2728); border:1px solid #97e4cd59;
+  color:#ffe1a3; box-shadow:0 5px 18px #0005;
+}
+.pk-frame .pk-chat-toggle {display:grid; place-items:center; padding:0; width:44px; height:44px; border-radius:50%}
+.pk-chat-toggle span {
+  position:absolute; right:0; top:0; width:12px; height:12px;
+  background:#74fbd3; border:2px solid #063028; border-radius:50%; box-shadow:0 0 9px #69edc97a;
+}
+.pk-chat-window {
+  display:flex; flex-direction:column; width:min(316px,27cqi); height:min(332px,45svh);
+  border-radius:16px; overflow:hidden; background:#091f21; color:#f6fcfa; font-size:14px;
+}
+.pk-chat-window header,.pk-chat-window form {display:flex; align-items:center; gap:8px; padding:7px 9px; background:#123632}
+.pk-chat-window header {color:#ffdc96; font-weight:650; padding-left:14px}
+.pk-chat-window button {display:grid; place-items:center; min-height:34px; padding:0; width:34px; margin-left:auto}
+.pk-chat-log {display:flex; flex:1; flex-direction:column; gap:8px; padding:12px; overflow-y:auto; overscroll-behavior:contain; scrollbar-width:thin}
+.pk-chat-log > div {align-self:flex-start; max-width:90%; padding:6px 11px; background:#203b3d; border-radius:12px 12px 12px 3px; overflow-wrap:anywhere}
+.pk-chat-log .pk-chat-own {align-self:flex-end; border-radius:12px 12px 3px; background:#125847}
+.pk-chat-log div div {display:flex; align-items:baseline; gap:12px; justify-content:space-between; font-size:12px; color:#ffda91}
+.pk-chat-log .pk-chat-own strong {color:#97fbdc}
+.pk-chat-log time {color:#bad3cd; font-size:11px}
+.pk-chat-log p {margin:auto; text-align:center; color:#aecac4}
+.pk-chat-window > button {width:100%; color:#ffda91; flex:none}
+.pk-chat-window > p {padding:4px 8px; color:#ffb7ab; font-size:12px}
+.pk-chat-window input {flex:1; min-width:0; padding:7px 10px; border-radius:9px; background:#061c1c; font-size:16px; color:#fff}
+.pk-chat-window form button {background:#f5ce8b; color:#0f312c; width:38px; min-height:38px}
+@container (max-width:800px) {
+  .pk-chat-window {left:6px; width:min(248px,34cqi); height:min(242px,calc((100% - var(--dock-height) - 60px) * .48))}
+  .pk-chat-window header,.pk-chat-window form {padding:4px 6px; gap:5px}
+  .pk-chat-log {padding:7px; gap:5px}
+  .pk-chat-log > div {padding:3px 8px; font-size:13px}
+}
+@container (max-width:560px) {
+  .pk-frame .pk-chat-toggle {left:6px; bottom:calc(var(--dock-height) - 30px); width:34px; height:34px; min-height:34px}
+  .pk-chat-toggle svg {width:18px}
+  .pk-dock:has(+ :is(.pk-chat-toggle,.pk-chat-window)) > :first-child {padding-left:36px}
+  .pk-chat-window {
+    top:6px; bottom:auto; width:min(286px,calc(100% - 12px));
+    height:calc((100% - var(--dock-height) - 56px) * .33 + 30px);
+  }
+  .pk-frame:has(.pk-pos-0,.pk-pos-5) .pk-chat-window {height:calc((100% - var(--dock-height) - 56px) * .42 + 30px)}
 }

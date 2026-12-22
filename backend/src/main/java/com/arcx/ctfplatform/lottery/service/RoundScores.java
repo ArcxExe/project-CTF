@@ -16,7 +16,7 @@ import java.util.Objects;
 
 import static com.arcx.ctfplatform.lottery.entity.LotteryStakeSource.*;
 
-// Blackjack and rocket both reserve a stake while playing and apply only the final net result.
+// Apply the net result once, then distribute any excess among eligible targets.
 final class RoundScores {
     private RoundScores() {}
 
@@ -59,9 +59,8 @@ final class RoundScores {
         if (targets.stream().anyMatch(t -> t.source() == r.getStakeSource())) {
             targets.removeIf(t -> t.source() != r.getStakeSource());
         } else {
-            // Only rocket flights carry fractions forward. Never turn repeated tiny payouts into whole points.
-            var credit = r instanceof CrashRound flight
-                    ? left.add(flight.getCtfCarry()).setScale(0, RoundingMode.DOWN)
+            var credit = r instanceof CarryRound round
+                    ? left.add(round.getCtfCarry()).setScale(0, RoundingMode.DOWN)
                     : left.setScale(0, RoundingMode.HALF_UP).max(BigDecimal.ONE);
             targets.add(new Target(CTF, null, credit));
         }
@@ -89,8 +88,8 @@ final class RoundScores {
             case LAB -> lottery.applyLabMutation(student, target.slot(), next.doubleValue(), false);
             case KT -> lottery.applyKtMutation(student, target.slot(), next.doubleValue());
             case CTF -> {
-                if (r instanceof CrashRound flight) {
-                    flight.setCtfCarry(flight.getCtfCarry().add(r.getRemaining()).subtract(target.amount()));
+                if (r instanceof CarryRound round) {
+                    round.setCtfCarry(round.getCtfCarry().add(r.getRemaining()).subtract(target.amount()));
                 }
                 if (target.amount().signum() > 0) {
                     adjustments.save(ScoreAdjustment.builder().studentId(student.getId())

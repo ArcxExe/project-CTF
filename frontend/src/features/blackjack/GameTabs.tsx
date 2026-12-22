@@ -1,5 +1,7 @@
 import { useState, type ReactNode } from "react";
-import { Dices, Rocket, Spade, Trophy } from "lucide-react";
+import { Cherry, Dices, Rocket, Spade, Trophy } from "lucide-react";
+import { SlotAdmin } from "@/features/slots/SlotAdmin";
+import { SlotGame } from "@/features/slots/SlotGame";
 import { CrashGame } from "@/features/crash/CrashGame";
 import { CrashAdmin } from "@/features/crash/CrashAdmin";
 import { Button } from "@/shared/ui/Button/Button";
@@ -9,9 +11,10 @@ import { BlackjackAdmin } from "./BlackjackAdmin";
 import { PokerLink } from "@/features/poker/PokerLink";
 import { RouletteLink } from "@/features/roulette/RouletteLink";
 
-type Tab = "wheel" | "blackjack" | "crash" | "rating";
+type Tab = "wheel" | "blackjack" | "crash" | "slots" | "rating";
 
 function readInitialTab(): Tab {
+  if (window.location.hash === "#slots") return "slots";
   if (window.location.hash === "#crash") return "crash";
   if (window.location.hash === "#blackjack") return "blackjack";
   if (window.location.hash === "#rating") return "rating";
@@ -37,6 +40,9 @@ export function GameTabs({ admin, children }: { admin?: boolean; children: React
         <Button variant={tab === "crash" ? "primary" : "secondary"} aria-pressed={tab === "crash"} onClick={() => select("crash")}>
           <Rocket size={17} /> Ракета
         </Button>
+        <Button variant={tab === "slots" ? "primary" : "secondary"} aria-pressed={tab === "slots"} onClick={() => select("slots")}>
+          <Cherry size={17} /> Слоты
+        </Button>
         <PokerLink admin={admin} />
         <RouletteLink admin={admin} />
         <Button variant={tab === "rating" ? "primary" : "secondary"} aria-pressed={tab === "rating"} onClick={() => select("rating")}>
@@ -47,6 +53,8 @@ export function GameTabs({ admin, children }: { admin?: boolean; children: React
         admin ? <BlackjackAdmin /> : <BlackjackTable />
       ) : tab === "crash" ? (
         admin ? <CrashAdmin /> : <CrashGame />
+      ) : tab === "slots" ? (
+        admin ? <SlotAdmin /> : <SlotGame />
       ) : tab === "rating" ? (
         <LotteryRatingTab admin={admin} />
       ) : (

@@ -3,6 +3,7 @@ import { ArrowLeft, ArrowRight, Clock3, Coins, History, LockKeyhole, Plus, Spade
 import { Link } from "react-router-dom";
 import { Face } from "@/features/blackjack/CardArt";
 import type { Room, State } from "./api";
+import { ChipRates } from "./ChipRates";
 
 type Props = { data: State; open: (dialog: "profile" | "wallet" | "history" | "leaders" | "create" | Room) => void };
 
@@ -71,6 +72,7 @@ export function Lobby({ data, busy, open }: Props & { busy: boolean }) {
       </div>
       <CardFan />
     </section>
+    {data.rates && <ChipRates rates={data.rates} now={data.serverTime} />}
     <div className="club-tools">
       <h2>Игровые столы <span>{rooms.length}</span></h2>
       {!!data.rooms.length && <div role="group" aria-label="Фильтр столов">

@@ -23,6 +23,29 @@ afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(
 
 const advance = (ms: number) => act(() => { vi.advanceTimersByTime(ms); });
 const count = (selector: string) => document.querySelectorAll(selector).length;
+it("only offers password rotation to the private host and preserves the form across hands", async () => {
+  const change = vi.spyOn(poker,"changePassword").mockResolvedValue(undefined);
+  const play = {...outcome, players:[{...base,host:true},outcome.players[1]]};
+  const locked = {...play,room:{...play.room,locked:true}};
+  const table = render(draw(play));
+  expect(screen.queryByLabelText("Сменить пароль стола")).toBeNull();
+  table.rerender(draw({...locked,me:1}));
+  expect(screen.queryByLabelText("Сменить пароль стола")).toBeNull();
+  table.rerender(draw(locked));
+  fireEvent.click(screen.getByLabelText("Сменить пароль стола"));
+  const input = screen.getByLabelText("Новый пароль");
+  expect(input).toHaveAttribute("type","password");
+  fireEvent.change(input,{target:{value:"я".repeat(37)}});
+  expect(screen.getByRole("button",{name:"Сменить пароль"})).toBeDisabled();
+  fireEvent.change(input,{target:{value:"тест-1234"}});
+  table.rerender(draw({...locked,hand:2}));
+  expect(screen.getByLabelText("Новый пароль")).toHaveValue("тест-1234");
+  await act(async () => { fireEvent.click(screen.getByRole("button",{name:"Сменить пароль"})); });
+  expect(change).toHaveBeenCalledExactlyOnceWith("abc","тест-1234");
+  expect(screen.getByText(/Пароль изменён/)).toBeVisible();
+  expect(screen.queryByLabelText("Новый пароль")).toBeNull();
+});
+
 it("keeps poker muted across hands and visits without muting other games", () => {
   localStorage.removeItem("poker_sound_muted");
   const wheel = localStorage.getItem("lottery_sound_muted");
@@ -153,6 +176,48 @@ function draw(play: Play, send = vi.fn()) {
   return <Table play={play} busy={false} serverTime={0} send={send} history={vi.fn()} />;
 }
 
+it("only offers removal for another eligible seat and confirms its current key", async () => {
+  vi.spyOn(poker, "profiles").mockResolvedValue({});
+  const send = vi.fn();
+  const players = outcome.players.map((s,i) => ({ ...s, profileKey: i ? "second" : "first",
+    cards: [], dealt: false, stack: 300, canKick: true }));
+  const idle = { ...outcome, players, board: [], awards: [], hand: 0 };
+  const table = render(draw(idle,send));
+  await act(async () => {});
+  fireEvent.click(screen.getByLabelText("Профиль Саша"));
+  expect(screen.queryByText("Выгнать из комнаты")).toBeNull();
+  fireEvent.click(screen.getByLabelText("Профиль Анна"));
+  fireEvent.click(screen.getByText("Выгнать из комнаты"));
+  expect(screen.getByText(/Место освободится сразу/)).toBeVisible();
+  fireEvent.click(screen.getByText("Отмена"));
+  expect(send).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText("Выгнать из комнаты"));
+  fireEvent.click(screen.getByText("Выгнать"));
+  expect(send).toHaveBeenCalledWith({ move: "KICK", targetKey: "second" });
+  await act(async () => table.rerender(draw({ ...idle, players: [players[0]] },send)));
+  expect(screen.queryByRole("complementary")).toBeNull();
+});
+
+it("explains deferred removal and keeps the hand playable while the kick is pending", async () => {
+  vi.spyOn(poker, "profiles").mockResolvedValue({});
+  const send = vi.fn();
+  const players = outcome.players.map((s,i) => ({ ...s, profileKey: i ? "second" : "first", canKick: i === 1 }));
+  const live = { ...outcome, players, room: { ...outcome.room, live: true }, board: [], awards: [], turn: 1, deadline: 80000 };
+  const table = render(draw(live,send));
+  await act(async () => {});
+  fireEvent.click(screen.getByLabelText("Профиль Анна"));
+  fireEvent.click(screen.getByText("Выгнать из комнаты"));
+  expect(screen.getByText(/после расчёта раздачи/)).toBeVisible();
+  fireEvent.click(screen.getByText("Выгнать"));
+  const pending = { ...live, players: [players[0], { ...players[1], canKick: false, kickPending: true }] };
+  table.rerender(draw(pending,send));
+  expect(screen.queryByText("Выгнать из комнаты")).toBeNull();
+  expect(screen.getByText("Выход после раздачи")).toBeVisible();
+  table.rerender(draw({ ...pending, me: 1 },send));
+  expect(screen.getByText(/Вы сможете войти снова/)).toBeVisible();
+  expect(screen.getByText("Пас")).toBeEnabled();
+});
+
 it("keeps actions available while inspecting a seat and only reloads stats for a new result", async () => {
   vi.stubGlobal("matchMedia", () => ({ matches: true }));
   const profiles = vi.spyOn(poker, "profiles").mockResolvedValue({
@@ -165,6 +230,7 @@ it("keeps actions available while inspecting a seat and only reloads stats for a
   await act(async () => {});
   fireEvent.click(screen.getByLabelText("Профиль Анна"));
   expect(screen.getByText("Победы · 8")).toBeVisible();
+  expect(screen.queryByText("Выгнать из комнаты")).toBeNull();
   expect(screen.getByText("+52 ф.")).toBeVisible();
   expect(screen.queryByRole("dialog")).toBeNull();
   table.rerender(draw({ ...live },send));
@@ -175,6 +241,56 @@ it("keeps actions available while inspecting a seat and only reloads stats for a
   expect(screen.queryByRole("complementary")).toBeNull();
   await act(async () => table.rerender(draw({ ...outcome, players },send)));
   expect(profiles).toHaveBeenCalledTimes(2);
+});
+
+it("keeps table chat and drafts through hands, polls only on changes and allows play", async () => {
+  vi.spyOn(poker, "profiles").mockResolvedValue({});
+  const first = { id: 1, author: "second", name: "Анна", at: 1000, text: "Привет!" };
+  const next = { ...first, id: 2, text: "Как дела?" };
+  const load = vi.spyOn(poker, "chat").mockResolvedValueOnce([first]).mockResolvedValue([first, next]);
+  const players = outcome.players.map((s,i) => ({ ...s, profileKey: i ? "second" : "first", host: !i }));
+  const live = { ...outcome, players, room: { ...outcome.room, live: true }, board: [], awards: [],
+    turn: 0, deadline: 80000, chatVersion: 1 };
+  const send = vi.fn();
+  const table = render(draw(live, send));
+  expect(screen.getByLabelText("Новые сообщения")).toBeVisible();
+  expect(load).not.toHaveBeenCalled();
+  await act(async () => { fireEvent.click(screen.getByLabelText("Чат стола")); });
+  expect(screen.getByRole("log")).toHaveTextContent("Привет!");
+  expect(load).toHaveBeenCalledWith("abc");
+  fireEvent.change(screen.getByLabelText("Сообщение"), { target: { value: "Спасибо" } });
+  fireEvent.click(screen.getByText("Пас"));
+  expect(send).toHaveBeenCalledWith({ move: "FOLD" });
+  table.rerender(draw({ ...live, hand: 2 }));
+  expect(load).toHaveBeenCalledOnce();
+  expect(screen.getByLabelText("Сообщение")).toHaveValue("Спасибо");
+  await act(async () => { table.rerender(draw({ ...live, hand: 2, chatVersion: 2 })); });
+  expect(screen.getByRole("log")).toHaveTextContent("Как дела?");
+  fireEvent.keyDown(window, { key: "Escape" });
+  expect(screen.queryByLabelText("Новые сообщения")).toBeNull();
+  table.rerender(draw({ ...live, room: { ...live.room, id: "another" }, chatVersion: 0 }));
+  fireEvent.click(screen.getByLabelText("Чат стола"));
+  expect(screen.getByLabelText("Сообщение")).toHaveValue("");
+  expect(screen.getByRole("log")).not.toHaveTextContent("Привет!");
+});
+
+it("retains failed messages for retry and renders text without markup", async () => {
+  const post = vi.spyOn(poker, "postChat").mockRejectedValueOnce(new Error()).mockResolvedValue([
+    { id: 7, at: 500, name: "Саша", author: "first", text: "<b>привет</b>" }
+  ]);
+  render(draw(outcome));
+  fireEvent.click(screen.getByLabelText("Чат стола"));
+  const input = screen.getByLabelText("Сообщение");
+  const button = screen.getByLabelText("Отправить сообщение");
+  expect(button).toBeDisabled();
+  fireEvent.change(input, { target: { value: " <b>привет</b> " } });
+  await act(async () => { fireEvent.click(button); });
+  expect(screen.getByRole("alert")).toHaveTextContent("Не удалось отправить");
+  expect(input).toHaveValue(" <b>привет</b> ");
+  await act(async () => { fireEvent.click(button); });
+  expect(post).toHaveBeenCalledWith("abc", "<b>привет</b>");
+  expect(screen.getByRole("log")).toHaveTextContent("<b>привет</b>");
+  expect(input).toHaveValue("");
 });
 
 it("orders hands strongest first and highlights my cards even at another player's win", () => {

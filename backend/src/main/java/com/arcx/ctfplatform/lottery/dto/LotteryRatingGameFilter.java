@@ -6,7 +6,8 @@ public enum LotteryRatingGameFilter {
     ALL,
     WHEEL,
     BLACKJACK,
-    CRASH;
+    CRASH,
+    SLOTS;
 
     public static LotteryRatingGameFilter parse(String raw) {
         if (raw == null || raw.isBlank()) {

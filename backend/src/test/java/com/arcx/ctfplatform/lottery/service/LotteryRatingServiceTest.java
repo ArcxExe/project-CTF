@@ -15,6 +15,7 @@ import com.arcx.ctfplatform.lottery.entity.LotterySpinStatus;
 import com.arcx.ctfplatform.lottery.entity.LotteryStakeSource;
 import com.arcx.ctfplatform.lottery.repository.BlackjackRoundRepository;
 import com.arcx.ctfplatform.lottery.repository.CrashRoundRepository;
+import com.arcx.ctfplatform.lottery.repository.SlotRoundRepository;
 import com.arcx.ctfplatform.lottery.repository.LotterySpinRepository;
 import com.arcx.ctfplatform.users.entity.Role;
 import com.arcx.ctfplatform.users.entity.User;
@@ -46,6 +47,7 @@ class LotteryRatingServiceTest {
     @Mock private LotterySpinRepository spinRepository;
     @Mock private BlackjackRoundRepository blackjackRoundRepository;
     @Mock private CrashRoundRepository crashRoundRepository;
+    @Mock private SlotRoundRepository slotRoundRepository;
     @Mock private StudentRepository studentRepository;
     @Mock private AcademicGroupRepository academicGroupRepository;
     @Mock private UserRepository userRepository;
@@ -66,6 +68,7 @@ class LotteryRatingServiceTest {
                 spinRepository,
                 blackjackRoundRepository,
                 crashRoundRepository,
+                slotRoundRepository,
                 studentRepository,
                 academicGroupRepository,
                 userRepository
