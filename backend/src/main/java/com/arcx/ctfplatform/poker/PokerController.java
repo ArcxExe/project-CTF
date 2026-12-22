@@ -45,6 +45,23 @@ class PokerController {
         return game.state(auth);
     }
 
+    @PutMapping("/tables/{id}/password")
+    public void changePassword(Authentication auth, @PathVariable UUID id,
+                               @Valid @RequestBody PokerService.TablePassword body) {
+        game.changePassword(auth, id, body.password());
+    }
+
+    @GetMapping("/tables/{id}/chat")
+    public List<PokerStore.ChatMessage> chat(Authentication auth, @PathVariable UUID id) {
+        return game.chat(auth, id, null);
+    }
+
+    @PostMapping("/tables/{id}/chat")
+    public List<PokerStore.ChatMessage> postChat(Authentication auth, @PathVariable UUID id,
+            @Valid @RequestBody PokerService.ChatPost post) {
+        return game.chat(auth, id, post);
+    }
+
     @GetMapping("/wallet")
     public PokerExchange.View wallet(Authentication auth) { return exchange.wallet(auth); }
 
@@ -57,6 +74,9 @@ class PokerController {
     public List<PokerStore.Item> history(Authentication auth, @RequestParam(defaultValue = "0") int page) {
         return game.history(auth, page);
     }
+
+    @GetMapping("/rates")
+    public List<PokerStore.RatePoint> rateHistory(Authentication auth) { return game.rateHistory(auth); }
 
     @GetMapping("/leaders")
     public List<PokerStore.Leader> leaders(Authentication auth) { return game.leaders(auth); }

@@ -14,6 +14,7 @@ import com.arcx.ctfplatform.lottery.entity.LotterySpin;
 import com.arcx.ctfplatform.lottery.entity.LotteryStakeSource;
 import com.arcx.ctfplatform.lottery.repository.BlackjackRoundRepository;
 import com.arcx.ctfplatform.lottery.repository.CrashRoundRepository;
+import com.arcx.ctfplatform.lottery.repository.SlotRoundRepository;
 import com.arcx.ctfplatform.lottery.repository.LotterySpinRepository;
 import com.arcx.ctfplatform.users.entity.User;
 import com.arcx.ctfplatform.users.repository.UserRepository;
@@ -44,6 +45,7 @@ public class LotteryRatingService {
     private final LotterySpinRepository spinRepository;
     private final BlackjackRoundRepository blackjackRoundRepository;
     private final CrashRoundRepository crashRoundRepository;
+    private final SlotRoundRepository slotRoundRepository;
     private final StudentRepository studentRepository;
     private final AcademicGroupRepository academicGroupRepository;
     private final UserRepository userRepository;
@@ -86,6 +88,14 @@ public class LotteryRatingService {
                 var acc = accMap.computeIfAbsent(flight.studentId(), id -> new StudentAccumulator());
                 acc.crashRoundsCount++;
                 acc.addRound(flight.stakeSource(), flight.delta(), flight.transfers());
+            }
+        }
+
+        if (effectiveGame == LotteryRatingGameFilter.ALL || effectiveGame == LotteryRatingGameFilter.SLOTS) {
+            for (var spin : slotRoundRepository.findAllByFinishedAtIsNotNull()) {
+                var acc = accMap.computeIfAbsent(spin.studentId(), id -> new StudentAccumulator());
+                acc.slotRoundsCount++;
+                acc.addRound(spin.stakeSource(), spin.delta(), spin.transfers());
             }
         }
 
@@ -159,6 +169,7 @@ public class LotteryRatingService {
         private int wheelSpinsCount = 0;
         private int blackjackRoundsCount = 0;
         private int crashRoundsCount = 0;
+        private int slotRoundsCount = 0;
         private BigDecimal wonLab = BigDecimal.ZERO;
         private BigDecimal wonCtf = BigDecimal.ZERO;
         private BigDecimal wonKt = BigDecimal.ZERO;
@@ -275,7 +286,7 @@ public class LotteryRatingService {
         }
 
         int gamesCount() {
-            return wheelSpinsCount + blackjackRoundsCount + crashRoundsCount;
+            return wheelSpinsCount + blackjackRoundsCount + crashRoundsCount + slotRoundsCount;
         }
 
         LotteryRatingRowDto toDto(UUID studentId, String studentName, String groupName) {
@@ -298,6 +309,7 @@ public class LotteryRatingService {
                     wheelSpinsCount,
                     blackjackRoundsCount,
                     crashRoundsCount,
+                    slotRoundsCount,
                     round(wonLab),
                     round(wonCtf),
                     round(wonKt),

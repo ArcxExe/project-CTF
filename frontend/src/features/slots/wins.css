@@ -1,0 +1,99 @@
+.win-show {
+  --shine:#f9db82; --deep:#bc5a08; --halo:#ad4208; --size:8.3cqw;
+  position:absolute; inset:0; z-index:3; overflow:hidden; isolation:isolate;
+  color:#fff; cursor:pointer; border-radius:inherit; width:100%; height:100%;
+  display:flex; align-items:center; justify-content:center; flex-direction:column;
+  background:radial-gradient(ellipse at 50% 48%,color-mix(in srgb,var(--halo) 68%,transparent),#13051de8 74%);
+  box-shadow:inset 0 0 0 2px var(--shine),inset 0 0 28px var(--halo);
+  transition:box-shadow calc(.35s / var(--win-speed));
+  animation:win-open calc(.26s / var(--win-speed)) ease-out both;
+}
+.win-show:focus-visible { outline:3px solid white; outline-offset:-5px; }
+.win-show::before {
+  content:""; position:absolute; inset:-70% -15%; z-index:-2;
+  background:repeating-conic-gradient(from 0deg,#fffbbe29 0deg,transparent 6deg 15deg);
+  mask-image:radial-gradient(closest-side,#000 15%,transparent 79%);
+  animation:win-spin calc(18s / var(--win-speed)) linear infinite;
+}
+.win-show::after {
+  content:""; position:absolute; inset:0; z-index:-2;
+  background:radial-gradient(circle,#fff6aa 0 1px,transparent 2px) 0 0/13cqw 11cqw,
+    radial-gradient(circle,#fffc 0 1px,transparent 1.5px) 3cqw 4cqw/19cqw 15cqw;
+  animation:win-dust calc(4s / var(--win-speed)) linear infinite;
+}
+.win-show canvas { width:100%; height:100%; position:absolute; inset:0; z-index:-1; }
+.win-big { --shine:#92fffb; --deep:#057fc8; --halo:#0566d7; --size:10cqw; }
+.win-super { --shine:#ffbcff; --deep:#bd26ef; --halo:#9f0fbe; --size:11.2cqw; }
+.win-mega { --shine:#ffda4e; --deep:#ff6313; --halo:#ce2012; --size:12.5cqw; }
+.win-jackpot { --shine:#ffe257; --deep:#f87f00; --halo:#b4042d; --size:14cqw; }
+.win-emblem {
+  position:relative; isolation:isolate; width:100%; height:23cqw;
+  display:flex; flex-direction:column; align-items:center; justify-content:center;
+}
+.win-burst { position:absolute; inset:52% 50% auto auto; z-index:-1; }
+.win-burst::before {
+  content:""; position:absolute; inset:-17cqw; border:.55cqw solid var(--shine); border-radius:50%;
+  box-shadow:0 0 2cqw var(--shine), inset 0 0 4cqw var(--deep);
+  animation:win-wave calc(.76s / var(--win-speed)) ease-out both;
+}
+.win-burst i { position:absolute; inset:0; }
+.win-burst i::before {
+  content:""; position:absolute; width:1.65cqw; height:2.6cqw;
+  background:linear-gradient(white,var(--shine)); clip-path:polygon(50% 0,65% 38%,100% 50%,65% 62%,50% 100%,35% 62%,0 50%,35% 38%);
+  animation:win-spark calc(.96s / var(--win-speed)) cubic-bezier(.2,.67,.22,1) both;
+}
+.win-burst i:nth-child(odd)::before { animation-delay:calc(.11s / var(--win-speed)); animation-duration:calc(1.15s / var(--win-speed)); width:1cqw; }
+.win-burst i:nth-child(3n)::before { --travel:34cqw; }
+.win-stars { display:flex; align-items:center; gap:1.4cqw; justify-content:center; color:var(--shine); }
+.win-stars svg { fill:currentColor; width:3cqw; height:3cqw; filter:drop-shadow(0 0 5px var(--deep)); }
+.win-stars svg { animation:win-crown calc(.52s / var(--win-speed)) calc(.08s / var(--win-speed)) ease-out both; }
+.win-stars svg:nth-child(2) { width:6cqw; height:6cqw; animation-delay:calc(.01s / var(--win-speed)); }
+.win-stars::before,.win-stars::after { content:""; width:15cqw; height:2px; background:linear-gradient(90deg,transparent,var(--shine)); }
+.win-stars::after { transform:rotate(180deg); }
+.win-title {
+  padding:0 .18em .08em; display:block; white-space:nowrap;
+  font:italic 1000 var(--size)/1.14 "Arial Black",Arial,sans-serif; letter-spacing:-.045em;
+  background:linear-gradient(115deg,transparent 42%,#ffffffe0 49%,transparent 56%) 125% 0/260% 100% no-repeat,
+    linear-gradient(#fff 6%,var(--shine) 40%,#fffbd7 46%,var(--deep) 50%,var(--shine) 76%,#fff9d3 92%);
+  animation:win-arrive calc(.45s / var(--win-speed)) ease-out both,win-sweep calc(1.65s / var(--win-speed)) calc(.2s / var(--win-speed)) ease-in-out infinite;
+  color:transparent; background-clip:text; -webkit-text-stroke:.14cqw #fffad2;
+  filter:drop-shadow(0 .45cqw 0 var(--deep)) drop-shadow(0 .8cqw 0 #38091e) drop-shadow(0 0 2cqw var(--halo));
+}
+.win-amount {
+  display:inline-flex; align-items:baseline; justify-content:center; gap:.18em;
+  white-space:nowrap; transition:border-color calc(.26s / var(--win-speed)),box-shadow calc(.26s / var(--win-speed));
+  min-width:33%; padding:.05em .44em; margin-top:1cqw; border-radius:100px;
+  font:900 8.6cqw/1.18 Arial,sans-serif; font-variant-numeric:tabular-nums;
+  color:#fff7c6; background:linear-gradient(#130715,#3e0924); box-shadow:0 .6cqw 0 #2a0115,0 0 3cqw var(--halo);
+  border:.36cqw solid var(--shine); text-shadow:0 .3cqw 0 #9f4615;
+}
+.win-digits { display:grid; text-align:right; font-kerning:none; }
+.win-digits span { grid-area:1/1; }
+.win-digits span:first-child { visibility:hidden; }
+.win-long { font-size:6.5cqw; }
+.win-amount small { font-size:.58em; }
+.win-summary { margin-top:2.2cqw; font-size:clamp(10px,2.2cqw,17px); font-weight:700; text-shadow:0 1px 5px black; }
+@keyframes win-dust { from {transform:translateY(8%);opacity:.25} 50% {opacity:.95} to {transform:translateY(-10%);opacity:.25} }
+@keyframes win-spin { to {transform:rotate(360deg)} }
+@keyframes win-open { from {opacity:0} to {opacity:1} }
+@keyframes win-arrive {
+  0% {transform:translateY(15%) scale(.74);opacity:.1}
+  52% {transform:translateY(-3%) scale(1.06);opacity:1}
+  78% {transform:scale(.985)}
+  100% {transform:none}
+}
+@keyframes win-crown {
+  from {transform:translateY(55%) rotate(-14deg) scale(.35);opacity:0}
+  60% {transform:translateY(-10%) rotate(5deg) scale(1.1);opacity:1}
+  to {transform:none}
+}
+@keyframes win-sweep { 0% {background-position:125% 0,0 0} 68%,100% {background-position:-25% 0,0 0} }
+@keyframes win-wave { from {transform:scale(.4);opacity:.7} to {transform:scale(2.25);opacity:0} }
+@keyframes win-spark {
+  from {transform:translateY(8cqw) scale(.25);opacity:0}
+  25% {opacity:1}
+  to {transform:translateY(var(--travel,46cqw)) scale(1.15);opacity:0}
+}
+@media (prefers-reduced-motion:reduce) {
+  .win-show,.win-title,.win-stars svg,.win-show::before,.win-show::after { animation:none; }
+}

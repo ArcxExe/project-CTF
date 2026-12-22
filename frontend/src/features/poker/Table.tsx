@@ -1,5 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { Timer, LogOut, Trophy, History, ScrollText, Plus, Minus, Users, CircleDot, Wallet, Coins, Volume2, VolumeX, BookOpen, Crown } from "lucide-react";
+import { Timer, LogOut, Trophy, History, ScrollText, Plus, Minus, Users, CircleDot, Wallet, Coins, Volume2, VolumeX, BookOpen, Crown, KeyRound, LockKeyhole } from "lucide-react";
+import { TableChat } from "./TableChat";
+import { TablePassword } from "./TablePassword";
 import { Chips, Dealer, Felt } from "./Felt";
 import { Avatar } from "./Profile";
 import { TablePanel, useTablePanel } from "./TablePanel";
@@ -69,10 +71,23 @@ type Props = Controls & { serverTime: number; history: () => void };
 export function Table(props: Props) {
   const audio = usePokerAudio();
   const ui = useTablePanel(props.play);
-  return <Hand key={props.play.hand} {...props} audio={audio} ui={ui} />;
+  const [passwordOpen, setPasswordOpen] = useState(false);
+  const { room, hand, players, me, chatVersion, closing } = props.play;
+  const self = players[me];
+  const canChange = room.locked && self.host && !closing && !self.leaving;
+  useEffect(() => { if (!canChange) setPasswordOpen(false); }, [canChange]);
+  return <section className="pk-frame" aria-label="Покерный стол" data-layout={hand ? "playing" : "waiting"}
+    onPointerDownCapture={audio.unlock} onClickCapture={audio.unlock} onKeyDownCapture={audio.unlock}>
+    <Hand key={hand} {...props} audio={audio} ui={ui}
+      changePassword={canChange ? () => { ui.close(); setPasswordOpen(true); } : undefined}/>
+    {canChange && passwordOpen && <TablePassword table={room.id} close={() => setPasswordOpen(false)}/>}
+    {!closing && !self.leaving && <TableChat key={room.id} table={room.id} author={self.profileKey}
+      version={chatVersion ?? 0} open={ui.panel === "chat"} toggle={() => ui.toggle("chat")}/>}
+  </section>;
 }
 
-function Hand({ play: p, serverTime, busy, send, history, audio, ui }: Props & {
+function Hand({ play: p, serverTime, busy, send, history, audio, ui, changePassword }: Props & {
+  changePassword?: () => void;
   audio: ReturnType<typeof usePokerAudio>; ui: ReturnType<typeof useTablePanel>;
 }) {
   const [dialog, setDialog] = useState<"leave" | "log" | null>(null);
@@ -114,11 +129,13 @@ function Hand({ play: p, serverTime, busy, send, history, audio, ui }: Props & {
   const timeLeft = reserve ? bank / 60 : (seconds - bank) / room.seconds;
   const exit = () => room.live && self.dealt ? setDialog("leave") : send({ move: "LEAVE" });
 
-  return <section className="pk-frame" aria-label="Покерный стол" data-layout={hand ? "playing" : "waiting"}
-    onPointerDownCapture={audio.unlock} onClickCapture={audio.unlock} onKeyDownCapture={audio.unlock}>
+  return <>
     <header className="pk-toolbar">
       <div>
-        <b>{room.title} <span className="pk-long">· {room.locked ? "Приватный" : room.groupOnly ? "Группа" : "Открытый"}</span></b>
+        {changePassword ? <button type="button" className="pk-password" onClick={changePassword}
+          title="Сменить пароль стола" aria-label="Сменить пароль стола">
+          <b>{room.title}</b><LockKeyhole size={14}/><span className="pk-long">Сменить пароль</span>
+        </button> : <b>{room.title} <span className="pk-long">· {room.locked ? "Приватный" : room.groupOnly ? "Группа" : "Открытый"}</span></b>}
         <p>{room.practice ? "Тренировка" : "На фишки"} · <span className="pk-long">Блайнды </span>{room.blind/2}/{room.blind} · {players.length}/{room.capacity}<span className="pk-long"> мест</span></p>
       </div>
       <div className="pk-tools">
@@ -134,11 +151,13 @@ function Hand({ play: p, serverTime, busy, send, history, audio, ui }: Props & {
           <LogOut size={16} /><span className="pk-long">{self.leaving ? "Выход после раздачи" : "Выйти из-за стола"}</span></button>
       </div>
     </header>
-    {p.closing && <p className="text-center text-sm" role="status">После этой раздачи вы выйдете из-за стола. Остаток фишек сохранится.</p>}
+    {p.closing ? <p className="text-center text-sm" role="status">После этой раздачи вы выйдете из-за стола. Остаток фишек сохранится.</p>
+      : self.kickPending && <p className="text-center text-sm" role="status">Владелец стола освободит ваше место после раздачи. Вы сможете войти снова.</p>}
     <div className="pk-felt">
       <Felt />
       <Dealer />
-      <TablePanel ui={ui} play={p} waiting={waiting || deal.dealing}/>
+      <TablePanel key={ui.panel} ui={ui} play={p} waiting={waiting || deal.dealing} busy={busy}
+        kick={targetKey => send({ move: "KICK", targetKey })}/>
       <div className="pk-center">
         {hand > 0 ? <>
           <span className="pk-tag">№ {hand} · {deal.result ? "Итог" : deal.reveal && showdown ? "Вскрытие" : street}</span>
@@ -178,7 +197,10 @@ function Hand({ play: p, serverTime, busy, send, history, audio, ui }: Props & {
               {winner && <Crown className="pk-crown" size={19} fill="currentColor"/>}
               {p.dealer === i && <b title="Баттон">D</b>}
             </div>
-            <div className="pk-name"><span title={s.name}>{i === me ? "Вы" : s.name}</span></div>
+            <div className="pk-name">
+              {s.host && <KeyRound className="pk-host-icon" size={13} aria-label="Владелец стола"/>}
+              <span title={s.name}>{i === me ? "Вы" : s.name}</span>
+            </div>
             <strong>{(waiting ? s.stack - s.won : s.stack).toLocaleString("ru-RU")} ф.</strong>
             <div className="pk-status" title={label}>{label}</div>
             {room.live && i === turn && <div className="pk-clock" aria-hidden="true">
@@ -233,7 +255,7 @@ function Hand({ play: p, serverTime, busy, send, history, audio, ui }: Props & {
       <p>До конца раздачи сервер будет играть чек или пас за вас. Уже поставленные фишки останутся в банке.</p>
       <Button className="mt-4" disabled={busy} onClick={() => { setDialog(null); send({ move: "LEAVE" }); }}>Подтвердить выход</Button>
     </Modal>
-  </section>;
+  </>;
 }
 
 function Rebuy({ play: p, busy, send }: Controls) {
