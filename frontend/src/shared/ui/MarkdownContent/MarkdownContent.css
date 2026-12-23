@@ -26,6 +26,34 @@
   --md-hljs-meta: #f472b6;
 }
 
+[data-theme="graphite"] {
+  --md-code-bg: #121317;
+  --md-code-header-bg: #1b1d22;
+  --md-code-border: #2a2d35;
+  --md-inline-code-bg: #22242a;
+  --md-hljs-keyword: #c49bfa;
+  --md-hljs-string: #4ade80;
+  --md-hljs-number: #f5b942;
+  --md-hljs-comment: #858b98;
+  --md-hljs-title: #6ca8fa;
+  --md-hljs-attr: #5cc4f5;
+  --md-hljs-meta: #f27ab8;
+}
+
+[data-theme="warm"] {
+  --md-code-bg: #161514;
+  --md-code-header-bg: #201f1d;
+  --md-code-border: #302f2c;
+  --md-inline-code-bg: #262522;
+  --md-hljs-keyword: #c8a2f5;
+  --md-hljs-string: #6ad39a;
+  --md-hljs-number: #f2be54;
+  --md-hljs-comment: #8d8a82;
+  --md-hljs-title: #75aef5;
+  --md-hljs-attr: #65c2e6;
+  --md-hljs-meta: #ee82b4;
+}
+
 .md-content {
   min-width: 0;
   max-width: 100%;

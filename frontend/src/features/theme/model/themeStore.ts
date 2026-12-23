@@ -1,11 +1,12 @@
 import { create } from "zustand";
 
-export type Theme = "light" | "dark";
+export type Theme = "light" | "dark" | "graphite" | "warm";
 
 const THEME_STORAGE_KEY = "ctf_theme";
+const VALID_THEMES: readonly Theme[] = ["light", "dark", "graphite", "warm"];
 
 const isValidTheme = (value: unknown): value is Theme =>
-  value === "light" || value === "dark";
+  typeof value === "string" && (VALID_THEMES as readonly string[]).includes(value);
 
 const readStoredTheme = (): Theme => {
   try {
@@ -37,14 +38,22 @@ const applyThemeAttribute = (theme: Theme): void => {
 
 interface ThemeState {
   theme: Theme;
+  setTheme: (theme: Theme) => void;
   toggleTheme: () => void;
   syncTheme: () => void;
 }
 
 export const useThemeStore = create<ThemeState>((set, get) => ({
   theme: readStoredTheme(),
+  setTheme: (theme) => {
+    const next = isValidTheme(theme) ? theme : "light";
+    writeStoredTheme(next);
+    applyThemeAttribute(next);
+    set({ theme: next });
+  },
   toggleTheme: () => {
-    const next: Theme = get().theme === "light" ? "dark" : "light";
+    const currentIndex = VALID_THEMES.indexOf(get().theme);
+    const next = VALID_THEMES[(currentIndex + 1) % VALID_THEMES.length];
     writeStoredTheme(next);
     applyThemeAttribute(next);
     set({ theme: next });

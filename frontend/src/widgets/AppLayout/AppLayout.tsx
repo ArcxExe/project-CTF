@@ -348,7 +348,7 @@ const RoleLayout = ({ groups, navTitle, roleLabel }: RoleLayoutProps) => {
         </nav>
 
         <div className="shrink-0 space-y-2.5 border-t border-border p-3">
-          <ThemeToggle className="w-full justify-start" />
+          <ThemeToggle />
 
           <div className="rounded-sm border border-border bg-muted px-3 py-2.5">
             <div className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
@@ -413,7 +413,7 @@ const RoleLayout = ({ groups, navTitle, roleLabel }: RoleLayoutProps) => {
           </div>
 
           <div className="flex shrink-0 items-center gap-1.5">
-            <ThemeToggle compact />
+            <ThemeToggle variant="cycle" />
             <UserDropdownMenu
               fullName={displayName}
               email={currentUser?.email}
@@ -457,6 +457,10 @@ const RoleLayout = ({ groups, navTitle, roleLabel }: RoleLayoutProps) => {
             >
               <NavGroups groups={groups} onNavigate={() => setIsMobileNavOpen(false)} />
             </nav>
+
+            <div className="shrink-0 border-t border-border p-3">
+              <ThemeToggle />
+            </div>
           </Dialog.Content>
         </Dialog.Portal>
       </Dialog.Root>

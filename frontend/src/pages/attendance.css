@@ -34,8 +34,8 @@
   color: #a16207;
 }
 
-[data-theme="dark"] .attendance-chip--excused,
-[data-theme="dark"] .attendance-cell--excused {
+:is([data-theme="dark"], [data-theme="graphite"], [data-theme="warm"]) .attendance-chip--excused,
+:is([data-theme="dark"], [data-theme="graphite"], [data-theme="warm"]) .attendance-cell--excused {
   color: #facc15;
 }
 
@@ -105,8 +105,8 @@
   background: var(--surface-hover);
 }
 
-[data-theme="dark"] .attendance-table th.attendance-name,
-[data-theme="dark"] .attendance-table td.attendance-name {
+:is([data-theme="dark"], [data-theme="graphite"], [data-theme="warm"]) .attendance-table th.attendance-name,
+:is([data-theme="dark"], [data-theme="graphite"], [data-theme="warm"]) .attendance-table td.attendance-name {
   box-shadow: 2px 0 8px -2px rgba(0, 0, 0, 0.35);
 }
 

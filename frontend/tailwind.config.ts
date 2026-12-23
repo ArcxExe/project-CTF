@@ -2,7 +2,10 @@ import type { Config } from "tailwindcss";
 
 const config: Config = {
   content: ["./index.html", "./src/**/*.{ts,tsx}"],
-  darkMode: ["selector", '[data-theme="dark"]'],
+  darkMode: [
+    "variant",
+    [':is([data-theme="dark"], [data-theme="graphite"], [data-theme="warm"]) &'],
+  ],
   theme: {
     extend: {
       colors: {

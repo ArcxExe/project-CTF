@@ -11,22 +11,52 @@ describe("ThemeToggle", () => {
     useThemeStore.setState({ theme: "light" });
   });
 
-  it("renders accessible toggle button and switches theme on click", async () => {
+  it("renders four theme radio options in mockup order and switches theme on click", async () => {
     const user = userEvent.setup();
     render(<ThemeToggle />);
 
-    const button = screen.getByRole("button", { name: "Переключить тему" });
-    expect(button).toHaveTextContent("Тема: светлая");
+    const group = screen.getByRole("radiogroup", { name: "Выбор темы" });
+    expect(group).toBeInTheDocument();
 
-    await user.click(button);
-    expect(button).toHaveTextContent("Тема: тёмная");
+    const radios = screen.getAllByRole("radio");
+    expect(radios.map((el) => el.getAttribute("aria-label"))).toEqual([
+      "Тёплый уголь",
+      "Графит",
+      "Ночная (старая)",
+      "Светлая",
+    ]);
+
+    expect(screen.getByRole("radio", { name: "Светлая" })).toHaveAttribute("aria-checked", "true");
+
+    await user.click(screen.getByRole("radio", { name: "Графит" }));
+    expect(document.documentElement.getAttribute("data-theme")).toBe("graphite");
+    expect(screen.getByRole("radio", { name: "Графит" })).toHaveAttribute("aria-checked", "true");
+
+    await user.click(screen.getByRole("radio", { name: "Тёплый уголь" }));
+    expect(document.documentElement.getAttribute("data-theme")).toBe("warm");
+    expect(screen.getByRole("radio", { name: "Тёплый уголь" })).toHaveAttribute("aria-checked", "true");
+
+    await user.click(screen.getByRole("radio", { name: "Ночная (старая)" }));
     expect(document.documentElement.getAttribute("data-theme")).toBe("dark");
+    expect(screen.getByRole("radio", { name: "Ночная (старая)" })).toHaveAttribute("aria-checked", "true");
   });
 
-  it("hides text label in compact mode while keeping aria-label", () => {
+  it("renders compact radiogroup without full width", () => {
     render(<ThemeToggle compact />);
 
-    const button = screen.getByRole("button", { name: "Переключить тему" });
-    expect(button).not.toHaveTextContent("Тема:");
+    const group = screen.getByRole("radiogroup", { name: "Выбор темы" });
+    expect(group).toHaveClass("inline-grid");
+    expect(screen.getAllByRole("radio")).toHaveLength(4);
+  });
+
+  it("cycles themes in cycle variant", async () => {
+    const user = userEvent.setup();
+    render(<ThemeToggle variant="cycle" />);
+
+    const button = screen.getByRole("button", { name: /Переключить тему/ });
+    await user.click(button);
+    expect(document.documentElement.getAttribute("data-theme")).toBe("dark");
+    await user.click(button);
+    expect(document.documentElement.getAttribute("data-theme")).toBe("graphite");
   });
 });

@@ -8,11 +8,33 @@ describe("useThemeStore", () => {
     useThemeStore.setState({ theme: "light" });
   });
 
-  it("persists theme toggle to localStorage and data-theme attribute", () => {
+  it("cycles through all four themes and persists to localStorage and data-theme", () => {
     useThemeStore.getState().toggleTheme();
     expect(useThemeStore.getState().theme).toBe("dark");
     expect(localStorage.getItem("ctf_theme")).toBe("dark");
     expect(document.documentElement.getAttribute("data-theme")).toBe("dark");
+
+    useThemeStore.getState().toggleTheme();
+    expect(useThemeStore.getState().theme).toBe("graphite");
+    expect(document.documentElement.getAttribute("data-theme")).toBe("graphite");
+
+    useThemeStore.getState().toggleTheme();
+    expect(useThemeStore.getState().theme).toBe("warm");
+    expect(document.documentElement.getAttribute("data-theme")).toBe("warm");
+
+    useThemeStore.getState().toggleTheme();
+    expect(useThemeStore.getState().theme).toBe("light");
+    expect(document.documentElement.getAttribute("data-theme")).toBe("light");
+  });
+
+  it("sets a specific theme directly and restores it on syncTheme", () => {
+    useThemeStore.getState().setTheme("graphite");
+    expect(localStorage.getItem("ctf_theme")).toBe("graphite");
+    expect(document.documentElement.getAttribute("data-theme")).toBe("graphite");
+
+    useThemeStore.setState({ theme: "light" });
+    useThemeStore.getState().syncTheme();
+    expect(useThemeStore.getState().theme).toBe("graphite");
   });
 
   it("falls back safely to light when localStorage contains invalid value or throws", () => {
