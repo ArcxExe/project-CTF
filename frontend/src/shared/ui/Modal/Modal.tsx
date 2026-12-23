@@ -27,7 +27,7 @@ export const Modal = ({ open, title, onClose, children, size = "md" }: ModalProp
     }}
   >
     <Dialog.Portal>
-      <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/55 backdrop-blur-[2px]" />
+      <Dialog.Overlay className="fixed inset-0 z-50 bg-black/60 backdrop-blur-[2px]" />
       <Dialog.Content
         aria-describedby={undefined}
         className={cn(

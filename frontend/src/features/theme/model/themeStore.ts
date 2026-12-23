@@ -8,17 +8,19 @@ const VALID_THEMES: readonly Theme[] = ["light", "dark", "graphite", "warm"];
 const isValidTheme = (value: unknown): value is Theme =>
   typeof value === "string" && (VALID_THEMES as readonly string[]).includes(value);
 
-const readStoredTheme = (): Theme => {
+const readStoredThemeOrNull = (): Theme | null => {
   try {
     if (typeof localStorage === "undefined") {
-      return "light";
+      return null;
     }
     const stored = localStorage.getItem(THEME_STORAGE_KEY);
-    return isValidTheme(stored) ? stored : "light";
+    return isValidTheme(stored) ? stored : null;
   } catch {
-    return "light";
+    return null;
   }
 };
+
+const readStoredTheme = (): Theme => readStoredThemeOrNull() ?? "light";
 
 const writeStoredTheme = (theme: Theme): void => {
   try {
@@ -59,7 +61,8 @@ export const useThemeStore = create<ThemeState>((set, get) => ({
     set({ theme: next });
   },
   syncTheme: () => {
-    const theme = readStoredTheme();
+    const stored = readStoredThemeOrNull();
+    const theme = stored ?? (isValidTheme(get().theme) ? get().theme : "light");
     applyThemeAttribute(theme);
     set({ theme });
   },

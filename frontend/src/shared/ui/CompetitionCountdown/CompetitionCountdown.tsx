@@ -76,7 +76,7 @@ export const CompetitionCountdown = ({
   );
 
   if (variant === "compact") {
-    let toneClass = "border-primary/30 bg-blue-500/[0.10] text-primary";
+    let toneClass = "border-primary/30 bg-primary/[0.10] text-primary";
     if (mode === "until-end") {
       if (isExpired || remainingMs <= 15 * MINUTE_MS) {
         toneClass = "border-red-500/30 bg-red-500/[0.12] text-danger";
@@ -143,7 +143,7 @@ export const CompetitionCountdown = ({
       cardHeaderClass = "text-warning";
       cardTileClass = "border-amber-500/20";
     } else {
-      cardContainerClass = "border-primary/30 bg-blue-500/[0.08]";
+      cardContainerClass = "border-primary/30 bg-primary/[0.08]";
       cardHeaderClass = "text-primary";
       cardTileClass = "border-primary/20";
     }

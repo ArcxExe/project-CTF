@@ -431,7 +431,7 @@ const RoleLayout = ({ groups, navTitle, roleLabel }: RoleLayoutProps) => {
 
       <Dialog.Root open={isMobileNavOpen} onOpenChange={setIsMobileNavOpen}>
         <Dialog.Portal>
-          <Dialog.Overlay className="fixed inset-0 z-40 bg-slate-950/55 backdrop-blur-[2px] lg:hidden" />
+          <Dialog.Overlay className="fixed inset-0 z-40 bg-black/60 backdrop-blur-[2px] lg:hidden" />
           <Dialog.Content
             aria-describedby={undefined}
             className="fixed inset-y-0 left-0 z-50 flex w-[280px] max-w-[85vw] flex-col border-r border-border bg-surface text-foreground shadow-soft focus:outline-none lg:hidden"

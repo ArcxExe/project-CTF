@@ -37,16 +37,22 @@ describe("useThemeStore", () => {
     expect(useThemeStore.getState().theme).toBe("graphite");
   });
 
-  it("falls back safely to light when localStorage contains invalid value or throws", () => {
+  it("preserves current in-memory theme when localStorage contains invalid value or throws", () => {
     localStorage.setItem("ctf_theme", "invalid-theme");
     useThemeStore.getState().syncTheme();
     expect(useThemeStore.getState().theme).toBe("light");
+
+    useThemeStore.setState({ theme: "graphite" });
+    useThemeStore.getState().syncTheme();
+    expect(useThemeStore.getState().theme).toBe("graphite");
+    expect(document.documentElement.getAttribute("data-theme")).toBe("graphite");
 
     const spy = vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
       throw new Error("SecurityError");
     });
     expect(() => useThemeStore.getState().syncTheme()).not.toThrow();
-    expect(useThemeStore.getState().theme).toBe("light");
+    expect(useThemeStore.getState().theme).toBe("graphite");
+    expect(document.documentElement.getAttribute("data-theme")).toBe("graphite");
     spy.mockRestore();
   });
 });
