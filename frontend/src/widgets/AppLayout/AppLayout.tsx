@@ -75,7 +75,6 @@ const adminGroups: NavGroup[] = [
       { to: "/admin/competitions", label: "Соревнования", icon: Trophy },
       { to: "/admin/tests", label: "Тесты", icon: ClipboardList },
       { to: "/admin/tasks", label: "Задания", icon: Flag },
-      { to: "/admin/labs", label: "Лабораторные", icon: FlaskConical },
       { to: "/admin/materials", label: "Материалы", icon: FolderOpen },
     ],
   },

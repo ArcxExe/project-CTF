@@ -1,13 +1,12 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { gradebookApi } from "@/shared/api/services/gradebook";
+import { AdminLabsCreditsTab } from "@/features/labs/AdminLabsCreditsTab";
 import { groupsApi } from "@/shared/api/services/groups";
-import { labScoresApi, type LabScore } from "@/shared/api/services/labScores";
-import { studentsApi } from "@/shared/api/services/students";
-import type { Student } from "@/shared/types/education";
-import { AdminLabsPage } from "./AdminPages";
+import {
+  labsApi,
+  type AdminStudentLabSummaryDto,
+  type StudentLabsOverviewDto,
+} from "@/shared/api/services/labs";
 import { ParticipantLabsPage } from "./ParticipantPages";
 
 const mockPush = vi.fn();
@@ -16,69 +15,82 @@ vi.mock("@/entities/notification/model/toastStore", () => ({
   useToastStore: () => ({ push: mockPush }),
 }));
 
-vi.mock("@/features/gradebook/GradebookView", () => ({
-  GradebookView: () => <div data-testid="gradebook-stub">Gradebook</div>,
-}));
-
-vi.mock("@/shared/api/services/labScores", () => ({
-  labScoresApi: {
-    getAllScores: vi.fn(),
-    getParticipantScores: vi.fn(),
-    setScore: vi.fn(),
-  },
-}));
-
-vi.mock("@/shared/api/services/students", () => ({
-  studentsApi: {
-    getAll: vi.fn(),
-  },
-}));
-
-vi.mock("@/shared/api/services/gradebook", () => ({
-  gradebookApi: {
-    getGradebook: vi.fn(),
-  },
-}));
-
 vi.mock("@/shared/api/services/groups", () => ({
   groupsApi: {
     getAll: vi.fn(),
   },
 }));
 
-const makeScore = (studentId: string, studentName: string, score = 50): LabScore => ({
+vi.mock("@/shared/api/services/labs", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/shared/api/services/labs")>();
+  return {
+    ...actual,
+    labsApi: {
+      ...actual.labsApi,
+      getAdminStudents: vi.fn(),
+      getAdminStudentLabs: vi.fn(),
+      getMyLabs: vi.fn(),
+    },
+  };
+});
+
+const makeSummary = (studentId: string, fullName: string): AdminStudentLabSummaryDto => ({
   studentId,
+  fullName,
   studentCode: `ST-${studentId}`,
-  studentName,
+  groupId: "g1",
   groupName: "ИБ-101",
   status: "active",
-  score,
-  v1Coefficient: 0.35,
+  totalScore: 50,
+  lPercent: 35,
+  acceptedLabsCount: 0,
+  pendingConfirmationCount: 1,
+  notStartedCount: 7,
+  isEligible: false,
+  labs: Array.from({ length: 8 }, (_, idx) => ({
+    labNumber: idx + 1,
+    score: idx === 0 ? 10 : 0,
+    maxScore: 10,
+    accepted: false,
+    status: idx === 0 ? "needs_confirm" : "not_started",
+  })),
 });
 
-const makeStudent = (id: string, fullName: string): Student => ({
-  id,
+const makeOverview = (studentId: string, fullName: string): StudentLabsOverviewDto => ({
+  studentId,
   fullName,
-  nickname: `nick_${id}`,
-  email: `${id}@example.com`,
-  group: "ИБ-101",
-  stream: "Поток 1",
-  status: "active",
+  studentCode: `ST-${studentId}`,
+  groupId: "g1",
+  groupName: "ИБ-101",
+  studentStatus: "active",
+  totalScore: 10,
+  maxTotalScore: 143,
+  lPercent: 6.99,
+  acceptedLabsCount: 0,
+  pendingConfirmationCount: 1,
+  notStartedCount: 7,
+  isEligible: false,
+  labs: Array.from({ length: 8 }, (_, idx) => ({
+    labNumber: idx + 1,
+    score: idx === 0 ? 10 : 0,
+    maxScore: 10,
+    rawScore: 0,
+    maxRawScore: 5,
+    defenseScore: 0,
+    maxDefenseScore: 5,
+    penaltyCoefficient: 1,
+    accepted: false,
+    status: idx === 0 ? "needs_confirm" : "not_started",
+    history: [],
+  })),
 });
 
-describe("Labs views alphabetical student sorting", () => {
-  const unsortedScores: LabScore[] = [
-    makeScore("1", "Яковлев Иван"),
-    makeScore("2", "Ёлкин Сергей"),
-    makeScore("3", "Егоров Андрей"),
-    makeScore("4", "Абрамов Дмитрий"),
-  ];
-
-  const unsortedStudents: Student[] = [
-    makeStudent("1", "Яковлев Иван"),
-    makeStudent("2", "Ёлкин Сергей"),
-    makeStudent("3", "Егоров Андрей"),
-    makeStudent("4", "Абрамов Дмитрий"),
+describe("Labs views sorting and personal view", () => {
+  const unsortedSummaries: AdminStudentLabSummaryDto[] = [
+    makeSummary("1", "Яковлев Иван"),
+    makeSummary("2", "Ёлкин Сергей"),
+    makeSummary("3", "Егоров Андрей"),
+    makeSummary("4", "Абрамов Дмитрий"),
   ];
 
   const expectedOrder = [
@@ -90,54 +102,33 @@ describe("Labs views alphabetical student sorting", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.mocked(labScoresApi.getAllScores).mockResolvedValue(unsortedScores);
-    vi.mocked(labScoresApi.getParticipantScores).mockResolvedValue(unsortedScores);
-    vi.mocked(studentsApi.getAll).mockResolvedValue(unsortedStudents);
-    vi.mocked(gradebookApi.getGradebook).mockResolvedValue([]);
     vi.mocked(groupsApi.getAll).mockResolvedValue([{ id: "g1", name: "ИБ-101" } as never]);
+    vi.mocked(labsApi.getAdminStudents).mockResolvedValue(unsortedSummaries);
+    vi.mocked(labsApi.getAdminStudentLabs).mockImplementation(async (id) =>
+      makeOverview(id, "Абрамов Дмитрий"),
+    );
+    vi.mocked(labsApi.getMyLabs).mockResolvedValue(makeOverview("4", "Абрамов Дмитрий"));
   });
 
-  it("sorts AdminLabsPage summary table and modal student picker alphabetically", async () => {
-    const user = userEvent.setup();
-    const { container } = render(
-      <MemoryRouter>
-        <AdminLabsPage />
-      </MemoryRouter>,
-    );
-
-    await user.click(screen.getByRole("button", { name: "Сводная таблица баллов ЛР" }));
+  it("sorts students alphabetically in AdminLabsCreditsTab", async () => {
+    render(<AdminLabsCreditsTab />);
 
     await waitFor(() => expect(screen.getAllByText("Абрамов Дмитрий").length).toBeGreaterThan(0));
 
-    const tableNames = Array.from(container.querySelectorAll("tbody tr")).map((tr) =>
-      tr.querySelector("td:first-child")?.textContent?.trim(),
-    );
-    expect(tableNames).toEqual(expectedOrder);
-
-    await user.click(screen.getByRole("button", { name: /Задать баллы/i }));
-    const dialog = screen.getByRole("dialog");
-    const select = within(dialog).getByRole("combobox");
-    const optionTexts = Array.from(select.querySelectorAll("optgroup option")).map((opt) =>
-      opt.textContent?.trim(),
-    );
-    expect(optionTexts.map((t) => t?.split(" (")[0])).toEqual(expectedOrder);
+    const list = screen.getByRole("region", { name: "Список студентов" });
+    const names = within(list)
+      .getAllByRole("button")
+      .map((btn) => btn.getAttribute("data-student-name"));
+    expect(names).toEqual(expectedOrder);
   });
 
-  it("sorts ParticipantLabsPage summary table alphabetically", async () => {
-    const user = userEvent.setup();
-    const { container } = render(
-      <MemoryRouter>
-        <ParticipantLabsPage />
-      </MemoryRouter>,
-    );
+  it("renders personal labs overview in ParticipantLabsPage", async () => {
+    render(<ParticipantLabsPage />);
 
-    await user.click(screen.getByRole("button", { name: "Сводная таблица ЛР" }));
-
-    await waitFor(() => expect(screen.getAllByText("Абрамов Дмитрий").length).toBeGreaterThan(0));
-
-    const tableNames = Array.from(container.querySelectorAll("tbody tr")).map((tr) =>
-      tr.querySelector("td:first-child")?.textContent?.trim(),
-    );
-    expect(tableNames).toEqual(expectedOrder);
+    await waitFor(() => {
+      expect(screen.getByText("10.00 / 143.00")).toBeInTheDocument();
+    });
+    expect(screen.getByText("0 / 8")).toBeInTheDocument();
+    expect(screen.getByText("Нет допуска")).toBeInTheDocument();
   });
 });

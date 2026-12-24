@@ -16,7 +16,6 @@ import {
 } from "lucide-react";
 import { Link, Navigate, useNavigate, useParams } from "react-router-dom";
 import { cn } from "@/shared/lib/cn";
-import { compareStudentNames } from "@/shared/lib/sort";
 import { useToastStore } from "@/entities/notification/model/toastStore";
 import { useAuthStore } from "@/features/auth/model/authStore";
 import { ThemeToggle } from "@/features/theme/ui/ThemeToggle";
@@ -34,10 +33,6 @@ import { competitionsApi, getCompetitionWindowState } from "@/shared/api/service
 import type { Competition } from "@/shared/types/competition";
 import { scoreAdjustmentsApi } from "@/shared/api/services/scoreAdjustments";
 import type { ScoreAdjustmentResponse } from "@/shared/api/services/scoreAdjustments";
-import { labScoresApi } from "@/shared/api/services/labScores";
-import type { LabScore } from "@/shared/api/services/labScores";
-import { groupsApi } from "@/shared/api/services/groups";
-import type { Group } from "@/shared/types/education";
 import { Badge } from "@/shared/ui/Badge/Badge";
 import { Button } from "@/shared/ui/Button/Button";
 import { Card } from "@/shared/ui/Card/Card";
@@ -54,18 +49,7 @@ import {
 import { GradebookView } from "@/features/gradebook/GradebookView";
 import { ParticipantLabsView } from "@/features/labs/ParticipantLabsView";
 import { formatAudienceScopeLabel } from "@/features/academic/ui/AudienceScopeFields";
-import { gradebookApi, type GradebookRowDto } from "@/shared/api/services/gradebook";
 import "./pages.css";
-
-const PARTICIPANT_STUDENT_STATUS_LABELS: Record<string, string> = {
-  active: "Активен",
-  pending_binding_verification: "Ожидает подтверждения",
-  blocked: "Заблокирован",
-  disqualified: "Дисквалифицирован",
-};
-
-const formatParticipantStatus = (status?: string) =>
-  (status ? PARTICIPANT_STUDENT_STATUS_LABELS[status.toLowerCase()] : undefined) || status || "—";
 
 const USERNAME_CLIENT_PATTERN = /^[a-zA-Z0-9_.-]{3,50}$/;
 
