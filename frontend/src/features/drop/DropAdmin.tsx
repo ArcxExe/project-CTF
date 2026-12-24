@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useAuthStore } from "@/features/auth/model/authStore";
 import { Link } from "react-router-dom";
-import { ArrowLeft, EyeOff, Palette, Pencil, Plus, Save, Trash2 } from "lucide-react";
+import { ArrowLeft, EyeOff, Palette, Pencil, Plus, Save, Shuffle, Trash2 } from "lucide-react";
 import { Button } from "@/shared/ui/Button/Button";
 import { Card } from "@/shared/ui/Card/Card";
 import { Input } from "@/shared/ui/Input/Input";
@@ -10,7 +10,7 @@ import { contents, drop, errorText, format, label, names, prizes, sources, type 
 import { AppearanceEditor } from "./AppearanceEditor";
 import { Crate } from "./Crate";
 import { DropAccess } from "./DropAccess";
-import { Emblem, IconEditor } from "./RewardIcon";
+import { Emblem, generateIcon, IconEditor } from "./RewardIcon";
 import "./drop.css";
 
 function createBox():Box {
@@ -93,6 +93,23 @@ function Editor({box,apply,close,others}:{box:Box;apply:(value:Box)=>void;close:
       <Emblem item={entry}/>
     </button>;
   }
+  function randomizeIcons() {
+    const used = new Set<string>();
+    const icons: Partial<Record<Standard, RewardIcon>> = {...draft.icons};
+    picked.forEach(key => {
+      if (icons[key]?.symbol === "IMAGE") return;
+      const next = generateIcon(key, {avoidSymbols: used, previous: icons[key]});
+      used.add(next.symbol);
+      icons[key] = next;
+    });
+    const nextPoints = points.map(p => {
+      if (p.icon?.symbol === "IMAGE") return p;
+      const next = generateIcon(p.prize, {avoidSymbols: used, previous: p.icon});
+      used.add(next.symbol);
+      return {...p, icon: next};
+    });
+    patch({icons, ...(points.length ? {points: nextPoints} : {})});
+  }
   function saveIcon(icon:RewardIcon|null) {
     if (typeof editingIcon==="number") changePoint(editingIcon,{icon});
     else if (editingIcon) {
@@ -141,7 +158,11 @@ function Editor({box,apply,close,others}:{box:Box;apply:(value:Box)=>void;close:
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <strong>Содержимое · {count}</strong>
-        <Button type="button" size="sm" variant="secondary" disabled={!freeCount || remainder<freeCount} onClick={balance}>Разделить шансы поровну</Button>
+        <div className="flex flex-wrap gap-2">
+          <Button type="button" size="sm" variant="secondary" disabled={!count} onClick={randomizeIcons}>
+            <Shuffle size={15}/>Подобрать иконки</Button>
+          <Button type="button" size="sm" variant="secondary" disabled={!freeCount || remainder<freeCount} onClick={balance}>Разделить шансы поровну</Button>
+        </div>
       </div>
       <div className="space-y-1 rounded-md bg-muted p-3 text-xs text-muted-foreground">
         <p>Поля с синей рамкой сохраняют свой шанс. Очистите поле, чтобы вернуть вариант в расчёт. Нажмите на иконку, чтобы изменить её.</p>

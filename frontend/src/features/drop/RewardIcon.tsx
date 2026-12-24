@@ -1,6 +1,6 @@
 import {useRef, useState} from "react";
 import {Award,BadgeCheck,BookOpen,CircleMinus,CirclePlus,Coins,Crown,Diamond,Flag,Flame,FlaskConical,
-  Crop as CropIcon,Gift,GraduationCap,Heart,ImagePlus,KeyRound,Medal,Rocket,RotateCcw,Shield,ShieldAlert,Skull,Star,
+  Crop as CropIcon,Gift,GraduationCap,Heart,ImagePlus,KeyRound,Medal,Rocket,RotateCcw,Shield,ShieldAlert,Shuffle,Skull,Star,
   Target,Trophy,Type,Zap} from "lucide-react";
 import {Button} from "@/shared/ui/Button/Button";
 import {Modal} from "@/shared/ui/Modal/Modal";
@@ -18,6 +18,66 @@ const symbols = {
   FLAME:[Flame,"Огонь"],COINS:[Coins,"Монеты"],KEY:[KeyRound,"Ключ"],TARGET:[Target,"Мишень"],
 } as const;
 const shapes = {SQUARE:"Квадрат",ROUND:"Круг",DIAMOND:"Ромб"};
+const shapeKeys = Object.keys(shapes) as RewardIcon["shape"][];
+
+type Palette = readonly [ink: string, background: string];
+const positivePalettes: readonly Palette[] = [
+  ["#a3bfb0","#293936"], ["#7dd3c0","#1f3536"], ["#93c5fd","#1f2f42"],
+  ["#b8d8a8","#273726"], ["#c4b5fd","#2d2642"], ["#86efac","#1f3428"],
+];
+const goldPalettes: readonly Palette[] = [
+  ["#dab882","#3d3830"], ["#f2c97d","#3b3120"], ["#e8d5a3","#393326"],
+  ["#d4a373","#3a2e25"], ["#c9b8f5","#2f2a42"],
+];
+const penaltyPalettes: readonly Palette[] = [
+  ["#e2a89a","#403233"], ["#f0948a","#42272a"], ["#e8b08e","#3e2e26"],
+  ["#d98e9a","#3d262e"], ["#c9a3a8","#35292d"],
+];
+const neutralPalettes: readonly Palette[] = [
+  ["#c7b8a1","#38322b"], ["#b6c2cf","#283038"], ["#dab882","#363128"],
+];
+
+const symbolPools: Record<Prize, readonly (keyof typeof symbols)[]> = {
+  EXAM_5: ["CROWN","TROPHY","AWARD","STAR","GEM","CAP","MEDAL"],
+  EXAM_4: ["AWARD","MEDAL","STAR","CAP","CHECK","TROPHY"],
+  EXAM_3: ["AWARD","BOOK","TARGET","SHIELD","CHECK"],
+  LAB_MAX: ["FLASK","CROWN","GEM","TROPHY","ROCKET","CHECK","ZAP"],
+  KT_MAX: ["TARGET","TROPHY","CROWN","STAR","SHIELD","CHECK","FLAME"],
+  ADD_LAB: ["FLASK","PLUS","ZAP","ROCKET","HEART","STAR"],
+  ADD_KT: ["TARGET","PLUS","SHIELD","KEY","COINS","BOOK"],
+  ADD_CTF: ["FLAG","COINS","GEM","FLAME","ROCKET","KEY","PLUS"],
+  SUB_LAB: ["MINUS","ALERT","SKULL","FLASK","ZAP"],
+  SUB_KT: ["MINUS","ALERT","SKULL","TARGET","FLAME"],
+  SUB_CTF: ["MINUS","ALERT","SKULL","FLAG","FLAME"],
+  LAB_ONE: ["SKULL","ALERT","MINUS","FLAME"],
+  KT_ONE: ["SKULL","ALERT","MINUS","FLAME"],
+  LAB_ALL: ["SKULL","FLAME","ALERT"],
+  KT_ALL: ["SKULL","FLAME","ALERT"],
+  BOTH_ALL: ["SKULL","FLAME","ALERT"],
+};
+
+function pickOne<T>(list: readonly T[], exclude?: T): T {
+  const candidates = exclude !== undefined && list.length > 1 ? list.filter(v => v !== exclude) : list;
+  return candidates[Math.floor(Math.random() * candidates.length)];
+}
+
+export function generateIcon(prize: Prize, options?: {avoidSymbols?: Set<string>; previous?: RewardIcon | null}): RewardIcon {
+  const pool = symbolPools[prize];
+  const free = options?.avoidSymbols ? pool.filter(s => !options.avoidSymbols!.has(s)) : pool;
+  const symbol = pickOne(free.length ? free : pool, options?.previous?.symbol as keyof typeof symbols | undefined);
+  const palettes = prize === "EXAM_5" || prize === "EXAM_4" || prize.endsWith("_MAX")
+    ? goldPalettes
+    : prize === "EXAM_3"
+      ? neutralPalettes
+      : positive(prize)
+        ? positivePalettes
+        : penaltyPalettes;
+  const prevPalette = options?.previous ? palettes.find(p => p[0] === options.previous?.ink && p[1] === options.previous?.background) : undefined;
+  const [ink, background] = pickOne(palettes, prevPalette);
+  const shape = pickOne(shapeKeys, options?.previous?.shape);
+  const size = prize.startsWith("EXAM") && symbol === "AWARD" ? 80 : 62 + Math.floor(Math.random() * 4) * 4;
+  return {symbol, shape, ink, background, size};
+}
 
 export const positive = (key:Prize) => key.startsWith("ADD_") || key.endsWith("_MAX") || key.startsWith("EXAM");
 function defaults(prize:Prize):RewardIcon {
@@ -85,6 +145,8 @@ export function IconEditor({item,close,apply}:{item:Item;close:()=>void;apply:(i
           onClick={()=>patch({symbol})}><Glyph size={19}/></button>)}
       </div>
       <div className="flex flex-wrap gap-2">
+        <Button variant="secondary" onClick={()=>set(generateIcon(item.prize,{previous:look}))}>
+          <Shuffle size={16}/>Случайная</Button>
         <Button variant={look.symbol==="TEXT"?"primary":"secondary"} onClick={()=>patch({symbol:"TEXT",text:look.text??"CTF"})}>
           <Type size={16}/>Текст</Button>
         <Button variant={look.symbol==="IMAGE"?"primary":"secondary"} onClick={()=>file.current?.click()}>
