@@ -245,6 +245,7 @@ export default function DropAdmin() {
   const [edit,editBox] = useState<Box>();
   const [remove,removeBox] = useState<Box>();
   const [busy,wait] = useState(false);
+  const [saving,setSaving] = useState(false);
   const [error,fail] = useState("");
   const [saved,notify] = useState(false);
   function receive(data: Config) { set(data); record(data); }
@@ -260,12 +261,12 @@ export default function DropAdmin() {
     catch(e) {fail(errorText(e));}
     finally {wait(false); askClear(false);}
   }
-  async function save() {
-    if (!config || busy) return;
-    wait(true); fail("");
-    try {receive(await drop.save(config)); notify(true);}
+  async function save(next = config) {
+    if (!next || busy) return;
+    wait(true); setSaving(true); fail(""); notify(false);
+    try {receive(await drop.save(next)); notify(true);}
     catch(e) {fail(errorText(e));}
-    finally {wait(false);}
+    finally {setSaving(false); wait(false);}
   }
   if (!config) return <p role="status">{error || "Загрузка…"}</p>;
   const dirty = config !== initial;
@@ -294,9 +295,10 @@ export default function DropAdmin() {
             onChange={e=>set({...config,enabled:e.target.checked})}/>Включить кейсы для студентов
         </label>
         <div className="flex flex-wrap items-center gap-2">
-          {dirty ? <Button variant="ghost" onClick={()=>{set(initial);fail("");notify(false);}}>Отменить правки</Button>
+          {saving ? <span role="status" className="text-sm text-muted-foreground">Сохраняем…</span>
+            : dirty ? <Button variant="ghost" onClick={()=>{set(initial);fail("");notify(false);}}>Отменить правки</Button>
             : saved && <span role="status" className="text-sm text-success">Сохранено</span>}
-          <Button onClick={save} disabled={!dirty}><Save size={16}/>Сохранить настройки</Button>
+          <Button onClick={()=>void save()} disabled={!dirty}><Save size={16}/>Сохранить настройки</Button>
         </div>
         {error && <p role="alert" className="w-full text-danger">{error}</p>}
       </Card>
@@ -318,8 +320,10 @@ export default function DropAdmin() {
       </div>
     </fieldset>
     {edit && <Editor box={edit} others={config.cases} close={()=>editBox(undefined)} apply={box=>{
-      set({...config,cases:config.cases.some(b=>b.id===box.id) ? config.cases.map(b=>b.id===box.id?box:b) : [...config.cases,box]});
+      const next = {...config,cases:config.cases.some(b=>b.id===box.id) ? config.cases.map(b=>b.id===box.id?box:b) : [...config.cases,box]};
+      set(next);
       editBox(undefined);
+      void save(next);
     }}/>}
     {remove && <Modal open title="Удалить кейс?" onClose={()=>removeBox(undefined)}>
       <p>«{remove.title}» исчезнет после сохранения. История открытий останется.</p>

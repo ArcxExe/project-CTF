@@ -481,3 +481,43 @@ it("navigates via React Router without full page reloads", async ()=>{
   fireEvent.click(screen.getByText("Кейсы"));
   expect(screen.getByText("admin-drop-route")).toBeVisible();
 });
+
+it("auto-saves a newly created case when applying in the editor", async ()=>{
+  vi.spyOn(drop,"config").mockResolvedValue({...config,cases:[]});
+  const save = vi.spyOn(drop,"save").mockImplementation(async next => ({...next,revision:next.revision+1}));
+  render(<MemoryRouter><DropAdmin/></MemoryRouter>);
+  fireEvent.click(await screen.findByText("Создать кейс"));
+  fireEvent.change(screen.getByLabelText("Название"),{target:{value:"Новый кейс"}});
+  fireEvent.click(screen.getByLabelText(names.EXAM_5));
+  fireEvent.click(screen.getByText("Разделить шансы поровну"));
+  fireEvent.click(screen.getByText("Применить"));
+  await screen.findByText("Сохранено");
+  expect(save).toHaveBeenCalledTimes(1);
+  expect(save.mock.calls[0][0].cases).toHaveLength(1);
+  expect(save.mock.calls[0][0].cases[0]).toMatchObject({title:"Новый кейс",odds:{EXAM_5:10000}});
+  expect(screen.getByText("Сохранить настройки")).toBeDisabled();
+});
+
+it("keeps a created case as a draft when auto-save fails and skips saving on cancel", async ()=>{
+  vi.spyOn(drop,"config").mockResolvedValue({...config,cases:[]});
+  const save = vi.spyOn(drop,"save").mockRejectedValueOnce(new Error("Сбой сети"));
+  render(<MemoryRouter><DropAdmin/></MemoryRouter>);
+  fireEvent.click(await screen.findByText("Создать кейс"));
+  fireEvent.change(screen.getByLabelText("Название"),{target:{value:"Отменённый"}});
+  fireEvent.click(screen.getByText("Отмена"));
+  expect(save).not.toHaveBeenCalled();
+
+  fireEvent.click(screen.getByText("Создать кейс"));
+  fireEvent.change(screen.getByLabelText("Название"),{target:{value:"Черновик"}});
+  fireEvent.click(screen.getByLabelText(names.EXAM_5));
+  fireEvent.click(screen.getByText("Разделить шансы поровну"));
+  fireEvent.click(screen.getByText("Применить"));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Сбой сети");
+  expect(screen.getByText("Черновик")).toBeVisible();
+  expect(screen.getByText("Сохранить настройки")).toBeEnabled();
+
+  save.mockImplementationOnce(async next => ({...next,revision:next.revision+1}));
+  fireEvent.click(screen.getByText("Сохранить настройки"));
+  await screen.findByText("Сохранено");
+  expect(save).toHaveBeenCalledTimes(2);
+});
