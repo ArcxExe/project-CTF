@@ -62,6 +62,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -117,9 +118,23 @@ public class LotteryService {
     private final BlackjackRoundRepository blackjackRounds;
     private final CrashRoundRepository crashRounds;
 
+    public static final String PENDING_DROP_MESSAGE = "Сначала выберите работу для награды в CTF-drop";
+
     public void requireNoFlight(Student student) {
         if (crashRounds.existsByStudentIdAndFinishedAtIsNull(student.getId()))
             throw new IllegalStateException("Сначала завершите полёт во вкладке «Ракета»");
+    }
+
+    public boolean hasPendingDrop(UUID studentId) {
+        return jdbcTemplate != null && Boolean.TRUE.equals(jdbcTemplate.queryForObject(
+                "select exists(select 1 from ctf_drop_openings where student_id=? and pending)",
+                Boolean.class, studentId));
+    }
+
+    public void requireNoPendingDrop(Student student) {
+        if (hasPendingDrop(student.getId())) {
+            throw new IllegalStateException(PENDING_DROP_MESSAGE);
+        }
     }
 
     @Autowired(required = false)
@@ -130,6 +145,9 @@ public class LotteryService {
 
     @Autowired(required = false)
     private AuditService auditService;
+
+    @Autowired(required = false)
+    private JdbcTemplate jdbcTemplate;
 
     private Random random = new SecureRandom();
 
@@ -147,6 +165,10 @@ public class LotteryService {
 
     public void setAuditService(AuditService auditService) {
         this.auditService = auditService;
+    }
+
+    public void setJdbcTemplate(JdbcTemplate jdbcTemplate) {
+        this.jdbcTemplate = jdbcTemplate;
     }
 
     // --- Admin API ---
@@ -309,6 +331,7 @@ public class LotteryService {
         }
 
         requireNoFlight(student);
+        requireNoPendingDrop(student);
         if (blackjackRounds.existsByStudentIdAndFinishedAtIsNull(student.getId())) {
             throw new IllegalStateException("Сначала завершите раздачу в блэкджеке");
         }
@@ -1365,6 +1388,14 @@ public class LotteryService {
             }
         }
         return testMap;
+    }
+
+    public Student resolveEligibleStudent(Authentication auth) {
+        User user = resolveUser(auth);
+        Student student = studentRepository.findByUserId(user.getId())
+                .orElseThrow(() -> new IllegalStateException("Профиль студента не привязан к учётной записи"));
+        validateStudentStatus(student);
+        return student;
     }
 
     public Student resolveEligibleStudentWithLock(Authentication auth) {

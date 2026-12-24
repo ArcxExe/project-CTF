@@ -783,4 +783,29 @@ class LotteryServiceTest {
         assertThat(dto.allocations()).hasSize(1);
         assertThat(dto.allocations().get(0).source()).isEqualTo(LotteryStakeSource.CTF);
     }
+
+    @Test
+    void requireNoPendingDropAndNonLockingStudentLookup() {
+        var jdbc = org.mockito.Mockito.mock(org.springframework.jdbc.core.JdbcTemplate.class);
+        lotteryService.setJdbcTemplate(null);
+        assertThat(lotteryService.hasPendingDrop(student.getId())).isFalse();
+        lotteryService.requireNoPendingDrop(student);
+
+        lotteryService.setJdbcTemplate(jdbc);
+        when(jdbc.queryForObject(
+                ArgumentMatchers.contains("ctf_drop_openings"),
+                ArgumentMatchers.eq(Boolean.class),
+                ArgumentMatchers.eq(student.getId())))
+                .thenReturn(true);
+        assertThat(lotteryService.hasPendingDrop(student.getId())).isTrue();
+        assertThatThrownBy(() -> lotteryService.requireNoPendingDrop(student))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage(LotteryService.PENDING_DROP_MESSAGE);
+
+        when(studentRepository.findByUserId(studentUser.getId())).thenReturn(Optional.of(student));
+        Student resolved = lotteryService.resolveEligibleStudent(studentAuth);
+        assertThat(resolved).isSameAs(student);
+        verify(studentRepository).findByUserId(studentUser.getId());
+        verify(studentRepository, never()).findByUserIdWithLock(any());
+    }
 }

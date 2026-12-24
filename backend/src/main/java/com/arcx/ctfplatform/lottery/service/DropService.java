@@ -60,6 +60,7 @@ public class DropService {
         catch (JsonProcessingException e) { throw new IllegalStateException("Не удалось сохранить настройки кейсов",e); }
     }
 
+    @Transactional(readOnly = true)
     public Roster roster() {
         return new Roster(db.query("select id,name from academic_groups order by name",
                         (r,i)-> new Group(r.getObject(1,UUID.class),r.getString(2))),
@@ -73,12 +74,19 @@ public class DropService {
         return cfg.enabled() && cfg.policy().allows(student.getId(),student.getGroupId());
     }
 
-    public Config config() {
-        return db.queryForObject("select revision,enabled,cases,policy from ctf_drop_config where id=1 for share",
+    private Config readConfig(boolean lock) {
+        String sql = "select revision,enabled,cases,policy from ctf_drop_config where id=1" + (lock ? " for share" : "");
+        return db.queryForObject(sql,
                 (r,i) -> new Config(r.getInt(1),r.getBoolean(2),read(r.getString(3),Box[].class),decode(r.getString(4),Policy.class)));
     }
 
+    @Transactional(readOnly = true)
+    public Config config() {
+        return readConfig(false);
+    }
+
     // A deleted student or group must not make every subsequent settings save fail.
+    @Transactional(readOnly = true)
     public Config adminConfig() {
         var cfg = config();
         var p = cfg.policy();
@@ -138,15 +146,17 @@ public class DropService {
         return config();
     }
 
+    @Transactional(readOnly = true)
     public Optional<IconSource> iconSource(UUID imageId) {
-        if (config().cases().stream().noneMatch(b -> b.usesIcon(imageId))) return Optional.empty();
+        if (readConfig(false).cases().stream().noneMatch(b -> b.usesIcon(imageId))) return Optional.empty();
         return artwork.iconSource(imageId);
     }
 
+    @Transactional(readOnly = true)
     public Optional<Artwork> artwork(Authentication auth, UUID imageId) {
         if (auth.getAuthorities().stream().anyMatch(a -> a.getAuthority().equals("ROLE_STUDENT"))) {
-            var student = lottery.resolveEligibleStudentWithLock(auth);
-            var cfg = config();
+            var student = lottery.resolveEligibleStudent(auth);
+            var cfg = readConfig(false);
             boolean access = allowed(cfg,student);
             boolean visible = access && cfg.cases().stream().anyMatch(b -> b.active() &&
                     (b.usesIcon(imageId) || b.appearance()!=null && imageId.equals(b.appearance().imageId())));
@@ -162,14 +172,16 @@ public class DropService {
         return artwork.find(imageId).or(()->artwork.findIcon(imageId));
     }
 
+    @Transactional(readOnly = true)
     public Access access(Authentication auth) {
-        var student = lottery.resolveEligibleStudentWithLock(auth);
+        var student = lottery.resolveEligibleStudent(auth);
         return db.queryForObject("""
                 select enabled, exists(select 1 from ctf_drop_openings where student_id=? and pending), revision, policy
                 from ctf_drop_config where id=1
                 """,(r,i) -> new Access(r.getBoolean(1) && decode(r.getString(4),Policy.class).allows(student.getId(),student.getGroupId()),r.getBoolean(2),r.getInt(3)),student.getId());
     }
 
+    @Transactional(readOnly = true)
     public Feed feed(Authentication auth) {
         var access = access(auth);
         if (!access.enabled()) return new Feed(false,access.revision(),List.of());
@@ -207,15 +219,17 @@ public class DropService {
 
     private String blocked(UUID id) {
         if (blackjack.existsByStudentIdAndFinishedAtIsNull(id)) return "Завершите раздачу в блэкджеке";
+        if (blackjack.existsByStudentIdAndRemainingGreaterThan(id, BigDecimal.ZERO)) return "Распределите выигрыш в блэкджеке";
         if (flights.existsByStudentIdAndFinishedAtIsNull(id)) return "Завершите полёт в «Ракете»";
         if (wheel.findFirstByStudentIdAndStatusOrderByCreatedAtDesc(id,LotterySpinStatus.PENDING_TARGET).isPresent())
             return "Примените результат колеса";
         return null;
     }
 
+    @Transactional(readOnly = true)
     public State state(Authentication auth) {
-        var student = lottery.resolveEligibleStudentWithLock(auth);
-        return snapshot(student, config());
+        var student = lottery.resolveEligibleStudent(auth);
+        return snapshot(student, readConfig(false));
     }
 
     private State snapshot(Student student, Config cfg) {
@@ -333,7 +347,7 @@ public class DropService {
     public State open(Authentication auth, Open request) {
         var student = lottery.resolveEligibleStudentWithLock(auth);
         var id = student.getId();
-        var cfg = config();
+        var cfg = readConfig(true);
         if (!allowed(cfg,student)) throw new IllegalStateException("Кейсы отключены преподавателем");
         if (!cfg.revision().equals(request.revision())) throw new IllegalStateException("Условия изменились. Баллы не списаны");
         var box = cfg.cases().stream().filter(b -> b.active() && b.id().equals(request.id())).findFirst()
@@ -455,7 +469,7 @@ public class DropService {
         advance(student);
         lottery.logStudentAudit(student,"DROP_CHOOSE","CTF-drop:"+request.id(),"slot="+target+", lost="+lost+", gained="+gained);
         lottery.broadcastLeaderboardUpdate();
-        return snapshot(student,config());
+        return snapshot(student,readConfig(true));
     }
 
     public void clear(List<UUID> ids) {

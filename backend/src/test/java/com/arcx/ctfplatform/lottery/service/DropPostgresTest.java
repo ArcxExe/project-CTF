@@ -88,10 +88,14 @@ class DropPostgresTest {
         assertThat(look.imageId()).isNotNull();
         assertThat(look).isEqualTo(box.appearance().stored(look.imageId()));
         String path = "/api/lottery/drop/artwork/"+look.imageId();
-        mvc.perform(get(path).with(authentication(auth))).andExpect(status().isOk()).andExpect(jsonPath("$.data").isString());
+        mvc.perform(get(path).with(authentication(auth))).andExpect(status().isOk())
+                .andExpect(header().string(org.springframework.http.HttpHeaders.CACHE_CONTROL, "private, max-age=31536000, immutable"))
+                .andExpect(jsonPath("$.data").isString());
         var off = drop.configure(admin,new Config(cfg.revision(),false,cfg.cases()));
-        mvc.perform(get(path).with(authentication(auth))).andExpect(status().isNotFound());
-        mvc.perform(get(path).with(authentication(teacher))).andExpect(status().isOk());
+        mvc.perform(get(path).with(authentication(auth))).andExpect(status().isNotFound())
+                .andExpect(header().doesNotExist(org.springframework.http.HttpHeaders.CACHE_CONTROL));
+        mvc.perform(get(path).with(authentication(teacher))).andExpect(status().isOk())
+                .andExpect(header().string(org.springframework.http.HttpHeaders.CACHE_CONTROL, "private, max-age=31536000, immutable"));
         var replaced = drop.configure(admin,new Config(off.revision(),true,List.of(box)));
         assertThat(drop.artwork(teacher,look.imageId())).isEmpty();
         var replacement = replaced.cases().getFirst().appearance().imageId();
@@ -482,5 +486,51 @@ class DropPostgresTest {
         var latest = drop.open(auth,new Open(id,state.config().revision(),1,old.id(),1,null));
         assertThat(latest.history()).hasSize(2);
         assertThat(drop.feed(auth).wins()).extracting(Win::id).containsExactly(latest.history().getFirst().id());
+    }
+
+    @Test void pendingDropBlocksOtherGamesAndUnallocatedBlackjackBlocksDrop() throws Exception {
+        var open = drop.open(auth,setup(LAB_ONE,KT,false));
+        var pendingId = open.history().getFirst().id();
+        assertThat(lottery.hasPendingDrop(student.getId())).isTrue();
+        assertThatThrownBy(() -> lottery.requireNoPendingDrop(student))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage(LotteryService.PENDING_DROP_MESSAGE);
+
+        // Attempt to deposit LAB points into poker chips while drop choice is pending
+        long pokerRevision = ((Number) em.createNativeQuery("select revision from poker_settings where id=1")
+                .getSingleResult()).longValue();
+        var pokerBody = """
+                {"revision":%d,"version":0,"deposit":true,"lotId":null,"source":"LAB","slot":1,"points":6,"expected":6,"confirmed":true}
+                """.formatted(pokerRevision);
+        mvc.perform(post("/api/poker/wallet").with(authentication(auth))
+                        .contentType("application/json").content(pokerBody))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value(LotteryService.PENDING_DROP_MESSAGE));
+
+        // Finish pending drop choice
+        drop.choose(auth,new Choice(pendingId,1,null));
+        assertThat(lottery.hasPendingDrop(student.getId())).isFalse();
+
+        // Insert a finished blackjack round with unallocated winnings (remaining > 0)
+        var round = new com.arcx.ctfplatform.lottery.entity.BlackjackRound();
+        round.setStudentId(student.getId());
+        round.setStakeSource(KT);
+        round.setStakeSlot(1);
+        round.setStake(BigDecimal.TWO);
+        round.setStakeLimit(BigDecimal.TEN);
+        round.setDealerEdge(0);
+        round.setCreatedAt(java.time.Instant.now());
+        round.setDeadline(java.time.Instant.now());
+        round.setFinishedAt(java.time.Instant.now());
+        round.setDelta(BigDecimal.TEN);
+        round.setRemaining(BigDecimal.ONE);
+        round.setBoard(BlackjackEngine.initial(List.of(), List.of(9, 6), List.of(0, 10)));
+        em.persist(round);
+        em.flush();
+
+        assertThat(drop.state(auth).blocked()).isEqualTo("Распределите выигрыш в блэкджеке");
+        assertThatThrownBy(() -> drop.open(auth,setup(EXAM_4,KT,false)))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("Распределите выигрыш в блэкджеке");
     }
 }

@@ -18,8 +18,8 @@ public final class DropDto {
     public enum Placement { BADGE, COVER }
     public enum Mode { ALL, INCLUDE, EXCLUDE, PERSONAL }
     public enum Rule { ALLOW, DENY }
-    public record Policy(@NotNull Mode mode, @NotNull Set<@NotNull UUID> groups,
-                         @NotNull Map<@NotNull UUID,@NotNull Rule> studentRules) {
+    public record Policy(@NotNull Mode mode, @NotNull @Size(max=500) Set<@NotNull UUID> groups,
+                         @NotNull @Size(max=5000) Map<@NotNull UUID,@NotNull Rule> studentRules) {
         public boolean allows(UUID student, UUID group) {
             var rule = studentRules.get(student);
             if (rule != null) return rule == Rule.ALLOW;
@@ -83,9 +83,9 @@ public final class DropDto {
     public record Box(@NotNull UUID id, @NotBlank @Size(max=48) String title, @NotNull Theme theme,
                       boolean active, @NotNull LotteryStakeSource source,
                       @NotNull @Positive @Digits(integer=6,fraction=2) BigDecimal price,
-                      boolean replaceGrade, @NotNull Map<Prize,@NotNull @Min(1) @Max(10000) Integer> odds,
-                      List<@Valid @NotNull Points> points, @Valid Appearance appearance,
-                      Map<Prize,@Valid @NotNull Icon> icons, Set<@NotNull Prize> fixedOdds) {
+                      boolean replaceGrade, @NotNull @Size(max=50) Map<Prize,@NotNull @Min(1) @Max(10000) Integer> odds,
+                      @Size(max=50) List<@Valid @NotNull Points> points, @Valid Appearance appearance,
+                      @Size(max=50) Map<Prize,@Valid @NotNull Icon> icons, @Size(max=50) Set<@NotNull Prize> fixedOdds) {
         public Box(UUID id,String title,Theme theme,boolean active,LotteryStakeSource source,BigDecimal price,
                    boolean replaceGrade,Map<Prize,Integer> odds,List<Points> points,Appearance appearance) {
             this(id,title,theme,active,source,price,replaceGrade,odds,points,appearance,Map.of(),Set.of());
@@ -99,7 +99,7 @@ public final class DropDto {
             return new Box(id,title,theme,active,source,price,replaceGrade,odds,points,value,icons,fixedOdds);
         }
     }
-    public record Config(@NotNull Integer revision, boolean enabled, @NotNull List<@Valid @NotNull Box> cases, @Valid Policy policy) {
+    public record Config(@NotNull Integer revision, boolean enabled, @NotNull @Size(max=50) List<@Valid @NotNull Box> cases, @Valid Policy policy) {
         public Config(Integer revision,boolean enabled,List<Box> cases) { this(revision,enabled,cases,null); }
     }
     public record Funding(@Min(1) @Max(8) int slot, @NotNull @Positive @Digits(integer=6,fraction=2) BigDecimal balance) {}

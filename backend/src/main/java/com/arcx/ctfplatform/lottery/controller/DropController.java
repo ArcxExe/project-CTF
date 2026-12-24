@@ -5,6 +5,7 @@ import com.arcx.ctfplatform.lottery.service.DropService;
 import com.arcx.ctfplatform.users.entity.User;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
@@ -29,7 +30,11 @@ public class DropController {
     @GetMapping("/artwork/{imageId}")
     @PreAuthorize("hasAnyRole('STUDENT','ADMIN','INSTRUCTOR')")
     public ResponseEntity<Artwork> artwork(Authentication auth, @PathVariable UUID imageId) {
-        return ResponseEntity.of(drop.artwork(auth,imageId));
+        return drop.artwork(auth,imageId)
+                .map(body -> ResponseEntity.ok()
+                        .header(HttpHeaders.CACHE_CONTROL, "private, max-age=31536000, immutable")
+                        .body(body))
+                .orElseGet(() -> ResponseEntity.notFound().build());
     }
 
     @GetMapping
