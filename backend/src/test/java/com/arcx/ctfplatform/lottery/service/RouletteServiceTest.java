@@ -215,7 +215,8 @@ class RouletteServiceTest {
                 new Target(KT, 1, new BigDecimal("2.00")),
                 new Target(CTF, null, new BigDecimal("3"))
         );
-        verify(lottery).applyLabMutation(student, 1, 10.0, false);
+        verify(lottery).applyLabMutation(student, 1, 10.0, false,
+                com.arcx.ctfplatform.students.entity.lab.LabHistorySource.ROULETTE, "Рулетка «Додеп»");
 
         RouletteSpin row = savedSpins.getFirst();
         State afterKt = service.transfer(auth, new Transfer(row.getId(), row.getVersion(), KT, 1));

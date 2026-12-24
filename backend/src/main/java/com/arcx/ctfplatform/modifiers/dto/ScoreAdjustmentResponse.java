@@ -10,10 +10,15 @@ import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
+import org.hibernate.Hibernate;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
+import com.arcx.ctfplatform.academic.entity.AcademicGroup;
 import com.arcx.ctfplatform.academic.entity.Student;
 import com.arcx.ctfplatform.academic.repository.StudentRepository;
 import com.arcx.ctfplatform.common.config.IMapping;
+import com.arcx.ctfplatform.competitions.entity.Competition;
+import com.arcx.ctfplatform.competitions.repository.CompetitionRepository;
 import com.arcx.ctfplatform.modifiers.entity.ScoreAdjustment;
 import com.arcx.ctfplatform.users.entity.User;
 import com.arcx.ctfplatform.users.repository.UserRepository;
@@ -26,17 +31,42 @@ public record ScoreAdjustmentResponse(
         UUID competitionId,
         Integer points,
         String reason,
-        Instant createdAt
+        Instant createdAt,
+        UUID groupId,
+        String groupName,
+        String competitionTitle
 ) {
+    public ScoreAdjustmentResponse(
+            UUID id,
+            UUID studentId,
+            String studentName,
+            String username,
+            UUID competitionId,
+            Integer points,
+            String reason,
+            Instant createdAt
+    ) {
+        this(id, studentId, studentName, username, competitionId, points, reason, createdAt, null, null, null);
+    }
+
     @Component
     public static class Mapper implements IMapping<ScoreAdjustment, ScoreAdjustmentResponse> {
         private final StudentRepository studentRepository;
         private final UserRepository userRepository;
+        private final CompetitionRepository competitionRepository;
 
         public Mapper(StudentRepository studentRepository,
                       UserRepository userRepository) {
+            this(studentRepository, userRepository, null);
+        }
+
+        @Autowired
+        public Mapper(StudentRepository studentRepository,
+                      UserRepository userRepository,
+                      @Autowired(required = false) CompetitionRepository competitionRepository) {
             this.studentRepository = studentRepository;
             this.userRepository = userRepository;
+            this.competitionRepository = competitionRepository;
         }
 
         @Override
@@ -44,13 +74,22 @@ public record ScoreAdjustmentResponse(
             if (from == null) {
                 return null;
             }
-            Student student = from.getStudentId() != null
-                    ? studentRepository.findById(from.getStudentId()).orElse(null)
-                    : null;
+            Student student = null;
+            if (from.getStudentId() != null) {
+                student = studentRepository.findByIdWithAcademicGroup(from.getStudentId())
+                        .or(() -> studentRepository.findById(from.getStudentId()))
+                        .orElse(null);
+            }
             User user = (student != null && student.getUserId() != null)
                     ? userRepository.findById(student.getUserId()).orElse(null)
                     : null;
-            return toResponse(from, student, user);
+            String competitionTitle = null;
+            if (from.getCompetitionId() != null && competitionRepository != null) {
+                competitionTitle = competitionRepository.findById(from.getCompetitionId())
+                        .map(Competition::getTitle)
+                        .orElse(null);
+            }
+            return toResponse(from, student, user, competitionTitle);
         }
 
         @Override
@@ -63,10 +102,16 @@ public record ScoreAdjustmentResponse(
                     .map(ScoreAdjustment::getStudentId)
                     .filter(Objects::nonNull)
                     .collect(Collectors.toSet());
-            Map<UUID, Student> studentMap = studentIds.isEmpty()
-                    ? Collections.emptyMap()
-                    : studentRepository.findAllById(studentIds).stream()
-                            .collect(Collectors.toMap(Student::getId, Function.identity(), (a, b) -> a));
+            List<Student> loadedStudents = Collections.emptyList();
+            if (!studentIds.isEmpty()) {
+                List<Student> withGroup = studentRepository.findAllWithAcademicGroupByIdIn(studentIds);
+                loadedStudents = (withGroup != null && !withGroup.isEmpty())
+                        ? withGroup
+                        : studentRepository.findAllById(studentIds);
+            }
+            Map<UUID, Student> studentMap = loadedStudents.stream()
+                    .filter(Objects::nonNull)
+                    .collect(Collectors.toMap(Student::getId, Function.identity(), (a, b) -> a));
 
             Set<UUID> userIds = studentMap.values().stream()
                     .map(Student::getUserId)
@@ -77,24 +122,48 @@ public record ScoreAdjustmentResponse(
                     : userRepository.findAllById(userIds).stream()
                             .collect(Collectors.toMap(User::getId, Function.identity(), (a, b) -> a));
 
+            Set<UUID> competitionIds = from.stream()
+                    .filter(Objects::nonNull)
+                    .map(ScoreAdjustment::getCompetitionId)
+                    .filter(Objects::nonNull)
+                    .collect(Collectors.toSet());
+            Map<UUID, String> competitionTitleMap = (competitionIds.isEmpty() || competitionRepository == null)
+                    ? Collections.emptyMap()
+                    : competitionRepository.findAllById(competitionIds).stream()
+                            .filter(c -> c != null && c.getId() != null && c.getTitle() != null)
+                            .collect(Collectors.toMap(Competition::getId, Competition::getTitle, (a, b) -> a));
+
             return from.stream()
                     .filter(Objects::nonNull)
                     .map(adj -> {
                         Student student = adj.getStudentId() != null ? studentMap.get(adj.getStudentId()) : null;
                         User user = (student != null && student.getUserId() != null) ? userMap.get(student.getUserId()) : null;
-                        return toResponse(adj, student, user);
+                        String competitionTitle = adj.getCompetitionId() != null ? competitionTitleMap.get(adj.getCompetitionId()) : null;
+                        return toResponse(adj, student, user, competitionTitle);
                     })
                     .collect(Collectors.toList());
         }
 
-        private ScoreAdjustmentResponse toResponse(ScoreAdjustment from, Student student, User user) {
+        private ScoreAdjustmentResponse toResponse(
+                ScoreAdjustment from,
+                Student student,
+                User user,
+                String competitionTitle
+        ) {
             String studentName = "Неизвестно";
             String username = "Неизвестно";
+            UUID groupId = null;
+            String groupName = null;
             if (student != null) {
                 String full = student.getFullName();
                 studentName = (full != null && !full.isBlank()) ? full : "Неизвестно";
                 if (user != null) {
                     username = user.getUsername() != null ? user.getUsername() : user.getEmail();
+                }
+                AcademicGroup group = student.getAcademicGroup();
+                if (group != null && Hibernate.isInitialized(group)) {
+                    groupId = group.getId();
+                    groupName = group.getName();
                 }
             }
             return new ScoreAdjustmentResponse(
@@ -105,7 +174,10 @@ public record ScoreAdjustmentResponse(
                     from.getCompetitionId(),
                     from.getPoints(),
                     from.getReason(),
-                    from.getCreatedAt()
+                    from.getCreatedAt(),
+                    groupId,
+                    groupName,
+                    competitionTitle
             );
         }
     }

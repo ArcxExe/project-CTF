@@ -336,7 +336,9 @@ public class DropService {
             int slot = work.getKey();
             if (work.getValue().compareTo(RoundScores.balance(box.source(),slot,balances).current())==0) continue;
             double left = work.getValue().doubleValue();
-            if (box.source()==LAB) lottery.applyLabMutation(student,slot,left,true);
+            if (box.source()==LAB) lottery.applyLabMutation(student,slot,left,true,
+                    com.arcx.ctfplatform.students.entity.lab.LabHistorySource.DROP,
+                    "Оплата кейса «" + box.title() + "» (CTF-drop)");
             else lottery.applyKtMutation(student,slot,left);
         }
         // A manually overridden total stores integers. Round the batch once, not each fractional debit.
@@ -380,7 +382,7 @@ public class DropService {
                 gained = BigDecimal.valueOf(Math.max(0,change));
                 lost = BigDecimal.valueOf(Math.max(0,-change));
             } else if (!prize.choice()) {
-                lost = resetScores(student,lottery.buildBalances(student),prize,null);
+                lost = resetScores(student,lottery.buildBalances(student),prize,null,box.title());
             }
             var charges = receipts.get(i);
             String receipt;
@@ -402,12 +404,14 @@ public class DropService {
         return snapshot(student,cfg);
     }
 
-    private BigDecimal resetScores(Student student, StudentLotteryBalancesDto b, Prize prize, Integer slot) {
+    private BigDecimal resetScores(Student student, StudentLotteryBalancesDto b, Prize prize, Integer slot, String boxTitle) {
         BigDecimal lost = BigDecimal.ZERO;
         if (prize == LAB_ALL || prize == BOTH_ALL || prize == LAB_ONE) {
             for (var lab : b.labs()) {
                 if (slot != null && slot != lab.slot() || lab.current() <= 0 && !lab.accepted()) continue;
-                lottery.applyLabMutation(student,lab.slot(),0,true);
+                lottery.applyLabMutation(student,lab.slot(),0,true,
+                        com.arcx.ctfplatform.students.entity.lab.LabHistorySource.DROP,
+                        "Обнуление ЛР из кейса «" + boxTitle + "» (CTF-drop)");
                 lost = lost.add(BigDecimal.valueOf(lab.current()));
             }
             if (slot == null) labScores.findByStudentId(student.getId()).filter(s -> s.isManualScoreOverride())
@@ -448,16 +452,20 @@ public class DropService {
                 var left = pending.amount().subtract(applied);
                 delta = prize.credit() ? left.min(score.max().subtract(score.current())) : left.min(score.current()).negate();
                 double next = score.current().add(delta).doubleValue();
-                if (prize.category()==LAB) lottery.applyLabMutation(student,target,next,!prize.credit());
+                if (prize.category()==LAB) lottery.applyLabMutation(student,target,next,!prize.credit(),
+                        com.arcx.ctfplatform.students.entity.lab.LabHistorySource.DROP,
+                        "Приз кейса «" + pending.title() + "» (CTF-drop)");
                 else lottery.applyKtMutation(student,target,next);
                 if (prize.credit()) gained = gained.add(delta);
                 else lost = lost.subtract(delta);
             } else if (prize.maximum()) {
                 gained = score.max().subtract(score.current());
-                if (prize == LAB_MAX) lottery.awardFullLabCredit(student,target);
+                if (prize == LAB_MAX) lottery.awardFullLabCredit(student,target,
+                        com.arcx.ctfplatform.students.entity.lab.LabHistorySource.DROP,
+                        "Полный зачёт из кейса «" + pending.title() + "» (CTF-drop)");
                 else lottery.applyKtMutation(student,target,score.max().doubleValue());
             } else {
-                lost = resetScores(student,b,prize,target);
+                lost = resetScores(student,b,prize,target,pending.title());
             }
         }
         boolean more = target != null && prize.points() && gained.add(lost).compareTo(pending.amount()) < 0;

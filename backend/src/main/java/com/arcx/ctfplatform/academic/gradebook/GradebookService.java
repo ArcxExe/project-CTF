@@ -20,6 +20,7 @@ import com.arcx.ctfplatform.modifiers.entity.PromoCodeClaim;
 import com.arcx.ctfplatform.modifiers.entity.ScoreAdjustment;
 import com.arcx.ctfplatform.modifiers.repository.PromoCodeClaimRepository;
 import com.arcx.ctfplatform.modifiers.repository.ScoreAdjustmentRepository;
+import com.arcx.ctfplatform.students.entity.lab.LabHistorySource;
 import com.arcx.ctfplatform.students.entity.lab.StudentLab;
 import com.arcx.ctfplatform.students.repository.lab.StudentLabRepository;
 import com.arcx.ctfplatform.students.service.lab.LabScoreService;
@@ -373,6 +374,7 @@ public class GradebookService {
         studentRepository.save(student);
 
         boolean labsChanged = false;
+        LabScoreService.ActorInfo actor = labScoreService.resolveCurrentActor();
         if (req.labScores() != null) {
             for (Map.Entry<Integer, Double> entry : req.labScores().entrySet()) {
                 int labNum = entry.getKey();
@@ -394,8 +396,10 @@ public class GradebookService {
 
                 StudentLab lab = existingLabOpt
                         .orElseGet(() -> StudentLab.builder().student(student).labNumber(labNum).build());
+                double oldScore = existingLabOpt.isPresent() ? roundToTwoDecimals(lab.getScore()) : 0.0;
+                boolean oldAccepted = existingLabOpt.isPresent() && lab.isAccepted();
                 boolean scoreChanged = existingLabOpt.isEmpty()
-                        || Math.abs(roundToTwoDecimals(lab.getScore()) - clampedScore) >= 0.005;
+                        || Math.abs(oldScore - clampedScore) >= 0.005;
 
                 if (!scoreChanged && !hasExplicitAccepted) {
                     continue;
@@ -422,8 +426,28 @@ public class GradebookService {
                 } else {
                     accepted = LabScoreService.isSummaryScoreAccepted(lab.getScore(), spec);
                 }
+                boolean acceptedChanged = oldAccepted != accepted;
                 lab.setAccepted(accepted);
                 studentLabRepository.save(lab);
+                if (scoreChanged || acceptedChanged) {
+                    double newScore = roundToTwoDecimals(lab.getScore());
+                    String reason = scoreChanged
+                            ? "Правка балла в ведомости"
+                            : (accepted ? "Подтверждение зачёта в ведомости" : "Снятие зачёта в ведомости");
+                    labScoreService.recordLabHistory(
+                            student,
+                            labNum,
+                            LabHistorySource.GRADEBOOK,
+                            oldScore,
+                            newScore,
+                            newScore - oldScore,
+                            oldAccepted,
+                            accepted,
+                            reason,
+                            actor.userId(),
+                            actor.displayName()
+                    );
+                }
                 labsChanged = true;
             }
         }
@@ -437,7 +461,10 @@ public class GradebookService {
                     continue;
                 }
                 LabScoreService.LabSpec spec = LabScoreService.getLabSpec(labNum);
-                StudentLab lab = studentLabRepository.findByStudentIdAndLabNumber(studentId, labNum)
+                Optional<StudentLab> existingLabOpt = studentLabRepository.findByStudentIdAndLabNumber(studentId, labNum);
+                boolean oldAccepted = existingLabOpt.map(StudentLab::isAccepted).orElse(false);
+                double curScore = existingLabOpt.map(StudentLab::getScore).orElse(0.0);
+                StudentLab lab = existingLabOpt
                         .orElseGet(() -> StudentLab.builder()
                                 .student(student)
                                 .labNumber(labNum)
@@ -445,8 +472,24 @@ public class GradebookService {
                                 .maxDefenseScore(spec.maxDefenseScore())
                                 .penaltyCoefficient(1.0)
                                 .build());
-                lab.setAccepted(entry.getValue());
+                boolean newAccepted = Boolean.TRUE.equals(entry.getValue());
+                lab.setAccepted(newAccepted);
                 studentLabRepository.save(lab);
+                if (oldAccepted != newAccepted) {
+                    labScoreService.recordLabHistory(
+                            student,
+                            labNum,
+                            LabHistorySource.GRADEBOOK,
+                            curScore,
+                            curScore,
+                            0.0,
+                            oldAccepted,
+                            newAccepted,
+                            newAccepted ? "Подтверждение зачёта в ведомости" : "Снятие зачёта в ведомости",
+                            actor.userId(),
+                            actor.displayName()
+                    );
+                }
                 labsChanged = true;
             }
         }
@@ -528,19 +571,58 @@ public class GradebookService {
         if (Double.isNaN(penalty) || Double.isInfinite(penalty) || penalty < 0.0 || penalty > 1.0) {
             throw new IllegalArgumentException("Penalty coefficient must be between 0.0 and 1.0");
         }
-        labScoreService.recordLab(req.studentId(), req.labNumber(), req.rawScore(), req.defenseScore(), penalty);
+        Optional<StudentLab> existingBefore = studentLabRepository.findByStudentIdAndLabNumber(req.studentId(), req.labNumber());
+        double oldScore = existingBefore.map(StudentLab::getScore).orElse(0.0);
+        boolean oldAccepted = existingBefore.map(StudentLab::isAccepted).orElse(false);
+
+        labScoreService.recordLab(req.studentId(), req.labNumber(), req.rawScore(), req.defenseScore(), penalty, false);
         Student student = studentRepository.findById(req.studentId()).orElseThrow();
-        if (req.acceptedOverride() != null) {
-            studentLabRepository.findByStudentIdAndLabNumber(req.studentId(), req.labNumber())
-                    .ifPresent(lab -> {
-                        lab.setAccepted(req.acceptedOverride());
-                        studentLabRepository.save(lab);
-                    });
+        Optional<StudentLab> updatedLabOpt = studentLabRepository.findByStudentIdAndLabNumber(req.studentId(), req.labNumber());
+        if (req.acceptedOverride() != null && updatedLabOpt.isPresent()) {
+            StudentLab lab = updatedLabOpt.get();
+            lab.setAccepted(req.acceptedOverride());
+            studentLabRepository.save(lab);
             labScoreService.updateAggregatedLabScore(student);
             if (leaderboardService != null) {
                 leaderboardService.broadcastUpdate();
             }
         }
+
+        LabScoreService.LabSpec spec = LabScoreService.getLabSpec(req.labNumber());
+        double newScore = updatedLabOpt.map(StudentLab::getScore).orElseGet(() -> {
+            double clampedRaw = Math.max(0.0, Math.min(req.rawScore(), spec.maxRawScore()));
+            double clampedDef = Math.max(0.0, Math.min(req.defenseScore(), spec.maxDefenseScore()));
+            double calc = (clampedRaw + clampedDef) * penalty;
+            if (clampedDef < 0.50 * spec.maxDefenseScore()) {
+                calc = Math.min(calc, 0.60 * spec.maxTotal());
+            }
+            return roundToTwoDecimals(Math.max(0.0, Math.min(calc, spec.maxTotal())));
+        });
+        boolean newAccepted = req.acceptedOverride() != null
+                ? req.acceptedOverride()
+                : updatedLabOpt.map(StudentLab::isAccepted).orElse(false);
+        String reason = String.format(
+                Locale.US,
+                "Выполнение %.2f/%.2f, защита %.2f/%.2f, коэфф. %.2f",
+                req.rawScore(), spec.maxRawScore(), req.defenseScore(), spec.maxDefenseScore(), penalty
+        );
+        if (req.acceptedOverride() != null) {
+            reason += req.acceptedOverride() ? " (ручной зачёт)" : " (зачёт снят вручную)";
+        }
+        LabScoreService.ActorInfo actor = labScoreService.resolveCurrentActor();
+        labScoreService.recordLabHistory(
+                student,
+                req.labNumber(),
+                LabHistorySource.DEFENSE,
+                oldScore,
+                newScore,
+                newScore - oldScore,
+                oldAccepted,
+                newAccepted,
+                reason,
+                actor.userId(),
+                actor.displayName()
+        );
         logGradebookAudit(
                 "GRADEBOOK_LAB_DETAIL_UPDATE",
                 "STUDENT:" + req.studentId() + ":LAB:" + req.labNumber(),

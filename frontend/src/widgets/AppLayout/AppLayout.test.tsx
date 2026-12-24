@@ -91,7 +91,7 @@ describe("AppLayout", () => {
     expect(screen.getAllByRole("link", { name: /Поддержка/i }).length).toBeGreaterThan(0);
   });
 
-  it("renders grouped admin navigation with all 5 sections and 17 links", () => {
+  it("renders grouped admin navigation with all 5 sections and 16 links", () => {
     useAuthStore.setState({
       currentUser: {
         id: "a1",
@@ -119,7 +119,8 @@ describe("AppLayout", () => {
     expect(screen.getByText("Настройки")).toBeInTheDocument();
 
     const nav = screen.getByRole("navigation", { name: "Администрирование" });
-    expect(nav.querySelectorAll("a")).toHaveLength(17);
+    expect(nav.querySelectorAll("a")).toHaveLength(16);
+    expect(nav.querySelector('a[href="/admin/labs"]')).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Материалы/i })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Додеп \/ Лотерея/i })).not.toHaveAttribute("target");
     expect(dodepApi.status).not.toHaveBeenCalled();

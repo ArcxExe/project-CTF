@@ -71,6 +71,17 @@ public interface StudentRepository extends JpaRepository<Student, UUID> {
     @Query("SELECT s FROM Student s LEFT JOIN FETCH s.academicGroup")
     List<Student> findAllWithAcademicGroup();
 
+    @Query("SELECT s FROM Student s LEFT JOIN FETCH s.academicGroup WHERE s.id = :id")
+    Optional<Student> findByIdWithAcademicGroup(@Param("id") UUID id);
+
+    @Query("SELECT s FROM Student s LEFT JOIN FETCH s.academicGroup WHERE s.id IN :ids")
+    List<Student> findAllWithAcademicGroupByIdIn(@Param("ids") java.util.Collection<UUID> ids);
+
+    @Modifying
+    @Transactional
+    @Query(value = "DELETE FROM student_lab_history WHERE student_id = :studentId", nativeQuery = true)
+    void deleteStudentLabHistoryByStudentId(@Param("studentId") UUID studentId);
+
     @Modifying
     @Transactional
     @Query(value = "DELETE FROM lab_score_history WHERE student_id = :studentId", nativeQuery = true)

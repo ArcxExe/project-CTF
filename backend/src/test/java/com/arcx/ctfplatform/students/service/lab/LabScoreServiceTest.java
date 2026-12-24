@@ -3,10 +3,13 @@ package com.arcx.ctfplatform.students.service.lab;
 import com.arcx.ctfplatform.academic.entity.Student;
 import com.arcx.ctfplatform.academic.repository.StudentRepository;
 import com.arcx.ctfplatform.audit.service.AuditService;
+import com.arcx.ctfplatform.students.entity.lab.LabHistorySource;
 import com.arcx.ctfplatform.students.entity.lab.LabScore;
 import com.arcx.ctfplatform.students.entity.lab.StudentLab;
+import com.arcx.ctfplatform.students.entity.lab.StudentLabHistory;
 import com.arcx.ctfplatform.students.repository.lab.LabScoreHistoryRepository;
 import com.arcx.ctfplatform.students.repository.lab.LabScoreRepository;
+import com.arcx.ctfplatform.students.repository.lab.StudentLabHistoryRepository;
 import com.arcx.ctfplatform.students.repository.lab.StudentLabRepository;
 import com.arcx.ctfplatform.users.entity.Role;
 import com.arcx.ctfplatform.users.entity.User;
@@ -486,5 +489,63 @@ class LabScoreServiceTest {
                 "Абрамов Дмитрий",
                 "Яковлев Иван"
         );
+    }
+
+    @Test
+    @DisplayName("Task 2: recordLabHistory skips no-op changes where |delta| < 0.005 and accepted unchanged")
+    void recordLabHistorySkipsNoOp() {
+        StudentLabHistoryRepository historyRepo = mock(StudentLabHistoryRepository.class);
+        labScoreService.setStudentLabHistoryRepository(historyRepo);
+
+        labScoreService.recordLabHistory(
+                student, 1, LabHistorySource.GRADEBOOK, 5.0, 5.002, 0.002, true, true, "No change", null, "Admin"
+        );
+
+        verify(historyRepo, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("Task 2: recordLab overload with source saves one IMPORT StudentLabHistory entry")
+    void recordLabWithSourceSavesImportHistory() {
+        StudentLabHistoryRepository historyRepo = mock(StudentLabHistoryRepository.class);
+        labScoreService.setStudentLabHistoryRepository(historyRepo);
+        when(studentRepository.findById(studentId)).thenReturn(Optional.of(student));
+        when(studentLabRepository.findByStudentIdAndLabNumber(studentId, 3)).thenReturn(Optional.empty());
+
+        labScoreService.recordLab(studentId, 3, 10.0, true, LabHistorySource.IMPORT, "Импорт ведомости");
+
+        verify(historyRepo, times(1)).save(argThat((StudentLabHistory h) ->
+                h.getLabNumber() == 3
+                        && h.getSource() == LabHistorySource.IMPORT
+                        && h.getOldScore().doubleValue() == 0.0
+                        && h.getNewScore().doubleValue() == 10.0
+                        && h.getDelta().doubleValue() == 10.0
+                        && Boolean.FALSE.equals(h.getOldAccepted())
+                        && Boolean.TRUE.equals(h.getNewAccepted())
+                        && "Импорт ведомости".equals(h.getReason())
+        ));
+    }
+
+    @Test
+    @DisplayName("Task 2: setEligibility logs ADMIN_CREDIT only for labs whose accepted changed from false to true")
+    void setEligibilityLogsOnlyChangedLabs() {
+        StudentLabHistoryRepository historyRepo = mock(StudentLabHistoryRepository.class);
+        labScoreService.setStudentLabHistoryRepository(historyRepo);
+
+        StudentLab lab1 = StudentLab.builder().student(student).labNumber(1).score(10.0).isAccepted(true).build();
+        StudentLab lab2 = StudentLab.builder().student(student).labNumber(2).score(8.0).isAccepted(false).build();
+        when(studentRepository.findById(studentId)).thenReturn(Optional.of(student));
+        when(studentLabRepository.findAllByStudentId(studentId)).thenReturn(List.of(lab1, lab2));
+        when(labScoreRepository.findByStudentId(studentId)).thenReturn(Optional.empty());
+
+        labScoreService.setEligibility(studentId, true);
+
+        // Lab 1 was already accepted -> must NOT be logged. Lab 2 + newly created Labs 3..8 -> 7 entries.
+        verify(historyRepo, times(7)).save(argThat((StudentLabHistory h) ->
+                h.getSource() == LabHistorySource.ADMIN_CREDIT
+                        && Boolean.FALSE.equals(h.getOldAccepted())
+                        && Boolean.TRUE.equals(h.getNewAccepted())
+        ));
+        verify(historyRepo, never()).save(argThat((StudentLabHistory h) -> h.getLabNumber() == 1));
     }
 }

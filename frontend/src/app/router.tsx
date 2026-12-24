@@ -1,5 +1,5 @@
 import { Suspense, lazy, type ReactNode } from "react";
-import { createBrowserRouter } from "react-router-dom";
+import { Navigate, createBrowserRouter } from "react-router-dom";
 import { RoleGuard, RoleRedirect } from "@/features/auth/ui/RoleGuard";
 import { DodepGuard } from "@/features/lottery/ui/DodepGuard";
 import { LoginPage } from "@/pages/LoginPage";
@@ -72,9 +72,6 @@ const AdminRatingPage = lazy(() =>
 );
 const AdminPromoCodesPage = lazy(() =>
   import("@/pages/AdminPages").then((m) => ({ default: m.AdminPromoCodesPage })),
-);
-const AdminLabsPage = lazy(() =>
-  import("@/pages/AdminPages").then((m) => ({ default: m.AdminLabsPage })),
 );
 
 const ParticipantProfilePage = lazy(() =>
@@ -159,7 +156,7 @@ export const router = createBrowserRouter([
       { path: "poker", element: withSuspense(<PokerAdmin />) },
       { path: "drop", element: withSuspense(<DropAdmin />) },
       { path: "roulette", element: withSuspense(<RouletteAdmin />) },
-      { path: "labs", element: withSuspense(<AdminLabsPage />) },
+      { path: "labs", element: <Navigate to="/admin/rating?tab=labs" replace /> },
       { path: "materials", element: withSuspense(<AdminMaterialsPage />) },
       { path: "grading-scales", element: withSuspense(<AdminGradingScalePage />) },
       { path: "analytics", element: withSuspense(<AdminAnalyticsPage />) },

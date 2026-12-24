@@ -116,9 +116,14 @@ public final class StudentScoreCalculator {
             int ctfScore,
             int solvedCount,
             double ctfCoeff,
-            double cPercent
+            double cPercent,
+            int rawCtfScore
     ) {
-        public static final CtfScoreResult ZERO = new CtfScoreResult(0, 0, 0.0, 0.0);
+        public static final CtfScoreResult ZERO = new CtfScoreResult(0, 0, 0.0, 0.0, 0);
+
+        public CtfScoreResult(int ctfScore, int solvedCount, double ctfCoeff, double cPercent) {
+            this(ctfScore, solvedCount, ctfCoeff, cPercent, ctfScore);
+        }
     }
 
     public record StudentMetrics(
@@ -712,25 +717,22 @@ public final class StudentScoreCalculator {
             }
         }
 
-        int ctfScore = (int) Math.round((rawCtfScore + additions) * multiplier) - subtractions;
-        if (ctfScore < 0) {
-            ctfScore = 0;
+        int baseScore = (int) Math.round((rawCtfScore + additions) * multiplier) - subtractions;
+        if (baseScore < 0) {
+            baseScore = 0;
         }
 
         List<ScoreAdjustment> scopedAdjustments = filterRelevantAdjustments(adjustments, activeComp);
-        if (!scopedAdjustments.isEmpty()) {
-            ctfScore += scopedAdjustments.stream()
-                    .mapToInt(a -> a.getPoints() != null ? a.getPoints() : 0)
-                    .sum();
-            if (ctfScore < 0) {
-                ctfScore = 0;
-            }
-        }
+        int adjustmentsSum = scopedAdjustments.stream()
+                .mapToInt(a -> a.getPoints() != null ? a.getPoints() : 0)
+                .sum();
+        int actualBalance = baseScore + adjustmentsSum;
+        int ctfScore = Math.max(0, actualBalance);
 
         double effectiveNorm = sanitizeCtfNorm(ctfNorm);
         double ctfCoeff = roundToTwoDecimals(Math.max(0.0, Math.min(ctfScore / effectiveNorm, 1.0)));
         double cPercent = roundToTwoDecimals(Math.max(0.0, Math.min((ctfScore / effectiveNorm) * 100.0, 100.0)));
-        return new CtfScoreResult(ctfScore, solvedCount, ctfCoeff, cPercent);
+        return new CtfScoreResult(ctfScore, solvedCount, ctfCoeff, cPercent, actualBalance);
     }
 
     public static CtfScoreResult calculateSummedCtfScore(
@@ -832,25 +834,22 @@ public final class StudentScoreCalculator {
             }
         }
 
-        int ctfScore = (int) Math.round((rawCtfScore + additions) * multiplier) - subtractions;
-        if (ctfScore < 0) {
-            ctfScore = 0;
+        int baseScore = (int) Math.round((rawCtfScore + additions) * multiplier) - subtractions;
+        if (baseScore < 0) {
+            baseScore = 0;
         }
 
         List<ScoreAdjustment> scopedAdjustments = filterRelevantAdjustments(adjustments, studentCompIds);
-        if (!scopedAdjustments.isEmpty()) {
-            ctfScore += scopedAdjustments.stream()
-                    .mapToInt(a -> a.getPoints() != null ? a.getPoints() : 0)
-                    .sum();
-            if (ctfScore < 0) {
-                ctfScore = 0;
-            }
-        }
+        int adjustmentsSum = scopedAdjustments.stream()
+                .mapToInt(a -> a.getPoints() != null ? a.getPoints() : 0)
+                .sum();
+        int actualBalance = baseScore + adjustmentsSum;
+        int ctfScore = Math.max(0, actualBalance);
 
         double effectiveNorm = sanitizeCtfNorm(ctfNorm);
         double ctfCoeff = roundToTwoDecimals(Math.max(0.0, Math.min(ctfScore / effectiveNorm, 1.0)));
         double cPercent = roundToTwoDecimals(Math.max(0.0, Math.min((ctfScore / effectiveNorm) * 100.0, 100.0)));
-        return new CtfScoreResult(ctfScore, solvedCount, ctfCoeff, cPercent);
+        return new CtfScoreResult(ctfScore, solvedCount, ctfCoeff, cPercent, actualBalance);
     }
 
     public static StudentMetrics calculateMetrics(

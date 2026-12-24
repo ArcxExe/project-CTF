@@ -570,3 +570,29 @@ it("classifies drop outcomes and generates decelerating tick timestamps", ()=>{
   const lastGap = ticks[ticks.length - 1] - ticks[ticks.length - 2];
   expect(lastGap).toBeGreaterThan(firstGap * 3);
 });
+
+it("auto-generates varied icons for all non-image items and inside the icon editor", async ()=>{
+  const customImage = {symbol:"IMAGE",imageId:"keep-me",shape:"ROUND" as const,size:90,ink:"#ffffff",background:"#123456"};
+  vi.spyOn(drop,"config").mockResolvedValue({...config,cases:[{...box,icons:{LAB_MAX:customImage}}]});
+  const save = vi.spyOn(drop,"save").mockImplementation(async next => ({...next,revision:next.revision+1}));
+  render(<MemoryRouter><DropAdmin/></MemoryRouter>);
+  fireEvent.click(await screen.findByText("Изменить"));
+  fireEvent.click(screen.getByText("Добавить баллы"));
+  fireEvent.click(screen.getByText("Подобрать иконки"));
+  fireEvent.click(screen.getByLabelText(/Иконка · \+1 б. ЛР/));
+  fireEvent.click(screen.getByText("Случайная"));
+  fireEvent.click(screen.getByText("Готово"));
+  fireEvent.click(screen.getByText("Разделить шансы поровну"));
+  fireEvent.click(screen.getByText("Применить"));
+  await screen.findByText("Сохранено");
+  const saved = save.mock.calls[0][0].cases[0];
+  expect(saved.icons?.LAB_MAX).toEqual(customImage);
+  expect(saved.icons?.KT_MAX?.symbol).toBeTruthy();
+  expect(saved.icons?.KT_MAX?.ink).toMatch(/^#[a-fA-F0-9]{6}$/);
+  expect(saved.icons?.KT_MAX?.background).toMatch(/^#[a-fA-F0-9]{6}$/);
+  expect(saved.points?.[0].icon?.symbol).toBeTruthy();
+  expect(saved.points?.[0].icon?.ink).toMatch(/^#[a-fA-F0-9]{6}$/);
+  expect(saved.points?.[0].icon?.background).toMatch(/^#[a-fA-F0-9]{6}$/);
+  expect(saved.points?.[0].icon?.size).toBeGreaterThanOrEqual(40);
+  expect(saved.points?.[0].icon?.size).toBeLessThanOrEqual(100);
+});

@@ -459,6 +459,7 @@ public class StudentService {
         }
 
         // Clean up dependent tables first
+        studentRepository.deleteStudentLabHistoryByStudentId(studentId);
         studentRepository.deleteLabScoreHistoryByStudentId(studentId);
         studentRepository.deleteStudentLabsByStudentId(studentId);
         studentRepository.deleteLabScoresByStudentId(studentId);
