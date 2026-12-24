@@ -7,6 +7,7 @@ RUN --mount=type=cache,target=/root/.npm \
     npm ci
 
 COPY index.html tsconfig.json tsconfig.app.json tsconfig.node.json vite.config.ts postcss.config.js tailwind.config.ts ./
+COPY public ./public
 COPY src ./src
 RUN npm run build
 

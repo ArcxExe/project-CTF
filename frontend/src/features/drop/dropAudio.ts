@@ -25,6 +25,8 @@ const SOUND_GAINS: Record<DropSound, number> = {
 let audioCtx: AudioContext | null = null;
 const buffers = new Map<DropSound, AudioBuffer>();
 const loading = new Map<DropSound, Promise<AudioBuffer | null>>();
+const failedAt = new Map<DropSound, number>();
+const RETRY_COOLDOWN_MS = 30_000;
 
 function getContext(): AudioContext | null {
   if (typeof window === "undefined") return null;
@@ -68,18 +70,32 @@ function loadBuffer(name: DropSound): Promise<AudioBuffer | null> {
   if (cached) return Promise.resolve(cached);
   const existing = loading.get(name);
   if (existing) return existing;
+  const lastFail = failedAt.get(name);
+  if (lastFail && Date.now() - lastFail < RETRY_COOLDOWN_MS) return Promise.resolve(null);
   if (typeof fetch === "undefined") return Promise.resolve(null);
   const ctx = getContext();
   if (!ctx) return Promise.resolve(null);
 
   const promise = fetch(SOUND_URLS[name])
-    .then(res => (res.ok ? res.arrayBuffer() : null))
+    .then(res => {
+      const contentType = res.headers.get("content-type") ?? "";
+      if (!res.ok || contentType.includes("text/html")) return null;
+      return res.arrayBuffer();
+    })
     .then(data => (data ? ctx.decodeAudioData(data) : null))
     .then(buffer => {
-      if (buffer) buffers.set(name, buffer);
+      if (buffer) {
+        buffers.set(name, buffer);
+        failedAt.delete(name);
+      } else {
+        failedAt.set(name, Date.now());
+      }
       return buffer;
     })
-    .catch(() => null)
+    .catch(() => {
+      failedAt.set(name, Date.now());
+      return null;
+    })
     .finally(() => {
       loading.delete(name);
     });
