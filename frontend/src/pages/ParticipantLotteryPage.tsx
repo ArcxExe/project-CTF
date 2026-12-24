@@ -15,7 +15,7 @@ import { LotteryWheel } from "@/features/lottery/ui/LotteryWheel";
 import { SpinOutcomeBadge } from "@/features/lottery/ui/SpinOutcomeBadge";
 import "@/features/lottery/ui/casinoWheel.css";
 import { lotteryApi } from "@/shared/api/services/lottery";
-import { GameTabs } from "@/features/blackjack/GameTabs";
+import { ParticipantGames } from "@/features/lottery/ui/ParticipantGames";
 import {
   REWARD_TYPE_LABELS,
   STAKE_SOURCE_LABELS,
@@ -101,7 +101,7 @@ interface StakeOption {
 }
 
 export const ParticipantLotteryPage = () => (
-  <GameTabs><WheelPage /></GameTabs>
+  <ParticipantGames><WheelPage /></ParticipantGames>
 );
 
 const WheelPage = () => {
@@ -417,7 +417,7 @@ const WheelPage = () => {
 
       {state.blackjackActive && (
         <Card className="flex flex-wrap items-center justify-between gap-3 text-sm">
-          <span>Баллы зарезервированы. Завершите раздачу на вкладке «Блэкджек», чтобы крутить колесо.</span>
+          <span>Баллы зарезервированы. Завершите раздачу в игре «Блэкджек», чтобы крутить колесо.</span>
           <Button size="sm" variant="secondary" onClick={() => void loadState()}>Обновить</Button>
         </Card>
       )}

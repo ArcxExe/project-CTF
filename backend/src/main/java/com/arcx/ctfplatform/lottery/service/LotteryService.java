@@ -1391,16 +1391,15 @@ public class LotteryService {
     }
 
     public Student resolveEligibleStudent(Authentication auth) {
-        User user = resolveUser(auth);
-        Student student = studentRepository.findByUserId(user.getId())
-                .orElseThrow(() -> new IllegalStateException("Профиль студента не привязан к учётной записи"));
-        validateStudentStatus(student);
-        return student;
+        return requireEligibleStudent(studentRepository.findByUserId(resolveUser(auth).getId()));
     }
 
     public Student resolveEligibleStudentWithLock(Authentication auth) {
-        User user = resolveUser(auth);
-        Student student = studentRepository.findByUserIdWithLock(user.getId())
+        return requireEligibleStudent(studentRepository.findByUserIdWithLock(resolveUser(auth).getId()));
+    }
+
+    private Student requireEligibleStudent(Optional<Student> profile) {
+        Student student = profile
                 .orElseThrow(() -> new IllegalStateException("Профиль студента не привязан к учётной записи"));
         validateStudentStatus(student);
         return student;

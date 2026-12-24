@@ -16,6 +16,8 @@ import java.util.UUID;
 public final class RouletteDto {
     private RouletteDto() {}
 
+    public record Access(boolean enabled, boolean pending) {}
+
     public record Settings(@NotNull Boolean enabled, @NotNull @Min(0) @Max(100) Integer houseEdge,
                            @NotNull Map<LotteryStakeSource, Limit> limits) {}
 

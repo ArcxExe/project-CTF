@@ -80,7 +80,7 @@ export const poker = {
   chat: (table: string) => apiRequest<ChatMessage[]>(url + "/tables/" + table + "/chat"),
   postChat: (table: string, text: string) => apiRequest<ChatMessage[]>(url + "/tables/" + table + "/chat",
     { method: "POST", body: JSON.stringify({ text }) }),
-  access: () => apiRequest<Access>(url + "/access"),
+  access: (signal?: AbortSignal) => apiRequest<Access>(url + "/access", { signal }),
   state: () => apiRequest<State>(url),
   move: (body: Command) => apiRequest<State>(url, { method: "POST", body: JSON.stringify(body) }),
   wallet: () => apiRequest<Wallet>(url + "/wallet"),

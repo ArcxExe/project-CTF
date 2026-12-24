@@ -10,6 +10,7 @@ import {
   ClipboardCheck,
   ClipboardList,
   Dices,
+  ExternalLink,
   Flag,
   FlaskConical,
   FolderOpen,
@@ -33,6 +34,7 @@ import {
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { useToastStore } from "@/entities/notification/model/toastStore";
 import { useAuthStore } from "@/features/auth/model/authStore";
+import { useDodepAccess } from "@/features/lottery/model/useDodepAccess";
 import { ThemeToggle } from "@/features/theme/ui/ThemeToggle";
 import { authApi } from "@/shared/api/services/auth";
 import { cn } from "@/shared/lib/cn";
@@ -45,6 +47,7 @@ interface NavItem {
   to: string;
   label: string;
   icon: LucideIcon;
+  newWindow?: boolean;
 }
 
 interface NavGroup {
@@ -97,7 +100,7 @@ const adminGroups: NavGroup[] = [
   },
 ];
 
-const participantGroups: NavGroup[] = [
+const participantGroups = (showDodep: boolean): NavGroup[] => [
   {
     title: "Участник",
     items: [
@@ -109,7 +112,7 @@ const participantGroups: NavGroup[] = [
       { to: "/participant/labs", label: "Лабораторные", icon: FlaskConical },
       { to: "/participant/materials", label: "Материалы", icon: FolderOpen },
       { to: "/participant/promo-code", label: "Промокод", icon: Ticket },
-      { to: "/participant/lottery", label: "Додеп", icon: Dices },
+      ...(showDodep ? [{ to: "/participant/lottery", label: "Додеп", icon: Dices, newWindow: true }] : []),
       { to: "/participant/support", label: "Поддержка", icon: MessageSquare },
     ],
   },
@@ -118,9 +121,9 @@ const participantGroups: NavGroup[] = [
 const EXTRA_SECTION_TITLES: Array<{ prefix: string; title: string }> = [
   { prefix: "/participant/poker", title: "Покер" },
   { prefix: "/admin/poker", title: "Покер" },
+  { prefix: "/admin/drop", title: "CTF-drop" },
   { prefix: "/participant/roulette", title: "Рулетка" },
   { prefix: "/admin/roulette", title: "Рулетка" },
-  { prefix: "/admin/drop", title: "CTF-drop" },
   { prefix: "/participant/competitions/", title: "Соревнование" },
   { prefix: "/participant/tasks/", title: "CTF" },
 ];
@@ -182,6 +185,9 @@ const NavGroups = ({
               <NavLink
                 key={item.to}
                 to={item.to}
+                target={item.newWindow ? "_blank" : undefined}
+                rel={item.newWindow ? "noopener" : undefined}
+                title={item.newWindow ? "Открыть в новой вкладке" : undefined}
                 onClick={onNavigate}
                 className={({ isActive }) =>
                   cn(
@@ -202,6 +208,7 @@ const NavGroups = ({
                       aria-hidden="true"
                     />
                     <span className="truncate">{item.label}</span>
+                    {item.newWindow && <ExternalLink className="ml-auto h-3.5 w-3.5" aria-hidden="true" />}
                   </>
                 )}
               </NavLink>
@@ -518,6 +525,8 @@ export const AdminLayout = () => (
   <RoleLayout groups={adminGroups} navTitle="Администрирование" roleLabel="Admin workspace" />
 );
 
-export const ParticipantLayout = () => (
-  <RoleLayout groups={participantGroups} navTitle="Участник" roleLabel="Participant workspace" />
-);
+export const ParticipantLayout = () => {
+  const { status } = useDodepAccess();
+  const groups = participantGroups(status === "open");
+  return <RoleLayout groups={groups} navTitle="Участник" roleLabel="Participant workspace" />;
+};

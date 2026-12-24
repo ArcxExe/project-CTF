@@ -71,6 +71,22 @@ class RouletteServiceTest {
     private Authentication auth;
     private List<RouletteSpin> savedSpins;
 
+    @Test
+    void lobbyDoesNotLoadHistoryOrLockTheStudentAndKeepsUnclaimedPayoutsVisible() {
+        when(lottery.resolveEligibleStudent(auth)).thenReturn(student);
+        assertThat(service.access(auth).enabled()).isTrue();
+        verify(spins, never()).existsByStudentIdAndRemainingGreaterThan(any(), any());
+        configs.findById((short) 1).orElseThrow().setEnabled(false);
+        assertThat(service.access(auth).pending()).isFalse();
+        when(spins.existsByStudentIdAndRemainingGreaterThan(student.getId(), BigDecimal.ZERO)).thenReturn(true);
+        var access = service.access(auth);
+        assertThat(access.enabled()).isFalse();
+        assertThat(access.pending()).isTrue();
+        verify(spins, never()).findTop30ByStudentIdOrderByCreatedAtDesc(any());
+        verify(lottery, never()).resolveEligibleStudentWithLock(any());
+        verify(lottery, never()).buildBalances(any());
+    }
+
     @BeforeEach
     void setUp() {
         TimeProvider clock = new TimeProvider(Clock.fixed(now, ZoneOffset.UTC));

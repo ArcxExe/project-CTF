@@ -17,6 +17,12 @@ import org.springframework.web.bind.annotation.*;
 public class RouletteController {
     private final RouletteService roulette;
 
+    @GetMapping("/api/lottery/roulette/access")
+    @PreAuthorize("hasRole('STUDENT')")
+    public Access access(Authentication auth) {
+        return roulette.access(auth);
+    }
+
     @GetMapping("/api/lottery/roulette")
     public State state(Authentication auth) {
         return roulette.state(auth);

@@ -173,7 +173,7 @@ export function BlackjackTable() {
           </p>
           {!current && (blocked ? <p className="text-sm text-warning">
             {!state.enabled ? "Блэкджек отключён преподавателем." : state.pendingSpin
-              ? "Сначала примените результат на вкладке колеса." : "Нет доступных источников баллов."}
+              ? "Сначала примените результат в игре «Колесо фортуны»." : "Нет доступных источников баллов."}
           </p> : <>
             <label className="ui-field">
               <span className="ui-field__label">Источник баллов</span>

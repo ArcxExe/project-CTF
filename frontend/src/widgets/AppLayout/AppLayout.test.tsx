@@ -1,8 +1,9 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useAuthStore } from "@/features/auth/model/authStore";
+import { dodepApi } from "@/shared/api/services/dodep";
 import { AdminLayout, ParticipantLayout } from "./AppLayout";
 
 describe("AppLayout", () => {
@@ -10,6 +11,7 @@ describe("AppLayout", () => {
 
   beforeEach(() => {
     logout.mockReset();
+    vi.spyOn(dodepApi, "status").mockResolvedValue({ enabled: true });
     useAuthStore.setState({
       currentUser: {
         id: "u1",
@@ -19,6 +21,42 @@ describe("AppLayout", () => {
       } as never,
       logout,
     });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
+
+  it("shows the student link only after confirmation and tracks access changes without reloading", async () => {
+    vi.useFakeTimers();
+    const status = vi.mocked(dodepApi.status);
+    status.mockResolvedValueOnce({ enabled: false });
+    render(<MemoryRouter><ParticipantLayout /></MemoryRouter>);
+    const link = () => screen.queryByRole("link", { name: "Додеп" });
+    expect(link()).not.toBeInTheDocument();
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    expect(link()).not.toBeInTheDocument();
+    await act(async () => { await vi.advanceTimersByTimeAsync(15000); });
+    expect(link()).toBeInTheDocument();
+    status.mockResolvedValue({ enabled: false });
+    await act(async () => { await vi.advanceTimersByTimeAsync(15000); });
+    expect(link()).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Поддержка" })).toBeInTheDocument();
+  });
+
+  it("updates an open mobile drawer on focus and retries after a failed access check", async () => {
+    const status = vi.mocked(dodepApi.status);
+    status.mockRejectedValueOnce(new Error("offline"));
+    render(<MemoryRouter><ParticipantLayout /></MemoryRouter>);
+    await userEvent.click(screen.getByRole("button", { name: "Открыть меню навигации" }));
+    const drawer = within(screen.getByRole("dialog"));
+    expect(drawer.queryByText("Додеп")).not.toBeInTheDocument();
+    fireEvent.focus(window);
+    expect(await drawer.findByText("Додеп")).toBeInTheDocument();
+    status.mockResolvedValue({ enabled: false });
+    fireEvent.focus(window);
+    await waitFor(() => expect(drawer.queryByText("Додеп")).not.toBeInTheDocument());
   });
 
   it("opens mobile navigation drawer and closes it after navigating to another route", async () => {
@@ -46,7 +84,10 @@ describe("AppLayout", () => {
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     });
     expect(screen.getByText("CTF экран")).toBeInTheDocument();
-    expect(screen.getAllByRole("link", { name: /Додеп/i }).length).toBeGreaterThan(0);
+    const lobby = screen.getByRole("link", { name: "Додеп" });
+    expect(lobby).toHaveAttribute("href", "/participant/lottery");
+    expect(lobby).toHaveAttribute("target", "_blank");
+    expect(lobby).toHaveAttribute("rel", "noopener");
     expect(screen.getAllByRole("link", { name: /Поддержка/i }).length).toBeGreaterThan(0);
   });
 
@@ -80,7 +121,8 @@ describe("AppLayout", () => {
     const nav = screen.getByRole("navigation", { name: "Администрирование" });
     expect(nav.querySelectorAll("a")).toHaveLength(17);
     expect(screen.getByRole("link", { name: /Материалы/i })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /Додеп \/ Лотерея/i })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Додеп \/ Лотерея/i })).not.toHaveAttribute("target");
+    expect(dodepApi.status).not.toHaveBeenCalled();
     expect(screen.getByRole("link", { name: /ИИ-поддержка/i })).toBeInTheDocument();
   });
 

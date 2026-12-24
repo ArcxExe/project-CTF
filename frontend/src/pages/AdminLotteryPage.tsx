@@ -2,10 +2,11 @@ import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { ArrowDown, ArrowUp, Dices, Plus, Power, Save, Trash2 } from "lucide-react";
 import { useToastStore } from "@/entities/notification/model/toastStore";
 import { LotteryWheel } from "@/features/lottery/ui/LotteryWheel";
+import { DodepAccessControl } from "@/features/lottery/ui/DodepAccessControl";
 import { SpinOutcomeBadge } from "@/features/lottery/ui/SpinOutcomeBadge";
 import { GameHistoryFilters, useHistoryFilters } from "@/features/lottery/ui/GameHistoryFilters";
 import { lotteryApi } from "@/shared/api/services/lottery";
-import { GameTabs } from "@/features/blackjack/GameTabs";
+import { AdminGameTabs } from "@/features/blackjack/GameTabs";
 import {
   REWARD_TYPE_LABELS,
   STAKE_SOURCE_LABELS,
@@ -58,7 +59,10 @@ function formatNumber(n: number | null | undefined): string {
 }
 
 export const AdminLotteryPage = () => (
-  <GameTabs admin><WheelPage /></GameTabs>
+  <div className="space-y-5">
+    <DodepAccessControl />
+    <AdminGameTabs><WheelPage /></AdminGameTabs>
+  </div>
 );
 
 const WheelPage = () => {
@@ -136,7 +140,7 @@ const WheelPage = () => {
       const updated = await lotteryApi.toggleEnabled(!config.enabled);
       setConfig((prev) => ({ ...prev, enabled: updated.enabled, updatedAt: updated.updatedAt }));
       push({
-        title: updated.enabled ? "Лотерейное колесо включено для студентов" : "Лотерейное колесо отключено",
+        title: updated.enabled ? "Лотерейное колесо включено" : "Лотерейное колесо отключено",
         variant: "success",
       });
     } catch (error) {
@@ -290,7 +294,7 @@ const WheelPage = () => {
         actions={
           <div className="flex flex-wrap items-center gap-2.5">
             <Badge tone={config.enabled ? "success" : "neutral"}>
-              {config.enabled ? "Включено для студентов" : "Отключено"}
+              {config.enabled ? "Колесо включено" : "Отключено"}
             </Badge>
             <Button
               type="button"

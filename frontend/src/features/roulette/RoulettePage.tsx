@@ -23,17 +23,30 @@ export default function RoulettePage() {
   const [lastPocket, setLastPocket] = useState<string | null>(null);
   const [animating, setAnimating] = useState(false);
   const finishSpin = useRef<(() => void) | null>(null);
+  const finishTimer = useRef<number>();
+  const mounted = useRef(false);
 
   useEffect(() => {
+    mounted.current = true;
+    let active = true;
     rouletteApi.state().then(s => {
+      if (!active) return;
       setState(s);
       const choices = stakeChoices(s);
       if (choices.length) setSourceKey(`${choices[0].source}:${choices[0].slot ?? ""}`);
-    }).catch(e => setError(e instanceof Error ? e.message : "Ошибка загрузки"));
+    }).catch(e => {
+      if (active) setError(e instanceof Error ? e.message : "Ошибка загрузки");
+    });
+    return () => {
+      active = false;
+      mounted.current = false;
+      finishSpin.current = null;
+      clearTimeout(finishTimer.current);
+    };
   }, []);
 
   if (!state) return <main className="rl-club"><p className="p-6">{error || "Загрузка рулетки…"}</p></main>;
-  if (!state.enabled) return <Navigate to="/participant/lottery" replace />;
+  if (!state.enabled && !state.overflow) return <Navigate to="/participant/lottery" replace />;
 
   const choices = stakeChoices(state);
   const { overflow } = state;
@@ -43,7 +56,7 @@ export default function RoulettePage() {
   const chipInputMax = selected ? pendingChipMax(selected, pending.length) : 0;
   const chipAmount = parseStakeAmount(stakeInput ?? String(selected?.limit.min ?? ""), selected, 0, chipInputMax);
   const canAddChip = !!chipAmount && pending.length < 20;
-  const canSpin = spinAllowed(selected, totalPending, state) && pending.length > 0 && !busy && !overflow;
+  const canSpin = state.enabled && spinAllowed(selected, totalPending, state) && pending.length > 0 && !busy && !overflow;
   const blocked = !choices.length || state.pendingSpin;
 
   function handleStakeChange(raw: string) {
@@ -68,11 +81,13 @@ export default function RoulettePage() {
         bets: pending,
         expectedHouseEdge: state.houseEdge,
       });
+      if (!mounted.current) return;
       const pocket = next.history[0]?.pocket ?? null;
       setLastPocket(pocket);
       setAnimating(true);
       const finish = () => {
         if (finishSpin.current !== finish) return;
+        clearTimeout(finishTimer.current);
         finishSpin.current = null;
         setAnimating(false);
         setState(next);
@@ -83,7 +98,7 @@ export default function RoulettePage() {
         setBusy(false);
       };
       finishSpin.current = finish;
-      window.setTimeout(finish, SPIN_MS + 400);
+      finishTimer.current = window.setTimeout(finish, SPIN_MS + 400);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Не удалось крутить");
       setBusy(false);
@@ -98,7 +113,7 @@ export default function RoulettePage() {
       setState(await rouletteApi.transfer(overflow, target));
     } catch (e) {
       setError(e instanceof Error ? e.message : "Не удалось распределить баллы");
-      await rouletteApi.state().then(setState).catch(() => {});
+      if (mounted.current) await rouletteApi.state().then(setState).catch(() => {});
     } finally {
       setBusy(false);
     }
@@ -128,6 +143,26 @@ export default function RoulettePage() {
     setPending(prev => [...prev, full]);
   }
 
+  const payout = overflow && (
+    <OverflowPicker key={overflow.id} overflow={overflow} balances={state.balances}
+      busy={busy} error={error} onTransfer={target => void transfer(target)} />
+  );
+
+  if (!state.enabled) return (
+    <main className="rl-club">
+      <div className="rl-shell">
+        <button type="button" className="rl-back-btn" disabled={busy} onClick={() => navigate("/participant/lottery")}>
+          <ArrowLeft size={16} aria-hidden /> Додеп
+        </button>
+        <section className="rl-panel mx-auto max-w-md space-y-3 p-5">
+          <h1 className="text-xl font-semibold">Выигрыш в рулетке</h1>
+          <p>Рулетка отключена. Вы можете распределить оставшийся выигрыш.</p>
+          {payout}
+        </section>
+      </div>
+    </main>
+  );
+
   return (
     <main className="rl-club">
       <div className="rl-shell">
@@ -153,10 +188,7 @@ export default function RoulettePage() {
 
           <div className="rl-control-col">
             <section className="rl-panel rl-stake-panel space-y-3">
-              {overflow ? (
-                <OverflowPicker key={overflow.id} overflow={overflow} balances={state.balances}
-                  busy={busy} error={error} onTransfer={target => void transfer(target)} />
-              ) : blocked ? (
+              {payout ?? (blocked ? (
                 <p className="text-sm text-warning">
                   {state.pendingSpin ? "Сначала примените результат на вкладке колеса." : "Нет доступных источников баллов."}
                 </p>
@@ -167,6 +199,7 @@ export default function RoulettePage() {
                       <span className="ui-field__label">Источник баллов</span>
                       <select className="ui-input" disabled={busy} value={sourceKey} onChange={e => {
                         setSourceKey(e.target.value);
+                        setPending([]);
                         setStakeInput(undefined);
                         setError("");
                       }}>
@@ -205,13 +238,13 @@ export default function RoulettePage() {
                     </p>
                   )}
                 </>
-              )}
+              ))}
             </section>
 
             <BettingTable
               pending={pending}
               onToggle={toggleBet}
-              disabled={busy || !!overflow}
+              disabled={busy || !!overflow || blocked}
             />
 
             {pending.length > 0 && (
