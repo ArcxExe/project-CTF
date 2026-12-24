@@ -1,8 +1,9 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
 import userEvent from "@testing-library/user-event";
+import { BrowserRouter, MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { GameTabs } from "@/features/blackjack/GameTabs";
+import { AdminGameTabs } from "@/features/blackjack/GameTabs";
+import { ParticipantGames } from "./ParticipantGames";
 import { lotteryApi } from "@/shared/api/services/lottery";
 import type { LotteryRatingResponse } from "@/shared/types/lottery";
 import { LotteryRatingTab } from "./LotteryRatingTab";
@@ -152,14 +153,14 @@ describe("LotteryRatingTab", () => {
     expect(bodyRows()[0]).toHaveTextContent("Петров Пётр Петрович");
   });
 
-  it("integrates with GameTabs via click and #rating hash for both student and admin", async () => {
+  it("opens from the student lobby and from the admin #rating hash", async () => {
     const user = userEvent.setup();
-    const { unmount } = render(<MemoryRouter><GameTabs>Колесо контент</GameTabs></MemoryRouter>);
+    const { unmount } = render(<ParticipantGames>Колесо контент</ParticipantGames>, { wrapper: BrowserRouter });
 
-    expect(screen.getByText("Колесо контент")).toBeInTheDocument();
+    expect(screen.queryByText("Колесо контент")).toBeNull();
     expect(lotteryApi.getRating).not.toHaveBeenCalled();
 
-    await user.click(screen.getByRole("button", { name: "Рейтинг" }));
+    await user.click(screen.getByRole("link", { name: "Рейтинг" }));
     expect(await screen.findByText("Рейтинг Додепа")).toBeInTheDocument();
     expect(window.location.hash).toBe("#rating");
     expect(lotteryApi.getRating).toHaveBeenCalledWith("ALL", false);
@@ -167,7 +168,7 @@ describe("LotteryRatingTab", () => {
     unmount();
 
     window.history.replaceState(null, "", "/#rating");
-    render(<MemoryRouter><GameTabs admin>Админ колесо</GameTabs></MemoryRouter>);
+    render(<AdminGameTabs>Админ колесо</AdminGameTabs>, { wrapper: MemoryRouter });
     expect(await screen.findByText("Додеп / Рейтинг")).toBeInTheDocument();
     expect(lotteryApi.getRating).toHaveBeenCalledWith("ALL", true);
   });

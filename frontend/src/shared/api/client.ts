@@ -495,6 +495,8 @@ export async function fetchWithAuthRefresh(
   });
 }
 
+export const DODEP_DISABLED_EVENT = "dodep:disabled";
+
 export async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
   const method = init.method ?? "GET";
@@ -514,6 +516,9 @@ export async function apiRequest<T>(path: string, init: RequestInit = {}): Promi
   const body = contentType.includes("application/json") ? await response.json() : await response.text();
 
   if (!response.ok) {
+    if (response.status === 403 && response.headers.get("X-Dodep-Disabled") === "true") {
+      window.dispatchEvent(new Event(DODEP_DISABLED_EVENT));
+    }
     const isPasswordCheckFailure =
       response.status === 401 && path.startsWith("/api/users/me/password");
     if (response.status === 401 && !isPasswordCheckFailure) {

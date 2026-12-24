@@ -7,6 +7,7 @@ import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -22,6 +23,8 @@ public interface RouletteSpinRepository extends JpaRepository<RouletteSpin, UUID
     List<AdminHistory.Player> historyPlayers(Instant cutoff);
 
     List<RouletteSpin> findTop30ByStudentIdOrderByCreatedAtDesc(UUID studentId);
+
+    boolean existsByStudentIdAndRemainingGreaterThan(UUID studentId, BigDecimal amount);
 
     @Query(value = "SELECT cleared_at FROM roulette_history_clears WHERE user_id = ?1 AND admin_view = ?2",
             nativeQuery = true)

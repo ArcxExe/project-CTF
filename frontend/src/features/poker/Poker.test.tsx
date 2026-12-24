@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, expect, it, vi } from "vitest";
 import { poker, type Target } from "./api";
@@ -70,6 +70,17 @@ it("requires fresh consent when a risky amount changes", async () => {
   fireEvent.click(screen.getByRole("checkbox"));
   fireEvent.click(button);
   await waitFor(() => expect(submit).toHaveBeenCalledWith(expect.objectContaining({ points: 6, confirmed: true, expected: 8, slot: 1 })));
+});
+
+it("refreshes the poker entry when the student returns from a different window", async () => {
+  vi.spyOn(poker, "access")
+    .mockResolvedValueOnce({ enabled: true, seated: false, balance: 0 })
+    .mockResolvedValueOnce({ enabled: false, seated: false, balance: 40 });
+  render(<MemoryRouter><PokerLink /></MemoryRouter>);
+  await screen.findByText("Покер");
+  await act(async () => { fireEvent.focus(window); });
+  expect(screen.getByText("Вернуть фишки")).toBeVisible();
+  expect(screen.queryByText("Покер")).toBeNull();
 });
 
 it("hides the game while keeping refunds available", async () => {

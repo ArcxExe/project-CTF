@@ -1,9 +1,10 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
 import userEvent from "@testing-library/user-event";
+import { BrowserRouter, MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { blackjackApi, type Round, type State } from "./api";
-import { GameTabs } from "./GameTabs";
+import { AdminGameTabs } from "./GameTabs";
+import { ParticipantGames } from "@/features/lottery/ui/ParticipantGames";
 import { History } from "./History";
 import { dealSequence } from "./dealSequence";
 
@@ -84,7 +85,7 @@ describe("Блэкджек", () => {
       overflow: { ...overflow, remaining: 0.5, version: 3, targets: [kt, { source: "CTF", slot: null, amount: 1 }] },
     }).mockResolvedValueOnce(base);
     const user = userEvent.setup();
-    render(<MemoryRouter><GameTabs>Колесо</GameTabs></MemoryRouter>);
+    render(<ParticipantGames>Колесо</ParticipantGames>, { wrapper: BrowserRouter });
     await user.click(screen.getByText("Блэкджек"));
     expect(await screen.findByRole("dialog", { name: /Выберите цель/ })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /ЛР 1.*Уже максимум/ })).toBeDisabled();
@@ -109,7 +110,7 @@ describe("Блэкджек", () => {
         hands: [{ ...round.hands[0], outcome: "WIN" }] }],
     });
     const user = userEvent.setup();
-    render(<MemoryRouter><GameTabs>Колесо</GameTabs></MemoryRouter>);
+    render(<ParticipantGames>Колесо</ParticipantGames>, { wrapper: BrowserRouter });
     expect(blackjackApi.state).not.toHaveBeenCalled();
     await user.click(screen.getByText("Блэкджек"));
     expect(await screen.findByText(/Вероятность выигрыша настраивается преподавателем/)).toBeInTheDocument();
@@ -138,7 +139,7 @@ describe("Блэкджек", () => {
     vi.mocked(blackjackApi.deal).mockResolvedValue({ ...base, history: [natural] });
     const user = userEvent.setup();
     window.history.replaceState(null, "", "/#blackjack");
-    render(<MemoryRouter><GameTabs>Колесо</GameTabs></MemoryRouter>);
+    render(<ParticipantGames>Колесо</ParticipantGames>, { wrapper: BrowserRouter });
     const deal = await screen.findByText("Раздать карты");
     expect(screen.queryAllByRole("img")).toHaveLength(0);
     await user.click(deal);
@@ -165,7 +166,7 @@ describe("Блэкджек", () => {
     vi.mocked(blackjackApi.deal).mockResolvedValue({ ...base, dealerAlwaysWins: true, current: round });
     const user = userEvent.setup();
     window.history.replaceState(null, "", "/#blackjack");
-    render(<MemoryRouter><GameTabs>Колесо</GameTabs></MemoryRouter>);
+    render(<ParticipantGames>Колесо</ParticipantGames>, { wrapper: BrowserRouter });
     const deal = await screen.findByText("Раздать карты");
     expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.queryByRole("checkbox")).toBeNull();
@@ -185,7 +186,7 @@ describe("Блэкджек", () => {
   it("restores an open table even after disabling new games", async () => {
     vi.mocked(blackjackApi.state).mockResolvedValue({ ...base, enabled: false, current: round });
     window.history.replaceState(null, "", "/#blackjack");
-    render(<MemoryRouter><GameTabs>Колесо</GameTabs></MemoryRouter>);
+    render(<ParticipantGames>Колесо</ParticipantGames>, { wrapper: BrowserRouter });
     expect(await screen.findByText("Хватит")).toBeEnabled();
     expect(screen.queryByText("Раздать карты")).toBeNull();
   });
@@ -197,7 +198,7 @@ describe("Блэкджек", () => {
     vi.mocked(blackjackApi.deal).mockResolvedValue({ ...base, current: { ...round, id: "next" } });
     const user = userEvent.setup();
     window.history.replaceState(null, "", "/#blackjack");
-    render(<MemoryRouter><GameTabs>Колесо</GameTabs></MemoryRouter>);
+    render(<ParticipantGames>Колесо</ParticipantGames>, { wrapper: BrowserRouter });
     const clear = await screen.findByRole("button", { name: "Очистить историю" });
     await user.click(clear);
     await user.click(screen.getByRole("button", { name: "Отмена" }));
@@ -222,7 +223,7 @@ describe("Блэкджек", () => {
       .mockResolvedValueOnce({ settings, history: [active] });
     const user = userEvent.setup();
     window.history.replaceState(null, "", "/#blackjack");
-    render(<MemoryRouter><GameTabs admin>Колесо</GameTabs></MemoryRouter>);
+    render(<AdminGameTabs>Колесо</AdminGameTabs>, { wrapper: MemoryRouter });
     const slider = await screen.findByRole("slider");
     fireEvent.change(slider, { target: { value: "37" } });
     const clear = screen.getByRole("button", { name: "Очистить историю" });
@@ -249,7 +250,7 @@ describe("Блэкджек", () => {
     };
     vi.mocked(blackjackApi.admin).mockResolvedValue(data);
     window.history.replaceState(null, "", "/#blackjack");
-    render(<MemoryRouter><GameTabs admin>Колесо</GameTabs></MemoryRouter>);
+    render(<AdminGameTabs>Колесо</AdminGameTabs>, { wrapper: MemoryRouter });
     const slider = await screen.findByRole("slider");
     fireEvent.change(slider, { target: { value: "42" } });
     expect(screen.getByRole("option", { name: "Пётр · Группа А" })).toBeInTheDocument();
@@ -279,7 +280,7 @@ describe("Блэкджек", () => {
     ] });
     vi.mocked(blackjackApi.configure).mockResolvedValue({ settings: { ...settings, dealerEdge: 55 }, history: [] });
     const user = userEvent.setup();
-    render(<MemoryRouter><GameTabs admin>Колесо</GameTabs></MemoryRouter>);
+    render(<AdminGameTabs>Колесо</AdminGameTabs>, { wrapper: MemoryRouter });
     await user.click(screen.getByText("Блэкджек"));
     fireEvent.change(await screen.findByRole("slider"), { target: { value: "55" } });
     expect(screen.getByText(/Победа дилера предрешена/)).toHaveTextContent("55% · Случайная раздача — 45%");
@@ -297,7 +298,7 @@ describe("Блэкджек", () => {
     vi.mocked(blackjackApi.deal).mockResolvedValue(base);
     const user = userEvent.setup();
     window.history.replaceState(null, "", "/#blackjack");
-    render(<MemoryRouter><GameTabs>Колесо</GameTabs></MemoryRouter>);
+    render(<ParticipantGames>Колесо</ParticipantGames>, { wrapper: BrowserRouter });
     expect(await screen.findByRole("alert")).toHaveTextContent("Сеть недоступна");
     await user.click(screen.getByRole("button", { name: "Повторить" }));
     const deal = await screen.findByText("Раздать карты");

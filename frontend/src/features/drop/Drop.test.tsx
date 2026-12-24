@@ -224,6 +224,20 @@ it("lets a teacher override a group exclusion for one student",async ()=>{
   await screen.findByText("Сохранено");
 });
 
+it("keeps the last known case access on a failed refresh and recovers online", async () => {
+  const access = vi.spyOn(drop, "access")
+    .mockResolvedValueOnce({ enabled: true, pending: false })
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValueOnce({ enabled: false, pending: true });
+  render(<MemoryRouter><DropLink /></MemoryRouter>);
+  await screen.findByText("Кейсы");
+  fireEvent.focus(window);
+  await waitFor(() => expect(access).toHaveBeenCalledTimes(2));
+  expect(screen.getByText("Кейсы")).toBeVisible();
+  fireEvent(window, new Event("online"));
+  expect(await screen.findByText("Завершить выбор награды")).toBeVisible();
+});
+
 it("keeps a route to unfinished rewards when new openings are blocked",async ()=>{
   vi.spyOn(drop,"access").mockResolvedValue({enabled:false,pending:true});
   render(<MemoryRouter><DropLink/></MemoryRouter>);

@@ -1,15 +1,17 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { playWinFanfare, startRouletteBallSound } from "@/features/lottery/lib/casinoAudio";
 import { rouletteApi, type SpinView, type State } from "./api";
 import RouletteAdmin from "./RouletteAdmin";
 import RoulettePage from "./RoulettePage";
+import { RouletteLink } from "./RouletteLink";
 import { SpinHistory } from "./SpinHistory";
 
 vi.mock("./api", () => ({
   rouletteApi: {
+    access: vi.fn(),
     state: vi.fn(),
     spin: vi.fn(),
     transfer: vi.fn(),
@@ -54,6 +56,82 @@ afterEach(() => {
 });
 
 describe("Рулетка", () => {
+  it("allows only payout for a disabled table with an outstanding reward", async () => {
+    const target = { source: "CTF" as const, slot: null, amount: 3 };
+    const overflow = { id: "s1", version: 0, source: "LAB" as const, slot: 1, remaining: 3, targets: [target] };
+    vi.mocked(rouletteApi.state).mockResolvedValueOnce({ ...base, enabled: false, overflow });
+    vi.mocked(rouletteApi.transfer).mockResolvedValueOnce({ ...base, enabled: false });
+    render(<MemoryRouter initialEntries={["/participant/roulette"]}>
+      <Routes>
+        <Route path="/participant/roulette" element={<RoulettePage />} />
+        <Route path="/participant/lottery" element={<div>Меню игр</div>} />
+      </Routes>
+    </MemoryRouter>);
+    const payout = await screen.findByRole("button", { name: /Зачислить остаток в CTF/ });
+    expect(screen.queryByText(/Крутить/)).toBeNull();
+    fireEvent.click(payout);
+    expect(await screen.findByText("Меню игр")).toBeVisible();
+    expect(rouletteApi.transfer).toHaveBeenCalledWith(overflow, target);
+    expect(rouletteApi.spin).not.toHaveBeenCalled();
+  });
+
+  it("does not finish an animation after the student leaves the game", async () => {
+    vi.useFakeTimers();
+    vi.mocked(rouletteApi.state).mockResolvedValueOnce(base);
+    vi.mocked(rouletteApi.spin).mockResolvedValueOnce({
+      ...base, history: [{ pocket: "7", totalDelta: 10 } as SpinView],
+    });
+    const view = render(<MemoryRouter><RoulettePage /></MemoryRouter>);
+    await act(async () => { await Promise.resolve(); });
+    fireEvent.click(screen.getByRole("button", { name: "Красное" }));
+    fireEvent.click(screen.getByRole("button", { name: /Крутить/ }));
+    await act(async () => { await Promise.resolve(); });
+    expect(rouletteApi.spin).toHaveBeenCalledOnce();
+    view.unmount();
+    await act(async () => { await vi.advanceTimersByTimeAsync(6000); });
+    expect(playWinFanfare).not.toHaveBeenCalled();
+  });
+
+  it("links the student lobby to the enabled roulette table", async () => {
+    vi.mocked(rouletteApi.access).mockResolvedValueOnce({ enabled: true, pending: false });
+    render(<MemoryRouter><RouletteLink /></MemoryRouter>);
+    expect(await screen.findByRole("link", { name: "Рулетка" })).toHaveAttribute("href", "/participant/roulette");
+    expect(rouletteApi.state).not.toHaveBeenCalled();
+  });
+
+  it("refreshes the card on focus and distinguishes pending payouts from a closed table", async () => {
+    vi.mocked(rouletteApi.access)
+      .mockResolvedValueOnce({ enabled: true, pending: false })
+      .mockResolvedValueOnce({ enabled: false, pending: true })
+      .mockResolvedValueOnce({ enabled: false, pending: false });
+    render(<MemoryRouter><RouletteLink /></MemoryRouter>);
+    await screen.findByText("Рулетка");
+    fireEvent.focus(window);
+    expect(await screen.findByText("Забрать выигрыш рулетки")).toBeVisible();
+    await act(async () => { fireEvent.focus(window); });
+    expect(screen.queryByRole("link")).toBeNull();
+  });
+
+  it("does not carry two 5-point lab bets over to a CTF source with a 10-point minimum", async () => {
+    vi.mocked(rouletteApi.state).mockResolvedValueOnce(base);
+    render(<MemoryRouter><RoulettePage /></MemoryRouter>);
+    const select = await screen.findByLabelText("Источник баллов");
+    fireEvent.change(select, { target: { value: "LAB:1" } });
+    fireEvent.change(screen.getByLabelText("Номинал фишки"), { target: { value: "5" } });
+    fireEvent.click(screen.getByRole("button", { name: "Красное" }));
+    fireEvent.click(screen.getByRole("button", { name: "Чёрное" }));
+    expect(screen.getByRole("button", { name: /Крутить · 10/ })).toBeEnabled();
+    fireEvent.change(select, { target: { value: "CTF:" } });
+    expect(screen.getByRole("button", { name: /Крутить/ })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "RED · 5" })).toBeNull();
+  });
+
+  it("does not allow placing chips while a wheel result is pending", async () => {
+    vi.mocked(rouletteApi.state).mockResolvedValueOnce({ ...base, pendingSpin: true });
+    render(<MemoryRouter><RoulettePage /></MemoryRouter>);
+    expect(await screen.findByRole("button", { name: "Красное" })).toBeDisabled();
+  });
+
   it("shows bet breakdown, pocket color, outcome badges, transfers and summary in spin history", () => {
     const spin: SpinView = {
       id: "s1",

@@ -1,6 +1,7 @@
 import { Suspense, lazy, type ReactNode } from "react";
 import { Navigate, createBrowserRouter } from "react-router-dom";
 import { RoleGuard, RoleRedirect } from "@/features/auth/ui/RoleGuard";
+import { DodepGuard } from "@/features/lottery/ui/DodepGuard";
 import { LoginPage } from "@/pages/LoginPage";
 import { Loader } from "@/shared/ui/Loader/Loader";
 
@@ -153,8 +154,8 @@ export const router = createBrowserRouter([
       { path: "promo-codes", element: withSuspense(<AdminPromoCodesPage />) },
       { path: "lottery", element: withSuspense(<AdminLotteryPage />) },
       { path: "poker", element: withSuspense(<PokerAdmin />) },
-      { path: "roulette", element: withSuspense(<RouletteAdmin />) },
       { path: "drop", element: withSuspense(<DropAdmin />) },
+      { path: "roulette", element: withSuspense(<RouletteAdmin />) },
       { path: "labs", element: <Navigate to="/admin/rating?tab=labs" replace /> },
       { path: "materials", element: withSuspense(<AdminMaterialsPage />) },
       { path: "grading-scales", element: withSuspense(<AdminGradingScalePage />) },
@@ -163,16 +164,13 @@ export const router = createBrowserRouter([
     ],
   },
   {
-    path: "/participant/drop",
-    element: <RoleGuard allowedRoles={["participant"]}>{withSuspense(<DropPage />)}</RoleGuard>,
-  },
-  {
-    path: "/participant/poker",
-    element: <RoleGuard allowedRoles={["participant"]}>{withSuspense(<PokerPage />)}</RoleGuard>,
-  },
-  {
-    path: "/participant/roulette",
-    element: <RoleGuard allowedRoles={["participant"]}>{withSuspense(<RoulettePage />)}</RoleGuard>,
+    element: <RoleGuard allowedRoles={["participant"]}><DodepGuard /></RoleGuard>,
+    children: [
+      { path: "/participant/lottery", element: withSuspense(<ParticipantLotteryPage />) },
+      { path: "/participant/drop", element: withSuspense(<DropPage />) },
+      { path: "/participant/poker", element: withSuspense(<PokerPage />) },
+      { path: "/participant/roulette", element: withSuspense(<RoulettePage />) },
+    ],
   },
   {
     path: "/participant",
@@ -194,7 +192,6 @@ export const router = createBrowserRouter([
       { path: "labs", element: withSuspense(<ParticipantLabsPage />) },
       { path: "materials", element: withSuspense(<ParticipantMaterialsPage />) },
       { path: "promo-code", element: withSuspense(<PromoCodePage />) },
-      { path: "lottery", element: withSuspense(<ParticipantLotteryPage />) },
       { path: "support", element: withSuspense(<ParticipantSupportPage />) },
     ],
   },

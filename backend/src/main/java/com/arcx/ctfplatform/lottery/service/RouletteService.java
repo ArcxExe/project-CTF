@@ -113,6 +113,15 @@ public class RouletteService {
         return admin(actor);
     }
 
+    @Transactional(readOnly = true)
+    public Access access(Authentication auth) {
+        Student student = lottery.resolveEligibleStudent(auth);
+        boolean enabled = config().isEnabled();
+        // The lobby needs to know about a pending payout only when the table is closed.
+        boolean pending = !enabled && spins.existsByStudentIdAndRemainingGreaterThan(student.getId(), BigDecimal.ZERO);
+        return new Access(enabled, pending);
+    }
+
     public State state(Authentication auth) {
         Student student = lottery.resolveEligibleStudentWithLock(auth);
         return snapshot(student);

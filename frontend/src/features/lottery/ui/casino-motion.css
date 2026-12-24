@@ -1,0 +1,242 @@
+.casino-sign h1 { position: relative; }
+.casino-bulbs, .casino-shine, .casino-reels, .casino-track { display: none; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .casino-bulbs, .casino-shine, .casino-sign h1::before {
+    display: block;
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
+
+  .casino-sign h1::before {
+    content: "";
+    z-index: -1;
+    background: radial-gradient(ellipse, #ffaf1c88, transparent 68%);
+    animation: casino-glow 3.6s ease-in-out infinite alternate;
+  }
+
+  .casino-bulbs { width: 100%; height: 100%; }
+  .casino-bulbs g { opacity: 0; animation: casino-wave 3.6s ease-in-out infinite; }
+  .casino-shine {
+    mask: url("./dodep.webp") center / contain no-repeat;
+    overflow: hidden;
+  }
+  .casino-shine::after {
+    content: "";
+    position: absolute;
+    inset: 0 0 0 -28%;
+    width: 25%;
+    background: linear-gradient(110deg, transparent 18%, #fff9d695, transparent 82%);
+    animation: casino-shine 7.2s ease-in-out infinite;
+  }
+}
+
+@keyframes casino-glow { from { opacity: .2; } to { opacity: .85; } }
+@keyframes casino-wave { 0%, 32%, 100% { opacity: 0; } 13% { opacity: 1; } }
+@keyframes casino-shine { 0%, 53% { transform: none; } 74%, 100% { transform: translateX(530%); } }
+
+@media (prefers-reduced-motion: no-preference) and (hover: hover) {
+  .casino-art::before, .casino-art::after {
+    position: absolute;
+    inset: 0;
+    background: var(--art);
+  }
+
+  /* Spin the wheel inside the fixed rim, keeping the pointer above the disc. */
+  .casino-wheel:is(:hover, :focus-visible) .casino-art::before {
+    content: "";
+    background: radial-gradient(ellipse 4% 5% at 52% 18%, #006634 55%, transparent), var(--art);
+    clip-path: circle(26% at 51.3% 44.2%);
+    transform-origin: 51.3% 44.2%;
+    animation: casino-spin 1.45s cubic-bezier(.2,.62,.2,1);
+  }
+  .casino-wheel:is(:hover, :focus-visible) .casino-art::after {
+    content: "";
+    clip-path: polygon(44% 4%, 59% 4%, 52% 22%);
+    transform-origin: 52% 7%;
+    animation: casino-tick .14s ease-out 6;
+  }
+
+  /* The card and lid cut lines follow the seams in the original 3 × 2 sheet. */
+  :is(.casino-blackjack, .casino-drop) .casino-art { background: none; }
+  :is(.casino-blackjack, .casino-drop) .casino-art::before,
+  :is(.casino-blackjack, .casino-drop) .casino-art::after {
+    content: "";
+    transition: transform .42s cubic-bezier(.18,.77,.26,1.22);
+  }
+  .casino-blackjack .casino-art::before {
+    clip-path: polygon(0 0, 47% 0, 46% 15%, 28.8% 78%, 31% 82%, 27% 100%, 0 100%);
+    transform-origin: 30% 78%;
+  }
+  .casino-blackjack .casino-art::after {
+    clip-path: polygon(46% 15%, 48% 0, 100% 0, 100% 100%, 36% 100%, 31% 81.7%, 28.7% 79%, 29% 74%);
+    transform-origin: 30% 78%;
+  }
+  .casino-blackjack:is(:hover, :focus-visible) .casino-art::before { animation: casino-ace .84s ease-in-out; }
+  .casino-blackjack:is(:hover, :focus-visible) .casino-art::after { animation: casino-king .84s ease-in-out; }
+
+  .casino-crash:is(:hover, :focus-visible) .casino-art {
+    transform: translate(8%, -8%) scale(1.05);
+  }
+  .casino-crash:is(:hover, :focus-visible) .casino-art::before {
+    content: "";
+    background: radial-gradient(ellipse, #ffffee 5%, #ffc320aa 32%, #ff590800 70%);
+    inset: 54% 70% -9% 6%;
+    animation: casino-flame .23s ease-in-out 6 alternate both;
+  }
+
+  .casino-slots:is(:hover, :focus-visible) .casino-reels {
+    display: flex;
+    position: absolute;
+    inset: 34% 32% 40% 18%;
+    border-radius: 7% / 48%;
+    overflow: hidden;
+    container-type: inline-size;
+    animation: casino-flash 1.16s both;
+  }
+  .casino-reels i {
+    flex: 1;
+    overflow: hidden;
+    background: linear-gradient(#ac722d, #fff5d2 28%, white, #f5d397 80%, #ab622e);
+    box-shadow: inset 0 0 0 1px #99500c;
+  }
+  .casino-reels i::before {
+    content: "7\A♦\A 7\A♠\A 7";
+    display: block;
+    white-space: pre;
+    text-align: center;
+    font: bold 45cqw/52cqw Georgia, serif;
+    color: #c10014;
+    text-shadow: 1px 1px #ffbf2c, 1px 2px #78340a;
+    animation: casino-reel .72s cubic-bezier(.26,.55,.42,1.08) both;
+  }
+  .casino-reels i:nth-child(2)::before { animation-delay: .12s; }
+  .casino-reels i:last-child::before { animation-delay: .24s; }
+
+  .casino-poker:is(:hover, :focus-visible) .casino-art::before,
+  .casino-poker:is(:hover, :focus-visible) .casino-art::after {
+    content: "";
+    animation: casino-hop .75s ease-in-out;
+  }
+  .casino-poker .casino-art::before {
+    clip-path: ellipse(20.2% 8.6% at 37% 18%);
+    transform-origin: 37% 18%;
+  }
+  .casino-poker:is(:hover, :focus-visible) .casino-art::after {
+    clip-path: ellipse(19.5% 8.5% at 72.2% 34.4%);
+    transform-origin: 72% 34%;
+    animation-delay: .15s;
+  }
+
+  .casino-drop .casino-art::before {
+    clip-path: polygon(0 55%, 12% 50%, 39% 37%, 63% 33%, 67% 35%, 70% 32%, 84% 30%, 68% 43%, 100% 34%, 100% 100%, 0 100%);
+  }
+  .casino-lining {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    clip-path: polygon(12% 50%, 39% 37%, 87% 27%, 65% 54%, 30% 53%);
+    background: radial-gradient(ellipse 36% 19% at 52% 45%, #ffbb28, #a64d06 45%, #612102 82%, #471706);
+    transform-origin: 12% 50%;
+    transition: transform .42s cubic-bezier(.18,.77,.26,1.22);
+  }
+  .casino-drop:is(:hover, :focus-visible) .casino-lining { transform: skewY(-10deg); }
+  .casino-drop .casino-art::after {
+    clip-path: polygon(0 0, 100% 0, 100% 28%, 91% 28%, 70% 32%, 67% 35%, 63% 33%, 39% 37%, 12% 50%, 0 55%);
+    transform-origin: 12% 50%;
+  }
+  .casino-drop:is(:hover, :focus-visible) .casino-art::after { transform: rotate(-8deg); }
+  .casino-drop:is(:hover, :focus-visible)::after {
+    content: "";
+    position: absolute;
+    inset: 4% 16% 36%;
+    pointer-events: none;
+    background: radial-gradient(ellipse at 53% 52%, #fff 0%, #ffdf4d99 13%, transparent 48%);
+    animation: casino-treasure 1.25s ease-in-out both;
+  }
+
+  /* Flatten the spinning disc back into the perspective of the roulette table. */
+  .casino-roulette:is(:hover, :focus-visible) .casino-track,
+  .casino-track span, .casino-track i {
+    display: block;
+    position: absolute;
+    inset: 0;
+    transform-origin: 49% 47%;
+  }
+  .casino-track {
+    transform: rotate(-26deg) scaleY(.81);
+    mask: radial-gradient(circle closest-side at 49% 47%, transparent 50%, black 52% 74%, transparent 76%);
+  }
+  .casino-track span { animation: casino-spin 1.85s cubic-bezier(.22,.67,.22,1); }
+  .casino-track i { background: var(--art); transform: scaleY(1.23457) rotate(26deg); }
+  .casino-track i::after {
+    content: "";
+    position: absolute;
+    inset: 46% 24.3% 48.8% 70.5%;
+    background: linear-gradient(#b83011, #831107, #67070a);
+  }
+  .casino-track::after {
+    content: "";
+    position: absolute;
+    inset: 59.2% 27.2% 35% 67%;
+    border-radius: 50%;
+    background: radial-gradient(circle at 35% 25%, white, #fff8cc 40%, #be9163 75%);
+    box-shadow: 0 1px 3px #2b1000;
+    transform-origin: -310% -210%;
+    animation: casino-spin 1.85s cubic-bezier(.23,.6,.22,1) reverse;
+  }
+
+  .casino-rating:is(:hover, :focus-visible) img {
+    transform-origin: 50% 85%;
+    animation: casino-cheer .85s ease-out;
+  }
+  .casino-rating:is(:hover, :focus-visible)::before,
+  .casino-rating:is(:hover, :focus-visible)::after {
+    content: "";
+    position: absolute;
+    left: -6%;
+    top: 4%;
+    width: 15px;
+    height: 20px;
+    background: #ffec84;
+    clip-path: polygon(50% 0, 61% 40%, 100% 50%, 61% 60%, 50% 100%, 39% 60%, 0 50%, 39% 40%);
+    animation: casino-spark .72s ease-out both;
+  }
+  .casino-rating:is(:hover, :focus-visible)::after { left: 30%; top: 20%; animation-delay: .18s; }
+}
+
+@keyframes casino-spin { to { transform: rotate(1turn); } }
+@keyframes casino-ace { 35% { transform: rotate(14deg); } 80% { transform: translateY(-3%) rotate(-1deg); } }
+@keyframes casino-king { 35% { transform: rotate(-10deg); } 80% { transform: translateY(-7%) rotate(2deg); } }
+@keyframes casino-tick { 50% { transform: rotate(-8deg); } }
+@keyframes casino-flame {
+  from { transform: rotate(42deg) scale(.8, .75); opacity: .6; }
+  to { transform: rotate(42deg) scale(1, 1.2); }
+}
+@keyframes casino-reel { from { transform: translateY(-80%); } to { transform: none; } }
+@keyframes casino-flash { 0%, 100% { opacity: 0; } 12%, 83% { opacity: 1; } }
+@keyframes casino-hop {
+  32% { transform: translateY(-14%) rotate(-8deg); }
+  64%, 100% { transform: none; }
+  80% { transform: translateY(-3%); }
+}
+@keyframes casino-treasure {
+  0% { opacity: 0; transform: scale(.3); }
+  45% { opacity: .95; transform: scale(1.25); }
+  100% { opacity: .48; transform: scale(.9); }
+}
+@keyframes casino-cheer {
+  30% { transform: rotate(12deg) translateY(-8%); }
+  58% { transform: rotate(-17deg); }
+  80% { transform: rotate(-5deg); }
+}
+@keyframes casino-spark {
+  0% { opacity: 0; transform: scale(.1); }
+  45% { opacity: 1; transform: translateY(-60%) rotate(90deg); }
+  100% { opacity: 0; transform: translateY(-120%) scale(.1); }
+}
+
+.casino[data-paused] *, .casino[data-paused] *::before, .casino[data-paused] *::after {
+  animation-play-state: paused !important;
+}

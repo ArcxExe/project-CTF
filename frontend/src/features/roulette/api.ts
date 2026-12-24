@@ -54,6 +54,7 @@ const url = "/api/lottery/roulette";
 const adminUrl = "/api/admin/lottery/roulette";
 
 export const rouletteApi = {
+  access: (signal?: AbortSignal) => apiRequest<{ enabled: boolean; pending: boolean }>(url + "/access", { signal }),
   state: () => apiRequest<State>(url),
   clearHistory: () => apiRequest<State>(url + "/history", { method: "DELETE" }),
   spin: (body: {

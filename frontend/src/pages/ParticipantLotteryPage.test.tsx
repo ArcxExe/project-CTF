@@ -1,7 +1,10 @@
 import { render, screen, waitFor } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { MemoryRouter } from "react-router-dom";
+import { poker } from "@/features/poker/api";
+import { drop } from "@/features/drop/api";
+import { rouletteApi } from "@/features/roulette/api";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ParticipantLotteryPage } from "./ParticipantLotteryPage";
 import { lotteryApi } from "@/shared/api/services/lottery";
 import type { StudentLotteryState } from "@/shared/types/lottery";
@@ -67,10 +70,42 @@ const baseState: StudentLotteryState = {
   serverNow: new Date().toISOString(),
 };
 
+function renderPage(hash = "#wheel") {
+  return render(
+    <MemoryRouter initialEntries={["/participant/lottery" + hash]}>
+      <ParticipantLotteryPage />
+    </MemoryRouter>,
+  );
+}
+
 describe("ParticipantLotteryPage", () => {
+  afterEach(() => { vi.restoreAllMocks(); });
+
   beforeEach(() => {
     vi.clearAllMocks();
     window.localStorage.clear();
+  });
+
+  it("opens the lobby first and returns there from the wheel", async () => {
+    const user = userEvent.setup();
+    vi.mocked(lotteryApi.getStudentState).mockResolvedValue(baseState);
+    vi.spyOn(poker, "access").mockResolvedValue({ enabled: true, seated: false, balance: 0 });
+    vi.spyOn(drop, "access").mockResolvedValue({ enabled: true, pending: false });
+    vi.spyOn(rouletteApi, "access").mockResolvedValue({ enabled: true, pending: false });
+    renderPage("");
+    expect(screen.getByText("CTF Platform")).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Додеп" })).toBeVisible();
+    expect(await screen.findByRole("link", { name: "Покер" })).toHaveAttribute("href", "/participant/poker");
+    expect(await screen.findByRole("link", { name: "Кейсы" })).toHaveAttribute("href", "/participant/drop");
+    for (const [name, hash] of [["Блэкджек", "blackjack"], ["Ракета", "crash"], ["Слоты", "slots"]]) {
+      expect(screen.getByRole("link", { name })).toHaveAttribute("href", "/participant/lottery#" + hash);
+    }
+    expect(lotteryApi.getStudentState).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("link", { name: "Колесо фортуны" }));
+    expect(await screen.findByRole("button", { name: /Крутить колесо/i })).toBeVisible();
+    await user.click(screen.getByRole("link", { name: "Додеп" }));
+    expect(screen.getByRole("navigation", { name: "Игры" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: /Крутить колесо/i })).toBeNull();
   });
 
   it("shows disabled banner and blocks spinning when wheel is disabled", async () => {
@@ -79,7 +114,7 @@ describe("ParticipantLotteryPage", () => {
       config: { ...baseState.config, enabled: false },
     });
 
-    render(<MemoryRouter><ParticipantLotteryPage /></MemoryRouter>);
+    renderPage();
     expect(
       await screen.findByText(/Лотерейное колесо сейчас отключено преподавателем/i),
     ).toBeInTheDocument();
@@ -148,7 +183,7 @@ describe("ParticipantLotteryPage", () => {
       state: baseState,
     });
 
-    render(<MemoryRouter><ParticipantLotteryPage /></MemoryRouter>);
+    renderPage();
 
     expect(await screen.findByText(/Выберите цель: −2 к ЛР/i)).toBeInTheDocument();
     const lab2Btn = screen.getByRole("button", { name: /ЛР 2/i });
@@ -230,7 +265,7 @@ describe("ParticipantLotteryPage", () => {
           state: { ...baseState, history: [loseSpin, winSpin] },
         });
 
-      render(<MemoryRouter><ParticipantLotteryPage /></MemoryRouter>);
+      renderPage();
 
       const soundBtn = await screen.findByRole("button", { name: "Переключить звук" });
       expect(soundBtn).toHaveTextContent("Звук вкл");
@@ -336,7 +371,7 @@ describe("ParticipantLotteryPage", () => {
         },
       });
 
-    render(<MemoryRouter><ParticipantLotteryPage /></MemoryRouter>);
+    renderPage();
 
     expect(await screen.findByText(/Множитель наград: ×1/i)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Макс" }));
@@ -356,7 +391,7 @@ describe("ParticipantLotteryPage", () => {
         allocations: [],
       },
     });
-    render(<MemoryRouter><ParticipantLotteryPage /></MemoryRouter>);
+    renderPage();
 
     expect(await screen.findByText(/Осталось распределить:/i)).toBeInTheDocument();
     await user.click(screen.getAllByRole("button", { name: /ЛР 1/i }).pop()!);
@@ -460,7 +495,7 @@ describe("ParticipantLotteryPage", () => {
         },
       });
 
-    render(<MemoryRouter><ParticipantLotteryPage /></MemoryRouter>);
+    renderPage();
 
     expect(
       await screen.findByText(/Все доступные контрольные точки \(КТ\) заполнены на максимум/i),

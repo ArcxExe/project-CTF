@@ -1,16 +1,13 @@
 import { useState, type ReactNode } from "react";
 import { Cherry, Dices, Rocket, Spade, Trophy } from "lucide-react";
 import { SlotAdmin } from "@/features/slots/SlotAdmin";
-import { SlotGame } from "@/features/slots/SlotGame";
-import { CrashGame } from "@/features/crash/CrashGame";
 import { CrashAdmin } from "@/features/crash/CrashAdmin";
 import { Button } from "@/shared/ui/Button/Button";
 import { LotteryRatingTab } from "@/features/lottery/ui/LotteryRatingTab";
-import { BlackjackTable } from "./BlackjackTable";
 import { BlackjackAdmin } from "./BlackjackAdmin";
 import { PokerLink } from "@/features/poker/PokerLink";
-import { RouletteLink } from "@/features/roulette/RouletteLink";
 import { DropLink } from "@/features/drop/DropLink";
+import { RouletteLink } from "@/features/roulette/RouletteLink";
 
 type Tab = "wheel" | "blackjack" | "crash" | "slots" | "rating";
 
@@ -22,7 +19,7 @@ function readInitialTab(): Tab {
   return "wheel";
 }
 
-export function GameTabs({ admin, children }: { admin?: boolean; children: ReactNode }) {
+export function AdminGameTabs({ children }: { children: ReactNode }) {
   const [tab, setTab] = useState<Tab>(readInitialTab);
   function select(value: Tab) {
     setTab(value);
@@ -44,21 +41,21 @@ export function GameTabs({ admin, children }: { admin?: boolean; children: React
         <Button variant={tab === "slots" ? "primary" : "secondary"} aria-pressed={tab === "slots"} onClick={() => select("slots")}>
           <Cherry size={17} /> Слоты
         </Button>
-        <PokerLink admin={admin} />
-        <RouletteLink admin={admin} />
-        <DropLink admin={admin} />
+        <PokerLink admin />
+        <DropLink admin />
+        <RouletteLink admin />
         <Button variant={tab === "rating" ? "primary" : "secondary"} aria-pressed={tab === "rating"} onClick={() => select("rating")}>
           <Trophy size={17} /> Рейтинг
         </Button>
       </div>
       {tab === "blackjack" ? (
-        admin ? <BlackjackAdmin /> : <BlackjackTable />
+        <BlackjackAdmin />
       ) : tab === "crash" ? (
-        admin ? <CrashAdmin /> : <CrashGame />
+        <CrashAdmin />
       ) : tab === "slots" ? (
-        admin ? <SlotAdmin /> : <SlotGame />
+        <SlotAdmin />
       ) : tab === "rating" ? (
-        <LotteryRatingTab admin={admin} />
+        <LotteryRatingTab admin />
       ) : (
         children
       )}
