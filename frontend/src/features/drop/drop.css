@@ -131,8 +131,16 @@
 .drop-result {margin-top:32px;display:flex;align-items:center;flex-direction:column;gap:20px;padding:48px 20px;text-align:center}
 .drop-result>.drop-emblem {font-size:32px}
 .drop-options {width:min(100%,650px);grid-template-columns:repeat(2,1fr)}
-.drop-options button {display:flex;justify-content:space-between;gap:6px;flex-wrap:wrap}
+.drop-options button {display:flex;justify-content:space-between;gap:6px;flex-wrap:wrap;touch-action:manipulation}
 .drop-options button[aria-pressed=true] {border-color:var(--accent);color:var(--accent)}
+.drop-quick-toggle {display:inline-flex;align-items:center;gap:9px;padding:8px 14px;border-radius:10px;
+  border:1px solid var(--line);background:#1b1f24;color:var(--dim);font-size:13px;cursor:pointer;user-select:none;
+  transition:border-color .15s,color .15s,background .15s}
+.drop-quick-toggle:hover {border-color:color-mix(in srgb,var(--accent) 55%,transparent);color:#eeeee9}
+.drop-quick-toggle:has(input:checked) {border-color:var(--accent);color:#eeeee9;background:color-mix(in srgb,var(--accent) 14%,#1b1f24)}
+.drop-quick-toggle input {accent-color:var(--accent);width:16px;height:16px;margin:0;cursor:pointer}
+.drop-quick-toggle:has(input:disabled) {opacity:.48;cursor:not-allowed}
+.drop-option-hint {width:100%;text-align:left;font-size:12px;color:var(--accent);opacity:.9}
 .drop-row {gap:14px;padding:14px 0;border-bottom:1px solid #9fa7af33;font-size:14px;overflow-wrap:anywhere}
 .drop-row b,.drop-row small {display:block}
 .drop-row small {opacity:.75}
@@ -217,5 +225,5 @@ body:has(.drop-page) [role=dialog],body:has(.drop-page) [role=dialog] :is(h2,but
 @media(prefers-reduced-motion:reduce) {
   .drop-reel>div {animation-duration:1ms!important}
   .drop-strip button.drop-live-enter {animation:none}
-  .drop-box,.drop-box .drop-crate {transition:none}
+  .drop-box,.drop-box .drop-crate,.drop-quick-toggle {transition:none}
 }

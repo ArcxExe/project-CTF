@@ -774,3 +774,97 @@ it("polls drop.feed every 2 seconds and highlights a newly arriving win in DropP
     vi.useRealTimers();
   }
 });
+
+it("requires confirm button by default even when clicking the same work twice", async () => {
+  localStorage.removeItem("drop_quick_confirm");
+  try {
+    vi.mocked(drop.state).mockResolvedValue({ ...state, history: [{ ...result, prize: "LAB_MAX" }] });
+    const choose = vi.spyOn(drop, "choose").mockResolvedValue({ ...state, history: [{ ...result, prize: "LAB_MAX", pending: false, target: 1 }] });
+    render(<MemoryRouter><DropPage /></MemoryRouter>);
+
+    const lab1 = await screen.findByText("ЛР 1");
+    fireEvent.click(lab1);
+    fireEvent.click(lab1);
+
+    expect(choose).not.toHaveBeenCalled();
+    expect(screen.queryByText("Нажмите ещё раз для подтверждения")).toBeNull();
+    fireEvent.click(screen.getByText("Зачесть ЛР 1"));
+    expect(choose).toHaveBeenCalledWith(71, 1, 0);
+  } finally {
+    localStorage.removeItem("drop_quick_confirm");
+  }
+});
+
+it("supports optional persisted double-tap confirmation and switches safely between works", async () => {
+  localStorage.removeItem("drop_quick_confirm");
+  try {
+    vi.mocked(drop.state).mockResolvedValue({
+      ...state,
+      balances: {
+        ...state.balances!,
+        labs: [
+          { slot: 1, label: "ЛР 1", current: 0, max: 10, accepted: false },
+          { slot: 2, label: "ЛР 2", current: 5, max: 12, accepted: false },
+        ],
+      },
+      history: [{ ...result, prize: "LAB_MAX" }],
+    });
+    const choose = vi.spyOn(drop, "choose").mockResolvedValue({
+      ...state,
+      history: [{ ...result, prize: "LAB_MAX", pending: false, target: 2 }],
+    });
+
+    const view = render(<MemoryRouter><DropPage /></MemoryRouter>);
+    const toggle = await screen.findByLabelText("Быстрый выбор двойным нажатием");
+    expect(toggle).not.toBeChecked();
+
+    fireEvent.click(toggle);
+    expect(toggle).toBeChecked();
+    expect(localStorage.getItem("drop_quick_confirm")).toBe("true");
+
+    view.unmount();
+    render(<MemoryRouter><DropPage /></MemoryRouter>);
+    expect(await screen.findByLabelText("Быстрый выбор двойным нажатием")).toBeChecked();
+
+    const lab1 = screen.getByText("ЛР 1");
+    const lab2 = screen.getByText("ЛР 2");
+
+    fireEvent.click(lab1);
+    expect(choose).not.toHaveBeenCalled();
+    expect(screen.getByText("Нажмите ещё раз для подтверждения")).toBeVisible();
+
+    fireEvent.click(lab2);
+    expect(choose).not.toHaveBeenCalled();
+    expect(lab2.closest("button")).toHaveAttribute("aria-pressed", "true");
+    expect(lab1.closest("button")).toHaveAttribute("aria-pressed", "false");
+
+    fireEvent.click(lab2);
+    expect(choose).toHaveBeenCalledWith(71, 2, 0);
+    await screen.findByText("К каталогу");
+  } finally {
+    localStorage.removeItem("drop_quick_confirm");
+  }
+});
+
+it("persists disabling quick confirm and restores manual confirm button flow", async () => {
+  localStorage.setItem("drop_quick_confirm", "true");
+  try {
+    vi.mocked(drop.state).mockResolvedValue({ ...state, history: [{ ...result, prize: "LAB_MAX" }] });
+    const choose = vi.spyOn(drop, "choose").mockResolvedValue({ ...state, history: [{ ...result, prize: "LAB_MAX", pending: false, target: 1 }] });
+    render(<MemoryRouter><DropPage /></MemoryRouter>);
+
+    const toggle = await screen.findByLabelText("Быстрый выбор двойным нажатием");
+    expect(toggle).toBeChecked();
+
+    fireEvent.click(toggle);
+    expect(toggle).not.toBeChecked();
+    expect(localStorage.getItem("drop_quick_confirm")).toBe("false");
+
+    const lab1 = screen.getByText("ЛР 1");
+    fireEvent.click(lab1);
+    fireEvent.click(lab1);
+    expect(choose).not.toHaveBeenCalled();
+  } finally {
+    localStorage.removeItem("drop_quick_confirm");
+  }
+});

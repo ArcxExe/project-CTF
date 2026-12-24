@@ -11,6 +11,15 @@ import {Emblem, positive} from "./RewardIcon";
 import "./drop.css";
 
 const back = "/participant/lottery";
+const QUICK_CONFIRM_KEY = "drop_quick_confirm";
+function readQuickConfirm(): boolean {
+  try { return window.localStorage.getItem(QUICK_CONFIRM_KEY) === "true"; }
+  catch { return false; }
+}
+function writeQuickConfirm(enabled: boolean): void {
+  try { window.localStorage.setItem(QUICK_CONFIRM_KEY, enabled ? "true" : "false"); }
+  catch { /* ignore storage errors */ }
+}
 type Balances = NonNullable<State["balances"]>;
 const price = (b:Pick<Box,"price"|"source">) => format(b.price)+" б. "+sources[b.source];
 
@@ -89,7 +98,9 @@ function CaseView({box,balances,blocked,busy,open,close}:{
   </section>;
 }
 
-function Choice({result,balances,busy,choose}:{result:Result;balances:Balances;busy:boolean;choose:(slot:number)=>void}) {
+function Choice({result,balances,busy,quickConfirm,onToggleQuickConfirm,choose}:{
+  result:Result;balances:Balances;busy:boolean;quickConfirm:boolean;onToggleQuickConfirm:()=>void;choose:(slot:number)=>void;
+}) {
   const maximum = result.prize.endsWith("_MAX");
   const adding = result.prize.startsWith("ADD_");
   const left = Math.round(((result.amount??0)-result.gained-result.lost)*100)/100;
@@ -103,14 +114,27 @@ function Choice({result,balances,busy,choose}:{result:Result;balances:Balances;b
   });
   const available = options.filter(w=>w.available);
   const selected = available.find(w=>w.slot===chosen);
+  function handleOptionClick(slot:number) {
+    if (busy) return;
+    if (quickConfirm && selected?.slot===slot) {
+      choose(slot);
+      return;
+    }
+    pick(slot);
+  }
   return <section className="drop-result" style={color(result.theme)}>
     <Emblem item={result}/><h1>{label(result)}</h1>
     {result.amount!=null && <p>{details(result)}</p>}
     {available.length ? <>
-      <p>Выберите работу. После подтверждения изменить выбор нельзя.</p>
+      <p>{quickConfirm ? "Нажмите на работу дважды, чтобы сразу подтвердить выбор. После подтверждения изменить выбор нельзя." : "Выберите работу. После подтверждения изменить выбор нельзя."}</p>
+      <label className="drop-quick-toggle">
+        <input type="checkbox" checked={quickConfirm} disabled={busy} onChange={onToggleQuickConfirm}/>
+        <span>Быстрый выбор двойным нажатием</span>
+      </label>
       <div className="drop-options">{options.map(w=><button key={w.slot} disabled={busy || !w.available}
-        aria-pressed={selected?.slot===w.slot} onClick={()=>pick(w.slot)}>
+        aria-pressed={selected?.slot===w.slot} onClick={()=>handleOptionClick(w.slot)}>
         <b>{w.label}</b><span>{format(w.current)}{w.available && " → "+format(w.next)} б.</span>
+        {quickConfirm && selected?.slot===w.slot && <small className="drop-option-hint">Нажмите ещё раз для подтверждения</small>}
       </button>)}</div>
       <button className="drop-action" disabled={busy || !selected} onClick={()=>selected && choose(selected.slot)}>
         {selected ? (maximum ? "Зачесть " : result.amount ? (adding ? "Начислить на " : "Списать с ") : "Обнулить ")+selected.label : "Подтвердить выбор"}
@@ -171,6 +195,7 @@ export default function DropPage() {
   const [error,fail] = useState("");
   const [busy,wait] = useState(false);
   const [muted,setMuted] = useState(isDropMuted);
+  const [quickConfirm,setQuickConfirm] = useState(readQuickConfirm);
   const locked = useRef(false);
   useEffect(()=>{preloadDropAudio();},[]);
   function toggleMute() {
@@ -178,6 +203,11 @@ export default function DropPage() {
     setDropMuted(next);
     setMuted(next);
     if (!next) unlockDropAudio();
+  }
+  function toggleQuickConfirm() {
+    const next = !quickConfirm;
+    writeQuickConfirm(next);
+    setQuickConfirm(next);
   }
   const revision = state?.config.revision;
   const latest = state?.history[0];
@@ -270,6 +300,7 @@ export default function DropPage() {
           {batch.length>1 && <p className="drop-progress">Кейс {batch.indexOf(pending)+1} из {batch.length} · Ожидают выбора работы — {batch.filter(r=>r.pending).length}</p>}
           {state.blocked && <p className="drop-error" role="status">{state.blocked}</p>}
           <Choice key={pending.id+"-"+pending.gained+"-"+pending.lost} result={pending} balances={balances} busy={busy || !!state.blocked}
+            quickConfirm={quickConfirm} onToggleQuickConfirm={toggleQuickConfirm}
             choose={slot=>act(()=>drop.choose(pending.id,slot,Math.round((pending.gained+pending.lost)*100)/100))}/>
           {batch.length>1 && <Summary rows={batch}/>}
         </> :
