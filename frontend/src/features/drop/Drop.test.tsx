@@ -1,10 +1,11 @@
-import { fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { defaultLook, drop, names, type Box, type State, type Result } from "./api";
+import { defaultLook, drop, names, type Box, type State, type Result, type Win } from "./api";
 import { classifyDropOutcome, solveDropTickTimes } from "./dropAudio";
 import { useArtwork } from "./Crate";
 import { DropLink } from "./DropLink";
+import { LiveFeed } from "./LiveFeed";
 import { useAuthStore } from "@/features/auth/model/authStore";
 import DropAdmin from "./DropAdmin";
 import DropPage from "./DropPage";
@@ -595,4 +596,181 @@ it("auto-generates varied icons for all non-image items and inside the icon edit
   expect(saved.points?.[0].icon?.background).toMatch(/^#[a-fA-F0-9]{6}$/);
   expect(saved.points?.[0].icon?.size).toBeGreaterThanOrEqual(40);
   expect(saved.points?.[0].icon?.size).toBeLessThanOrEqual(100);
+});
+
+const makeWin = (id: number, player = `player${id}`): Win => ({
+  id,
+  theme: "ICE",
+  title: "Призма",
+  player,
+  prize: "EXAM_5",
+});
+
+function stubTrackLayout(container: HTMLElement) {
+  const animateMock = vi.fn(() => {
+    const anim = { onfinish: null, oncancel: null, cancel: vi.fn() } as unknown as Animation;
+    return anim;
+  });
+  const track = container.querySelector(".drop-strip-track") as HTMLElement | null;
+  if (track) {
+    Object.defineProperty(track, "animate", { configurable: true, value: animateMock });
+    Object.defineProperty(track, "children", {
+      configurable: true,
+      get: () => {
+        const list = Array.from(track.querySelectorAll(":scope > button"));
+        list.forEach((btn, idx) => {
+          Object.defineProperty(btn, "offsetLeft", { configurable: true, value: idx * 212 });
+          Object.defineProperty(btn, "offsetWidth", { configurable: true, value: 205 });
+        });
+        return list;
+      },
+    });
+  }
+  return { track, animateMock };
+}
+
+it("renders initial LiveFeed baseline without animating", () => {
+  const { container, rerender } = render(<LiveFeed wins={null} offline={false} />);
+  rerender(<LiveFeed wins={[makeWin(10), makeWin(9)]} offline={false} />);
+  const { animateMock } = stubTrackLayout(container);
+  expect(container.querySelectorAll(".drop-strip button")).toHaveLength(2);
+  expect(container.querySelectorAll(".drop-live-enter")).toHaveLength(0);
+  expect(animateMock).not.toHaveBeenCalled();
+});
+
+it("slides the track, highlights the new card and scrolls back to start on incoming win", () => {
+  vi.useFakeTimers();
+  try {
+    const { container, rerender } = render(<LiveFeed wins={[makeWin(10), makeWin(9)]} offline={false} />);
+    const { animateMock } = stubTrackLayout(container);
+    const strip = container.querySelector(".drop-strip") as HTMLDivElement;
+    const scrollToMock = vi.fn();
+    Object.defineProperty(strip, "scrollLeft", { configurable: true, writable: true, value: 300 });
+    Object.defineProperty(strip, "scrollTo", { configurable: true, value: scrollToMock });
+
+    rerender(<LiveFeed wins={[makeWin(11, "alice"), makeWin(10), makeWin(9)]} offline={false} />);
+
+    expect(animateMock).toHaveBeenCalledTimes(1);
+    expect(animateMock).toHaveBeenCalledWith(
+      [{ transform: "translateX(-212px)" }, { transform: "translateX(0px)" }],
+      { duration: 420, easing: "cubic-bezier(0.22, 1, 0.36, 1)" },
+    );
+    expect(scrollToMock).toHaveBeenCalledWith({ left: 0, behavior: "smooth" });
+    const buttons = container.querySelectorAll(".drop-strip button");
+    expect(buttons[0]).toHaveAttribute("aria-label", expect.stringContaining("alice"));
+    expect(buttons[0]).toHaveClass("drop-live-enter");
+
+    act(() => {
+      vi.advanceTimersByTime(700);
+    });
+    expect(container.querySelectorAll(".drop-live-enter")).toHaveLength(0);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("staggers a batch of new wins oldest-first and ends newest-first", () => {
+  vi.useFakeTimers();
+  try {
+    const { container, rerender } = render(<LiveFeed wins={[makeWin(1)]} offline={false} />);
+    rerender(<LiveFeed wins={[makeWin(4), makeWin(3), makeWin(2), makeWin(1)]} offline={false} />);
+
+    const labels = () =>
+      Array.from(container.querySelectorAll(".drop-strip button")).map((b) => b.getAttribute("aria-label") ?? "");
+
+    expect(labels()[0]).toContain("player2");
+    expect(labels()).toHaveLength(2);
+
+    act(() => {
+      vi.advanceTimersByTime(260);
+    });
+    expect(labels()[0]).toContain("player3");
+    expect(labels()).toHaveLength(3);
+
+    act(() => {
+      vi.advanceTimersByTime(260);
+    });
+    expect(labels()[0]).toContain("player4");
+    expect(labels()).toHaveLength(4);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("pauses incoming wins while hovering and resumes on mouse leave", () => {
+  vi.useFakeTimers();
+  try {
+    const { container, rerender } = render(<LiveFeed wins={[makeWin(1)]} offline={false} />);
+    const strip = container.querySelector(".drop-strip") as HTMLDivElement;
+
+    fireEvent.mouseEnter(strip);
+    rerender(<LiveFeed wins={[makeWin(2, "hovered_new"), makeWin(1)]} offline={false} />);
+    expect(container.querySelectorAll(".drop-strip button")).toHaveLength(1);
+
+    fireEvent.mouseLeave(strip);
+    const buttons = container.querySelectorAll(".drop-strip button");
+    expect(buttons).toHaveLength(2);
+    expect(buttons[0]).toHaveAttribute("aria-label", expect.stringContaining("hovered_new"));
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("clears displayed cards and queued animations when the feed is emptied", () => {
+  vi.useFakeTimers();
+  try {
+    const { container, rerender } = render(<LiveFeed wins={[makeWin(1)]} offline={false} />);
+    rerender(<LiveFeed wins={[makeWin(3), makeWin(2), makeWin(1)]} offline={false} />);
+    expect(container.querySelectorAll(".drop-strip button")).toHaveLength(2);
+
+    rerender(<LiveFeed wins={[]} offline={false} />);
+    expect(container.querySelectorAll(".drop-strip button")).toHaveLength(0);
+    expect(screen.getByText("Здесь появятся первые открытия")).toBeVisible();
+
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+    expect(container.querySelectorAll(".drop-strip button")).toHaveLength(0);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("polls drop.feed every 2 seconds and highlights a newly arriving win in DropPage", async () => {
+  vi.useFakeTimers();
+  try {
+    const feedSpy = vi
+      .mocked(drop.feed)
+      .mockResolvedValueOnce({ enabled: true, revision: 4, wins: [makeWin(13, "student1")] })
+      .mockResolvedValue({
+        enabled: true,
+        revision: 4,
+        wins: [makeWin(14, "newcomer"), makeWin(13, "student1")],
+      });
+
+    const { container } = render(<MemoryRouter><DropPage /></MemoryRouter>);
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(feedSpy).toHaveBeenCalledTimes(1);
+    expect(container.querySelectorAll(".drop-strip button")).toHaveLength(1);
+    expect(container.querySelectorAll(".drop-live-enter")).toHaveLength(0);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000);
+    });
+
+    expect(feedSpy).toHaveBeenCalledTimes(2);
+    const first = container.querySelectorAll(".drop-strip button")[0];
+    expect(first).toHaveAttribute("aria-label", expect.stringContaining("newcomer"));
+    expect(first).toHaveClass("drop-live-enter");
+  } finally {
+    vi.useRealTimers();
+  }
 });

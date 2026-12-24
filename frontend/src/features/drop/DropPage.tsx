@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, Navigate } from "react-router-dom";
-import { ArrowLeft, ArrowRight, Box as BoxIcon, ChevronRight, History, Layers, Radio, Volume2, VolumeX } from "lucide-react";
+import { ArrowLeft, ArrowRight, Box as BoxIcon, ChevronRight, History, Layers, Volume2, VolumeX } from "lucide-react";
 import { Modal } from "@/shared/ui/Modal/Modal";
 import { color, Crate } from "./Crate";
 import { contents, details, drop, errorText, format, label, sources, type Funding, type Item, type Box, type Result, type State, type Win } from "./api";
 import { classifyDropOutcome, isDropMuted, playDropSound, preloadDropAudio, setDropMuted, startDropReelAudio, unlockDropAudio } from "./dropAudio";
+import { LiveFeed } from "./LiveFeed";
 import { BalanceButton, Breakdown, receipt, usePayment, WorkPicker } from "./Payment";
 import {Emblem, positive} from "./RewardIcon";
 import "./drop.css";
@@ -12,20 +13,6 @@ import "./drop.css";
 const back = "/participant/lottery";
 type Balances = NonNullable<State["balances"]>;
 const price = (b:Pick<Box,"price"|"source">) => format(b.price)+" б. "+sources[b.source];
-function Live({wins,offline}:{wins:Win[];offline:boolean}) {
-  return <section className="drop-live" aria-label="Последние открытия">
-    <strong><Radio size={19}/>{offline ? "Пауза" : "LIVE"}</strong>
-    <div className="drop-strip">
-      {!wins.length && <span>{offline ? "Лента временно недоступна" : "Здесь появятся первые открытия"}</span>}
-      {wins.map(w=><button key={w.id} style={color(w.theme)} title={label(w)+" · "+w.player} aria-label={label(w)+" · "+w.player}
-        onClick={e=>e.currentTarget.focus()}>
-        <Emblem item={w}/>
-        <span><b>{label(w,true)}</b>
-          <small>{w.title}</small><strong>{w.player}</strong></span>
-      </button>)}
-    </div>
-  </section>;
-}
 
 function Catalog({boxes,select}:{boxes:Box[];select:(box:Box)=>void}) {
   const [source,filter] = useState<Box["source"]>();
@@ -175,7 +162,7 @@ function Summary({rows}:{rows:Result[]}) {
 
 export default function DropPage() {
   const [state,set] = useState<State>();
-  const [wins,feed] = useState<Win[]>([]);
+  const [wins,feed] = useState<Win[] | null>(null);
   const [offline,pause] = useState(false);
   const [id,select] = useState<string>();
   const [rolling,roll] = useState<Box>();
@@ -229,13 +216,15 @@ export default function DropPage() {
       } catch(e) {
         if (!stale()) {pause(true);if (revision===undefined) fail(errorText(e));}
       } finally {
-        if (!stale()) timer=window.setTimeout(refresh,5000);
+        if (!stale()) timer=window.setTimeout(refresh, document.visibilityState === "hidden" ? 8000 : 2000);
       }
     }
     const resume = ()=>{if(!locked.current)void refresh(true);};
+    const onVisibility = ()=>{if(document.visibilityState === "visible" && !locked.current)void refresh(true);};
     window.addEventListener("focus",resume);
+    document.addEventListener("visibilitychange",onVisibility);
     void refresh();
-    return ()=>{generation++;clearTimeout(timer);window.removeEventListener("focus",resume);};
+    return ()=>{generation++;clearTimeout(timer);window.removeEventListener("focus",resume);document.removeEventListener("visibilitychange",onVisibility);};
   },[revision,state?.config.enabled,state?.blocked,latest?.id,busy,rolling]);
   useEffect(()=>{
     if (document.documentElement.scrollTop>0) window.scrollTo(0,0);
@@ -273,7 +262,7 @@ export default function DropPage() {
         <button aria-label="Мои открытия" disabled={!state || busy || !!rolling} onClick={()=>inspect(true)}>
           <History size={18}/><span>Мои открытия</span></button>
       </header>
-      {state?.config.enabled && <Live wins={wins} offline={offline}/>}
+      {state?.config.enabled && <LiveFeed wins={wins} offline={offline}/>}
       {error && <p className="drop-error" role="alert">{error}</p>}
       {!state || !balances ? <p className="drop-empty">{error ? "Повторяем подключение…" : "Загрузка…"}</p> :
         rolling && latest ? <Reel box={rolling} rows={batch} finish={()=>roll(undefined)}/> :

@@ -32,9 +32,16 @@
 .drop-shell>header button,.drop-filter {border-radius:12px;background:#ffffff07;border:1px solid var(--line);padding:11px 15px}
 .drop-shell>header button:hover,.drop-filter button:hover {background:#ffffff0d}
 .drop-live {gap:0;background:#1c2025;border:1px solid var(--line);border-radius:16px;overflow:hidden}
-.drop-live>strong {flex-direction:column;gap:4px;color:#a1bcaf;width:78px;font-size:11px;letter-spacing:1px}
+.drop-live>strong {flex:none;position:relative;z-index:1;background:#1c2025;flex-direction:column;gap:4px;color:#a1bcaf;width:78px;font-size:11px;letter-spacing:1px}
 
-.drop-strip {overflow:auto;scrollbar-width:thin;scrollbar-color:#454b51 transparent;flex:1;min-height:90px;padding:9px;gap:7px;border-left:1px solid var(--line)}
+.drop-strip {overflow-x:auto;overflow-y:hidden;scrollbar-width:thin;scrollbar-color:#454b51 transparent;flex:1;min-height:90px;padding:9px;gap:7px;border-left:1px solid var(--line)}
+.drop-strip-track {display:flex;align-items:center;gap:7px;flex:none}
+.drop-strip button.drop-live-enter {animation:drop-live-enter 680ms cubic-bezier(.22,1,.36,1) both}
+@keyframes drop-live-enter {
+  0% {opacity:.35;border-color:var(--accent);box-shadow:0 0 0 1px color-mix(in srgb,var(--accent) 45%,transparent),0 0 16px color-mix(in srgb,var(--accent) 26%,transparent)}
+  45% {opacity:1;border-color:var(--accent);box-shadow:0 0 0 1px color-mix(in srgb,var(--accent) 28%,transparent),0 0 12px color-mix(in srgb,var(--accent) 16%,transparent)}
+  100% {opacity:1;border-color:var(--line);box-shadow:none}
+}
 .drop-strip>span {padding:0 12px;color:var(--dim);font-size:14px}
 .drop-strip button {text-align:left;flex:none;padding:10px;min-height:70px;width:205px;border-radius:9px;
   background:#252a30;border:1px solid var(--line)}
@@ -209,5 +216,6 @@ body:has(.drop-page) [role=dialog],body:has(.drop-page) [role=dialog] :is(h2,but
 }
 @media(prefers-reduced-motion:reduce) {
   .drop-reel>div {animation-duration:1ms!important}
+  .drop-strip button.drop-live-enter {animation:none}
   .drop-box,.drop-box .drop-crate {transition:none}
 }
