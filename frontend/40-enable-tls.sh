@@ -186,6 +186,26 @@ server {
         proxy_connect_timeout 10s;
     }
 
+    location = /api/admin/lottery/drop {
+        limit_req zone=api_limit burst=20 nodelay;
+        limit_req_status 429;
+        client_max_body_size 15m;
+        client_body_timeout 120s;
+
+        proxy_pass http://ctf_backend;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header Connection "";
+        proxy_buffering on;
+        proxy_request_buffering on;
+        proxy_read_timeout 120s;
+        proxy_send_timeout 120s;
+        proxy_connect_timeout 10s;
+    }
+
     location ~ ^/api/leaderboard/(live|events)$ {
         limit_conn perip 200;
         limit_conn sse_perip 60;
