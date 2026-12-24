@@ -138,6 +138,7 @@ public class BlackjackService {
         BlackjackConfig c = config();
         if (!c.isEnabled()) throw new IllegalStateException("Блэкджек отключён преподавателем");
         lottery.requireNoFlight(student);
+        lottery.requireNoPendingDrop(student);
         if ((c.getDealerEdge() == 100) != request.expectedDealerAlwaysWins()) {
             throw new IllegalStateException("Условия раздачи изменились. Проверьте их перед ставкой");
         }

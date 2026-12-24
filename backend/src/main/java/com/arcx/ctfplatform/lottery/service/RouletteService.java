@@ -126,6 +126,7 @@ public class RouletteService {
             throw new IllegalStateException("Условия игры изменились. Обновите страницу");
         }
         if (pendingWheel(student)) throw new IllegalStateException("Сначала примените результат колеса");
+        lottery.requireNoPendingDrop(student);
         if (unallocated(spins.findTop30ByStudentIdOrderByCreatedAtDesc(student.getId())) != null) {
             throw new IllegalStateException("Сначала распределите остаток выигрыша");
         }

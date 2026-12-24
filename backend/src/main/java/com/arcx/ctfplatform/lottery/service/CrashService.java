@@ -98,6 +98,7 @@ public class CrashService {
             return "Распределите выигрыш в блэкджеке";
         if (spins.findFirstByStudentIdAndStatusOrderByCreatedAtDesc(student.getId(), LotterySpinStatus.PENDING_TARGET)
                 .isPresent()) return "Примените результат колеса";
+        if (lottery.hasPendingDrop(student.getId())) return LotteryService.PENDING_DROP_MESSAGE;
         return null;
     }
 
