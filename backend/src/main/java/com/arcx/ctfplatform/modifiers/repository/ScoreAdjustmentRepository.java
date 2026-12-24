@@ -1,13 +1,24 @@
 package com.arcx.ctfplatform.modifiers.repository;
 
+import com.arcx.ctfplatform.lottery.dto.AdminHistory;
 import com.arcx.ctfplatform.modifiers.entity.ScoreAdjustment;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import org.springframework.data.jpa.repository.Query;
 import java.util.UUID;
 import java.util.List;
 
-public interface ScoreAdjustmentRepository extends JpaRepository<ScoreAdjustment, UUID> {
+public interface ScoreAdjustmentRepository extends JpaRepository<ScoreAdjustment, UUID>, JpaSpecificationExecutor<ScoreAdjustment> {
     List<ScoreAdjustment> findAllByStudentId(UUID studentId);
     List<ScoreAdjustment> findAllByStudentIdOrderByCreatedAtDesc(UUID studentId);
+
+    @Query("""
+            select new com.arcx.ctfplatform.lottery.dto.AdminHistory$Player(s.id,
+                trim(concat(s.lastName, ' ', s.firstName, ' ', coalesce(s.middleName, ''))), g.id, g.name)
+            from Student s left join s.academicGroup g
+            where exists (select 1 from ScoreAdjustment a where a.studentId = s.id)
+            """)
+    List<AdminHistory.Player> historyPlayers();
 
     @org.springframework.data.jpa.repository.Modifying(clearAutomatically = true, flushAutomatically = true)
     @org.springframework.data.jpa.repository.Query("UPDATE ScoreAdjustment s SET s.competitionId = null WHERE s.competitionId = :competitionId")

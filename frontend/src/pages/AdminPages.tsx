@@ -17,8 +17,8 @@ import type { CtfTest, QuizQuestion, QuizOption } from "@/shared/api/services/te
 import type { Competition, VisibilityScope } from "@/shared/types/competition";
 import { studentsApi } from "@/shared/api/services/students";
 import type { Group, Stream, Student } from "@/shared/types/education";
-import { scoreAdjustmentsApi } from "@/shared/api/services/scoreAdjustments";
-import type { ScoreAdjustmentResponse } from "@/shared/api/services/scoreAdjustments";
+import { ScoreAdjustmentHistorySection } from "@/features/academic/ui/ScoreAdjustmentHistorySection";
+import { ScoreAdjustmentModal } from "@/features/academic/ui/ScoreAdjustmentModal";
 import { labScoresApi } from "@/shared/api/services/labScores";
 import type { LabScore } from "@/shared/api/services/labScores";
 import { leaderboardApi } from "@/shared/api/services/leaderboard";
@@ -2940,26 +2940,9 @@ export const AdminRatingPage = () => {
   const [competitions, setCompetitions] = useState<Competition[]>([]);
   const [selectedCompetitionId, setSelectedCompetitionId] = useState<string>("");
   const [ctfMetaReady, setCtfMetaReady] = useState(false);
-  const [adjustments, setAdjustments] = useState<ScoreAdjustmentResponse[]>([]);
+  const [historyRefreshKey, setHistoryRefreshKey] = useState(0);
   const [isLoading, setIsLoading] = useState(false);
-  const [isSaving, setIsSaving] = useState(false);
   const [isModalOpen, setIsModalOpen] = useState(false);
-  
-  const [form, setForm] = useState({
-    studentId: "",
-    competitionId: "",
-    points: "0",
-    reason: "",
-  });
-
-  const loadAdjustments = async () => {
-    try {
-      const list = await scoreAdjustmentsApi.getAll();
-      setAdjustments(list);
-    } catch (error) {
-      console.error("Failed to load score adjustments history", error);
-    }
-  };
 
   const loadData = async () => {
     try {
@@ -2978,12 +2961,6 @@ export const AdminRatingPage = () => {
           comps[0];
         setSelectedCompetitionId((curr) => curr || defaultComp?.id || "");
       }
-
-      setForm((current) => ({
-        ...current,
-        studentId: current.studentId || studs[0]?.id || "",
-        competitionId: current.competitionId || comps[0]?.id || "",
-      }));
     } catch (error) {
       push({
         title: error instanceof Error ? error.message : "Не удалось загрузить данные",
@@ -3002,7 +2979,6 @@ export const AdminRatingPage = () => {
     }
     ctfMetaLoadedRef.current = true;
     void loadData();
-    void loadAdjustments();
   }, [activeTab]);
 
   useEffect(() => {
@@ -3093,49 +3069,13 @@ export const AdminRatingPage = () => {
     return row.fullName?.trim() || row.participant;
   };
 
-  const handleSubmit = async (event: FormEvent) => {
-    event.preventDefault();
-    if (!form.studentId) {
-      push({ title: "Выберите студента", variant: "error" });
-      return;
-    }
-    if (!form.reason.trim()) {
-      push({ title: "Укажите причину корректировки", variant: "error" });
-      return;
-    }
-
-    setIsSaving(true);
-
-    try {
-      await scoreAdjustmentsApi.createAdjustment({
-        studentId: form.studentId,
-        competitionId: form.competitionId || undefined,
-        points: Number(form.points),
-        reason: form.reason,
-      });
-
-      push({ title: "Баллы успешно скорректированы", variant: "success" });
-      setIsModalOpen(false);
-      setForm({
-        studentId: students[0]?.id || "",
-        competitionId: competitions[0]?.id || "",
-        points: "0",
-        reason: "",
-      });
-      void loadData();
-      void loadAdjustments();
-      void leaderboardApi
-        .getAll(undefined, undefined, selectedCompetitionId || undefined)
-        .then(setRows)
-        .catch(console.error);
-    } catch (error) {
-      push({
-        title: error instanceof Error ? error.message : "Не удалось скорректировать баллы",
-        variant: "error",
-      });
-    } finally {
-      setIsSaving(false);
-    }
+  const handleAdjustmentSuccess = () => {
+    setHistoryRefreshKey((k) => k + 1);
+    void loadData();
+    void leaderboardApi
+      .getAll(undefined, undefined, selectedCompetitionId || undefined)
+      .then(setRows)
+      .catch(console.error);
   };
 
   return (
@@ -3290,120 +3230,21 @@ export const AdminRatingPage = () => {
             rows={rows}
           />
 
-          <div className="space-y-4 pt-4">
-            <PageHeader
-              title="История корректировок баллов"
-              subtitle="Записи о ручном изменении баллов участников преподавателями."
-            />
-            <DataTable
-              columns={[
-                { key: "participant", title: "Участник" },
-                {
-                  key: "date",
-                  title: "Когда",
-                  render: (row: any) => <span className="tabular-nums">{row.date}</span>,
-                },
-                { key: "reason", title: "За что" },
-                {
-                  key: "amount",
-                  title: "Сколько",
-                  render: (row: any) => {
-                    const isNegative = row.amount.startsWith("-");
-                    return (
-                      <span
-                        className={
-                          isNegative
-                            ? "font-bold text-danger tabular-nums"
-                            : "font-bold text-success tabular-nums"
-                        }
-                      >
-                        {row.amount}
-                      </span>
-                    );
-                  }
-                },
-              ]}
-              rows={adjustments.map((adj) => ({
-                id: adj.id,
-                participant: `${adj.studentName} (${adj.username})`,
-                date: new Date(adj.createdAt).toLocaleString("ru-RU"),
-                reason: adj.reason,
-                amount: adj.points > 0 ? `+${adj.points}` : adj.points.toString(),
-              }))}
+          <div className="pt-4">
+            <ScoreAdjustmentHistorySection
+              competitions={competitions}
+              refreshKey={historyRefreshKey}
             />
           </div>
 
-          <Modal open={isModalOpen} title="Корректировка баллов" onClose={() => setIsModalOpen(false)}>
-            <form className="space-y-4" onSubmit={handleSubmit}>
-              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                <label className="ui-field min-w-0">
-                  <span className="ui-field__label">Студент</span>
-                  <select
-                    className="ui-input"
-                    value={form.studentId}
-                    onChange={(e) => setForm((current) => ({ ...current, studentId: e.target.value }))}
-                    required
-                  >
-                    <option value="" disabled>-- Выберите студента --</option>
-                    {students.map((student) => (
-                      <option key={student.id} value={student.id}>
-                        {student.fullName} ({student.nickname})
-                      </option>
-                    ))}
-                  </select>
-                </label>
-
-                <label className="ui-field min-w-0">
-                  <span className="ui-field__label">Соревнование</span>
-                  <select
-                    className="ui-input"
-                    value={form.competitionId}
-                    onChange={(e) => setForm((current) => ({ ...current, competitionId: e.target.value }))}
-                  >
-                    <option value="">Не связано с соревнованием</option>
-                    {competitions.map((comp) => (
-                      <option key={comp.id} value={comp.id}>
-                        {comp.title}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              </div>
-
-              <Input
-                label="Баллы (положительное или отрицательное число)"
-                type="number"
-                value={form.points}
-                onChange={(e) => setForm((current) => ({ ...current, points: e.target.value }))}
-                required
-              />
-
-              <label className="ui-field min-w-0">
-                <span className="ui-field__label">Причина корректировки</span>
-                <textarea
-                  className="ui-input ui-textarea"
-                  value={form.reason}
-                  onChange={(e) => setForm((current) => ({ ...current, reason: e.target.value }))}
-                  placeholder="Укажите причину начисления/списания баллов..."
-                  required
-                />
-              </label>
-
-              <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end sm:gap-3">
-                <Button
-                  type="button"
-                  variant="secondary"
-                  className="w-full sm:w-auto"
-                  onClick={() => setIsModalOpen(false)}
-                >
-                  Отмена
-                </Button>
-                <Button type="submit" className="w-full sm:w-auto" disabled={isSaving}>
-                  {isSaving ? "Сохраняем..." : "Сохранить"}
-                </Button>
-              </div>
-            </form>
-          </Modal>
+          <ScoreAdjustmentModal
+            open={isModalOpen}
+            students={students}
+            competitions={competitions}
+            defaultCompetitionId={selectedCompetitionId}
+            onClose={() => setIsModalOpen(false)}
+            onSuccess={handleAdjustmentSuccess}
+          />
         </>
       )}
     </div>
