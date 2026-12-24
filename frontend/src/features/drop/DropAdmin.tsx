@@ -29,6 +29,14 @@ function Editor({box,apply,close,others}:{box:Box;apply:(value:Box)=>void;close:
   const [draft,set] = useState(box);
   const [raw,setRaw] = useState<Record<string,string>>({});
   const patch = (change:Partial<Box>)=>set(d=>({...d,...change}));
+  function clearRawPrice() {
+    setRaw(r=>{
+      if (!("price" in r)) return r;
+      const next = {...r};
+      delete next.price;
+      return next;
+    });
+  }
   const picked = prizes.filter(key=>draft.odds[key]!=null);
   const points = draft.points??[];
   const fixed = draft.fixedOdds??[];
@@ -97,8 +105,8 @@ function Editor({box,apply,close,others}:{box:Box;apply:(value:Box)=>void;close:
   }
   if (editingIcon!==undefined) return <IconEditor item={item(editingIcon)} apply={saveIcon} close={()=>editIcon(undefined)}/>;
   if (styling) return <AppearanceEditor box={draft} close={()=>style(false)} apply={change=>{patch(change);style(false);}}/>;
-  return <Modal open size="lg" title={box.title ? "Настройки кейса" : "Новый кейс"} onClose={close}>
-    <form className="space-y-5" onSubmit={e=>{e.preventDefault(); if(!disabled)apply({...draft,title:draft.title.trim()});}}>
+  return <Modal open size="lg" title={box.title ? "Настройки кейса" : "Новый кейс"} onClose={()=>{clearRawPrice();close();}}>
+    <form className="space-y-5" onSubmit={e=>{e.preventDefault(); if(!disabled){clearRawPrice();apply({...draft,title:draft.title.trim()});}}}>
       <div className="grid items-center gap-4 sm:grid-cols-[190px_1fr]">
         <div>
           <div className="rounded-md bg-slate-950"><Crate theme={draft.theme} appearance={draft.appearance}/></div>
@@ -111,12 +119,18 @@ function Editor({box,apply,close,others}:{box:Box;apply:(value:Box)=>void;close:
             error={duplicate ? "Это название уже занято" : undefined} onChange={e=>patch({title:e.target.value})}/>
           <div className="grid grid-cols-2 gap-3">
             <label className="ui-field"><span className="ui-field__label">Оплата баллами</span>
-              <select className="ui-input" value={draft.source} onChange={e=>patch({source:e.target.value as Box["source"]})}>
+              <select className="ui-input" value={draft.source} onChange={e=>{
+                clearRawPrice();
+                patch({source:e.target.value as Box["source"]});
+              }}>
                 <option value="CTF">CTF</option><option value="LAB">Лабораторные</option><option value="KT">Контрольные точки</option>
               </select>
             </label>
             <Input type="number" required label="Цена" min={draft.source==="CTF"?1:0.01} max={max}
-              step={draft.source==="CTF"?1:0.01} value={draft.price||""} onChange={e=>patch({price:+e.target.value})}/>
+              step={draft.source==="CTF"?1:0.01} value={raw.price??(draft.price||"")} onChange={e=>{
+                setRaw(r=>({...r,price:e.target.value}));
+                patch({price:+e.target.value});
+              }}/>
           </div>
           {draft.source!=="CTF" && <p className="text-xs text-muted-foreground">
             До {max} б. Студент может оплатить кейс баллами нескольких {sources[draft.source]}.
@@ -215,7 +229,7 @@ function Editor({box,apply,close,others}:{box:Box;apply:(value:Box)=>void;close:
           </span>
         </label>}
       <div className="flex justify-end gap-2">
-        <Button type="button" variant="secondary" onClick={close}>Отмена</Button>
+        <Button type="button" variant="secondary" onClick={()=>{clearRawPrice();close();}}>Отмена</Button>
         <Button type="submit" disabled={disabled}>Применить</Button>
       </div>
     </form>

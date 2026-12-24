@@ -12,19 +12,58 @@ const metals = {
 };
 
 // A six-case reel can render the same icon dozens of times in one frame.
+const ARTWORK_CACHE_LIMIT = 100;
+const artworkCache = new Map<string,string>();
 const requests = new Map<string,ReturnType<typeof drop.artwork>>();
+
+function readCachedArtwork(id:string) {
+  const cached = artworkCache.get(id);
+  if (cached === undefined) return undefined;
+  artworkCache.delete(id);
+  artworkCache.set(id,cached);
+  return cached;
+}
+
+function writeCachedArtwork(id:string,data:string) {
+  if (artworkCache.has(id)) artworkCache.delete(id);
+  artworkCache.set(id,data);
+  while (artworkCache.size > ARTWORK_CACHE_LIMIT) {
+    const oldest = artworkCache.keys().next().value;
+    if (oldest === undefined) break;
+    artworkCache.delete(oldest);
+  }
+}
+
 export function useArtwork(id?:string|null) {
-  const [loaded,setLoaded] = useState<{id:string;data:string}>();
+  const cached = id ? artworkCache.get(id) : undefined;
+  const [loaded,setLoaded] = useState<{id:string;data:string}|undefined>(
+    ()=> id && cached !== undefined ? {id,data:cached} : undefined,
+  );
   useEffect(()=>{
     if (!id) return;
+    const hit = readCachedArtwork(id);
+    if (hit !== undefined) {
+      setLoaded(prev=>prev?.id===id && prev.data===hit ? prev : {id,data:hit});
+      return;
+    }
     let current = true;
-    const request = requests.get(id) ?? drop.artwork(id).finally(()=>requests.delete(id));
-    requests.set(id,request);
+    let request = requests.get(id);
+    if (!request) {
+      request = drop.artwork(id)
+        .then(res=>{
+          writeCachedArtwork(id,res.data);
+          return res;
+        })
+        .finally(()=>requests.delete(id));
+      requests.set(id,request);
+    }
     request.then(({data})=>{ if(current)setLoaded({id,data}); })
       .catch(()=>{ /* Leave the built-in model visible if the image was removed. */ });
     return ()=>{current=false;};
   },[id]);
-  return loaded?.id===id ? loaded?.data : undefined;
+  if (!id) return undefined;
+  if (cached !== undefined) return cached;
+  return loaded?.id===id ? loaded.data : undefined;
 }
 
 function Picture({data,look,width,height}:{data:string;look:Appearance;width:number;height:number}) {

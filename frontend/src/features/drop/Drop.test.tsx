@@ -1,7 +1,8 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { defaultLook, drop, names, type Box, type State, type Result } from "./api";
+import { useArtwork } from "./Crate";
 import { DropLink } from "./DropLink";
 import { useAuthStore } from "@/features/auth/model/authStore";
 import DropAdmin from "./DropAdmin";
@@ -25,10 +26,10 @@ afterEach(()=>{vi.restoreAllMocks();});
 
 it("hides disabled cases from students and retains the admin entry", async ()=>{
   const access = vi.spyOn(drop,"access").mockResolvedValue({enabled:false,pending:false});
-  const view = render(<DropLink/>);
+  const view = render(<MemoryRouter><DropLink/></MemoryRouter>);
   await waitFor(()=>expect(access).toHaveBeenCalled());
   expect(screen.queryByText("Кейсы")).toBeNull();
-  view.rerender(<DropLink admin/>);
+  view.rerender(<MemoryRouter><DropLink admin/></MemoryRouter>);
   expect(screen.getByText("Кейсы")).toBeVisible();
 });
 
@@ -224,7 +225,7 @@ it("lets a teacher override a group exclusion for one student",async ()=>{
 
 it("keeps a route to unfinished rewards when new openings are blocked",async ()=>{
   vi.spyOn(drop,"access").mockResolvedValue({enabled:false,pending:true});
-  render(<DropLink/>);
+  render(<MemoryRouter><DropLink/></MemoryRouter>);
   expect(await screen.findByText("Завершить выбор награды")).toBeVisible();
   expect(screen.queryByText("Кейсы")).toBeNull();
 });
@@ -413,4 +414,70 @@ it("clears the public feed only after admin confirmation without saving drafts",
     view.unmount();
     useAuthStore.setState({currentUser:null});
   }
+});
+
+it("caches resolved artwork across remounts and retries after failure", async ()=>{
+  const artwork = vi.spyOn(drop,"artwork").mockResolvedValue({data:"Y2FjaGVk"});
+  const first = renderHook(()=>useArtwork("cache-test-id"));
+  await waitFor(()=>expect(first.result.current).toBe("Y2FjaGVk"));
+  first.unmount();
+  const second = renderHook(()=>useArtwork("cache-test-id"));
+  expect(second.result.current).toBe("Y2FjaGVk");
+  second.unmount();
+  expect(artwork).toHaveBeenCalledTimes(1);
+
+  artwork.mockRejectedValueOnce(new Error("transient"));
+  artwork.mockResolvedValueOnce({data:"cmV0cmllZA=="});
+  const failed = renderHook(()=>useArtwork("retry-test-id"));
+  await waitFor(()=>expect(artwork).toHaveBeenCalledTimes(2));
+  expect(failed.result.current).toBeUndefined();
+  failed.unmount();
+  const retried = renderHook(()=>useArtwork("retry-test-id"));
+  await waitFor(()=>expect(retried.result.current).toBe("cmV0cmllZA=="));
+  expect(artwork).toHaveBeenCalledTimes(3);
+  retried.unmount();
+});
+
+it("preserves fractional prices under 1 while typing in DropAdmin", async ()=>{
+  vi.spyOn(drop,"config").mockResolvedValue(config);
+  const save = vi.spyOn(drop,"save").mockResolvedValue(config);
+  render(<MemoryRouter><DropAdmin/></MemoryRouter>);
+  fireEvent.click(await screen.findByText("Изменить"));
+  const price = screen.getByLabelText("Цена");
+  fireEvent.change(price,{target:{value:"0"}});
+  expect(price).toHaveValue(0);
+  expect(price).toHaveDisplayValue("0");
+  fireEvent.change(price,{target:{value:"0.5"}});
+  expect(price).toHaveValue(0.5);
+  expect(price).toHaveDisplayValue("0.5");
+  fireEvent.click(screen.getByText("Применить"));
+  fireEvent.click(screen.getByText("Сохранить настройки"));
+  expect(save).toHaveBeenCalledWith({...config,cases:[{...box,price:0.5}]});
+  await screen.findByText("Сохранено");
+});
+
+it("navigates via React Router without full page reloads", async ()=>{
+  vi.spyOn(drop,"access").mockResolvedValue({enabled:true,pending:false});
+  const participantView = render(
+    <MemoryRouter initialEntries={["/participant/lottery"]}>
+      <Routes>
+        <Route path="/participant/lottery" element={<DropLink/>}/>
+        <Route path="/participant/drop" element={<div>participant-drop-route</div>}/>
+      </Routes>
+    </MemoryRouter>,
+  );
+  fireEvent.click(await screen.findByText("Кейсы"));
+  expect(screen.getByText("participant-drop-route")).toBeVisible();
+  participantView.unmount();
+
+  render(
+    <MemoryRouter initialEntries={["/admin/lottery"]}>
+      <Routes>
+        <Route path="/admin/lottery" element={<DropLink admin/>}/>
+        <Route path="/admin/drop" element={<div>admin-drop-route</div>}/>
+      </Routes>
+    </MemoryRouter>,
+  );
+  fireEvent.click(screen.getByText("Кейсы"));
+  expect(screen.getByText("admin-drop-route")).toBeVisible();
 });

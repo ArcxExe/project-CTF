@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { PackageOpen } from "lucide-react";
 import { Button } from "@/shared/ui/Button/Button";
 import { drop } from "./api";
 
 export function DropLink({admin}:{admin?:boolean}) {
+  const navigate = useNavigate();
   const [access,setAccess] = useState<{enabled:boolean;pending:boolean}>();
   useEffect(()=>{
     if (admin) return;
@@ -21,7 +23,7 @@ export function DropLink({admin}:{admin?:boolean}) {
     return ()=>{ generation++; clearInterval(timer); window.removeEventListener("focus",check); };
   },[admin]);
   if (!admin && !access?.enabled && !access?.pending) return null;
-  return <Button variant="secondary" onClick={()=>window.location.assign(admin ? "/admin/drop" : "/participant/drop")}>
+  return <Button variant="secondary" onClick={()=>navigate(admin ? "/admin/drop" : "/participant/drop")}>
     <PackageOpen size={17}/>{!admin && !access?.enabled ? "Завершить выбор награды" : "Кейсы"}
   </Button>;
 }
