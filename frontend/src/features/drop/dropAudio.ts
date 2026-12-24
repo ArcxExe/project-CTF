@@ -8,8 +8,8 @@ const MUTED_KEY = "drop_sound_muted";
 const SOUND_URLS: Record<DropSound, string> = {
   tick: "/sounds/drop/tick.mp3",
   open: "/sounds/drop/open.mp3",
-  win: "/sounds/drop/win.mp3",
-  rare: "/sounds/drop/rare.mp3",
+  win: "/sounds/drop/win.mp3?v=2",
+  rare: "/sounds/drop/rare.mp3?v=2",
   penalty: "/sounds/drop/penalty.mp3",
 };
 
@@ -17,8 +17,8 @@ const SOUND_URLS: Record<DropSound, string> = {
 const SOUND_GAINS: Record<DropSound, number> = {
   tick: 0.45,
   open: 0.65,
-  win: 0.65,
-  rare: 0.72,
+  win: 0.45,
+  rare: 0.48,
   penalty: 0.34,
 };
 
