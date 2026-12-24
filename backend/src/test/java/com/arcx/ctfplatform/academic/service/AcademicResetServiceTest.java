@@ -44,6 +44,7 @@ import com.arcx.ctfplatform.modifiers.repository.PromoCodeRepository;
 import com.arcx.ctfplatform.modifiers.repository.ScoreAdjustmentRepository;
 import com.arcx.ctfplatform.students.repository.lab.LabScoreHistoryRepository;
 import com.arcx.ctfplatform.students.repository.lab.LabScoreRepository;
+import com.arcx.ctfplatform.students.repository.lab.StudentLabHistoryRepository;
 import com.arcx.ctfplatform.students.repository.lab.StudentLabRepository;
 import com.arcx.ctfplatform.tests.repository.QuizAttemptRepository;
 import com.arcx.ctfplatform.users.entity.Role;
@@ -555,5 +556,36 @@ class AcademicResetServiceTest {
                 .build();
         resetService.resetSemester(groupRequest, adminUser);
         verify(lotterySpinRepo).deleteByStudentIdIn(List.of(s1));
+    }
+
+    @Test
+    @DisplayName("12. Очистка сбрасывает записи student_lab_history (глобально и по студентам)")
+    void testResetClearsStudentLabHistory() {
+        StudentLabHistoryRepository labHistoryRepo = org.mockito.Mockito.mock(StudentLabHistoryRepository.class);
+        resetService.setStudentLabHistoryRepository(labHistoryRepo);
+
+        when(studentRepository.findAll()).thenReturn(List.of());
+
+        ResetRequestDto globalRequest = ResetRequestDto.builder()
+                .mode(ResetMode.PROGRESS_ONLY)
+                .confirmationPhrase("RESET")
+                .build();
+        resetService.resetSemester(globalRequest, adminUser);
+        verify(labHistoryRepo).deleteAllHistory();
+
+        UUID groupId = UUID.randomUUID();
+        UUID s1 = UUID.randomUUID();
+        AcademicGroup group = AcademicGroup.builder().id(groupId).name("ГР-1").build();
+        when(groupRepository.findById(groupId)).thenReturn(Optional.of(group));
+        when(studentRepository.findByAcademicGroupId(groupId))
+                .thenReturn(List.of(Student.builder().id(s1).build()));
+
+        ResetRequestDto groupRequest = ResetRequestDto.builder()
+                .mode(ResetMode.PROGRESS_ONLY)
+                .groupId(groupId)
+                .confirmationPhrase("RESET")
+                .build();
+        resetService.resetSemester(groupRequest, adminUser);
+        verify(labHistoryRepo).deleteByStudentIdIn(List.of(s1));
     }
 }

@@ -79,6 +79,11 @@ public interface StudentRepository extends JpaRepository<Student, UUID> {
 
     @Modifying
     @Transactional
+    @Query(value = "DELETE FROM student_lab_history WHERE student_id = :studentId", nativeQuery = true)
+    void deleteStudentLabHistoryByStudentId(@Param("studentId") UUID studentId);
+
+    @Modifying
+    @Transactional
     @Query(value = "DELETE FROM lab_score_history WHERE student_id = :studentId", nativeQuery = true)
     void deleteLabScoreHistoryByStudentId(@Param("studentId") UUID studentId);
 
