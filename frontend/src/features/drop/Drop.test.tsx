@@ -2,6 +2,7 @@ import { fireEvent, render, renderHook, screen, waitFor } from "@testing-library
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { defaultLook, drop, names, type Box, type State, type Result } from "./api";
+import { classifyDropOutcome, solveDropTickTimes } from "./dropAudio";
 import { useArtwork } from "./Crate";
 import { DropLink } from "./DropLink";
 import { useAuthStore } from "@/features/auth/model/authStore";
@@ -520,4 +521,38 @@ it("keeps a created case as a draft when auto-save fails and skips saving on can
   fireEvent.click(screen.getByText("Сохранить настройки"));
   await screen.findByText("Сохранено");
   expect(save).toHaveBeenCalledTimes(2);
+});
+
+it("remembers drop sound mute separately from the lottery wheel", async ()=>{
+  const old = localStorage.getItem("lottery_sound_muted");
+  localStorage.removeItem("drop_sound_muted");
+  const view = render(<MemoryRouter><DropPage/></MemoryRouter>);
+  fireEvent.click(await screen.findByRole("button",{name:"Выключить звук"}));
+  expect(localStorage.getItem("drop_sound_muted")).toBe("true");
+  expect(localStorage.getItem("lottery_sound_muted")).toBe(old);
+  view.unmount();
+  render(<MemoryRouter><DropPage/></MemoryRouter>);
+  fireEvent.click(await screen.findByRole("button",{name:"Включить звук"}));
+  expect(screen.getByRole("button",{name:"Выключить звук"})).toBeVisible();
+  expect(localStorage.getItem("drop_sound_muted")).toBe("false");
+});
+
+it("classifies drop outcomes and generates decelerating tick timestamps", ()=>{
+  expect(classifyDropOutcome([result])).toBe("rare");
+  expect(classifyDropOutcome([{...result,prize:"EXAM_5"}])).toBe("rare");
+  expect(classifyDropOutcome([{...result,prize:"ADD_LAB",amount:2}])).toBe("win");
+  expect(classifyDropOutcome([{...result,prize:"EXAM_4",oldGrade:3,newGrade:4}])).toBe("win");
+  expect(classifyDropOutcome([{...result,prize:"EXAM_3",oldGrade:4,newGrade:4}])).toBe("penalty");
+  expect(classifyDropOutcome([{...result,prize:"EXAM_3",oldGrade:null,newGrade:3}])).toBe("win");
+  expect(classifyDropOutcome([{...result,prize:"SUB_CTF",amount:5}])).toBe("penalty");
+  expect(classifyDropOutcome([{...result,prize:"SUB_KT",amount:5},{...result,prize:"LAB_MAX"}])).toBe("rare");
+
+  const ticks = solveDropTickTimes(2800);
+  expect(ticks).toHaveLength(19);
+  for (let i = 1; i < ticks.length; i++) {
+    expect(ticks[i]).toBeGreaterThanOrEqual(ticks[i - 1]);
+  }
+  const firstGap = ticks[1] - ticks[0];
+  const lastGap = ticks[ticks.length - 1] - ticks[ticks.length - 2];
+  expect(lastGap).toBeGreaterThan(firstGap * 3);
 });

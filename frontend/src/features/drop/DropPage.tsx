@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, Navigate } from "react-router-dom";
-import { ArrowLeft, ArrowRight, Box as BoxIcon, ChevronRight, History, Layers, Radio } from "lucide-react";
+import { ArrowLeft, ArrowRight, Box as BoxIcon, ChevronRight, History, Layers, Radio, Volume2, VolumeX } from "lucide-react";
 import { Modal } from "@/shared/ui/Modal/Modal";
 import { color, Crate } from "./Crate";
 import { contents, details, drop, errorText, format, label, sources, type Funding, type Item, type Box, type Result, type State, type Win } from "./api";
+import { classifyDropOutcome, isDropMuted, playDropSound, preloadDropAudio, setDropMuted, startDropReelAudio, unlockDropAudio } from "./dropAudio";
 import { BalanceButton, Breakdown, receipt, usePayment, WorkPicker } from "./Payment";
 import {Emblem, positive} from "./RewardIcon";
 import "./drop.css";
@@ -95,7 +96,7 @@ function CaseView({box,balances,blocked,busy,open,close}:{
         {count>1 && <p>Каждый предмет может выпасть несколько раз. Сначала применятся автоматические результаты, затем вы выберете работы по очереди.</p>}
         {exam && box.replaceGrade && <p className="drop-warning">Оценка за экзамен может снизиться.</p>}
         <button className="drop-action" style={color(box.theme)} disabled={!canPay || busy}
-          onClick={()=>{ask(false);open(funding,count);}}>Подтвердить открытие</button>
+          onClick={()=>{unlockDropAudio();ask(false);open(funding,count);}}>Подтвердить открытие</button>
       </div>
     </Modal>}
   </section>;
@@ -133,11 +134,27 @@ function Choice({result,balances,busy,choose}:{result:Result;balances:Balances;b
 
 function Reel({box,rows,finish}:{box:Box;rows:Result[];finish:()=>void}) {
   const items = contents(box);
+  const done = useRef(false);
+  const stopAudio = useRef<(()=>void)|null>(null);
+  const totalDurationMs = Math.round((2.8 + (rows.length - 1) * 0.11) * 1000);
+  useEffect(()=>{
+    const stop = startDropReelAudio(totalDurationMs, rows.length > 1);
+    stopAudio.current = stop;
+    return ()=>{stop(); stopAudio.current = null;};
+  },[totalDurationMs, rows.length]);
+  function complete() {
+    if (done.current) return;
+    done.current = true;
+    stopAudio.current?.();
+    stopAudio.current = null;
+    playDropSound(classifyDropOutcome(rows));
+    finish();
+  }
   return <div className="drop-result" style={color(box.theme)}>
     <h1>{box.title} ×{rows.length}</h1>
     <div className={"drop-rolls "+(rows.length===1?"single":"multi")} aria-hidden="true">
       {rows.map((row,index)=><div className="drop-reel" key={row.id}>
-        <div onAnimationEnd={index===rows.length-1 ? finish : undefined}
+        <div onAnimationEnd={index===rows.length-1 ? complete : undefined}
           style={{animationDuration:(2.8+index*.11)+"s"}}>
           {Array.from({length:27},(_,i)=>{
             const item:Item = i===22 ? row : items[(i+index)%items.length];
@@ -146,7 +163,7 @@ function Reel({box,rows,finish}:{box:Box;rows:Result[];finish:()=>void}) {
         </div>
       </div>)}
     </div>
-    <button className="drop-back" onClick={finish}>Пропустить анимацию</button>
+    <button className="drop-back" onClick={complete}>Пропустить анимацию</button>
   </div>;
 }
 
@@ -166,7 +183,15 @@ export default function DropPage() {
   const [history,inspect] = useState(false);
   const [error,fail] = useState("");
   const [busy,wait] = useState(false);
+  const [muted,setMuted] = useState(isDropMuted);
   const locked = useRef(false);
+  useEffect(()=>{preloadDropAudio();},[]);
+  function toggleMute() {
+    const next = !muted;
+    setDropMuted(next);
+    setMuted(next);
+    if (!next) unlockDropAudio();
+  }
   const revision = state?.config.revision;
   const latest = state?.history[0];
   const batch = latest?.batchId ? state!.history.filter(r=>r.batchId===latest.batchId).reverse() : latest ? [latest] : [];
@@ -227,7 +252,7 @@ export default function DropPage() {
       const next = await request();
       set(next);
       show(next.history[0]);
-      if (box) roll(box);
+      if (box) {playDropSound("open"); roll(box);}
     } catch(e) {
       fail(errorText(e));
       try {set(await drop.state());select(undefined);} catch { /* keep the last confirmed state */ }
@@ -242,6 +267,9 @@ export default function DropPage() {
         <Link to={back}><ArrowLeft size={17}/>Додеп</Link>
         <div className="drop-logo"><BoxIcon/><b>CTF<span>-drop</span></b></div>
         {balances && <BalanceButton balances={balances}/>}
+        <button aria-label={muted ? "Включить звук" : "Выключить звук"} aria-pressed={muted} onClick={toggleMute}>
+          {muted ? <VolumeX size={18}/> : <Volume2 size={18}/>}
+        </button>
         <button aria-label="Мои открытия" disabled={!state || busy || !!rolling} onClick={()=>inspect(true)}>
           <History size={18}/><span>Мои открытия</span></button>
       </header>
