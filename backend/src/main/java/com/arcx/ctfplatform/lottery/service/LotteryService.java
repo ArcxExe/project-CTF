@@ -1067,6 +1067,14 @@ public class LotteryService {
     }
 
     public double applyLabMutation(Student student, int labNum, double targetScore, boolean isPenaltyOrStake) {
+        return applyLabMutation(student, labNum, targetScore, isPenaltyOrStake, false);
+    }
+
+    void awardFullLabCredit(Student student, int labNum) {
+        applyLabMutation(student, labNum, LabScoreService.getLabSpec(labNum).maxTotal(), false, true);
+    }
+
+    private double applyLabMutation(Student student, int labNum, double targetScore, boolean isPenaltyOrStake, boolean fullCredit) {
         LabScoreService.LabSpec spec = LabScoreService.getLabSpec(labNum);
         StudentLab lab = studentLabRepository.findByStudentIdAndLabNumber(student.getId(), labNum)
                 .orElseGet(() -> StudentLab.builder().student(student).labNumber(labNum).build());
@@ -1088,7 +1096,8 @@ public class LotteryService {
         lab.setPenaltyCoefficient(1.0);
         lab.setScore(clampedScore);
 
-        // Decision 1А: never promote false -> true; only demote true -> false on stake/penalty below 40%
+        // Only an explicit full-credit award can grant acceptance. Ordinary points cannot.
+        if (fullCredit) lab.setAccepted(true);
         if (isPenaltyOrStake && lab.isAccepted() && !LabScoreService.isSummaryScoreAccepted(clampedScore, spec)) {
             lab.setAccepted(false);
         }

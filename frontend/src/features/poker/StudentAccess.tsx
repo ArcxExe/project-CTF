@@ -15,8 +15,17 @@ const normalize = (text: string) => text.toLowerCase().replace(/ё/g, "е");
 const initial = { search: "", group: "", rule: "" };
 
 export function StudentAccess({ data, update }: { data: Admin; update: (s: Partial<Settings>) => void }) {
-  const { students, groups } = data;
-  const { studentRules: rules, onlySelected, enabled, groups: selected } = data.config.settings;
+  const {studentRules,onlySelected,enabled,groups:selected} = data.config.settings;
+  return <AccessList students={data.students} groups={data.groups} rules={studentRules} enabled={enabled}
+    onlySelected={onlySelected} inherits={group=>!selected.length || selected.includes(group ?? "")}
+    save={studentRules=>update({studentRules})} game="Покер"/>;
+}
+
+export function AccessList({students,groups,rules,onlySelected,enabled,inherits,save,game}:{
+  students:(Omit<Admin["students"][number],"nickname">&{nickname?:string|null})[];
+  groups:Admin["groups"]; rules:Settings["studentRules"]; onlySelected:boolean; enabled:boolean;
+  inherits:(group:string|null)=>boolean; save:(rules:Settings["studentRules"])=>void; game:"Покер"|"Кейсы";
+}) {
   const [expanded, setExpanded] = useState(false);
   const [filters, setFilters] = useState(initial);
   const [page, setPage] = useState(0);
@@ -47,7 +56,7 @@ export function StudentAccess({ data, update }: { data: Admin; update: (s: Parti
     const studentRules = { ...rules };
     if (choice === "DEFAULT") delete studentRules[id];
     else studentRules[id] = choice;
-    update({ studentRules });
+    save(studentRules);
   }
 
   return <section className="space-y-3 rounded-md border border-border p-3 sm:p-4" aria-label="Личный доступ">
@@ -59,14 +68,14 @@ export function StudentAccess({ data, update }: { data: Admin; update: (s: Parti
       </Button>
     </div>
     <p className="text-sm text-muted-foreground">
-      {!enabled ? "Покер выключен для всех. Личные правила начнут действовать после включения." :
+      {!enabled ? (game==="Кейсы"?"Кейсы отключены":"Покер выключен")+" для всех. Личные правила начнут действовать после включения." :
         onlySelected ? "Играть смогут только студенты с личным разрешением. Группы не учитываются." :
         "Личное правило важнее настроек группы. «По умолчанию» отменяет его."}
     </p>
     <div className="grid min-w-0 gap-2 lg:grid-cols-[minmax(0,1fr)_180px_210px]">
       <label className="relative flex min-w-0 items-center">
         <Search size={16} className="pointer-events-none absolute left-3 text-muted-foreground"/>
-        <input className="ui-input min-w-0 pl-9" type="search" placeholder="ФИО, логин или ник"
+        <input className="ui-input min-w-0 pl-9" type="search" placeholder={game==="Покер"?"ФИО, логин или ник":"ФИО или логин"}
           aria-label="Поиск студента для настройки доступа" value={filters.search}
           onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); setExpanded(true); } }}
           onChange={e => filter({ search: e.target.value })}/>
@@ -95,7 +104,7 @@ export function StudentAccess({ data, update }: { data: Admin; update: (s: Parti
       <ul className="divide-y divide-border border-y border-border">
         {matches.slice(start, start + pageSize).map(student => {
           const choice = rules[student.id] ?? "DEFAULT";
-          const inherited = !onlySelected && (!selected.length || selected.includes(student.groupId ?? ""));
+          const inherited = !onlySelected && inherits(student.groupId);
           const allowed = enabled && (choice === "ALLOW" || (choice === "DEFAULT" && inherited));
           const group = groupNames.get(student.groupId ?? "") ?? "Без группы";
           return <li key={student.id} className="flex flex-wrap items-center justify-between gap-3 py-3">

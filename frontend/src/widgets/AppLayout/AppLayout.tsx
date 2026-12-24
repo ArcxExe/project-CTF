@@ -120,6 +120,7 @@ const EXTRA_SECTION_TITLES: Array<{ prefix: string; title: string }> = [
   { prefix: "/admin/poker", title: "Покер" },
   { prefix: "/participant/roulette", title: "Рулетка" },
   { prefix: "/admin/roulette", title: "Рулетка" },
+  { prefix: "/admin/drop", title: "CTF-drop" },
   { prefix: "/participant/competitions/", title: "Соревнование" },
   { prefix: "/participant/tasks/", title: "CTF" },
 ];

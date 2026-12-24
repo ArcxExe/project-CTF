@@ -100,6 +100,9 @@ public class AcademicResetService {
     @Autowired(required = false)
     private SlotRoundRepository slotRounds;
 
+    @Autowired(required = false)
+    private com.arcx.ctfplatform.lottery.service.DropService drop;
+
     public void setStudentTaskOpenRepository(StudentTaskOpenRepository studentTaskOpenRepository) {
         this.studentTaskOpenRepository = studentTaskOpenRepository;
     }
@@ -243,6 +246,7 @@ public class AcademicResetService {
         List<Student> targetedStudents = resolveTargetedStudents(streamId, groupId);
         List<UUID> studentIds = targetedStudents.stream().map(Student::getId).toList();
         if (poker != null) poker.reset(studentIds);
+        if (drop != null) drop.clear(studentIds);
         boolean isPlatformWide = (streamId == null && groupId == null);
 
         // 1. Wipe progress records
