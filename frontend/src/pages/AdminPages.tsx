@@ -5,7 +5,6 @@ import { Download, Pencil, Plus, Search, Trash2, Upload, User } from "lucide-rea
 import { useToastStore } from "@/entities/notification/model/toastStore";
 import { cn } from "@/shared/lib/cn";
 import { getCompetitionWindowState } from "@/shared/lib/competitionWindow";
-import { compareStudentNames } from "@/shared/lib/sort";
 import { connectSseStream } from "@/shared/api/client";
 import { adminChallengesApi } from "@/shared/api/services/challenges";
 import type { Challenge, TaskImportResultDto } from "@/shared/api/services/challenges";
@@ -19,8 +18,6 @@ import { studentsApi } from "@/shared/api/services/students";
 import type { Group, Stream, Student } from "@/shared/types/education";
 import { ScoreAdjustmentHistorySection } from "@/features/academic/ui/ScoreAdjustmentHistorySection";
 import { ScoreAdjustmentModal } from "@/features/academic/ui/ScoreAdjustmentModal";
-import { labScoresApi } from "@/shared/api/services/labScores";
-import type { LabScore } from "@/shared/api/services/labScores";
 import { leaderboardApi } from "@/shared/api/services/leaderboard";
 import type { LeaderboardRow } from "@/shared/api/services/leaderboard";
 import { Badge } from "@/shared/ui/Badge/Badge";
@@ -45,33 +42,9 @@ import { streamsApi } from "@/shared/api/services/streams";
 import { AcademicResetModal } from "@/features/academic/ui/AcademicResetModal";
 import { AudienceScopeFields, formatAudienceScopeLabel } from "@/features/academic/ui/AudienceScopeFields";
 import { GradebookView } from "@/features/gradebook/GradebookView";
+import { AdminLabsCreditsTab } from "@/features/labs/AdminLabsCreditsTab";
 import { TestConstructorModal } from "@/features/tests/ui/TestConstructorModal";
 import { QuizReviewModal } from "@/features/tests/ui/QuizReviewModal";
-import { gradebookApi, type GradebookRowDto } from "@/shared/api/services/gradebook";
-
-const STUDENT_STATUS_LABELS: Record<string, string> = {
-  active: "Активен",
-  pending_binding_verification: "Ожидает подтверждения",
-  blocked: "Заблокирован",
-  disqualified: "Дисквалифицирован",
-};
-
-const formatStudentStatus = (status?: string) =>
-  (status ? STUDENT_STATUS_LABELS[status.toLowerCase()] : undefined) || status || "—";
-
-const formatLabAdmission = (gbRow?: GradebookRowDto, score?: number) => {
-  if (!gbRow) return "Не подтверждён";
-  if (gbRow.isEligible) {
-    return gbRow.acceptedLabsCount >= 8
-      ? "Допущен (8/8 ЛР)"
-      : `Допущен вручную (${gbRow.acceptedLabsCount}/8 ЛР)`;
-  }
-  if (gbRow.acceptedLabsCount === 0 && (score ?? gbRow.totalLab) > 0) {
-    return "Нет допуска (0/8 — зачёт не подтверждён)";
-  }
-  return `Нет допуска (${gbRow.acceptedLabsCount}/8 ЛР)`;
-};
-
 
 export const testStatusLabels: Record<CtfTest["status"], string> = {
   draft: "Черновик",
@@ -2932,9 +2905,24 @@ export const AdminStreamsPage = () => {
 
 export const AdminTestsPage = () => <AdminTestsManagerPage />;
 export const AdminTasksPage = () => <AdminTasksManagerPage />;
-export const AdminRatingPage = () => {
+type AdminRatingTab = "gradebook" | "labs" | "ctf";
+
+const resolveInitialAdminRatingTab = (initialTab?: AdminRatingTab): AdminRatingTab => {
+  if (initialTab) return initialTab;
+  if (typeof window !== "undefined") {
+    const tabParam = new URLSearchParams(window.location.search).get("tab");
+    if (tabParam === "labs" || tabParam === "ctf" || tabParam === "gradebook") {
+      return tabParam;
+    }
+  }
+  return "gradebook";
+};
+
+export const AdminRatingPage = ({ initialTab }: { initialTab?: AdminRatingTab } = {}) => {
   const { push } = useToastStore();
-  const [activeTab, setActiveTab] = useState<"gradebook" | "ctf">("gradebook");
+  const [activeTab, setActiveTab] = useState<AdminRatingTab>(() =>
+    resolveInitialAdminRatingTab(initialTab),
+  );
   const [rows, setRows] = useState<LeaderboardRow[]>([]);
   const [students, setStudents] = useState<Student[]>([]);
   const [competitions, setCompetitions] = useState<Competition[]>([]);
@@ -3089,6 +3077,13 @@ export const AdminRatingPage = () => {
           Ведомость курса (Рейтинг ЛР 1–8 / КТ 1–4 / CTF)
         </Button>
         <Button
+          variant={activeTab === "labs" ? "primary" : "secondary"}
+          className="w-full sm:w-auto"
+          onClick={() => setActiveTab("labs")}
+        >
+          Лабораторные и зачёты
+        </Button>
+        <Button
           variant={activeTab === "ctf" ? "primary" : "secondary"}
           className="w-full sm:w-auto"
           onClick={() => setActiveTab("ctf")}
@@ -3099,6 +3094,8 @@ export const AdminRatingPage = () => {
 
       {activeTab === "gradebook" ? (
         <GradebookView editable={true} />
+      ) : activeTab === "labs" ? (
+        <AdminLabsCreditsTab />
       ) : isLoading ? (
         <Loader label="Загружаем рейтинг..." />
       ) : (
@@ -3252,473 +3249,6 @@ export const AdminRatingPage = () => {
 };
 export const AdminPromoCodesPage = () => <AdminPromoCodesManagerPage />;
 
-const AdminLabsManagerPage = () => {
-  const { push } = useToastStore();
-  const [activeTab, setActiveTab] = useState<"gradebook" | "legacy">("gradebook");
-  const [scores, setScores] = useState<LabScore[]>([]);
-  const [gradebookRows, setGradebookRows] = useState<GradebookRowDto[]>([]);
-  const [students, setStudents] = useState<Student[]>([]);
-  const [search, setSearch] = useState("");
-  const [studentSearch, setStudentSearch] = useState("");
-  const [isLoading, setIsLoading] = useState(true);
-  const [isSaving, setIsSaving] = useState(false);
-  const [isModalOpen, setIsModalOpen] = useState(false);
-  const [isEditing, setIsEditing] = useState(false);
-  const [confirmPreserveDiff, setConfirmPreserveDiff] = useState(false);
-  
-  const [form, setForm] = useState({
-    studentId: "",
-    score: "0",
-    reason: "Оценка за лабораторную работу",
-  });
-
-  const loadData = async () => {
-    try {
-      const [scoresData, studentsData, gbData] = await Promise.all([
-        labScoresApi.getAllScores().catch(() => [] as LabScore[]),
-        studentsApi.getAll().catch(() => [] as Student[]),
-        gradebookApi.getGradebook().catch(() => [] as GradebookRowDto[]),
-      ]);
-      setScores(scoresData);
-      setStudents(studentsData);
-      setGradebookRows(gbData);
-      if (studentsData.length > 0) {
-        setForm((current) => ({
-          ...current,
-          studentId: current.studentId || studentsData[0].id,
-        }));
-      }
-    } catch (error) {
-      push({
-        title: error instanceof Error ? error.message : "Не удалось загрузить данные",
-        variant: "error",
-      });
-    }
-  };
-
-  useEffect(() => {
-    void loadData().finally(() => setIsLoading(false));
-  }, [push]);
-
-  const filteredScores = useMemo(
-    () =>
-      scores
-        .filter((score) =>
-          [score.studentName, score.studentCode, score.groupName]
-            .join(" ")
-            .toLowerCase()
-            .includes(search.toLowerCase()),
-        )
-        .sort(
-          (a, b) =>
-            compareStudentNames(a.studentName, b.studentName) ||
-            a.studentId.localeCompare(b.studentId),
-        ),
-    [scores, search],
-  );
-
-  const filteredStudents = useMemo(() => {
-    const query = studentSearch.trim().toLowerCase();
-    const filtered = !query
-      ? students
-      : students.filter((student) => {
-          const nameMatch =
-            student.fullName.toLowerCase().includes(query) ||
-            (student.lastName && student.lastName.toLowerCase().includes(query)) ||
-            (student.middleName && student.middleName.toLowerCase().includes(query)) ||
-            (student.firstName && student.firstName.toLowerCase().includes(query));
-          const nicknameMatch = student.nickname.toLowerCase().includes(query);
-          const codeMatch = student.studentCode && student.studentCode.toLowerCase().includes(query);
-          return nameMatch || nicknameMatch || codeMatch;
-        });
-
-    return [...filtered].sort(
-      (a, b) =>
-        compareStudentNames(a.fullName, b.fullName) ||
-        a.id.localeCompare(b.id),
-    );
-  }, [students, studentSearch]);
-
-  const groupedStudents = useMemo(() => {
-    const groupsMap: Record<string, Student[]> = {};
-    filteredStudents.forEach((student) => {
-      const streamName = student.stream || "Без потока";
-      const groupName = student.group || "Без группы";
-      const label =
-        streamName !== "Без потока" || groupName !== "Без группы"
-          ? `Поток: ${streamName} | Группа: ${groupName}`
-          : "Без группы и потока";
-      if (!groupsMap[label]) {
-        groupsMap[label] = [];
-      }
-      groupsMap[label].push(student);
-    });
-
-    const sortedGroups: Record<string, Student[]> = {};
-    const sortedKeys = Object.keys(groupsMap).sort((a, b) => {
-      if (a === "Без группы и потока") return 1;
-      if (b === "Без группы и потока") return -1;
-      return compareStudentNames(a, b);
-    });
-    for (const key of sortedKeys) {
-      sortedGroups[key] = groupsMap[key];
-    }
-    return sortedGroups;
-  }, [filteredStudents]);
-
-  useEffect(() => {
-    if (!isEditing) {
-      if (filteredStudents.length > 0) {
-        const isSelectedFiltered = filteredStudents.some((s) => s.id === form.studentId);
-        if (!isSelectedFiltered) {
-          setForm((current) => ({ ...current, studentId: filteredStudents[0].id }));
-        }
-      } else {
-        setForm((current) => ({ ...current, studentId: "" }));
-      }
-    }
-  }, [filteredStudents, isEditing]);
-
-  const gradebookByStudentId = useMemo(
-    () => new Map(gradebookRows.map((r) => [r.studentId, r])),
-    [gradebookRows],
-  );
-
-  const selectedGradebook = useMemo(
-    () => (form.studentId ? gradebookByStudentId.get(form.studentId) : undefined),
-    [form.studentId, gradebookByStudentId],
-  );
-
-  const individualLabSum = useMemo(() => {
-    if (!selectedGradebook) return 0;
-    let sum = 0;
-    for (let i = 1; i <= 8; i++) {
-      sum += selectedGradebook.labs?.[i]?.score ?? 0;
-    }
-    return Math.round(sum * 100) / 100;
-  }, [selectedGradebook]);
-
-  const hasExistingIndividualLabs = Boolean(
-    selectedGradebook && (individualLabSum > 0 || selectedGradebook.acceptedLabsCount > 0),
-  );
-
-  const enteredScoreNum = Number(form.score || 0);
-  const requiresDiffConfirmation =
-    hasExistingIndividualLabs && Math.round(individualLabSum) !== Math.round(enteredScoreNum);
-
-  const handleCloseModal = () => {
-    setIsModalOpen(false);
-    setStudentSearch("");
-    setIsEditing(false);
-    setConfirmPreserveDiff(false);
-  };
-
-  const handleAddClick = () => {
-    setForm({
-      studentId: students[0]?.id || "",
-      score: "0",
-      reason: "Оценка за лабораторную работу",
-    });
-    setConfirmPreserveDiff(false);
-    setIsEditing(false);
-    setIsModalOpen(true);
-  };
-
-  const handleEditClick = (row: LabScore) => {
-    setForm({
-      studentId: row.studentId,
-      score: row.score.toString(),
-      reason: "Редактирование оценки за лабораторную работу",
-    });
-    setConfirmPreserveDiff(false);
-    setIsEditing(true);
-    setIsModalOpen(true);
-  };
-
-  const handleSubmit = async (event: FormEvent) => {
-    event.preventDefault();
-    if (!form.studentId) {
-      push({ title: "Выберите студента", variant: "error" });
-      return;
-    }
-    if (requiresDiffConfirmation && !confirmPreserveDiff) {
-      push({
-        title: "Подтвердите сохранение сводного балла, отличающегося от суммы индивидуальных ЛР",
-        variant: "error",
-      });
-      return;
-    }
-    setIsSaving(true);
-
-    try {
-      await labScoresApi.setScore(form.studentId, Number(form.score), form.reason);
-      push({ title: "Баллы за лабораторную успешно сохранены", variant: "success" });
-      handleCloseModal();
-      await loadData();
-    } catch (error) {
-      push({
-        title: error instanceof Error ? error.message : "Не удалось сохранить баллы",
-        variant: "error",
-      });
-    } finally {
-      setIsSaving(false);
-    }
-  };
-
-  return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap gap-2">
-        <Button
-          variant={activeTab === "gradebook" ? "primary" : "secondary"}
-          className="w-full sm:w-auto"
-          onClick={() => setActiveTab("gradebook")}
-        >
-          Ведомость ЛР 1–8 и КТ 1–4 (по регламенту)
-        </Button>
-        <Button
-          variant={activeTab === "legacy" ? "primary" : "secondary"}
-          className="w-full sm:w-auto"
-          onClick={() => setActiveTab("legacy")}
-        >
-          Сводная таблица баллов ЛР
-        </Button>
-      </div>
-
-      {activeTab === "gradebook" ? (
-        <GradebookView editable={true} />
-      ) : isLoading ? (
-        <Loader label="Загружаем баллы..." />
-      ) : (
-        <>
-          <PageHeader
-            title="Лабораторные работы"
-            subtitle="Управление баллами участников за выполнение лабораторных работ."
-            actions={
-              <Button onClick={handleAddClick}>
-                <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
-                <span>Задать баллы</span>
-              </Button>
-            }
-          />
-
-          <Card>
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:flex lg:items-end">
-              <div className="min-w-0 sm:col-span-2 lg:flex-1">
-                <label className="ui-field min-w-0">
-                  <span className="ui-field__label">Поиск</span>
-                  <div className="relative">
-                    <Search
-                      className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
-                      aria-hidden="true"
-                    />
-                    <input
-                      className="ui-input pl-9"
-                      placeholder="Поиск по студенту, шифру или группе..."
-                      value={search}
-                      onChange={(e) => setSearch(e.target.value)}
-                    />
-                  </div>
-                </label>
-              </div>
-            </div>
-          </Card>
-
-          <DataTable
-            columns={[
-              { key: "studentName", title: "Участник" },
-              { key: "groupName", title: "Группа" },
-              {
-                key: "score",
-                title: "Баллы за лаб",
-                render: (row) => <span className="tabular-nums">{`${row.score} / 143`}</span>,
-              },
-              {
-                key: "v1Coefficient",
-                title: "Доля ЛР (L)",
-                render: (row) => (
-                  <span className="tabular-nums">{`${(row.v1Coefficient * 100).toFixed(2)}%`}</span>
-                ),
-              },
-              {
-                key: "acceptedLabs",
-                title: "Зачтено ЛР",
-                render: (row) => {
-                  const gbRow = gradebookByStudentId.get(row.studentId);
-                  return (
-                    <span className="tabular-nums">{`${gbRow?.acceptedLabsCount ?? 0}/8`}</span>
-                  );
-                },
-              },
-              {
-                key: "eligibility",
-                title: "Допуск ЛР",
-                render: (row) => {
-                  const gbRow = gradebookByStudentId.get(row.studentId);
-                  const eligible = gbRow?.isEligible ?? false;
-                  return (
-                    <span className={eligible ? "font-medium text-success" : "font-medium text-danger"}>
-                      {formatLabAdmission(gbRow, row.score)}
-                    </span>
-                  );
-                },
-              },
-              {
-                key: "status",
-                title: "Статус студента",
-                render: (row) => formatStudentStatus(row.status),
-              },
-              {
-                key: "actions",
-                title: "Действия",
-                render: (row) => (
-                  <div className="flex flex-wrap justify-end gap-2 md:justify-start">
-                    <Button
-                      size="sm"
-                      className="min-h-[40px] md:min-h-[34px]"
-                      variant="secondary"
-                      onClick={() => handleEditClick(row)}
-                    >
-                      Редактировать
-                    </Button>
-                  </div>
-                ),
-              },
-            ]}
-            rows={filteredScores}
-          />
-
-          <Modal open={isModalOpen} title={isEditing ? "Редактировать сводные баллы ЛР" : "Задать сводные баллы ЛР"} onClose={handleCloseModal}>
-            <form className="space-y-4" onSubmit={handleSubmit}>
-              <p className="m-0 text-sm leading-relaxed text-muted-foreground">
-                Сводный балл задаёт общую сумму баллов ЛР (из 143) для расчёта коэффициента L%. Уже выставленные в
-                ведомости индивидуальные оценки отдельных работ (ЛР 1–8) сохраняются без перезаписи. Допуск к аттестации
-                (8/8 ЛР) определяется по фактически зачтённым работам в ведомости.
-              </p>
-              {isEditing ? (
-                <Input
-                  label="Студент"
-                  value={scores.find((s) => s.studentId === form.studentId)?.studentName || ""}
-                  disabled
-                />
-              ) : (
-                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                  <Input
-                    label="Поиск студента (по фамилии, отчеству, имени)"
-                    placeholder="Введите фамилию, отчество или имя..."
-                    value={studentSearch}
-                    onChange={(e) => setStudentSearch(e.target.value)}
-                  />
-                  <label className="ui-field min-w-0">
-                    <span className="ui-field__label">Студент</span>
-                    <select
-                      className="ui-input"
-                      value={form.studentId}
-                      onChange={(e) => {
-                        setConfirmPreserveDiff(false);
-                        setForm((current) => ({ ...current, studentId: e.target.value }));
-                      }}
-                      required
-                    >
-                      <option value="" disabled>-- Выберите студента --</option>
-                      {Object.entries(groupedStudents).map(([label, list]) => (
-                        <optgroup key={label} label={label}>
-                          {list.map((student) => (
-                            <option key={student.id} value={student.id}>
-                              {student.fullName} ({student.nickname || student.studentCode})
-                            </option>
-                          ))}
-                        </optgroup>
-                      ))}
-                    </select>
-                  </label>
-                </div>
-              )}
-
-              {hasExistingIndividualLabs && selectedGradebook && (
-                <div className="grid gap-2 rounded-sm border border-border bg-muted p-3 text-xs leading-relaxed">
-                  <strong className="text-foreground tabular-nums">
-                    Индивидуальные оценки в ведомости (сумма: {individualLabSum.toFixed(2)}, зачтено:{" "}
-                    {selectedGradebook.acceptedLabsCount}/8):
-                  </strong>
-                  <div className="flex flex-wrap gap-x-3 gap-y-1.5">
-                    {[1, 2, 3, 4, 5, 6, 7, 8].map((n) => {
-                      const cell = selectedGradebook.labs?.[n];
-                      return (
-                        <span key={n} className="tabular-nums">
-                          ЛР {n}: <strong>{(cell?.score ?? 0).toFixed(2)}</strong>{" "}
-                          <span className={cell?.accepted ? "text-success" : "text-muted-foreground"}>
-                            {cell?.accepted ? "✓" : "✗"}
-                          </span>
-                        </span>
-                      );
-                    })}
-                  </div>
-                  <span className="text-muted-foreground">
-                    Эти ячейки ЛР 1–8 останутся без перезаписи при сохранении сводного балла.
-                  </span>
-                </div>
-              )}
-
-              <Input
-                label="Баллы (макс. 143)"
-                type="number"
-                min={0}
-                max={143}
-                value={form.score}
-                onChange={(e) => {
-                  setConfirmPreserveDiff(false);
-                  setForm((current) => ({ ...current, score: e.target.value }));
-                }}
-                required
-              />
-
-              {requiresDiffConfirmation && (
-                <label className="flex cursor-pointer items-start gap-2.5 rounded-sm border border-amber-500/40 bg-amber-500/[0.1] px-3 py-2.5 text-xs leading-relaxed text-foreground">
-                  <input
-                    type="checkbox"
-                    className="mt-0.5 h-4 w-4 shrink-0 accent-primary"
-                    checked={confirmPreserveDiff}
-                    onChange={(e) => setConfirmPreserveDiff(e.target.checked)}
-                  />
-                  <span>
-                    Введённый сводный балл ({enteredScoreNum}) отличается от суммы индивидуальных ЛР (
-                    {individualLabSum.toFixed(2)}). Подтверждаю сохранение сводного балла (ячейки ЛР 1–8 не будут
-                    перезаписаны, допуск определяется по 8/8 зачтённым работам).
-                  </span>
-                </label>
-              )}
-
-              <label className="ui-field min-w-0">
-                <span className="ui-field__label">Причина / Примечание</span>
-                <textarea
-                  className="ui-input ui-textarea"
-                  value={form.reason}
-                  onChange={(e) => setForm((current) => ({ ...current, reason: e.target.value }))}
-                  required
-                />
-              </label>
-
-              <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end sm:gap-3">
-                <Button
-                  type="button"
-                  variant="secondary"
-                  className="w-full sm:w-auto"
-                  onClick={handleCloseModal}
-                >
-                  Отмена
-                </Button>
-                <Button type="submit" className="w-full sm:w-auto" disabled={isSaving}>
-                  {isSaving ? "Сохраняем..." : "Сохранить"}
-                </Button>
-              </div>
-            </form>
-          </Modal>
-        </>
-      )}
-    </div>
-  );
-};
-
-export const AdminLabsPage = () => <AdminLabsManagerPage />;
+export const AdminLabsPage = () => <AdminRatingPage initialTab="labs" />;
 
 

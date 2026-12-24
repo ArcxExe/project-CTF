@@ -19,6 +19,10 @@ vi.mock("@/features/gradebook/GradebookView", () => ({
   GradebookView: () => <div data-testid="gradebook-stub">Gradebook</div>,
 }));
 
+vi.mock("@/features/labs/AdminLabsCreditsTab", () => ({
+  AdminLabsCreditsTab: () => <div data-testid="admin-labs-credits-stub">AdminLabsCreditsTab</div>,
+}));
+
 vi.mock("@/shared/api/client", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/shared/api/client")>();
   return {
@@ -485,5 +489,29 @@ describe("AdminRatingPage", () => {
         expect.objectContaining({ order: "NEWEST", page: undefined, groupId: undefined }),
       );
     });
+  });
+
+  it("renders all 3 tabs safely outside Router and opens labs tab via initialTab or ?tab=labs", () => {
+    window.history.replaceState({}, "", "/admin/rating");
+    const { unmount } = render(<AdminRatingPage />);
+
+    expect(
+      screen.getByRole("button", { name: "Ведомость курса (Рейтинг ЛР 1–8 / КТ 1–4 / CTF)" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Лабораторные и зачёты" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Табло CTF и корректировки баллов" }),
+    ).toBeInTheDocument();
+    expect(screen.getByTestId("gradebook-stub")).toBeInTheDocument();
+    unmount();
+
+    const { unmount: unmount2 } = render(<AdminRatingPage initialTab="labs" />);
+    expect(screen.getByTestId("admin-labs-credits-stub")).toBeInTheDocument();
+    unmount2();
+
+    window.history.replaceState({}, "", "/admin/rating?tab=labs");
+    render(<AdminRatingPage />);
+    expect(screen.getByTestId("admin-labs-credits-stub")).toBeInTheDocument();
+    window.history.replaceState({}, "", "/");
   });
 });
