@@ -18,9 +18,12 @@ import com.arcx.ctfplatform.common.util.SimpleXlsxUtil;
 import com.arcx.ctfplatform.leaderboard.service.LeaderboardService;
 import com.arcx.ctfplatform.modifiers.repository.PromoCodeClaimRepository;
 import com.arcx.ctfplatform.modifiers.repository.ScoreAdjustmentRepository;
+import com.arcx.ctfplatform.students.entity.lab.LabHistorySource;
 import com.arcx.ctfplatform.students.entity.lab.StudentLab;
+import com.arcx.ctfplatform.students.entity.lab.StudentLabHistory;
 import com.arcx.ctfplatform.students.repository.lab.LabScoreHistoryRepository;
 import com.arcx.ctfplatform.students.repository.lab.LabScoreRepository;
+import com.arcx.ctfplatform.students.repository.lab.StudentLabHistoryRepository;
 import com.arcx.ctfplatform.students.repository.lab.StudentLabRepository;
 import com.arcx.ctfplatform.students.service.lab.LabScoreService;
 import com.arcx.ctfplatform.tests.entity.QuizAttempt;
@@ -1131,5 +1134,77 @@ class GradebookServiceTest {
                 "Яковлев Иван"
         );
         assertThat(rows).extracting(GradebookRowDto::rowNumber).containsExactly(1, 2, 3, 4, 5);
+    }
+
+    @Test
+    @DisplayName("Task 2: updateStudentGradebook logs GRADEBOOK once per changed lab and skips unchanged labs")
+    void updateStudentGradebookLogsOnlyChangedLabs() {
+        StudentLabHistoryRepository historyRepo = org.mockito.Mockito.mock(StudentLabHistoryRepository.class);
+        labScoreService.setStudentLabHistoryRepository(historyRepo);
+
+        StudentLab lab1 = StudentLab.builder()
+                .student(student).labNumber(1).score(5.0).maxRawScore(8.0).maxDefenseScore(2.0).isAccepted(true).build();
+        StudentLab lab2 = StudentLab.builder()
+                .student(student).labNumber(2).score(10.0).maxRawScore(10.0).maxDefenseScore(2.0).isAccepted(true).build();
+
+        when(studentRepository.findById(student.getId())).thenReturn(Optional.of(student));
+        when(academicGroupRepository.findById(groupId)).thenReturn(Optional.of(group));
+        when(studentLabRepository.findByStudentIdAndLabNumber(student.getId(), 1)).thenReturn(Optional.of(lab1));
+        when(studentLabRepository.findByStudentIdAndLabNumber(student.getId(), 2)).thenReturn(Optional.of(lab2));
+        when(studentLabRepository.findAllByStudentId(student.getId())).thenReturn(List.of(lab1, lab2));
+        when(attemptRepository.findAllByStudentId(student.getId())).thenReturn(List.of());
+        when(quizAttemptRepository.findAllByStudentId(student.getId())).thenReturn(List.of());
+        when(promoCodeClaimRepository.findAllByStudentIdWithPromoCode(student.getId())).thenReturn(List.of());
+        when(scoreAdjustmentRepository.findAllByStudentId(student.getId())).thenReturn(List.of());
+
+        GradebookUpdateRequest req = new GradebookUpdateRequest(
+                null, Map.of(1, 8.0, 2, 10.0), null, null, null, null, null, null, null
+        );
+        gradebookService.updateStudentGradebook(student.getId(), req);
+
+        verify(historyRepo, org.mockito.Mockito.times(1)).save(org.mockito.ArgumentMatchers.argThat((StudentLabHistory h) ->
+                h.getLabNumber() == 1
+                        && h.getSource() == LabHistorySource.GRADEBOOK
+                        && h.getOldScore().doubleValue() == 5.0
+                        && h.getNewScore().doubleValue() == 8.0
+                        && h.getDelta().doubleValue() == 3.0
+        ));
+    }
+
+    @Test
+    @DisplayName("Task 2: updateLabDetail logs exactly 1 DEFENSE entry with breakdown and acceptedOverride")
+    void updateLabDetailLogsExactlyOneDefenseEntry() {
+        StudentLabHistoryRepository historyRepo = org.mockito.Mockito.mock(StudentLabHistoryRepository.class);
+        labScoreService.setStudentLabHistoryRepository(historyRepo);
+
+        StudentLab existing = StudentLab.builder()
+                .student(student).labNumber(1).rawScore(4.0).maxRawScore(8.0)
+                .defenseScore(1.0).maxDefenseScore(2.0).penaltyCoefficient(1.0).score(5.0).isAccepted(false).build();
+
+        when(studentRepository.findById(student.getId())).thenReturn(Optional.of(student));
+        when(academicGroupRepository.findById(groupId)).thenReturn(Optional.of(group));
+        when(studentLabRepository.findByStudentIdAndLabNumber(student.getId(), 1)).thenReturn(Optional.of(existing));
+        when(studentLabRepository.findAllByStudentId(student.getId())).thenReturn(List.of(existing));
+        when(attemptRepository.findAllByStudentId(student.getId())).thenReturn(List.of());
+        when(quizAttemptRepository.findAllByStudentId(student.getId())).thenReturn(List.of());
+        when(promoCodeClaimRepository.findAllByStudentIdWithPromoCode(student.getId())).thenReturn(List.of());
+        when(scoreAdjustmentRepository.findAllByStudentId(student.getId())).thenReturn(List.of());
+
+        LabDetailUpdateRequest req = new LabDetailUpdateRequest(student.getId(), 1, 8.0, 2.0, 0.9, false);
+        gradebookService.updateLabDetail(req);
+
+        org.mockito.ArgumentCaptor<StudentLabHistory> captor = org.mockito.ArgumentCaptor.forClass(StudentLabHistory.class);
+        verify(historyRepo, org.mockito.Mockito.times(1)).save(captor.capture());
+        StudentLabHistory saved = captor.getValue();
+        assertThat(saved.getSource()).isEqualTo(LabHistorySource.DEFENSE);
+        assertThat(saved.getLabNumber()).isEqualTo(1);
+        assertThat(saved.getOldScore().doubleValue()).isEqualTo(5.0);
+        assertThat(saved.getNewScore().doubleValue()).isEqualTo(9.0);
+        assertThat(saved.getDelta().doubleValue()).isEqualTo(4.0);
+        assertThat(saved.getOldAccepted()).isFalse();
+        assertThat(saved.getNewAccepted()).isFalse();
+        assertThat(saved.getReason()).contains("Выполнение");
+        assertThat(saved.getReason()).contains("защита");
+        assertThat(saved.getReason()).contains("коэфф.");
     }
 }
