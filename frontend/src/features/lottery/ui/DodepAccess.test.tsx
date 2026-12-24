@@ -114,6 +114,20 @@ it("keeps games inaccessible if the initial request fails and offers retry", asy
   expect(await screen.findByText("Слоты")).toBeVisible();
 });
 
+it("shows loading feedback on retry while status check is in flight", async () => {
+  let resolveRetry!: (value: Response) => void;
+  const fetch = vi.fn()
+    .mockRejectedValueOnce(new Error())
+    .mockReturnValueOnce(new Promise<Response>(done => { resolveRetry = done; }));
+  vi.stubGlobal("fetch", fetch);
+  renderGame();
+  const retry = await screen.findByRole("button", { name: "Проверить снова" });
+  fireEvent.click(retry);
+  expect(screen.getByRole("button", { name: "Проверяем…" })).toBeDisabled();
+  await act(async () => resolveRetry(response(true)));
+  expect(await screen.findByText("Слоты")).toBeVisible();
+});
+
 it("ignores stale reads and focus events during a teacher's save", async () => {
   let resolveRead!: (value: Response) => void;
   let resolveWrite!: (value: Response) => void;

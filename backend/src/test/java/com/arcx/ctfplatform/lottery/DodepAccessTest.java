@@ -1,5 +1,6 @@
 package com.arcx.ctfplatform.lottery;
 
+import com.arcx.ctfplatform.audit.service.AuditService;
 import com.arcx.ctfplatform.common.exception.GlobalExceptionHandler;
 import com.arcx.ctfplatform.common.time.TimeProvider;
 import com.arcx.ctfplatform.lottery.controller.DodepAccessController;
@@ -44,6 +45,7 @@ class DodepAccessTest {
             GlobalExceptionHandler.class, Games.class})
     static class Config {
         @Bean TimeProvider timeProvider() { return new TimeProvider(Clock.systemUTC()); }
+        @Bean AuditService auditService() { return mock(AuditService.class); }
         @Bean JdbcTemplate jdbc() {
             JdbcTemplate db = mock(JdbcTemplate.class);
             when(db.queryForObject(anyString(), eq(Boolean.class))).thenReturn(true);
@@ -59,11 +61,15 @@ class DodepAccessTest {
     }
 
     private MockMvc mvc;
+    private AuditService auditService;
 
     @BeforeEach
-    void setup(@Autowired WebApplicationContext context, @Autowired DodepAccessService access) {
+    void setup(@Autowired WebApplicationContext context, @Autowired DodepAccessService access,
+               @Autowired AuditService auditService) {
         mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
+        this.auditService = auditService;
         access.setEnabled(true);
+        reset(auditService);
     }
 
     @ParameterizedTest
@@ -74,6 +80,8 @@ class DodepAccessTest {
         mvc.perform(put("/api/admin/dodep/access").with(teacher).with(csrf())
                         .contentType("application/json").content("{\"enabled\":false}"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.enabled").value(false));
+        verify(auditService).logEvent(isNull(), eq("teacher"), eq(role),
+                eq("DODEP_ACCESS_TOGGLE"), eq("DODEP:1"), eq("enabled=true"), eq("enabled=false"), isNull());
         mvc.perform(get("/api/dodep/access").with(student))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.enabled").value(false));
         for (String path : new String[]{"/api/lottery", "/api/lottery/spin", "/api/lottery/blackjack/deal",

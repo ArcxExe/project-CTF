@@ -6,7 +6,7 @@ import { Button } from "@/shared/ui/Button/Button";
 import { Card } from "@/shared/ui/Card/Card";
 
 export function DodepAccessControl() {
-  const { data, saving, error, check, update } = useAccessPoll(dodepApi.status);
+  const { data, saving, checking, error, check, update } = useAccessPoll(dodepApi.status);
   const enabled = error ? undefined : data?.enabled;
 
   return (
@@ -27,8 +27,8 @@ export function DodepAccessControl() {
         {error && <p role="alert" className="text-sm text-danger">Не удалось подтвердить состояние доступа.</p>}
       </div>
       {enabled === undefined ? (
-        <Button disabled={!error} variant="secondary" onClick={check}>
-          {error ? "Повторить" : "Загрузка…"}
+        <Button disabled={!error || checking} variant="secondary" onClick={check}>
+          {checking ? "Проверяем…" : error ? "Повторить" : "Загрузка…"}
         </Button>
       ) : (
         <Button disabled={saving} variant={enabled ? "danger" : "primary"}

@@ -190,7 +190,7 @@ export default function RoulettePage() {
             <section className="rl-panel rl-stake-panel space-y-3">
               {payout ?? (blocked ? (
                 <p className="text-sm text-warning">
-                  {state.pendingSpin ? "Сначала примените результат на вкладке колеса." : "Нет доступных источников баллов."}
+                  {state.pendingSpin ? "Сначала примените результат в игре «Колесо фортуны»." : "Нет доступных источников баллов."}
                 </p>
               ) : (
                 <>

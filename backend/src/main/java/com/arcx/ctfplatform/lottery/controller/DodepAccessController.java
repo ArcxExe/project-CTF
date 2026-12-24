@@ -5,6 +5,7 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -24,8 +25,8 @@ public class DodepAccessController {
 
     @PutMapping("/api/admin/dodep/access")
     @PreAuthorize("hasAnyRole('ADMIN', 'INSTRUCTOR')")
-    public Access update(@Valid @RequestBody Access request) {
-        access.setEnabled(request.enabled());
+    public Access update(@Valid @RequestBody Access request, Authentication auth) {
+        access.setEnabled(request.enabled(), auth);
         return status();
     }
 }

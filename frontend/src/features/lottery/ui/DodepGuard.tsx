@@ -10,9 +10,13 @@ export function DodepGuard() {
 }
 
 function AccessCheck() {
-  const { status, check } = useDodepAccess();
+  const { status, checking, check } = useDodepAccess();
 
-  if (status === "loading") return <Loader label="Проверяем доступ к Додепу…" />;
+  if (status === "loading") return (
+    <main className="grid min-h-screen place-items-center bg-emerald-950 p-5 text-amber-50" data-theme="dark">
+      <Loader label="Проверяем доступ к Додепу…" />
+    </main>
+  );
   if (status === "open") return <Outlet />;
   return (
     <main className="grid min-h-screen place-items-center bg-emerald-950 p-5 text-center text-amber-50">
@@ -24,7 +28,9 @@ function AccessCheck() {
         <p>{status === "closed" ? "Меню и все игры временно недоступны." : "Проверьте соединение и попробуйте снова."}</p>
         <div className="flex flex-wrap items-center justify-center gap-5">
           <Link className="font-medium text-amber-200 underline" to="/participant/profile">На платформу</Link>
-          <Button variant="secondary" onClick={check}>Проверить снова</Button>
+          <Button variant="secondary" disabled={checking} onClick={check}>
+            {checking ? "Проверяем…" : "Проверить снова"}
+          </Button>
         </div>
       </section>
     </main>

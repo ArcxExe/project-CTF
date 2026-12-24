@@ -7,6 +7,7 @@ export function useAccessPoll<T>(read: Request<T>, enabled = true, interval = 15
   const [data, setData] = useState<T>();
   const [error, setError] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [checking, setChecking] = useState(false);
   const pending = useRef<{ controller: AbortController; timer: number; writing: boolean }>();
 
   const cancel = useCallback(() => {
@@ -15,6 +16,7 @@ export function useAccessPoll<T>(read: Request<T>, enabled = true, interval = 15
     pending.current = undefined;
     clearTimeout(request.timer);
     request.controller.abort();
+    setChecking(false);
   }, []);
 
   const replace = useCallback((value: T) => {
@@ -22,6 +24,7 @@ export function useAccessPoll<T>(read: Request<T>, enabled = true, interval = 15
     setData(value);
     setError(false);
     setSaving(false);
+    setChecking(false);
   }, [cancel]);
 
   const run = useCallback(async (write?: Request<T>) => {
@@ -34,9 +37,11 @@ export function useAccessPoll<T>(read: Request<T>, enabled = true, interval = 15
       cancel();
       setError(true);
       setSaving(false);
+      setChecking(false);
     };
     pending.current = { controller, writing: !!write, timer: window.setTimeout(fail, 10000) };
     if (write) setSaving(true);
+    else setChecking(true);
     try {
       const value = await (write ?? read)(controller.signal);
       if (pending.current?.controller !== controller) return;
@@ -45,6 +50,7 @@ export function useAccessPoll<T>(read: Request<T>, enabled = true, interval = 15
       setData(value);
       setError(false);
       setSaving(false);
+      setChecking(false);
     } catch {
       fail();
     }
@@ -72,5 +78,5 @@ export function useAccessPoll<T>(read: Request<T>, enabled = true, interval = 15
     };
   }, [cancel, check, enabled, interval]);
 
-  return { data, error, saving, check, replace, update: run };
+  return { data, error, saving, checking, check, replace, update: run };
 }
