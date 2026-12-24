@@ -14,6 +14,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -24,12 +25,15 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.arcx.ctfplatform.students.dto.lab.LabScoreResponse;
 import com.arcx.ctfplatform.academic.entity.Student;
+import com.arcx.ctfplatform.students.entity.lab.LabHistorySource;
 import com.arcx.ctfplatform.students.entity.lab.LabScore;
 import com.arcx.ctfplatform.students.entity.lab.LabScoreHistory;
 import com.arcx.ctfplatform.students.entity.lab.StudentLab;
+import com.arcx.ctfplatform.students.entity.lab.StudentLabHistory;
 import com.arcx.ctfplatform.academic.repository.StudentRepository;
 import com.arcx.ctfplatform.students.repository.lab.LabScoreHistoryRepository;
 import com.arcx.ctfplatform.students.repository.lab.LabScoreRepository;
+import com.arcx.ctfplatform.students.repository.lab.StudentLabHistoryRepository;
 import com.arcx.ctfplatform.students.repository.lab.StudentLabRepository;
 
 import lombok.RequiredArgsConstructor;
@@ -52,6 +56,92 @@ public class LabScoreService {
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.arcx.ctfplatform.audit.service.AuditService auditService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private StudentLabHistoryRepository studentLabHistoryRepository;
+
+    public void setStudentLabHistoryRepository(StudentLabHistoryRepository studentLabHistoryRepository) {
+        this.studentLabHistoryRepository = studentLabHistoryRepository;
+    }
+
+    public record ActorInfo(UUID userId, String displayName) {
+    }
+
+    public ActorInfo resolveCurrentActor() {
+        org.springframework.security.core.Authentication auth =
+                org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+        if (auth == null || !auth.isAuthenticated()) {
+            return new ActorInfo(null, "Система");
+        }
+        if (auth.getPrincipal() instanceof com.arcx.ctfplatform.users.entity.User u) {
+            String displayName = (u.getUsername() != null && !u.getUsername().isBlank())
+                    ? u.getUsername()
+                    : (u.getEmail() != null && !u.getEmail().isBlank() ? u.getEmail() : "Администратор");
+            return new ActorInfo(u.getId(), displayName);
+        }
+        String name = auth.getName();
+        if (name != null && !name.isBlank() && !"anonymousUser".equalsIgnoreCase(name)) {
+            if (userRepository != null) {
+                Optional<com.arcx.ctfplatform.users.entity.User> userOpt = name.contains("@")
+                        ? userRepository.findByEmail(name).or(() -> userRepository.findByUsername(name))
+                        : userRepository.findByUsername(name).or(() -> userRepository.findByEmail(name));
+                if (userOpt.isPresent()) {
+                    com.arcx.ctfplatform.users.entity.User u = userOpt.get();
+                    String resolvedName = (u.getUsername() != null && !u.getUsername().isBlank())
+                            ? u.getUsername()
+                            : (u.getEmail() != null && !u.getEmail().isBlank() ? u.getEmail() : name.trim());
+                    return new ActorInfo(u.getId(), resolvedName);
+                }
+            }
+            return new ActorInfo(null, name.trim());
+        }
+        return new ActorInfo(null, "Система");
+    }
+
+    public void recordLabHistory(
+            Student student,
+            int labNumber,
+            LabHistorySource source,
+            Double oldScore,
+            Double newScore,
+            double delta,
+            Boolean oldAccepted,
+            Boolean newAccepted,
+            String reason,
+            UUID actorUserId,
+            String actorName
+    ) {
+        if (student == null || studentLabHistoryRepository == null || labNumber < 1 || labNumber > 8) {
+            return;
+        }
+        LabHistorySource safeSource = source != null ? source : LabHistorySource.GRADEBOOK;
+        double roundedDelta = roundToTwoDecimals(delta);
+        if (Math.abs(roundedDelta) < 0.005 && Objects.equals(oldAccepted, newAccepted)) {
+            return;
+        }
+        BigDecimal oldScoreBd = oldScore != null ? BigDecimal.valueOf(roundToTwoDecimals(oldScore)) : null;
+        BigDecimal newScoreBd = newScore != null ? BigDecimal.valueOf(roundToTwoDecimals(newScore)) : null;
+        BigDecimal deltaBd = BigDecimal.valueOf(roundedDelta);
+        String safeReason = (reason != null && !reason.isBlank()) ? reason.trim() : "Изменение оценки ЛР";
+        String safeActorName = (actorName != null && !actorName.isBlank())
+                ? actorName.trim()
+                : (safeSource.isSystemSource() ? "Система" : "Администратор");
+
+        StudentLabHistory entry = StudentLabHistory.builder()
+                .student(student)
+                .labNumber(labNumber)
+                .source(safeSource)
+                .oldScore(oldScoreBd)
+                .newScore(newScoreBd)
+                .delta(deltaBd)
+                .oldAccepted(oldAccepted)
+                .newAccepted(newAccepted)
+                .reason(safeReason)
+                .actorUserId(actorUserId)
+                .actorName(safeActorName)
+                .build();
+        studentLabHistoryRepository.save(entry);
+    }
 
     private final ThreadLocal<Boolean> suppressBroadcast = new ThreadLocal<>();
 
@@ -261,6 +351,12 @@ public class LabScoreService {
     @Transactional
     public void recordLab(UUID studentId, int labNumber, double rawScore, double maxRawScore,
                           double defenseScore, double maxDefenseScore, double penaltyCoefficient) {
+        recordLab(studentId, labNumber, rawScore, maxRawScore, defenseScore, maxDefenseScore, penaltyCoefficient, true);
+    }
+
+    @Transactional
+    public void recordLab(UUID studentId, int labNumber, double rawScore, double maxRawScore,
+                          double defenseScore, double maxDefenseScore, double penaltyCoefficient, boolean recordHistory) {
         LabSpec spec = getLabSpec(labNumber);
         Student student = studentRepository.findById(studentId)
                 .orElseThrow(() -> new IllegalArgumentException("Student not found"));
@@ -294,7 +390,11 @@ public class LabScoreService {
                             (maxTotal <= 0 || totalRaw >= 0.40 * maxTotal);
         boolean accepted = rawPassed && defensePassed;
 
-        StudentLab lab = studentLabRepository.findByStudentIdAndLabNumber(studentId, labNumber)
+        Optional<StudentLab> existingOpt = studentLabRepository.findByStudentIdAndLabNumber(studentId, labNumber);
+        double oldScore = existingOpt.map(StudentLab::getScore).orElse(0.0);
+        boolean oldAccepted = existingOpt.map(StudentLab::isAccepted).orElse(false);
+
+        StudentLab lab = existingOpt
                 .orElseGet(() -> StudentLab.builder().student(student).labNumber(labNumber).build());
 
         lab.setRawScore(rawScore);
@@ -306,14 +406,41 @@ public class LabScoreService {
         lab.setScore(calculatedScore);
 
         studentLabRepository.save(lab);
+        if (recordHistory) {
+            ActorInfo actor = resolveCurrentActor();
+            String reason = String.format(
+                    Locale.US,
+                    "Выполнение %.2f/%.2f, защита %.2f/%.2f, коэфф. %.2f",
+                    rawScore, maxRawScore, defenseScore, maxDefenseScore, penaltyCoefficient
+            );
+            recordLabHistory(
+                    student,
+                    labNumber,
+                    LabHistorySource.DEFENSE,
+                    oldScore,
+                    calculatedScore,
+                    calculatedScore - oldScore,
+                    oldAccepted,
+                    accepted,
+                    reason,
+                    actor.userId(),
+                    actor.displayName()
+            );
+        }
         updateAggregatedLabScore(student);
         broadcastAfterBulkUpdate();
     }
 
     @Transactional
     public void recordLab(UUID studentId, int labNumber, double rawScore, double defenseScore, double penaltyCoefficient) {
+        recordLab(studentId, labNumber, rawScore, defenseScore, penaltyCoefficient, true);
+    }
+
+    @Transactional
+    public void recordLab(UUID studentId, int labNumber, double rawScore, double defenseScore,
+                          double penaltyCoefficient, boolean recordHistory) {
         LabSpec spec = getLabSpec(labNumber);
-        recordLab(studentId, labNumber, rawScore, spec.maxRawScore(), defenseScore, spec.maxDefenseScore(), penaltyCoefficient);
+        recordLab(studentId, labNumber, rawScore, spec.maxRawScore(), defenseScore, spec.maxDefenseScore(), penaltyCoefficient, recordHistory);
     }
 
     public static boolean isSummaryScoreAccepted(double clampedScore, LabSpec spec) {
@@ -325,11 +452,21 @@ public class LabScoreService {
 
     @Transactional
     public void recordLab(UUID studentId, int labNumber, double score, boolean accepted) {
+        recordLab(studentId, labNumber, score, accepted, LabHistorySource.GRADEBOOK, "Обновление оценки в ведомости");
+    }
+
+    @Transactional
+    public void recordLab(UUID studentId, int labNumber, double score, boolean accepted,
+                          LabHistorySource source, String reason) {
         LabSpec spec = getLabSpec(labNumber);
         Student student = studentRepository.findById(studentId)
                 .orElseThrow(() -> new IllegalArgumentException("Student not found"));
 
-        StudentLab lab = studentLabRepository.findByStudentIdAndLabNumber(studentId, labNumber)
+        Optional<StudentLab> existingOpt = studentLabRepository.findByStudentIdAndLabNumber(studentId, labNumber);
+        double oldScore = existingOpt.map(StudentLab::getScore).orElse(0.0);
+        boolean oldAccepted = existingOpt.map(StudentLab::isAccepted).orElse(false);
+
+        StudentLab lab = existingOpt
                 .orElseGet(() -> StudentLab.builder().student(student).labNumber(labNumber).build());
 
         double maxRaw = lab.getMaxRawScore() > 0 ? lab.getMaxRawScore() : spec.maxRawScore();
@@ -351,6 +488,22 @@ public class LabScoreService {
         lab.setScore(clampedScore);
         lab.setAccepted(accepted);
         studentLabRepository.save(lab);
+
+        ActorInfo actor = resolveCurrentActor();
+        recordLabHistory(
+                student,
+                labNumber,
+                source != null ? source : LabHistorySource.GRADEBOOK,
+                oldScore,
+                clampedScore,
+                clampedScore - oldScore,
+                oldAccepted,
+                accepted,
+                reason,
+                actor.userId(),
+                actor.displayName()
+        );
+
         updateAggregatedLabScore(student);
         broadcastAfterBulkUpdate();
     }
@@ -360,12 +513,15 @@ public class LabScoreService {
         Student student = studentRepository.findById(studentId)
                 .orElseThrow(() -> new IllegalArgumentException("Student not found"));
         List<StudentLab> existingLabs = studentLabRepository.findAllByStudentId(studentId);
+        ActorInfo actor = resolveCurrentActor();
         if (existingLabs != null && !existingLabs.isEmpty()) {
             Map<Integer, StudentLab> byNum = existingLabs.stream()
                     .collect(Collectors.toMap(StudentLab::getLabNumber, l -> l, (a, b) -> b));
             for (int i = 1; i <= 8; i++) {
                 LabSpec spec = LAB_SPECS.get(i);
                 StudentLab sl = byNum.get(i);
+                boolean prevAccepted = sl != null && sl.isAccepted();
+                double curScore = sl != null ? sl.getScore() : 0.0;
                 if (sl == null && isEligible) {
                     sl = StudentLab.builder()
                             .student(student)
@@ -380,6 +536,21 @@ public class LabScoreService {
                 }
                 if (sl != null) {
                     studentLabRepository.save(sl);
+                    if (prevAccepted != isEligible) {
+                        recordLabHistory(
+                                student,
+                                i,
+                                isEligible ? LabHistorySource.ADMIN_CREDIT : LabHistorySource.ADMIN_REVOKE,
+                                curScore,
+                                curScore,
+                                0.0,
+                                prevAccepted,
+                                isEligible,
+                                isEligible ? "Массовое подтверждение зачёта (допуск)" : "Массовое снятие зачёта (допуск)",
+                                actor.userId(),
+                                actor.displayName()
+                        );
+                    }
                 }
             }
         }

@@ -119,7 +119,7 @@ class PokerExchange {
             case CTF -> adjustments.save(ScoreAdjustment.builder().studentId(id).competitionId(competition)
                     .points((req.deposit ? -1 : 1) * req.points.intValueExact()).reason("Обмен фишек в покере").build());
             case KT -> scores.applyKtMutation(s, t.slot, next.doubleValue());
-            case LAB -> changeLab(s, t, next.doubleValue(), req, w);
+            case LAB -> changeLab(s, t, next.doubleValue(), req, w, lot != null);
         }
         store.save(id, w, null);
         store.log(id, req.deposit ? "DEPOSIT" : lot == null ? "PROFIT" : "RETURN", req.deposit ? chips : -chips,
@@ -127,7 +127,7 @@ class PokerExchange {
         scores.broadcastLeaderboardUpdate();
     }
 
-    private void changeLab(Student s, Target t, double next, Transfer req, PokerWallet w) {
+    private void changeLab(Student s, Target t, double next, Transfer req, PokerWallet w, boolean isReturn) {
         var manual = totals.findByStudentId(s.getId()).filter(total -> total.isManualScoreOverride());
         if (manual.isPresent() && req.points.stripTrailingZeros().scale() > 0)
             throw new IllegalArgumentException("При ручном итоге по ЛР доступен обмен только целых баллов");
@@ -137,12 +137,14 @@ class PokerExchange {
         var previous = w.lostCredit.remove(t.slot);
         boolean recoverable = previous != null && labs.findByStudentIdAndLabNumber(s.getId(), t.slot)
                 .filter(l -> !l.isAccepted() && l.getUpdatedAt().toEpochMilli() == previous).isPresent();
-        scores.applyLabMutation(s, t.slot, next, req.deposit);
+        boolean restoreAccepted = recoverable && !req.deposit && passes;
+        String reason = req.deposit
+                ? "Обмен баллов ЛР на фишки покера"
+                : (isReturn ? "Возврат взноса из покера в ЛР" : "Вывод выигрыша из покера в ЛР");
+        scores.applyLabMutation(s, t.slot, next, req.deposit, restoreAccepted,
+                com.arcx.ctfplatform.students.entity.lab.LabHistorySource.POKER, reason);
         var lab = labs.findByStudentIdAndLabNumber(s.getId(), t.slot).orElseThrow();
-        if (recoverable && !req.deposit && passes) {
-            lab.setAccepted(true);
-            if (manual.isEmpty()) labScores.updateAggregatedLabScore(s);
-        } else if (risk || recoverable) {
+        if (!restoreAccepted && (risk || recoverable)) {
             labs.flush();
             w.lostCredit.put(t.slot, lab.getUpdatedAt().toEpochMilli());
         }

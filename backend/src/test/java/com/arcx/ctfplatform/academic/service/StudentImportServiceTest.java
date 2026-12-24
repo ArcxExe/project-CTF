@@ -145,7 +145,14 @@ class StudentImportServiceTest {
         assertThat(saved.getTokenInfo()).isEqualTo("Сдал");
         assertThat(saved.getExamScore()).isEqualTo(4);
 
-        verify(labScoreService, times(8)).recordLab(eq(saved.getId()), anyInt(), anyDouble(), anyBoolean());
+        verify(labScoreService, times(8)).recordLab(
+                eq(saved.getId()),
+                anyInt(),
+                anyDouble(),
+                anyBoolean(),
+                eq(com.arcx.ctfplatform.students.entity.lab.LabHistorySource.IMPORT),
+                eq("Импорт ведомости")
+        );
     }
 
     @Test
@@ -284,9 +291,12 @@ class StudentImportServiceTest {
         assertThat(saved.get(1).getStudentCode().length()).isLessThanOrEqualTo(50);
         assertThat(saved.get(2).getStudentCode().length()).isLessThanOrEqualTo(50);
 
-        verify(labScoreService).recordLab(saved.get(0).getId(), 1, 3.5, false);
-        verify(labScoreService).recordLab(saved.get(1).getId(), 1, 4.5, true);
-        verify(labScoreService).recordLab(saved.get(2).getId(), 1, 5.0, true);
+        verify(labScoreService).recordLab(saved.get(0).getId(), 1, 3.5, false,
+                com.arcx.ctfplatform.students.entity.lab.LabHistorySource.IMPORT, "Импорт ведомости");
+        verify(labScoreService).recordLab(saved.get(1).getId(), 1, 4.5, true,
+                com.arcx.ctfplatform.students.entity.lab.LabHistorySource.IMPORT, "Импорт ведомости");
+        verify(labScoreService).recordLab(saved.get(2).getId(), 1, 5.0, true,
+                com.arcx.ctfplatform.students.entity.lab.LabHistorySource.IMPORT, "Импорт ведомости");
     }
 
     @Test
@@ -352,7 +362,8 @@ class StudentImportServiceTest {
 
         assertThat(result.importedCount()).isEqualTo(1);
         verify(groupRepository, never()).save(any());
-        verify(labScoreService).recordLab(any(UUID.class), eq(1), eq(4.5), eq(true));
+        verify(labScoreService).recordLab(any(UUID.class), eq(1), eq(4.5), eq(true),
+                eq(com.arcx.ctfplatform.students.entity.lab.LabHistorySource.IMPORT), eq("Импорт ведомости"));
     }
 
     @Test

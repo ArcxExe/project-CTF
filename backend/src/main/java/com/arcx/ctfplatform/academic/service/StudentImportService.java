@@ -495,7 +495,14 @@ public class StudentImportService {
                             LabScoreService.LabSpec spec = LabScoreService.getLabSpec(labNum);
                             double clamped = Math.max(0.0, Math.min(val, spec.maxTotal()));
                             boolean accepted = LabScoreService.isSummaryScoreAccepted(clamped, spec);
-                            labScoreService.recordLab(student.getId(), labNum, clamped, accepted);
+                            labScoreService.recordLab(
+                                    student.getId(),
+                                    labNum,
+                                    clamped,
+                                    accepted,
+                                    com.arcx.ctfplatform.students.entity.lab.LabHistorySource.IMPORT,
+                                    "Импорт ведомости"
+                            );
                             labsImported++;
                         }
                     }
