@@ -43,6 +43,7 @@ import com.arcx.ctfplatform.modifiers.entity.PromoCodeClaim;
 import com.arcx.ctfplatform.modifiers.entity.ScoreAdjustment;
 import com.arcx.ctfplatform.modifiers.repository.PromoCodeClaimRepository;
 import com.arcx.ctfplatform.modifiers.repository.ScoreAdjustmentRepository;
+import com.arcx.ctfplatform.students.entity.lab.LabHistorySource;
 import com.arcx.ctfplatform.students.entity.lab.LabScore;
 import com.arcx.ctfplatform.students.entity.lab.StudentLab;
 import com.arcx.ctfplatform.students.repository.lab.LabScoreRepository;
@@ -597,7 +598,7 @@ public class LotteryService {
                 if (current + 1e-9 < stakeAmount) {
                     throw new IllegalArgumentException("Недостаточно баллов на ЛР " + labNum + " для ставки");
                 }
-                applyLabMutation(student, labNum, current - stakeAmount, true);
+                applyLabMutation(student, labNum, current - stakeAmount, true, LabHistorySource.LOTTERY, "Ставка в лотерее «Додеп»");
             }
             case KT -> {
                 int ktNum = stakeSlot;
@@ -820,7 +821,9 @@ public class LotteryService {
                 double desired = isSub
                         ? Math.max(0.0, prev - remaining)
                         : Math.min(spec.maxTotal(), prev + remaining);
-                double newScore = applyLabMutation(student, targetSlot, desired, isSub);
+                String reason = (isSub ? "Штраф в лотерее «Додеп»" : "Приз в лотерее «Додеп»")
+                        + (autoApplied ? " (автовыбор)" : "");
+                double newScore = applyLabMutation(student, targetSlot, desired, isSub, LabHistorySource.LOTTERY, reason);
                 double stepDelta = roundToTwoDecimals(newScore - prev);
                 recordStepAndUpdateSpin(
                         student, spin, LotteryStakeSource.LAB, targetSlot,
@@ -1090,19 +1093,31 @@ public class LotteryService {
     }
 
     public double applyLabMutation(Student student, int labNum, double targetScore, boolean isPenaltyOrStake) {
-        return applyLabMutation(student, labNum, targetScore, isPenaltyOrStake, false);
+        return applyLabMutation(student, labNum, targetScore, isPenaltyOrStake, false, LabHistorySource.LOTTERY, "Лотерея «Додеп»");
+    }
+
+    public double applyLabMutation(Student student, int labNum, double targetScore, boolean isPenaltyOrStake,
+                                   LabHistorySource source, String reason) {
+        return applyLabMutation(student, labNum, targetScore, isPenaltyOrStake, false, source, reason);
     }
 
     void awardFullLabCredit(Student student, int labNum) {
-        applyLabMutation(student, labNum, LabScoreService.getLabSpec(labNum).maxTotal(), false, true);
+        awardFullLabCredit(student, labNum, LabHistorySource.LOTTERY, "Полный зачёт в лотерее «Додеп»");
     }
 
-    private double applyLabMutation(Student student, int labNum, double targetScore, boolean isPenaltyOrStake, boolean fullCredit) {
+    public void awardFullLabCredit(Student student, int labNum, LabHistorySource source, String reason) {
+        applyLabMutation(student, labNum, LabScoreService.getLabSpec(labNum).maxTotal(), false, true, source, reason);
+    }
+
+    public double applyLabMutation(Student student, int labNum, double targetScore, boolean isPenaltyOrStake,
+                                   boolean fullCredit, LabHistorySource source, String reason) {
         LabScoreService.LabSpec spec = LabScoreService.getLabSpec(labNum);
-        StudentLab lab = studentLabRepository.findByStudentIdAndLabNumber(student.getId(), labNum)
+        Optional<StudentLab> existingOpt = studentLabRepository.findByStudentIdAndLabNumber(student.getId(), labNum);
+        StudentLab lab = existingOpt
                 .orElseGet(() -> StudentLab.builder().student(student).labNumber(labNum).build());
 
         double oldScore = roundToTwoDecimals(lab.getScore());
+        boolean oldAccepted = existingOpt.isPresent() && lab.isAccepted();
         double clampedScore = roundToTwoDecimals(Math.max(0.0, Math.min(targetScore, spec.maxTotal())));
         double actualDelta = roundToTwoDecimals(clampedScore - oldScore);
 
@@ -1126,6 +1141,20 @@ public class LotteryService {
         }
 
         studentLabRepository.save(lab);
+
+        labScoreService.recordLabHistory(
+                student,
+                labNum,
+                source != null ? source : LabHistorySource.LOTTERY,
+                oldScore,
+                clampedScore,
+                actualDelta,
+                oldAccepted,
+                lab.isAccepted(),
+                reason,
+                null,
+                "Система"
+        );
 
         Optional<LabScore> labScoreOpt = labScoreRepository.findByStudentId(student.getId());
         if (labScoreOpt.isPresent() && labScoreOpt.get().isManualScoreOverride()) {

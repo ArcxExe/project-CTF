@@ -6,6 +6,7 @@ import com.arcx.ctfplatform.lottery.dto.StudentLotteryBalancesDto;
 import com.arcx.ctfplatform.lottery.entity.*;
 import com.arcx.ctfplatform.modifiers.entity.ScoreAdjustment;
 import com.arcx.ctfplatform.modifiers.repository.ScoreAdjustmentRepository;
+import com.arcx.ctfplatform.students.entity.lab.LabHistorySource;
 import com.arcx.ctfplatform.tests.service.KtScoreCalculator;
 
 import java.math.BigDecimal;
@@ -19,6 +20,14 @@ import static com.arcx.ctfplatform.lottery.entity.LotteryStakeSource.*;
 // Apply the net result once, then distribute any excess among eligible targets.
 final class RoundScores {
     private RoundScores() {}
+
+    static LabHistorySource resolveLabHistorySource(DistributableRound r) {
+        if (r instanceof BlackjackRound) return LabHistorySource.BLACKJACK;
+        if (r instanceof RouletteSpin) return LabHistorySource.ROULETTE;
+        if (r instanceof SlotRound) return LabHistorySource.SLOTS;
+        if (r instanceof CrashRound) return LabHistorySource.CRASH;
+        return LabHistorySource.LOTTERY;
+    }
 
     record Balance(BigDecimal current, BigDecimal max) {
         Balance(double value, double cap) {
@@ -85,7 +94,8 @@ final class RoundScores {
         BigDecimal previous = balance(target.source(), target.slot(), balances).current();
         BigDecimal next = previous.add(target.amount());
         switch (target.source()) {
-            case LAB -> lottery.applyLabMutation(student, target.slot(), next.doubleValue(), false);
+            case LAB -> lottery.applyLabMutation(student, target.slot(), next.doubleValue(), false,
+                    resolveLabHistorySource(r), game + " «Додеп» (перенос остатка)");
             case KT -> lottery.applyKtMutation(student, target.slot(), next.doubleValue());
             case CTF -> {
                 if (r instanceof CarryRound round) {
@@ -122,7 +132,8 @@ final class RoundScores {
                 case CTF -> adjustments.save(ScoreAdjustment.builder().studentId(student.getId())
                         .competitionId(r.getCompetitionId()).points(delta.intValueExact())
                         .reason(game + " «Додеп»").build());
-                case LAB -> lottery.applyLabMutation(student, r.getStakeSlot(), target, delta.signum() < 0);
+                case LAB -> lottery.applyLabMutation(student, r.getStakeSlot(), target, delta.signum() < 0,
+                        resolveLabHistorySource(r), game + " «Додеп»");
                 case KT -> lottery.applyKtMutation(student, r.getStakeSlot(), target);
             }
             lottery.broadcastLeaderboardUpdate();
