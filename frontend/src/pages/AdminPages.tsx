@@ -51,8 +51,6 @@ export const testStatusLabels: Record<CtfTest["status"], string> = {
   archived: "Архив",
 };
 
-const formatDateTime = (value?: string) => (value ? new Date(value).toLocaleString("ru-RU") : "—");
-
 const CUSTOM_TASK_OPTION = "__custom__";
 const DEFAULT_TASK_CATEGORIES = [
   "Linux",

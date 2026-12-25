@@ -1,5 +1,6 @@
 import type {
   CreatablePromoEffectType,
+  LegacyPromoEffectType,
   PromoCodeClaim,
   PromoCodeStatus,
   PromoEffectType,
@@ -45,7 +46,7 @@ const PROMO_TYPE_LABELS: Record<PromoEffectType, string> = {
   TEMP_MULTIPLIER: "Врем. множитель (устар.)",
 };
 
-export function isLegacyPromoType(type: PromoEffectType): boolean {
+export function isLegacyPromoType(type: PromoEffectType): type is LegacyPromoEffectType {
   return (
     type === "FIXED_ADD" ||
     type === "FIXED_SUB" ||
