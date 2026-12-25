@@ -22,6 +22,9 @@ const NotFoundPage = lazy(() =>
 const DashboardPage = lazy(() =>
   import("@/pages/DashboardPage").then((m) => ({ default: m.DashboardPage })),
 );
+const AdminAuditPage = lazy(() =>
+  import("@/pages/AdminAuditPage").then((m) => ({ default: m.AdminAuditPage })),
+);
 const AdminProgressPage = lazy(() =>
   import("@/pages/AdminProgressPage").then((m) => ({ default: m.AdminProgressPage })),
 );
@@ -142,6 +145,7 @@ export const router = createBrowserRouter([
     children: [
       { index: true, element: withSuspense(<DashboardPage />) },
       { path: "dashboard", element: withSuspense(<DashboardPage />) },
+      { path: "audit", element: withSuspense(<AdminAuditPage />) },
       { path: "progress", element: withSuspense(<AdminProgressPage />) },
       { path: "students", element: withSuspense(<StudentsPage />) },
       { path: "attendance", element: withSuspense(<AdminAttendancePage />) },

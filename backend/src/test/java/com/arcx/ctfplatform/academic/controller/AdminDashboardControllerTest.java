@@ -2,7 +2,7 @@ package com.arcx.ctfplatform.academic.controller;
 
 import com.arcx.ctfplatform.academic.repository.StudentRepository;
 import com.arcx.ctfplatform.attempts.repository.AttemptRepository;
-import com.arcx.ctfplatform.audit.repository.AuditLogRepository;
+import com.arcx.ctfplatform.audit.service.AuditLogQueryService;
 import com.arcx.ctfplatform.challenges.entity.CtfTask;
 import com.arcx.ctfplatform.challenges.repository.CtfTaskRepository;
 import com.arcx.ctfplatform.competitions.entity.Competition;
@@ -37,14 +37,14 @@ class AdminDashboardControllerTest {
     @Mock private TestRepository testRepository;
     @Mock private PromoCodeRepository promoCodeRepository;
     @Mock private UserRepository userRepository;
-    @Mock private AuditLogRepository auditLogRepository;
+    @Mock private AuditLogQueryService auditLogQueryService;
 
     @Test
     @DisplayName("Issue #34: publishedChallenges counts only unique non-RESERVE tasks in ACTIVE competitions or PUBLISHED tests")
     void countsOnlyPublishedNonReserveLinkedTasks() {
         AdminDashboardController controller = new AdminDashboardController(
                 studentRepository, ctfTaskRepository, attemptRepository, competitionRepository,
-                testRepository, promoCodeRepository, userRepository, auditLogRepository
+                testRepository, promoCodeRepository, userRepository, auditLogQueryService
         );
 
         CtfTask mainInBoth = new CtfTask();
@@ -77,14 +77,13 @@ class AdminDashboardControllerTest {
         when(attemptRepository.findAll()).thenReturn(List.of());
         when(promoCodeRepository.findAll()).thenReturn(List.of());
         when(userRepository.count()).thenReturn(12L);
-        when(auditLogRepository.findAll(org.mockito.ArgumentMatchers.any(org.springframework.data.domain.Pageable.class)))
-                .thenReturn(org.springframework.data.domain.Page.empty());
+        when(auditLogQueryService.getRecent(5)).thenReturn(List.of());
 
         ResponseEntity<AdminDashboardController.DashboardResponse> resp = controller.getDashboard();
 
         assertThat(resp.getBody()).isNotNull();
         assertThat(resp.getBody().publishedChallenges()).isEqualTo(2L);
         assertThat(resp.getBody().publishedTasksCount()).isEqualTo(2L);
-        org.mockito.Mockito.verify(auditLogRepository, org.mockito.Mockito.never()).findAll();
+        org.mockito.Mockito.verify(auditLogQueryService).getRecent(5);
     }
 }

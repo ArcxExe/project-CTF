@@ -1,12 +1,10 @@
 package com.arcx.ctfplatform.audit.controller;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
-import org.springframework.data.domain.Pageable;
-import org.springframework.data.domain.Sort;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.transaction.annotation.Transactional;
@@ -16,7 +14,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.arcx.ctfplatform.audit.entity.AuditLog;
-import com.arcx.ctfplatform.audit.repository.AuditLogRepository;
+import com.arcx.ctfplatform.audit.service.AuditLogQueryService;
 
 import lombok.RequiredArgsConstructor;
 
@@ -25,10 +23,10 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public class AuditLogController {
 
-    public static final int DEFAULT_PAGE_SIZE = 100;
-    public static final int MAX_PAGE_SIZE = 200;
+    public static final int DEFAULT_PAGE_SIZE = AuditLogQueryService.DEFAULT_PAGE_SIZE;
+    public static final int MAX_PAGE_SIZE = AuditLogQueryService.MAX_PAGE_SIZE;
 
-    private final AuditLogRepository auditLogRepository;
+    private final AuditLogQueryService auditLogQueryService;
 
     public record AuditLogDto(
             UUID id,
@@ -36,11 +34,14 @@ public class AuditLogController {
             UUID userId,
             String username,
             String user,
+            String actorFullName,
+            String actorGroupName,
             String role,
             String actionType,
             String action,
             String targetObject,
             String target,
+            String targetLabel,
             String oldValue,
             String newValue,
             String details,
@@ -48,6 +49,15 @@ public class AuditLogController {
             String ip
     ) {
         public static AuditLogDto from(AuditLog log) {
+            return from(log, null, null, null);
+        }
+
+        public static AuditLogDto from(
+                AuditLog log,
+                String actorFullName,
+                String actorGroupName,
+                String targetLabel
+        ) {
             String uname = log.getUsername() != null ? log.getUsername() : "system";
             String act = log.getActionType() != null ? log.getActionType() : "";
             String tgt = log.getTargetObject() != null ? log.getTargetObject() : "";
@@ -70,11 +80,14 @@ public class AuditLogController {
                     log.getUserId(),
                     uname,
                     uname,
+                    actorFullName,
+                    actorGroupName,
                     log.getRole(),
                     act,
                     act,
                     tgt,
                     tgt,
+                    targetLabel,
                     oldVal,
                     newVal,
                     det,
@@ -89,16 +102,21 @@ public class AuditLogController {
     @Transactional(readOnly = true)
     public ResponseEntity<Page<AuditLogDto>> getAll(
             @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "100") int size
+            @RequestParam(defaultValue = "100") int size,
+            @RequestParam(required = false) String search,
+            @RequestParam(required = false) String role,
+            @RequestParam(required = false) String actionType,
+            @RequestParam(required = false) Instant from,
+            @RequestParam(required = false) Instant to
     ) {
-        int safePage = Math.max(0, page);
-        int safeSize = Math.max(1, Math.min(size, MAX_PAGE_SIZE));
-        Pageable pageable = PageRequest.of(
-                safePage,
-                safeSize,
-                Sort.by(Sort.Direction.DESC, "timestamp")
-        );
-        Page<AuditLogDto> result = auditLogRepository.findAll(pageable).map(AuditLogDto::from);
+        Page<AuditLogDto> result = auditLogQueryService.search(page, size, search, role, actionType, from, to);
         return ResponseEntity.ok(result);
+    }
+
+    @GetMapping("/actions")
+    @PreAuthorize("hasAnyRole('ADMIN', 'INSTRUCTOR')")
+    @Transactional(readOnly = true)
+    public ResponseEntity<List<String>> getActionTypes() {
+        return ResponseEntity.ok(auditLogQueryService.getDistinctActionTypes());
     }
 }

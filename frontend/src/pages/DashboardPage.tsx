@@ -1,13 +1,19 @@
 import { useEffect, useState } from "react";
-import { Compass, Flag, ShieldCheck, Target, Users } from "lucide-react";
+import { ArrowRight, Compass, Flag, ShieldCheck, Target, Users } from "lucide-react";
 import { Link } from "react-router-dom";
 import { useToastStore } from "@/entities/notification/model/toastStore";
-import { auditLogsApi, type AuditLog } from "@/shared/api/services/auditLogs";
+import {
+  formatAuditTimestamp,
+  formatSummary,
+  getActionMeta,
+  getActorDisplay,
+} from "@/features/audit/lib/auditFormat";
+import { AuditLogDetailModal } from "@/features/audit/ui/AuditLogDetailModal";
+import { normalizeAuditLog, type AuditLog } from "@/shared/api/services/auditLogs";
 import { dashboardApi, type DashboardStats } from "@/shared/api/services/dashboard";
 import { Badge } from "@/shared/ui/Badge/Badge";
 import { Button } from "@/shared/ui/Button/Button";
 import { Card } from "@/shared/ui/Card/Card";
-import { DataTable } from "@/shared/ui/DataTable/DataTable";
 import { Loader } from "@/shared/ui/Loader/Loader";
 import { PageHeader } from "@/shared/ui/PageHeader/PageHeader";
 
@@ -20,7 +26,7 @@ export const DashboardPage = () => {
     attemptsCount: 0,
   });
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
-  const [isLoadingAllLogs, setIsLoadingAllLogs] = useState(false);
+  const [selectedLog, setSelectedLog] = useState<AuditLog | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
@@ -29,20 +35,7 @@ export const DashboardPage = () => {
       .then((data) => {
         setStats(data);
         if (Array.isArray(data.recentAuditLogs)) {
-          setAuditLogs(
-            data.recentAuditLogs.map((raw: any) => ({
-              id: String(raw.id ?? ""),
-              timestamp: String(raw.timestamp ?? ""),
-              user: String(raw.user ?? raw.username ?? ""),
-              role: String(raw.role ?? ""),
-              action: String(raw.action ?? raw.actionType ?? ""),
-              target: String(raw.target ?? raw.targetObject ?? ""),
-              oldValue: raw.oldValue,
-              newValue: raw.newValue,
-              details: raw.details,
-              ip: String(raw.ip ?? raw.ipAddress ?? ""),
-            })),
-          );
+          setAuditLogs(data.recentAuditLogs.map(normalizeAuditLog));
         }
       })
       .catch((error: unknown) => {
@@ -53,21 +46,6 @@ export const DashboardPage = () => {
       })
       .finally(() => setIsLoading(false));
   }, [push]);
-
-  const handleLoadAllAuditLogs = async () => {
-    setIsLoadingAllLogs(true);
-    try {
-      const all = await auditLogsApi.getAll();
-      setAuditLogs(all);
-    } catch (error) {
-      push({
-        title: error instanceof Error ? error.message : "Не удалось загрузить журнал аудита",
-        variant: "error",
-      });
-    } finally {
-      setIsLoadingAllLogs(false);
-    }
-  };
 
   if (isLoading) {
     return <Loader label="Загружаем dashboard..." />;
@@ -200,18 +178,9 @@ export const DashboardPage = () => {
               </Link>
             </li>
             <li>
-              <a
-                className="font-medium text-primary hover:underline"
-                href="#dashboard-audit-log"
-                onClick={(e) => {
-                  e.preventDefault();
-                  document
-                    .getElementById("dashboard-audit-log")
-                    ?.scrollIntoView({ behavior: "smooth" });
-                }}
-              >
-                Журнал действий для аудита (ниже на странице)
-              </a>
+              <Link className="font-medium text-primary hover:underline" to="/admin/audit">
+                Журнал действий для аудита
+              </Link>
             </li>
             <li>
               <Link className="font-medium text-primary hover:underline" to="/admin/progress">
@@ -223,54 +192,64 @@ export const DashboardPage = () => {
       </div>
 
       <Card>
-        <div id="dashboard-audit-log" className="space-y-4">
+        <div className="space-y-4">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="min-w-0">
-              <h3 className="text-base font-semibold text-foreground">
-                Журнал действий для аудита
-              </h3>
+              <h3 className="text-base font-semibold text-foreground">Последние действия</h3>
               <p className="mt-1 text-sm text-muted-foreground">
-                Последние события безопасности, входов, оценивания и изменений в системе.
+                Последние события в системе. Поиск, фильтры и выбор периода — в полном журнале.
               </p>
             </div>
-            <Button
-              variant="secondary"
-              className="w-full shrink-0 sm:w-auto"
-              disabled={isLoadingAllLogs}
-              onClick={() => void handleLoadAllAuditLogs()}
-            >
-              {isLoadingAllLogs ? "Загружаем..." : "Загрузить полный журнал"}
-            </Button>
+            <Link to="/admin/audit" className="w-full shrink-0 sm:w-auto">
+              <Button className="w-full sm:w-auto">
+                <span>Открыть журнал аудита</span>
+                <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+              </Button>
+            </Link>
           </div>
 
-          <DataTable
-            columns={[
-              {
-                key: "timestamp",
-                title: "Время",
-                render: (row) => (
-                  <span className="tabular-nums">
-                    {row.timestamp ? new Date(row.timestamp).toLocaleString("ru-RU") : "—"}
-                  </span>
-                ),
-              },
-              { key: "user", title: "Пользователь", render: (row) => row.user || "—" },
-              { key: "role", title: "Роль", render: (row) => row.role || "—" },
-              { key: "action", title: "Действие", render: (row) => row.action || "—" },
-              { key: "target", title: "Объект", render: (row) => row.target || "—" },
-              {
-                key: "newValue",
-                title: "Подробности / Изменение",
-                render: (row) =>
-                  row.oldValue && row.newValue
-                    ? `${row.oldValue} → ${row.newValue}`
-                    : row.newValue || row.details || "—",
-              },
-            ]}
-            rows={auditLogs}
-          />
+          {auditLogs.length > 0 ? (
+            <div className="divide-y divide-border border-t border-border">
+              {auditLogs.slice(0, 5).map((row) => {
+                const actionMeta = getActionMeta(row.action);
+                const actor = getActorDisplay(row);
+                const summary = formatSummary(row);
+                const ts = formatAuditTimestamp(row.timestamp);
+                return (
+                  <div
+                    key={row.id || `${row.timestamp}-${row.action}-${row.user}`}
+                    className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:justify-between"
+                  >
+                    <div className="flex min-w-0 flex-wrap items-center gap-2">
+                      <Badge tone={actionMeta.tone}>{actionMeta.label}</Badge>
+                      <span className="text-sm font-medium text-foreground">{actor.primary}</span>
+                      <span className="truncate text-xs text-muted-foreground" title={summary}>
+                        · {summary}
+                      </span>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-3">
+                      <span className="text-xs text-muted-foreground tabular-nums">{ts.full}</span>
+                      <button
+                        type="button"
+                        className="text-xs font-medium text-primary hover:underline"
+                        onClick={() => setSelectedLog(row)}
+                      >
+                        Детали
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="border-t border-border py-6 text-center text-sm text-muted-foreground">
+              Пока нет событий в журнале
+            </div>
+          )}
         </div>
       </Card>
+
+      <AuditLogDetailModal log={selectedLog} onClose={() => setSelectedLog(null)} />
     </div>
   );
 };

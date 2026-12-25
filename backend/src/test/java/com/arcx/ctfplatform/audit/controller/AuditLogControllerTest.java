@@ -1,17 +1,13 @@
 package com.arcx.ctfplatform.audit.controller;
 
-import com.arcx.ctfplatform.audit.entity.AuditLog;
-import com.arcx.ctfplatform.audit.repository.AuditLogRepository;
+import com.arcx.ctfplatform.audit.service.AuditLogQueryService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
-import org.springframework.data.domain.Pageable;
-import org.springframework.data.domain.Sort;
 import org.springframework.http.ResponseEntity;
 
 import java.time.Instant;
@@ -19,8 +15,6 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -28,43 +22,58 @@ import static org.mockito.Mockito.when;
 class AuditLogControllerTest {
 
     @Mock
-    private AuditLogRepository auditLogRepository;
+    private AuditLogQueryService auditLogQueryService;
 
     @Test
-    @DisplayName("Issue #101: GET /api/audit-logs uses paginated DB query sorted by timestamp DESC and caps size at 200")
-    void getAllUsesBoundedPageableAndNeverFullScan() {
-        AuditLogController controller = new AuditLogController(auditLogRepository);
+    @DisplayName("GET /api/audit-logs delegates pagination and filter parameters to AuditLogQueryService")
+    void getAllDelegatesFiltersToQueryService() {
+        AuditLogController controller = new AuditLogController(auditLogQueryService);
+        Instant from = Instant.parse("2026-12-01T00:00:00Z");
+        Instant to = Instant.parse("2026-12-25T23:59:59Z");
 
-        AuditLog logEntry = AuditLog.builder()
-                .id(UUID.randomUUID())
-                .timestamp(Instant.parse("2026-12-01T12:00:00Z"))
-                .username("admin")
-                .role("ADMIN")
-                .actionType("LOGIN")
-                .targetObject("AUTH")
-                .oldValue("old")
-                .newValue("new")
-                .ipAddress("127.0.0.1")
-                .build();
+        AuditLogController.AuditLogDto dto = new AuditLogController.AuditLogDto(
+                UUID.randomUUID(),
+                Instant.parse("2026-12-10T12:00:00Z"),
+                UUID.randomUUID(),
+                "nikpsh",
+                "nikpsh",
+                "Пашутин Никита Сергеевич",
+                "ЗИАИТ-104",
+                "STUDENT",
+                "USER_LOGIN",
+                "USER_LOGIN",
+                "USER:1",
+                "USER:1",
+                "Пашутин Никита Сергеевич",
+                "old",
+                "new",
+                "old -> new",
+                "127.0.0.1",
+                "127.0.0.1"
+        );
 
-        when(auditLogRepository.findAll(any(Pageable.class)))
-                .thenAnswer(inv -> new PageImpl<>(List.of(logEntry), inv.getArgument(0), 1));
+        when(auditLogQueryService.search(-5, 9999, "Пашутин", "STUDENT", "USER_LOGIN", from, to))
+                .thenReturn(new PageImpl<>(List.of(dto)));
 
-        ResponseEntity<Page<AuditLogController.AuditLogDto>> response = controller.getAll(-5, 9999);
+        ResponseEntity<Page<AuditLogController.AuditLogDto>> response =
+                controller.getAll(-5, 9999, "Пашутин", "STUDENT", "USER_LOGIN", from, to);
 
-        ArgumentCaptor<Pageable> pageableCaptor = ArgumentCaptor.forClass(Pageable.class);
-        verify(auditLogRepository).findAll(pageableCaptor.capture());
-        verify(auditLogRepository, never()).findAll();
-
-        Pageable used = pageableCaptor.getValue();
-        assertThat(used.getPageNumber()).isZero();
-        assertThat(used.getPageSize()).isEqualTo(AuditLogController.MAX_PAGE_SIZE);
-        Sort.Order tsOrder = used.getSort().getOrderFor("timestamp");
-        assertThat(tsOrder).isNotNull();
-        assertThat(tsOrder.getDirection()).isEqualTo(Sort.Direction.DESC);
-
+        verify(auditLogQueryService).search(-5, 9999, "Пашутин", "STUDENT", "USER_LOGIN", from, to);
         assertThat(response.getBody()).isNotNull();
         assertThat(response.getBody().getContent()).hasSize(1);
+        assertThat(response.getBody().getContent().get(0).actorFullName()).isEqualTo("Пашутин Никита Сергеевич");
         assertThat(response.getBody().getContent().get(0).details()).isEqualTo("old -> new");
+    }
+
+    @Test
+    @DisplayName("GET /api/audit-logs/actions returns distinct action types")
+    void getActionTypesReturnsDistinctList() {
+        AuditLogController controller = new AuditLogController(auditLogQueryService);
+        when(auditLogQueryService.getDistinctActionTypes()).thenReturn(List.of("GRADEBOOK_UPDATE", "USER_LOGIN"));
+
+        ResponseEntity<List<String>> response = controller.getActionTypes();
+
+        verify(auditLogQueryService).getDistinctActionTypes();
+        assertThat(response.getBody()).containsExactly("GRADEBOOK_UPDATE", "USER_LOGIN");
     }
 }

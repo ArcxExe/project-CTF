@@ -32,6 +32,21 @@ public interface StudentRepository extends JpaRepository<Student, UUID> {
 
     List<Student> findAllByUserIdIn(java.util.Collection<UUID> userIds);
 
+    @Query("SELECT s FROM Student s LEFT JOIN FETCH s.academicGroup WHERE s.userId IN :userIds")
+    List<Student> findAllWithAcademicGroupByUserIdIn(@Param("userIds") java.util.Collection<UUID> userIds);
+
+    @Query("SELECT s FROM Student s LEFT JOIN FETCH s.academicGroup WHERE LOWER(s.studentCode) IN :codes")
+    List<Student> findAllWithAcademicGroupByStudentCodeLowerIn(@Param("codes") java.util.Collection<String> codes);
+
+    @Query("""
+           SELECT s FROM Student s LEFT JOIN s.academicGroup g
+           WHERE LOWER(CONCAT(COALESCE(s.lastName, ''), ' ', COALESCE(s.firstName, ''), ' ', COALESCE(s.middleName, ''))) LIKE :pattern ESCAPE '\\'
+              OR LOWER(CONCAT(COALESCE(s.firstName, ''), ' ', COALESCE(s.lastName, ''))) LIKE :pattern ESCAPE '\\'
+              OR LOWER(COALESCE(s.studentCode, '')) LIKE :pattern ESCAPE '\\'
+              OR LOWER(COALESCE(g.name, '')) LIKE :pattern ESCAPE '\\'
+           """)
+    List<Student> findMatchingForAuditSearch(@Param("pattern") String pattern);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT s FROM Student s WHERE s.id = :id")
     Optional<Student> findByIdWithLock(@Param("id") UUID id);

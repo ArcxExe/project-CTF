@@ -4,8 +4,7 @@ import com.arcx.ctfplatform.academic.repository.StudentRepository;
 import com.arcx.ctfplatform.attempts.entity.Attempt;
 import com.arcx.ctfplatform.attempts.repository.AttemptRepository;
 import com.arcx.ctfplatform.audit.controller.AuditLogController.AuditLogDto;
-import com.arcx.ctfplatform.audit.entity.AuditLog;
-import com.arcx.ctfplatform.audit.repository.AuditLogRepository;
+import com.arcx.ctfplatform.audit.service.AuditLogQueryService;
 import com.arcx.ctfplatform.challenges.entity.CtfTask;
 import com.arcx.ctfplatform.challenges.repository.CtfTaskRepository;
 import com.arcx.ctfplatform.competitions.entity.Competition;
@@ -21,9 +20,6 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
-import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
-import org.springframework.data.domain.Sort;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.transaction.annotation.Transactional;
@@ -44,7 +40,7 @@ public class AdminDashboardController {
     private final TestRepository testRepository;
     private final PromoCodeRepository promoCodeRepository;
     private final UserRepository userRepository;
-    private final AuditLogRepository auditLogRepository;
+    private final AuditLogQueryService auditLogQueryService;
 
     public record DashboardResponse(
             long registeredStudents,
@@ -98,12 +94,7 @@ public class AdminDashboardController {
                 .filter(p -> p.getUsedCount() < p.getMaxUses())
                 .count();
         long totalUsersCount = userRepository.count();
-        Page<AuditLog> recentPage = auditLogRepository.findAll(
-                PageRequest.of(0, 10, Sort.by(Sort.Direction.DESC, "timestamp"))
-        );
-        List<AuditLogDto> recentAuditLogs = recentPage != null
-                ? recentPage.map(AuditLogDto::from).getContent()
-                : List.of();
+        List<AuditLogDto> recentAuditLogs = auditLogQueryService.getRecent(5);
 
         return ResponseEntity.ok(new DashboardResponse(
                 registeredStudents,

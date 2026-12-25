@@ -14,6 +14,7 @@ import {
   Flag,
   FlaskConical,
   FolderOpen,
+  History,
   KeyRound,
   Layers,
   LayoutDashboard,
@@ -60,6 +61,7 @@ const adminGroups: NavGroup[] = [
     title: "Обзор",
     items: [
       { to: "/admin/dashboard", label: "Dashboard", icon: LayoutDashboard },
+      { to: "/admin/audit", label: "Журнал аудита", icon: History },
       { to: "/admin/progress", label: "Прогресс", icon: TrendingUp },
     ],
   },
