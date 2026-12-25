@@ -10,6 +10,7 @@ export interface LabSourceMeta {
 export const LAB_SOURCE_META: Record<string, LabSourceMeta> = {
   GRADEBOOK: { label: "Ведомость", tone: "info" },
   DEFENSE: { label: "Защита ЛР", tone: "info" },
+  PROMO_CODE: { label: "Промокод", tone: "info" },
   IMPORT: { label: "Импорт", tone: "neutral" },
   ADMIN_CREDIT: { label: "Зачёт", tone: "success" },
   ADMIN_REVOKE: { label: "Снятие зачёта", tone: "danger" },
