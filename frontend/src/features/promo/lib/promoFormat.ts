@@ -88,10 +88,14 @@ export function formatPromoEffect(type: PromoEffectType, value: number): string 
       return `+${formatted} (устар.)`;
     case "FIXED_SUB":
       return `-${formatted} (устар.)`;
-    case "DOUBLE_COEFF":
-      return `×${formatted} (устар.)`;
-    case "TEMP_MULTIPLIER":
-      return `×${formatted} (устар.)`;
+    case "DOUBLE_COEFF": {
+      const coeff = Number(value) > 0 ? Number(value) : 2;
+      return `×${formatPromoNumber(coeff)} (устар.)`;
+    }
+    case "TEMP_MULTIPLIER": {
+      const coeff = Number(value) > 0 ? Number(value) : 2;
+      return `×${formatPromoNumber(coeff)} (устар.)`;
+    }
   }
 }
 

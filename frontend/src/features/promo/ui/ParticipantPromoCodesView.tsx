@@ -197,7 +197,7 @@ export const ParticipantPromoCodesView = () => {
       </Card>
 
       {state && state.pendingClaims.length > 0 && (
-        <Card className="border-amber-500/30 bg-amber-500/10">
+        <Card className="border-warning/30 bg-warning/10">
           <div className="space-y-3">
             <div className="flex items-start gap-2.5">
               <AlertCircle
@@ -228,12 +228,7 @@ export const ParticipantPromoCodesView = () => {
                     <span className="text-muted-foreground">
                       Осталось распределить:{" "}
                       <strong className="text-foreground">
-                        {formatPromoNumber(
-                          claim.remainingValue > 0
-                            ? claim.remainingValue
-                            : (claim.value ?? 0),
-                        )}{" "}
-                        б.
+                        {formatPromoNumber(Math.max(0, claim.remainingValue))} б.
                       </strong>
                     </span>
                   </div>
@@ -258,7 +253,10 @@ export const ParticipantPromoCodesView = () => {
           {isLoading ? (
             <Loader label="Загружаем историю промокодов..." />
           ) : loadError ? (
-            <div className="flex flex-col items-start gap-3 rounded-md border border-danger/30 bg-red-500/[0.08] px-4 py-3 text-sm text-danger sm:flex-row sm:items-center sm:justify-between">
+            <div
+              role="alert"
+              className="flex flex-col items-start gap-3 rounded-md border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-danger sm:flex-row sm:items-center sm:justify-between"
+            >
               <span>{loadError}</span>
               <Button type="button" variant="secondary" size="sm" onClick={() => void loadState()}>
                 Повторить

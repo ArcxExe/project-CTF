@@ -51,6 +51,10 @@ describe("promoFormat", () => {
     expect(formatPromoEffect("DOUBLE_COEFF", 2)).toContain("2");
     expect(formatPromoEffect("FIXED_ADD", 10)).toMatch(/устар/i);
     expect(formatPromoEffect("DOUBLE_COEFF", 2)).toMatch(/устар/i);
+    expect(formatPromoEffect("DOUBLE_COEFF", 0)).toBe("×2 (устар.)");
+    expect(formatPromoEffect("DOUBLE_COEFF", -1)).toBe("×2 (устар.)");
+    expect(formatPromoEffect("TEMP_MULTIPLIER", 0)).toBe("×2 (устар.)");
+    expect(formatPromoEffect("TEMP_MULTIPLIER", -3)).toBe("×2 (устар.)");
   });
 
   it("identifies legacy promo types and exposes only creatable types in options", () => {

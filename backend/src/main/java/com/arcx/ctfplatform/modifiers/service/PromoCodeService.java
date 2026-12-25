@@ -370,9 +370,10 @@ public class PromoCodeService {
             }
         }
 
-        double remaining = (claim.getRemainingValue() != null && claim.getRemainingValue().doubleValue() > EPSILON)
-                ? claim.getRemainingValue().doubleValue()
-                : promo.getValue().doubleValue();
+        if (claim.getRemainingValue() == null || claim.getRemainingValue().doubleValue() <= EPSILON) {
+            throw new IllegalStateException("Остаток баллов по промокоду уже распределён");
+        }
+        double remaining = claim.getRemainingValue().doubleValue();
         Instant now = timeProvider.now();
         Integer targetSlot = request.targetSlot();
 

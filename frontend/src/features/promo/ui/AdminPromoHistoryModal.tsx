@@ -56,7 +56,7 @@ export const AdminPromoHistoryModal = ({
         {isLoading ? (
           <Loader label="Загружаем историю применений..." />
         ) : error ? (
-          <div className="rounded-md border border-danger/30 bg-red-500/[0.08] px-4 py-3 text-sm text-danger">
+          <div role="alert" className="rounded-md border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-danger">
             {error}
           </div>
         ) : (

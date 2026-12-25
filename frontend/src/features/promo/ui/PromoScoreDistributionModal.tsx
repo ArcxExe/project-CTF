@@ -42,8 +42,7 @@ export const PromoScoreDistributionModal = ({
       }}
     >
       {claim && (() => {
-        const pendingRemaining =
-          claim.remainingValue > 0 ? claim.remainingValue : (claim.value ?? 0);
+        const pendingRemaining = Math.max(0, claim.remainingValue);
         const nativeSource: LotteryStakeSource = claim.modifierType?.includes("KT")
           ? "KT"
           : "LAB";

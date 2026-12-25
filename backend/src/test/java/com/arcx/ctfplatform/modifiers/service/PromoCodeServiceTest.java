@@ -576,4 +576,60 @@ class PromoCodeServiceTest {
         assertThat(state.history()).extracting(PromoCodeClaimDto::code).containsExactly("P2", "P3", "P1");
         assertThat(state.pendingClaims()).extracting(PromoCodeClaimDto::code).containsExactly("P1", "P2");
     }
+
+    @Test
+    @DisplayName("10. applyTarget fails closed on PENDING_TARGET claim with null or zero remainingValue")
+    void applyTargetFailsClosedWhenRemainingValueIsMissingOrZero() {
+        when(studentRepository.findByUserIdWithLock(userId)).thenReturn(Optional.of(student));
+        LotteryService.CtfContext ctx = new LotteryService.CtfContext(20, compId);
+        when(lotteryService.computeCtfContext(student)).thenReturn(ctx);
+        StudentLotteryBalancesDto balances = buildBalances(20, new double[8], fullArray(10, 8), new double[4], fullArray(25, 4), null);
+        when(lotteryService.buildBalances(student, ctx)).thenReturn(balances);
+
+        PromoCode addLab = PromoCode.builder()
+                .id(UUID.randomUUID())
+                .code("LAB5")
+                .modifierType(PromoModifierType.ADD_LAB)
+                .value(new BigDecimal("5.00"))
+                .maxUses(5)
+                .usedCount(1)
+                .build();
+
+        UUID zeroClaimId = UUID.randomUUID();
+        PromoCodeClaim zeroRemaining = PromoCodeClaim.builder()
+                .id(zeroClaimId)
+                .promoCode(addLab)
+                .studentId(studentId)
+                .claimedAt(now.minusSeconds(60))
+                .status(PromoCodeClaimStatus.PENDING_TARGET)
+                .remainingValue(BigDecimal.ZERO)
+                .appliedDelta(BigDecimal.ZERO)
+                .allocations(new ArrayList<>())
+                .build();
+        when(promoCodeClaimRepository.findByIdForUpdate(zeroClaimId)).thenReturn(Optional.of(zeroRemaining));
+
+        assertThatThrownBy(() -> promoCodeService.applyTarget(userId, zeroClaimId, new ApplyPromoTargetRequest(1, LotteryStakeSource.LAB)))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("Остаток баллов по промокоду уже распределён");
+
+        UUID nullClaimId = UUID.randomUUID();
+        PromoCodeClaim nullRemaining = PromoCodeClaim.builder()
+                .id(nullClaimId)
+                .promoCode(addLab)
+                .studentId(studentId)
+                .claimedAt(now.minusSeconds(60))
+                .status(PromoCodeClaimStatus.PENDING_TARGET)
+                .remainingValue(null)
+                .appliedDelta(BigDecimal.ZERO)
+                .allocations(new ArrayList<>())
+                .build();
+        when(promoCodeClaimRepository.findByIdForUpdate(nullClaimId)).thenReturn(Optional.of(nullRemaining));
+
+        assertThatThrownBy(() -> promoCodeService.applyTarget(userId, nullClaimId, new ApplyPromoTargetRequest(1, LotteryStakeSource.LAB)))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("Остаток баллов по промокоду уже распределён");
+
+        verify(lotteryService, never()).applyLabMutation(any(), anyInt(), anyDouble(), anyBoolean(), any(), any());
+        verify(lotteryService, never()).applyKtMutation(any(), anyInt(), anyDouble());
+    }
 }

@@ -39,7 +39,7 @@ export interface PromoCodeClaim {
   appliedAt: string | null;
   status: PromoCodeClaimStatus;
   remainingValue: number;
-  appliedDelta: number;
+  appliedDelta: number | null;
   previousValue: number | null;
   newValue: number | null;
   allocations: LotteryAllocation[];

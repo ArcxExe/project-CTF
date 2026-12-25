@@ -362,4 +362,92 @@ describe("AdminPromoCodesView", () => {
     expect(confirmSpy).toHaveBeenCalledTimes(2);
     expect(confirmSpy.mock.calls[1][0]).toMatch(/не.*откат|не будут отменены|не откатываются/i);
   });
+
+  it("ignores stale getClaims response when opening history for another promo code", async () => {
+    const user = userEvent.setup();
+    let resolvePromoA!: (claims: PromoCodeClaim[]) => void;
+    let resolvePromoB!: (claims: PromoCodeClaim[]) => void;
+
+    const promoA: PromoCode = {
+      id: "promo-a",
+      code: "PROMA",
+      modifierType: "ADD_LAB",
+      value: 2,
+      isUsed: true,
+      maxUses: 10,
+      usedCount: 4,
+      expiresAt: null,
+      status: "ACTIVE",
+      recentClaims: [],
+    };
+    const promoB: PromoCode = {
+      id: "promo-b",
+      code: "PROMB",
+      modifierType: "ADD_KT",
+      value: 3,
+      isUsed: true,
+      maxUses: 10,
+      usedCount: 4,
+      expiresAt: null,
+      status: "ACTIVE",
+      recentClaims: [],
+    };
+
+    vi.mocked(adminPromoCodesApi.getAll).mockResolvedValue([promoA, promoB]);
+    vi.mocked(adminPromoCodesApi.getClaims).mockImplementation((id) => {
+      if (id === "promo-a") {
+        return new Promise((resolve) => {
+          resolvePromoA = resolve;
+        });
+      }
+      return new Promise((resolve) => {
+        resolvePromoB = resolve;
+      });
+    });
+
+    render(<AdminPromoCodesView />);
+    const table = await screen.findByRole("table");
+    const rows = within(table).getAllByRole("row");
+
+    const rowA = rows.find((row) => within(row).queryByText("PROMA"))!;
+    const rowB = rows.find((row) => within(row).queryByText("PROMB"))!;
+
+    // Open promo A (slow request), close modal, then open promo B
+    await user.click(within(rowA).getByRole("button", { name: "История" }));
+    const dialogA = await screen.findByRole("dialog");
+    expect(within(dialogA).getByText("PROMA")).toBeInTheDocument();
+    await user.click(within(dialogA).getByRole("button", { name: "Закрыть" }));
+
+    await user.click(within(rowB).getByRole("button", { name: "История" }));
+    const dialogB = await screen.findByRole("dialog");
+    expect(within(dialogB).getByText("PROMB")).toBeInTheDocument();
+
+    // Resolve promo B first
+    resolvePromoB([
+      makeClaim({
+        id: "claim-b-1",
+        promoCodeId: "promo-b",
+        code: "PROMB",
+        studentName: "Студент Из В",
+      }),
+    ]);
+
+    const historyTableB = await within(dialogB).findByRole("table");
+    expect(within(historyTableB).getByText("Студент Из В")).toBeInTheDocument();
+
+    // Now stale promo A resolves — must NOT overwrite promo B's claims
+    resolvePromoA([
+      makeClaim({
+        id: "claim-a-1",
+        promoCodeId: "promo-a",
+        code: "PROMA",
+        studentName: "Устаревший Студент А",
+      }),
+    ]);
+
+    await waitFor(() => {
+      expect(within(historyTableB).getByText("Студент Из В")).toBeInTheDocument();
+      expect(within(historyTableB).queryByText("Устаревший Студент А")).not.toBeInTheDocument();
+    });
+  });
 });

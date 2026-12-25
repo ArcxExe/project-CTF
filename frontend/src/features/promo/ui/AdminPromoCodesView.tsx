@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { History, Plus, Search, Trash2, User } from "lucide-react";
 import { useToastStore } from "@/entities/notification/model/toastStore";
@@ -115,6 +115,7 @@ export const AdminPromoCodesView = () => {
   const [historyClaims, setHistoryClaims] = useState<PromoCodeClaim[]>([]);
   const [isHistoryLoading, setIsHistoryLoading] = useState(false);
   const [historyError, setHistoryError] = useState<string | null>(null);
+  const historyRequestIdRef = useRef(0);
 
   useEffect(() => {
     void adminPromoCodesApi
@@ -156,26 +157,37 @@ export const AdminPromoCodesView = () => {
   }, [promoCodes, search, statusFilter]);
 
   const handleOpenHistory = async (promoCode: PromoCode) => {
+    const requestId = ++historyRequestIdRef.current;
     setHistoryPromo(promoCode);
     setHistoryClaims([]);
     setHistoryError(null);
     setIsHistoryLoading(true);
     try {
       const claims = await adminPromoCodesApi.getClaims(promoCode.id);
+      if (historyRequestIdRef.current !== requestId) {
+        return;
+      }
       setHistoryClaims(claims);
     } catch (error) {
+      if (historyRequestIdRef.current !== requestId) {
+        return;
+      }
       setHistoryError(
         error instanceof Error ? error.message : "Не удалось загрузить историю применений",
       );
     } finally {
-      setIsHistoryLoading(false);
+      if (historyRequestIdRef.current === requestId) {
+        setIsHistoryLoading(false);
+      }
     }
   };
 
   const handleCloseHistory = () => {
+    historyRequestIdRef.current += 1;
     setHistoryPromo(null);
     setHistoryClaims([]);
     setHistoryError(null);
+    setIsHistoryLoading(false);
   };
 
   const handleTypeChange = (nextType: CreatablePromoEffectType) => {
