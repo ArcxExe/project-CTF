@@ -290,6 +290,17 @@ describe("AdminPromoCodesView", () => {
     expect(optionValues).not.toContain("TEMP_MULTIPLIER");
 
     await user.type(within(dialog).getByLabelText("Код"), "exam5");
+    await user.selectOptions(typeSelect, "ADD_LAB");
+
+    const labValueInput = within(dialog).getByLabelText("Значение") as HTMLInputElement;
+    expect(labValueInput).toHaveAttribute("min", "0.01");
+    expect(labValueInput).toHaveAttribute("step", "0.01");
+    expect(labValueInput.value).toBe("1");
+    expect(labValueInput.checkValidity()).toBe(true);
+    await user.clear(labValueInput);
+    await user.type(labValueInput, "1.5");
+    expect(labValueInput.checkValidity()).toBe(true);
+
     await user.selectOptions(typeSelect, "EXAM_GRADE");
 
     const gradeSelect = within(dialog).getByLabelText("Оценка за экзамен") as HTMLSelectElement;

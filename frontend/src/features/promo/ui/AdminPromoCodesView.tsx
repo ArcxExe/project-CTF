@@ -69,7 +69,7 @@ function getValueConstraints(type: CreatablePromoEffectType): {
       return {
         min: "0.01",
         max: "143",
-        step: "0.5",
+        step: "0.01",
         hint: "До 143 баллов (не более 2 знаков после запятой).",
       };
     case "ADD_KT":
@@ -77,7 +77,7 @@ function getValueConstraints(type: CreatablePromoEffectType): {
       return {
         min: "0.01",
         max: "100",
-        step: "0.5",
+        step: "0.01",
         hint: "До 100 баллов (не более 2 знаков после запятой).",
       };
     case "EXAM_GRADE":
