@@ -102,11 +102,11 @@ public class AdminPromoCodeController {
         if (promoCodeRepository.findByCode(normalizedCode).isPresent()) {
             throw new IllegalArgumentException("Промокод с таким кодом уже существует");
         }
-        int effectiveValue = request.value() != null ? request.value() : 0;
+        java.math.BigDecimal effectiveValue = request.value() != null ? request.value() : java.math.BigDecimal.ZERO;
         if ((request.modifierType() == com.arcx.ctfplatform.modifiers.entity.PromoModifierType.DOUBLE_COEFF
                 || request.modifierType() == com.arcx.ctfplatform.modifiers.entity.PromoModifierType.TEMP_MULTIPLIER)
-                && effectiveValue <= 0) {
-            effectiveValue = 2;
+                && effectiveValue.compareTo(java.math.BigDecimal.ZERO) <= 0) {
+            effectiveValue = java.math.BigDecimal.valueOf(2);
         }
         PromoCode promo = PromoCode.builder()
                 .code(normalizedCode)

@@ -725,7 +725,7 @@ class LeaderboardServiceTest {
                 .id(UUID.randomUUID())
                 .code("DOUBLE")
                 .modifierType(com.arcx.ctfplatform.modifiers.entity.PromoModifierType.DOUBLE_COEFF)
-                .value(0)
+                .value(java.math.BigDecimal.ZERO)
                 .build();
         com.arcx.ctfplatform.modifiers.entity.PromoCodeClaim claim = com.arcx.ctfplatform.modifiers.entity.PromoCodeClaim.builder()
                 .id(UUID.randomUUID())

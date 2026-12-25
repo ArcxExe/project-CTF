@@ -1,5 +1,6 @@
 package com.arcx.ctfplatform.modifiers.entity;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.UUID;
 
@@ -38,8 +39,8 @@ public class PromoCode {
     @Column(name = "modifier_type", nullable = false, length = 50)
     private PromoModifierType modifierType;
 
-    @Column(nullable = false)
-    private Integer value;
+    @Column(nullable = false, precision = 8, scale = 2)
+    private BigDecimal value;
 
     @Column(name = "max_uses", nullable = false)
     @Builder.Default
@@ -48,5 +49,18 @@ public class PromoCode {
     @Column(name = "used_count", nullable = false)
     @Builder.Default
     private int usedCount = 0;
+
+    @Column(name = "expires_at")
+    private Instant expiresAt;
+
+    public PromoCodeStatus resolveStatus(Instant now) {
+        if (usedCount >= maxUses) {
+            return PromoCodeStatus.EXHAUSTED;
+        }
+        if (expiresAt != null && !expiresAt.isAfter(now)) {
+            return PromoCodeStatus.EXPIRED;
+        }
+        return PromoCodeStatus.ACTIVE;
+    }
 }
 

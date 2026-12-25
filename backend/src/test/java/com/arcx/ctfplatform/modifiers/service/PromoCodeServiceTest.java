@@ -93,7 +93,7 @@ class PromoCodeServiceTest {
                 .id(UUID.randomUUID())
                 .code("CTF50")
                 .modifierType(PromoModifierType.FIXED_ADD)
-                .value(50)
+                .value(java.math.BigDecimal.valueOf(50))
                 .maxUses(1)
                 .usedCount(0)
                 .build();
@@ -118,26 +118,26 @@ class PromoCodeServiceTest {
         when(promoCodeRepository.save(any(PromoCode.class))).thenAnswer(inv -> inv.getArgument(0));
         when(promoCodeClaimRepository.save(any(PromoCodeClaim.class))).thenAnswer(inv -> inv.getArgument(0));
 
-        PromoCode add = PromoCode.builder().id(UUID.randomUUID()).code("ADD").modifierType(PromoModifierType.FIXED_ADD).value(50).maxUses(5).usedCount(0).build();
+        PromoCode add = PromoCode.builder().id(UUID.randomUUID()).code("ADD").modifierType(PromoModifierType.FIXED_ADD).value(java.math.BigDecimal.valueOf(50)).maxUses(5).usedCount(0).build();
         when(promoCodeRepository.findByCodeForUpdate("ADD")).thenReturn(Optional.of(add));
         RedeemPromoCodeResponse r1 = promoCodeController.redeemPromoCode(new PromoCodeController.ClaimRequest("ADD"), user).getBody();
         assertThat(r1).isNotNull();
         assertThat(r1.message()).contains("+50");
         assertThat(r1.bonusPoints()).isEqualTo(50);
 
-        PromoCode sub = PromoCode.builder().id(UUID.randomUUID()).code("SUB").modifierType(PromoModifierType.FIXED_SUB).value(20).maxUses(5).usedCount(0).build();
+        PromoCode sub = PromoCode.builder().id(UUID.randomUUID()).code("SUB").modifierType(PromoModifierType.FIXED_SUB).value(java.math.BigDecimal.valueOf(20)).maxUses(5).usedCount(0).build();
         when(promoCodeRepository.findByCodeForUpdate("SUB")).thenReturn(Optional.of(sub));
         RedeemPromoCodeResponse r2 = promoCodeController.redeemPromoCode(new PromoCodeController.ClaimRequest("SUB"), user).getBody();
         assertThat(r2).isNotNull();
         assertThat(r2.message()).contains("-20");
 
-        PromoCode dbl = PromoCode.builder().id(UUID.randomUUID()).code("DBL").modifierType(PromoModifierType.DOUBLE_COEFF).value(2).maxUses(5).usedCount(0).build();
+        PromoCode dbl = PromoCode.builder().id(UUID.randomUUID()).code("DBL").modifierType(PromoModifierType.DOUBLE_COEFF).value(java.math.BigDecimal.valueOf(2)).maxUses(5).usedCount(0).build();
         when(promoCodeRepository.findByCodeForUpdate("DBL")).thenReturn(Optional.of(dbl));
         RedeemPromoCodeResponse r3 = promoCodeController.redeemPromoCode(new PromoCodeController.ClaimRequest("DBL"), user).getBody();
         assertThat(r3).isNotNull();
         assertThat(r3.message()).contains("удвоены");
 
-        PromoCode mult = PromoCode.builder().id(UUID.randomUUID()).code("MULT").modifierType(PromoModifierType.TEMP_MULTIPLIER).value(3).maxUses(5).usedCount(0).build();
+        PromoCode mult = PromoCode.builder().id(UUID.randomUUID()).code("MULT").modifierType(PromoModifierType.TEMP_MULTIPLIER).value(java.math.BigDecimal.valueOf(3)).maxUses(5).usedCount(0).build();
         when(promoCodeRepository.findByCodeForUpdate("MULT")).thenReturn(Optional.of(mult));
         RedeemPromoCodeResponse r4 = promoCodeController.redeemPromoCode(new PromoCodeController.ClaimRequest("MULT"), user).getBody();
         assertThat(r4).isNotNull();
@@ -152,7 +152,7 @@ class PromoCodeServiceTest {
         when(promoCodeRepository.findByCode("SPRING26")).thenReturn(Optional.of(PromoCode.builder().code("SPRING26").build()));
 
         assertThatThrownBy(() -> adminPromoCodeController.createPromoCode(
-                new PromoCodeCreateRequest(" spring26 ", PromoModifierType.FIXED_ADD, 50, 10)))
+                new PromoCodeCreateRequest(" spring26 ", PromoModifierType.FIXED_ADD, java.math.BigDecimal.valueOf(50), 10)))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("Промокод с таким кодом уже существует");
     }
