@@ -465,10 +465,10 @@ class PromoCodeServiceTest {
         LotteryService.CtfContext ctx = new LotteryService.CtfContext(0, compId);
         when(lotteryService.computeCtfContext(student)).thenReturn(ctx);
         when(lotteryService.buildBalances(student, ctx))
-                .thenReturn(buildBalances(0, new double[8], fullArray(10, 8), new double[]{1.5, 4.0, 0, 0}, new double[]{25, 25, 25, 25}, null));
+                .thenReturn(buildBalances(0, new double[8], fullArray(10, 8), new double[]{1.5, 2.0, 0, 0}, new double[]{25, 25, 25, 25}, null));
 
         StudentLab lab1 = StudentLab.builder().student(student).labNumber(1).score(2.0).build();
-        StudentLab lab2 = StudentLab.builder().student(student).labNumber(2).score(5.0).build();
+        StudentLab lab2 = StudentLab.builder().student(student).labNumber(2).score(3.0).build();
         StudentLab lab3 = StudentLab.builder().student(student).labNumber(3).score(0.0).build();
         when(studentLabRepository.findAllByStudentId(studentId)).thenReturn(List.of(lab1, lab2, lab3));
         when(lotteryService.applyLabMutation(eq(student), anyInt(), anyDouble(), eq(true), eq(LabHistorySource.PROMO_CODE), any()))
@@ -482,11 +482,15 @@ class PromoCodeServiceTest {
         RedeemPromoCodeResponse rLab = promoCodeService.redeemCode(userId, "SLAB4");
         assertThat(rLab.claim().status()).isEqualTo(PromoCodeClaimStatus.APPLIED);
         assertThat(rLab.claim().appliedDelta()).isEqualByComparingTo("-4.00");
-        assertThat(rLab.claim().allocations()).isNotEmpty();
+        assertThat(rLab.claim().allocations()).hasSize(2);
+        assertThat(rLab.claim().allocations())
+                .extracting(LotteryAllocation::slot)
+                .containsExactlyInAnyOrder(1, 2)
+                .doesNotContain(3);
         double sumLab = rLab.claim().allocations().stream().mapToDouble(LotteryAllocation::delta).sum();
         assertThat(sumLab).isEqualTo(-4.0);
 
-        // SUB_KT greedy deduction across KT1 (1.5) and KT2 (4.0) for penalty 3.0
+        // SUB_KT greedy deduction across KT1 (1.5) and KT2 (2.0) for penalty 3.0
         PromoCode subKt = PromoCode.builder()
                 .id(UUID.randomUUID()).code("SKT3").modifierType(PromoModifierType.SUB_KT)
                 .value(new BigDecimal("3.00")).maxUses(5).usedCount(0).build();
@@ -495,6 +499,10 @@ class PromoCodeServiceTest {
         RedeemPromoCodeResponse rKt = promoCodeService.redeemCode(userId, "SKT3");
         assertThat(rKt.claim().status()).isEqualTo(PromoCodeClaimStatus.APPLIED);
         assertThat(rKt.claim().appliedDelta()).isEqualByComparingTo("-3.00");
+        assertThat(rKt.claim().allocations()).hasSize(2);
+        assertThat(rKt.claim().allocations())
+                .extracting(LotteryAllocation::slot)
+                .containsExactlyInAnyOrder(1, 2);
         double sumKt = rKt.claim().allocations().stream().mapToDouble(LotteryAllocation::delta).sum();
         assertThat(sumKt).isEqualTo(-3.0);
 
