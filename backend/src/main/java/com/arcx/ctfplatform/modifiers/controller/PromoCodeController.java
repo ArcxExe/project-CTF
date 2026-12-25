@@ -31,22 +31,6 @@ public class PromoCodeController {
             @RequestBody ClaimRequest request,
             @AuthenticationPrincipal User user) {
         
-        PromoCode promo = promoCodeService.claimCode(user.getId(), request.code());
-        
-        int val = promo.getValue() != null ? promo.getValue().intValue() : 0;
-        int bonusPoints = (promo.getModifierType() == PromoModifierType.FIXED_ADD) ? val : 0;
-        String msg = "Промокод успешно активирован!";
-        if (promo.getModifierType() == PromoModifierType.FIXED_ADD) {
-            msg = "Промокод активирован: +" + val + " баллов!";
-        } else if (promo.getModifierType() == PromoModifierType.FIXED_SUB) {
-            msg = "Промокод активирован: -" + val + " баллов.";
-        } else if (promo.getModifierType() == PromoModifierType.DOUBLE_COEFF) {
-            msg = "Промокод активирован: ваши баллы удвоены!";
-        } else if (promo.getModifierType() == PromoModifierType.TEMP_MULTIPLIER) {
-            int mult = val > 0 ? val : 2;
-            msg = "Промокод активирован: применён множитель x" + mult + "!";
-        }
-        
-        return ResponseEntity.ok(new RedeemPromoCodeResponse(true, msg, bonusPoints, 0));
+        return ResponseEntity.ok(promoCodeService.redeemCode(user.getId(), request.code()));
     }
 }

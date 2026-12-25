@@ -89,7 +89,10 @@ public class AdminPromoCodeController {
                             usedByStudentName,
                             usedAt,
                             promo.getMaxUses(),
-                            promo.getUsedCount()
+                            promo.getUsedCount(),
+                            promo.getExpiresAt(),
+                            promo.resolveStatus(Instant.now()),
+                            List.of()
                     );
                 })
                 .collect(Collectors.toList());
@@ -127,7 +130,10 @@ public class AdminPromoCodeController {
                 null,
                 null,
                 saved.getMaxUses(),
-                saved.getUsedCount()
+                saved.getUsedCount(),
+                saved.getExpiresAt(),
+                saved.resolveStatus(Instant.now()),
+                List.of()
         );
         return ResponseEntity.ok(response);
     }
