@@ -56,11 +56,13 @@ interface NavGroup {
   items: NavItem[];
 }
 
+const PLATFORM_BRAND = "CTF Платформа";
+
 const adminGroups: NavGroup[] = [
   {
     title: "Обзор",
     items: [
-      { to: "/admin/dashboard", label: "Dashboard", icon: LayoutDashboard },
+      { to: "/admin/dashboard", label: "Панель управления", icon: LayoutDashboard },
       { to: "/admin/audit", label: "Журнал аудита", icon: History },
       { to: "/admin/progress", label: "Прогресс", icon: TrendingUp },
     ],
@@ -122,7 +124,8 @@ const participantGroups = (showDodep: boolean): NavGroup[] => [
 const EXTRA_SECTION_TITLES: Array<{ prefix: string; title: string }> = [
   { prefix: "/participant/poker", title: "Покер" },
   { prefix: "/admin/poker", title: "Покер" },
-  { prefix: "/admin/drop", title: "CTF-drop" },
+  { prefix: "/participant/drop", title: "CTF-дроп" },
+  { prefix: "/admin/drop", title: "CTF-дроп" },
   { prefix: "/participant/roulette", title: "Рулетка" },
   { prefix: "/admin/roulette", title: "Рулетка" },
   { prefix: "/participant/competitions/", title: "Соревнование" },
@@ -146,7 +149,7 @@ function resolveActiveSectionTitle(
     return extra.title;
   }
   if (pathname === "/admin" || pathname === "/admin/") {
-    return "Dashboard";
+    return "Панель управления";
   }
   if (pathname === "/participant" || pathname === "/participant/") {
     return "Профиль";
@@ -160,7 +163,9 @@ const BrandHeader = ({ roleLabel }: { roleLabel: string }) => (
       <Shield className="h-4 w-4" aria-hidden="true" />
     </span>
     <div className="min-w-0">
-      <div className="truncate text-sm font-bold leading-tight text-foreground">CTF Platform</div>
+      <div className="truncate text-sm font-bold leading-tight text-foreground">
+        {PLATFORM_BRAND}
+      </div>
       <div className="truncate text-xs text-muted-foreground">{roleLabel}</div>
     </div>
   </div>
@@ -302,9 +307,16 @@ const RoleLayout = ({ groups, navTitle, roleLabel }: RoleLayoutProps) => {
   }, [location.pathname]);
 
   const activeSectionTitle = useMemo(
-    () => resolveActiveSectionTitle(location.pathname, groups, "CTF Platform"),
+    () => resolveActiveSectionTitle(location.pathname, groups, PLATFORM_BRAND),
     [groups, location.pathname],
   );
+
+  useEffect(() => {
+    document.title =
+      activeSectionTitle && activeSectionTitle !== PLATFORM_BRAND
+        ? `${activeSectionTitle} — ${PLATFORM_BRAND}`
+        : PLATFORM_BRAND;
+  }, [activeSectionTitle]);
 
   const displayName = currentUser?.fullName ?? "Гость";
 
@@ -416,7 +428,7 @@ const RoleLayout = ({ groups, navTitle, roleLabel }: RoleLayoutProps) => {
                 {activeSectionTitle}
               </div>
               <div className="truncate text-[11px] leading-tight text-muted-foreground">
-                CTF Platform
+                {PLATFORM_BRAND}
               </div>
             </div>
           </div>
@@ -478,11 +490,13 @@ const RoleLayout = ({ groups, navTitle, roleLabel }: RoleLayoutProps) => {
         open={isPasswordModalOpen}
         title="Смена пароля"
         onClose={handleClosePasswordModal}
+        isDirty={Boolean(currentPassword || newPassword || confirmPassword)}
       >
         <form className="grid gap-4" onSubmit={handlePasswordSubmit}>
           <Input
             label="Текущий пароль"
             type="password"
+            autoComplete="current-password"
             maxLength={72}
             value={currentPassword}
             onChange={(event) => setCurrentPassword(event.target.value)}
@@ -491,6 +505,7 @@ const RoleLayout = ({ groups, navTitle, roleLabel }: RoleLayoutProps) => {
           <Input
             label="Новый пароль"
             type="password"
+            autoComplete="new-password"
             placeholder="От 8 до 72 символов"
             maxLength={72}
             value={newPassword}
@@ -500,6 +515,7 @@ const RoleLayout = ({ groups, navTitle, roleLabel }: RoleLayoutProps) => {
           <Input
             label="Подтвердите новый пароль"
             type="password"
+            autoComplete="new-password"
             maxLength={72}
             value={confirmPassword}
             onChange={(event) => setConfirmPassword(event.target.value)}
@@ -523,11 +539,11 @@ const RoleLayout = ({ groups, navTitle, roleLabel }: RoleLayoutProps) => {
 };
 
 export const AdminLayout = () => (
-  <RoleLayout groups={adminGroups} navTitle="Администрирование" roleLabel="Admin workspace" />
+  <RoleLayout groups={adminGroups} navTitle="Администрирование" roleLabel="Панель администратора" />
 );
 
 export const ParticipantLayout = () => {
   const { status } = useDodepAccess();
   const groups = participantGroups(status === "open");
-  return <RoleLayout groups={groups} navTitle="Участник" roleLabel="Participant workspace" />;
+  return <RoleLayout groups={groups} navTitle="Участник" roleLabel="Кабинет участника" />;
 };

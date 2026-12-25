@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { Navigate } from "react-router-dom";
+import { Navigate, useLocation } from "react-router-dom";
 import type { PropsWithChildren } from "react";
 import type { Role } from "@/shared/types/common";
 import { authTokenStorage } from "@/shared/api/client";
@@ -44,9 +44,11 @@ export const RoleGuard = ({ allowedRoles, children }: RoleGuardProps) => {
     isLoading,
     isSessionHydrated,
     sessionRestoreError,
+    isManualLogout,
     restoreSession,
     logout,
   } = useAuthStore();
+  const location = useLocation();
 
   useEffect(() => {
     if (!isSessionHydrated) {
@@ -69,7 +71,16 @@ export const RoleGuard = ({ allowedRoles, children }: RoleGuardProps) => {
   }
 
   if (!currentUser || !isAuthenticated) {
-    return <Navigate to="/login" replace />;
+    const currentPath = `${location.pathname}${location.search}`;
+    const shouldPreserveReturnTo =
+      !isManualLogout &&
+      location.pathname !== "/" &&
+      location.pathname !== "/login" &&
+      location.pathname !== "/register";
+    const loginTarget = shouldPreserveReturnTo
+      ? `/login?returnTo=${encodeURIComponent(currentPath)}`
+      : "/login";
+    return <Navigate to={loginTarget} replace />;
   }
 
   if (!allowedRoles.includes(currentUser.role)) {

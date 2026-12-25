@@ -10,6 +10,7 @@ import {
 import { streamsApi } from "@/shared/api/services/streams";
 import { Button } from "@/shared/ui/Button/Button";
 import { Card } from "@/shared/ui/Card/Card";
+import { ConfirmModal } from "@/shared/ui/ConfirmModal/ConfirmModal";
 import { DataTable } from "@/shared/ui/DataTable/DataTable";
 import { Input } from "@/shared/ui/Input/Input";
 import { Loader } from "@/shared/ui/Loader/Loader";
@@ -29,6 +30,10 @@ export const AdminGradingScalePage = () => {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<(GradingScale & { flowName?: string }) | null>(
+    null,
+  );
+  const [isDeleting, setIsDeleting] = useState(false);
 
   const [form, setForm] = useState<GradingScalePayload>({
     flowId: "",
@@ -36,6 +41,18 @@ export const AdminGradingScalePage = () => {
     minScore: 0,
     maxScore: 100,
   });
+  const [initialForm, setInitialForm] = useState<GradingScalePayload>({
+    flowId: "",
+    gradeName: "A",
+    minScore: 0,
+    maxScore: 100,
+  });
+
+  const isFormDirty =
+    (form.flowId || "") !== (initialForm.flowId || "") ||
+    form.gradeName !== initialForm.gradeName ||
+    form.minScore !== initialForm.minScore ||
+    form.maxScore !== initialForm.maxScore;
 
   useEffect(() => {
     void loadFlows();
@@ -143,26 +160,32 @@ export const AdminGradingScalePage = () => {
 
   const handleEdit = (scale: GradingScale) => {
     const raw = scale as any;
-    setEditingId(scale.id);
-    setForm({
+    const nextForm: GradingScalePayload = {
       flowId: scale.flowId || "",
       minScore: Number(scale.minScore ?? raw.minCoefficient ?? 0),
       maxScore: Number(scale.maxScore ?? raw.maxCoefficient ?? 100),
       gradeName: String(
         scale.gradeName ?? (raw.grade != null ? raw.grade : raw.description ?? ""),
       ),
-    });
+    };
+    setEditingId(scale.id);
+    setForm(nextForm);
+    setInitialForm(nextForm);
     setIsModalOpen(true);
   };
 
-  const handleDelete = async (id: string) => {
-    if (!confirm("Вы уверены, что хотите удалить эту шкалу?")) return;
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget || isDeleting) return;
+    setIsDeleting(true);
     try {
-      await gradingScalesApi.delete(id);
+      await gradingScalesApi.delete(deleteTarget.id);
       push({ title: "Шкала удалена", variant: "success" });
+      setDeleteTarget(null);
       void loadData();
     } catch {
       push({ title: "Ошибка удаления шкалы", variant: "error" });
+    } finally {
+      setIsDeleting(false);
     }
   };
 
@@ -170,7 +193,14 @@ export const AdminGradingScalePage = () => {
     setEditingId(null);
     const defaultFlowId =
       selectedFlowId && selectedFlowId !== GLOBAL_ONLY_FILTER ? selectedFlowId : "";
-    setForm({ flowId: defaultFlowId, minScore: 85, maxScore: 100, gradeName: "5" });
+    const nextForm: GradingScalePayload = {
+      flowId: defaultFlowId,
+      minScore: 85,
+      maxScore: 100,
+      gradeName: "5",
+    };
+    setForm(nextForm);
+    setInitialForm(nextForm);
     setIsModalOpen(true);
   };
 
@@ -339,7 +369,7 @@ export const AdminGradingScalePage = () => {
                 <Button
                   size="sm"
                   className="min-h-[40px] md:min-h-[34px]"
-                  onClick={() => handleDelete(row.id)}
+                  onClick={() => setDeleteTarget(row)}
                   variant="danger"
                 >
                   Удалить
@@ -355,6 +385,7 @@ export const AdminGradingScalePage = () => {
         open={isModalOpen}
         title={editingId ? "Редактирование интервала" : "Создание интервала"}
         onClose={() => setIsModalOpen(false)}
+        isDirty={isFormDirty}
       >
         <form className="grid gap-4" onSubmit={handleSubmit}>
           <label className="ui-field">
@@ -427,6 +458,25 @@ export const AdminGradingScalePage = () => {
           </div>
         </form>
       </Modal>
+
+      <ConfirmModal
+        isOpen={Boolean(deleteTarget)}
+        title="Удалить интервал шкалы?"
+        description={
+          deleteTarget && (
+            <>
+              Интервал оценки <strong className="text-foreground">«{deleteTarget.gradeName}»</strong>{" "}
+              ({deleteTarget.minScore}–{deleteTarget.maxScore} б.,{" "}
+              {deleteTarget.flowName || "Глобальная"}) будет удалён безвозвратно.
+            </>
+          )
+        }
+        confirmLabel="Удалить"
+        variant="danger"
+        isLoading={isDeleting}
+        onConfirm={handleConfirmDelete}
+        onCancel={() => setDeleteTarget(null)}
+      />
     </div>
   );
 };

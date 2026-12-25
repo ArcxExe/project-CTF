@@ -38,16 +38,49 @@ import "./pages.css";
 const LANE_PREVIEW_LIMIT = 15;
 const GRID_PAGE_SIZE = 36;
 
+const DIFFICULTY_LABELS: Record<string, string> = {
+  easy: "Лёгкая",
+  medium: "Средняя",
+  hard: "Сложная",
+  insane: "Экспертная",
+  expert: "Экспертная",
+  легкая: "Лёгкая",
+  лёгкая: "Лёгкая",
+  средняя: "Средняя",
+  сложная: "Сложная",
+};
+
+const formatDifficultyLabel = (difficulty?: string | null): string => {
+  const trimmed = difficulty?.trim();
+  if (!trimmed) return "—";
+  return DIFFICULTY_LABELS[trimmed.toLowerCase()] ?? trimmed;
+};
+
 interface CtfTaskCardProps {
   task: Challenge;
   isSolved: boolean;
+  competitionId?: string;
+  activeTopic?: string;
   onSelectCategory?: (categoryKey: string) => void;
 }
 
-const CtfTaskCard = ({ task, isSolved, onSelectCategory }: CtfTaskCardProps) => {
+const CtfTaskCard = ({
+  task,
+  isSolved,
+  competitionId,
+  activeTopic,
+  onSelectCategory,
+}: CtfTaskCardProps) => {
   const categoryText = task.category?.trim() || "Без категории";
   const isFirstBloodLocked = Boolean(task.isFirstBloodOnly && task.firstBloodTaken && !isSolved);
   const plainDescription = stripMarkdown(task.description);
+  const taskParams = new URLSearchParams();
+  if (competitionId) taskParams.set("ctf", competitionId);
+  if (activeTopic) taskParams.set("topic", activeTopic);
+  const taskQuery = taskParams.toString();
+  const taskUrl = taskQuery
+    ? `/participant/tasks/${task.id}?${taskQuery}`
+    : `/participant/tasks/${task.id}`;
 
   return (
     <Card className={cn("flex h-full flex-col", isSolved && "border-success")}>
@@ -74,7 +107,7 @@ const CtfTaskCard = ({ task, isSolved, onSelectCategory }: CtfTaskCardProps) => 
               )}
             </div>
             <strong className="shrink-0 text-sm font-bold text-foreground tabular-nums">
-              {task.points} pts
+              {task.points} б.
             </strong>
           </div>
 
@@ -96,9 +129,9 @@ const CtfTaskCard = ({ task, isSolved, onSelectCategory }: CtfTaskCardProps) => 
         </div>
 
         <div className="flex items-center justify-between gap-3 border-t border-border pt-3 text-sm text-muted-foreground">
-          <span className="truncate">{task.difficulty || "—"}</span>
+          <span className="truncate">{formatDifficultyLabel(task.difficulty)}</span>
           <Link
-            to={`/participant/tasks/${task.id}`}
+            to={taskUrl}
             className="inline-flex min-h-[36px] shrink-0 items-center font-semibold text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             Открыть →
@@ -112,10 +145,16 @@ const CtfTaskCard = ({ task, isSolved, onSelectCategory }: CtfTaskCardProps) => 
 interface CategoryFeedLaneProps {
   group: CategoryGroup;
   solvedIds: ReadonlySet<string>;
+  competitionId?: string;
   onSelectCategory: (categoryKey: string) => void;
 }
 
-const CategoryFeedLane = ({ group, solvedIds, onSelectCategory }: CategoryFeedLaneProps) => {
+const CategoryFeedLane = ({
+  group,
+  solvedIds,
+  competitionId,
+  onSelectCategory,
+}: CategoryFeedLaneProps) => {
   const trackRef = useRef<HTMLDivElement>(null);
   const visibleTasks = group.tasks.slice(0, LANE_PREVIEW_LIMIT);
   const remainingCount = group.tasks.length - visibleTasks.length;
@@ -171,6 +210,7 @@ const CategoryFeedLane = ({ group, solvedIds, onSelectCategory }: CategoryFeedLa
             <CtfTaskCard
               task={task}
               isSolved={solvedIds.has(task.id)}
+              competitionId={competitionId}
               onSelectCategory={onSelectCategory}
             />
           </div>
@@ -677,6 +717,8 @@ export const ParticipantCtfPage = () => {
                             key={task.id}
                             task={task}
                             isSolved={solvedIds.has(task.id)}
+                            competitionId={competition.id}
+                            activeTopic={effectiveSelectedCategory}
                           />
                         ))}
                       </div>
@@ -709,6 +751,7 @@ export const ParticipantCtfPage = () => {
                           key={group.key}
                           group={group}
                           solvedIds={solvedIds}
+                          competitionId={competition.id}
                           onSelectCategory={setSelectedCategory}
                         />
                       ))}

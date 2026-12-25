@@ -279,9 +279,46 @@ const FIELD_LABELS: Record<string, string> = {
   code: "Код",
 };
 
+export const NETWORK_ERROR_MESSAGE =
+  "Не удалось подключиться к серверу. Проверьте соединение и повторите попытку.";
+
+function isRawNetworkError(error: unknown): boolean {
+  if (!(error instanceof Error)) {
+    return false;
+  }
+  if (error.name === "AbortError") {
+    return false;
+  }
+  if (error instanceof TypeError) {
+    return true;
+  }
+  const msg = error.message.toLowerCase();
+  return (
+    msg.includes("failed to fetch") ||
+    msg.includes("networkerror") ||
+    msg.includes("network error") ||
+    msg.includes("load failed") ||
+    msg.includes("network request failed")
+  );
+}
+
+async function safeFetch(input: string, init: RequestInit): Promise<Response> {
+  try {
+    return await fetch(input, init);
+  } catch (error) {
+    if (isRawNetworkError(error)) {
+      throw new TypeError(NETWORK_ERROR_MESSAGE);
+    }
+    throw error;
+  }
+}
+
 const localizeMessage = (raw: string): string => {
   const trimmed = raw.trim();
   const map: Record<string, string> = {
+    "Failed to fetch": NETWORK_ERROR_MESSAGE,
+    "Load failed": NETWORK_ERROR_MESSAGE,
+    "NetworkError when attempting to fetch resource.": NETWORK_ERROR_MESSAGE,
     "Invalid credentials": "Неверный логин (email) или пароль. Проверьте введённые данные.",
     "Bad credentials": "Неверный логин (email) или пароль. Проверьте введённые данные.",
     "Current password is incorrect": "Текущий пароль введён неверно.",
@@ -428,7 +465,7 @@ function refreshSession(): Promise<boolean> {
       const headers = new Headers();
       applyCsrfHeader(headers, "POST");
 
-      const response = await fetch(buildUrl("/api/auth/refresh"), {
+      const response = await safeFetch(buildUrl("/api/auth/refresh"), {
         method: "POST",
         headers,
         credentials: "include",
@@ -464,7 +501,7 @@ export async function fetchWithAuthRefresh(
     credentials: init.credentials ?? "include",
   };
 
-  const response = await fetch(url, requestInit);
+  const response = await safeFetch(url, requestInit);
 
   if (
     response.status !== 401 ||
@@ -489,7 +526,7 @@ export async function fetchWithAuthRefresh(
     }
   }
 
-  return fetch(url, {
+  return safeFetch(url, {
     ...requestInit,
     headers: retryHeaders,
   });

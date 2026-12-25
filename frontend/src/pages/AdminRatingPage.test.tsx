@@ -1,5 +1,6 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { connectSseStream } from "@/shared/api/client";
 import { adminCompetitionsApi } from "@/shared/api/services/competitions";
@@ -513,5 +514,32 @@ describe("AdminRatingPage", () => {
     render(<AdminRatingPage />);
     expect(screen.getByTestId("admin-labs-credits-stub")).toBeInTheDocument();
     window.history.replaceState({}, "", "/");
+  });
+
+  it("synchronizes active tab with ?tab= URL query param when rendered inside Router", async () => {
+    const user = userEvent.setup();
+    const LocationProbe = () => {
+      const location = useLocation();
+      return <div data-testid="location-search">{location.search}</div>;
+    };
+
+    render(
+      <MemoryRouter initialEntries={["/admin/rating?tab=labs"]}>
+        <AdminRatingPage />
+        <LocationProbe />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByTestId("admin-labs-credits-stub")).toBeInTheDocument();
+    expect(screen.getByTestId("location-search")).toHaveTextContent("?tab=labs");
+
+    await user.click(
+      screen.getByRole("button", { name: "Ведомость курса (Рейтинг ЛР 1–8 / КТ 1–4 / CTF)" }),
+    );
+    expect(screen.getByTestId("gradebook-stub")).toBeInTheDocument();
+    expect(screen.getByTestId("location-search")).toHaveTextContent("?tab=gradebook");
+
+    await user.click(screen.getByRole("button", { name: "Табло CTF и корректировки баллов" }));
+    expect(screen.getByTestId("location-search")).toHaveTextContent("?tab=ctf");
   });
 });

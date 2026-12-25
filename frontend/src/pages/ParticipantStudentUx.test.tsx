@@ -1,0 +1,369 @@
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { useAuthStore } from "@/features/auth/model/authStore";
+import { useToastStore } from "@/entities/notification/model/toastStore";
+import { attemptsApi } from "@/shared/api/services/attempts";
+import { attendanceApi } from "@/shared/api/services/attendance";
+import { challengesApi } from "@/shared/api/services/challenges";
+import { competitionsApi } from "@/shared/api/services/competitions";
+import { gradebookApi } from "@/shared/api/services/gradebook";
+import { leaderboardApi } from "@/shared/api/services/leaderboard";
+import { testsApi } from "@/shared/api/services/tests";
+import { ParticipantCtfPage } from "./ParticipantCtfPage";
+import { ParticipantTaskPage, ParticipantTestPage } from "./ParticipantPages";
+import { ParticipantProfilePage } from "./ParticipantProfilePage";
+
+vi.mock("@/shared/api/client", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/shared/api/client")>();
+  return {
+    ...actual,
+    connectSseStream: vi.fn(() => vi.fn()),
+  };
+});
+
+vi.mock("@/shared/api/services/challenges", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/shared/api/services/challenges")>();
+  return {
+    ...actual,
+    challengesApi: {
+      ...actual.challengesApi,
+      getById: vi.fn(),
+      submitFlag: vi.fn(),
+      submitFile: vi.fn(),
+    },
+  };
+});
+
+vi.mock("@/shared/api/services/attempts", () => ({
+  attemptsApi: {
+    getHistory: vi.fn(),
+    submitFile: vi.fn(),
+  },
+}));
+
+vi.mock("@/shared/api/services/tests", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/shared/api/services/tests")>();
+  return {
+    ...actual,
+    testsApi: {
+      ...actual.testsApi,
+      getPublished: vi.fn(),
+      getAttempts: vi.fn(),
+    },
+  };
+});
+
+vi.mock("@/shared/api/services/leaderboard", () => ({
+  leaderboardApi: {
+    getAll: vi.fn(),
+  },
+}));
+
+vi.mock("@/shared/api/services/gradebook", () => ({
+  gradebookApi: {
+    getMyGradebookRow: vi.fn(),
+  },
+}));
+
+vi.mock("@/shared/api/services/attendance", () => ({
+  attendanceApi: {
+    getMyAttendance: vi.fn(),
+  },
+}));
+
+vi.mock("@/shared/api/services/competitions", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/shared/api/services/competitions")>();
+  return {
+    ...actual,
+    competitionsApi: {
+      ...actual.competitionsApi,
+      getAll: vi.fn(),
+    },
+  };
+});
+
+describe("Student UX Stage 1 improvements", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    useToastStore.setState({ items: [] });
+    useAuthStore.setState({
+      currentUser: {
+        id: "u1",
+        username: "student1",
+        email: "student1@example.com",
+        fullName: "Иванов Иван",
+        role: "participant",
+        status: "active",
+      } as never,
+    });
+  });
+
+  describe("ParticipantTestPage empty state copy", () => {
+    it("shows student-friendly empty text without admin-only instructions", async () => {
+      vi.mocked(testsApi.getPublished).mockResolvedValue([]);
+      vi.mocked(testsApi.getAttempts).mockResolvedValue([]);
+
+      render(
+        <MemoryRouter>
+          <ParticipantTestPage />
+        </MemoryRouter>,
+      );
+
+      expect(await screen.findByText(/Сейчас нет доступных тестов/i)).toBeInTheDocument();
+      expect(screen.queryByText(/админке/i)).not.toBeInTheDocument();
+    });
+  });
+
+  describe("ParticipantTaskPage", () => {
+    it("renders back link preserving ?ctf=, localized points & difficulty, disabled empty flag button, and hides file upload for FLAG tasks", async () => {
+      const user = userEvent.setup();
+      vi.mocked(challengesApi.getById).mockResolvedValue({
+        id: "task-1",
+        title: "SQL Injection 101",
+        description: "Find the flag",
+        category: "Web",
+        difficulty: "easy",
+        baseScore: 100,
+        points: 100,
+        taskType: "FLAG",
+        createdAt: "2026-12-01T10:00:00Z",
+      });
+      vi.mocked(attemptsApi.getHistory).mockResolvedValue([]);
+
+      render(
+        <MemoryRouter initialEntries={["/participant/tasks/task-1?ctf=comp-42"]}>
+          <Routes>
+            <Route path="/participant/tasks/:taskId" element={<ParticipantTaskPage />} />
+          </Routes>
+        </MemoryRouter>,
+      );
+
+      expect(await screen.findByText("SQL Injection 101")).toBeInTheDocument();
+      const backLink = screen.getByRole("link", { name: "← К списку CTF" });
+      expect(backLink).toHaveAttribute("href", "/participant/ctf?ctf=comp-42");
+
+      expect(screen.getByText("Лёгкая")).toBeInTheDocument();
+      expect(screen.getByText("100 б.")).toBeInTheDocument();
+      expect(screen.queryByText(/pts/i)).not.toBeInTheDocument();
+
+      // File upload section must be hidden for FLAG-only tasks
+      expect(screen.queryByText("Загрузка файла решения")).not.toBeInTheDocument();
+
+      // Submit button disabled for empty or whitespace-only flag
+      const submitBtn = screen.getByRole("button", { name: "Отправить флаг" });
+      expect(submitBtn).toBeDisabled();
+
+      const flagInput = screen.getByPlaceholderText("CTF{...}");
+      await user.type(flagInput, "   ");
+      expect(submitBtn).toBeDisabled();
+
+      await user.type(flagInput, "CTF{test}");
+      expect(submitBtn).toBeEnabled();
+    });
+
+    it("shows file upload section for FILE_UPLOAD tasks and hides flag input", async () => {
+      vi.mocked(challengesApi.getById).mockResolvedValue({
+        id: "task-file",
+        title: "Отчёт по анализу",
+        description: "Загрузите PDF",
+        category: "Forensics",
+        difficulty: "hard",
+        baseScore: 200,
+        points: 200,
+        taskType: "FILE_UPLOAD",
+        createdAt: "2026-12-01T10:00:00Z",
+      });
+      vi.mocked(attemptsApi.getHistory).mockResolvedValue([]);
+
+      render(
+        <MemoryRouter initialEntries={["/participant/tasks/task-file"]}>
+          <Routes>
+            <Route path="/participant/tasks/:taskId" element={<ParticipantTaskPage />} />
+          </Routes>
+        </MemoryRouter>,
+      );
+
+      expect(await screen.findByText("Отчёт по анализу")).toBeInTheDocument();
+      expect(screen.getByText("Сложная")).toBeInTheDocument();
+      expect(screen.getByText("Загрузка файла решения")).toBeInTheDocument();
+      expect(screen.queryByText("Отправка флага")).not.toBeInTheDocument();
+    });
+
+    it("renders inline error state with retry and back button on task load failure", async () => {
+      const user = userEvent.setup();
+      vi.mocked(challengesApi.getById)
+        .mockRejectedValueOnce(new Error("Сервер недоступен"))
+        .mockResolvedValueOnce({
+          id: "task-1",
+          title: "Восстановленная задача",
+          description: "Описание",
+          category: "Web",
+          difficulty: "medium",
+          baseScore: 150,
+          points: 150,
+          taskType: "FLAG",
+          createdAt: "2026-12-01T10:00:00Z",
+        });
+      vi.mocked(attemptsApi.getHistory).mockResolvedValue([]);
+
+      render(
+        <MemoryRouter initialEntries={["/participant/tasks/task-1?ctf=comp-7"]}>
+          <Routes>
+            <Route path="/participant/tasks/:taskId" element={<ParticipantTaskPage />} />
+            <Route path="/participant/ctf" element={<div>CTF List</div>} />
+          </Routes>
+        </MemoryRouter>,
+      );
+
+      expect(await screen.findByText("Не удалось загрузить задание")).toBeInTheDocument();
+      expect(screen.getByText("Сервер недоступен")).toBeInTheDocument();
+      expect(screen.getByRole("link", { name: "← К списку CTF" })).toHaveAttribute(
+        "href",
+        "/participant/ctf?ctf=comp-7",
+      );
+
+      await user.click(screen.getByRole("button", { name: "Повторить" }));
+      expect(await screen.findByText("Восстановленная задача")).toBeInTheDocument();
+      expect(screen.getByText("Средняя")).toBeInTheDocument();
+    });
+  });
+
+  describe("ParticipantCtfPage task links and localization", () => {
+    it("passes ?ctf= in task links and renders Russian difficulty and points", async () => {
+      vi.mocked(competitionsApi.getAll).mockResolvedValue([
+        {
+          id: "comp-99",
+          title: "CTF Весна",
+          description: "",
+          status: "active",
+          startsAt: "2026-01-01T00:00:00Z",
+          endsAt: null,
+          ratingVisible: true,
+          promoCodesEnabled: true,
+          sumTestPoints: false,
+          leaderboardHidden: false,
+          hiddenStudentIds: [],
+          tasks: [
+            {
+              id: "t-1",
+              title: "Crypto Warmup",
+              description: "Decrypt me",
+              category: "Crypto",
+              difficulty: "easy",
+              baseScore: 50,
+              points: 50,
+              createdAt: "2026-01-01T00:00:00Z",
+            },
+          ],
+        },
+      ]);
+      vi.mocked(attemptsApi.getHistory).mockResolvedValue([]);
+
+      render(
+        <MemoryRouter>
+          <ParticipantCtfPage />
+        </MemoryRouter>,
+      );
+
+      expect(await screen.findByText("Crypto Warmup")).toBeInTheDocument();
+      expect(screen.getByText("50 б.")).toBeInTheDocument();
+      expect(screen.getByText("Лёгкая")).toBeInTheDocument();
+      expect(screen.getByRole("link", { name: "Открыть →" })).toHaveAttribute(
+        "href",
+        "/participant/tasks/t-1?ctf=comp-99",
+      );
+    });
+  });
+
+  describe("ParticipantProfilePage", () => {
+    it("renders attendance legend and copies student token with toast feedback", async () => {
+      const user = userEvent.setup();
+      const writeTextMock = vi.fn().mockResolvedValue(undefined);
+      Object.defineProperty(navigator, "clipboard", {
+        value: { writeText: writeTextMock },
+        configurable: true,
+      });
+
+      vi.mocked(attemptsApi.getHistory).mockResolvedValue([]);
+      vi.mocked(leaderboardApi.getAll).mockResolvedValue([]);
+      vi.mocked(gradebookApi.getMyGradebookRow).mockResolvedValue({
+        studentId: "s1",
+        fullName: "Иванов Иван",
+        groupName: "БИСТ-22-1",
+        token: "STD-2026-XYZ",
+        status: "active",
+        labs: {},
+        acceptedLabsCount: 4,
+        totalLab: 60,
+        lPercent: 41.96,
+        kt1: 10,
+        kt2: 10,
+        kt3: 0,
+        kt4: 0,
+        totalKt: 20,
+        maxTotalKt: 100,
+        kPercent: 20,
+        ctfScore: 50,
+        ctfNorm: 100,
+        ctfCoeff: 0.5,
+        cPercent: 50,
+        totalPoints: 80,
+        maxTotalPoints: 243,
+        sScore: 32.92,
+        isEligible: false,
+        grade: 2,
+      } as never);
+      vi.mocked(attendanceApi.getMyAttendance).mockResolvedValue({
+        studentId: "s1",
+        studentName: "Иванов Иван",
+        groupName: "БИСТ-22-1",
+        lectures: { "1": "PRESENT", "2": "ABSENT" },
+        practices: { "1": "EXCUSED" },
+        lecturesPresentCount: 1,
+        practicesPresentCount: 0,
+        excusedCount: 1,
+        attendancePercent: 50,
+      } as never);
+
+      render(<ParticipantProfilePage />);
+
+      expect(await screen.findByText("STD-2026-XYZ")).toBeInTheDocument();
+      const legend = screen.getByLabelText("Расшифровка отметок посещаемости");
+      expect(legend).toHaveTextContent(/П.*присутствовал/);
+      expect(legend).toHaveTextContent(/Н.*отсутствовал/);
+      expect(legend).toHaveTextContent(/У.*уважительная причина/);
+
+      await user.click(screen.getByRole("button", { name: "Скопировать" }));
+      await waitFor(() => {
+        expect(writeTextMock).toHaveBeenCalledWith("STD-2026-XYZ");
+      });
+      expect(useToastStore.getState().items.some((t) => /Токен скопирован/i.test(t.title))).toBe(
+        true,
+      );
+    });
+
+    it("displays error state with Retry button when API requests fail instead of hiding errors", async () => {
+      const user = userEvent.setup();
+      vi.mocked(attemptsApi.getHistory).mockRejectedValueOnce(new Error("Ошибка сети"));
+      vi.mocked(leaderboardApi.getAll).mockRejectedValueOnce(new Error("Ошибка сети"));
+      vi.mocked(gradebookApi.getMyGradebookRow).mockRejectedValueOnce(new Error("Ошибка сети"));
+      vi.mocked(attendanceApi.getMyAttendance).mockRejectedValueOnce(new Error("Ошибка сети"));
+
+      render(<ParticipantProfilePage />);
+
+      expect(await screen.findByText("Ошибка сети")).toBeInTheDocument();
+      const retryButton = screen.getByRole("button", { name: "Повторить" });
+      expect(retryButton).toBeInTheDocument();
+
+      vi.mocked(attemptsApi.getHistory).mockResolvedValueOnce([]);
+      vi.mocked(leaderboardApi.getAll).mockResolvedValueOnce([]);
+      vi.mocked(gradebookApi.getMyGradebookRow).mockResolvedValueOnce(null as never);
+      vi.mocked(attendanceApi.getMyAttendance).mockResolvedValueOnce(null as never);
+
+      await user.click(retryButton);
+      expect(await screen.findByText("Личные данные и итоговая оценка")).toBeInTheDocument();
+    });
+  });
+});

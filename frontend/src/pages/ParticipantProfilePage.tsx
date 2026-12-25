@@ -1,14 +1,18 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
   Award,
   CalendarCheck,
+  Check,
   CheckCircle2,
+  Copy,
   Flag,
   FlaskConical,
+  RefreshCw,
   Target,
   TrendingUp,
 } from "lucide-react";
+import { Button } from "@/shared/ui/Button/Button";
 import { Card } from "@/shared/ui/Card/Card";
 import { Badge, type BadgeProps } from "@/shared/ui/Badge/Badge";
 import { PageHeader } from "@/shared/ui/PageHeader/PageHeader";
@@ -91,6 +95,16 @@ const STUDENT_STATUS_META: Record<
   },
 };
 
+interface ProfileLoadErrors {
+  history?: string;
+  leaderboard?: string;
+  gradebook?: string;
+  attendance?: string;
+}
+
+const getErrorMessage = (reason: unknown, fallback: string): string =>
+  reason instanceof Error && reason.message.trim() ? reason.message : fallback;
+
 export const ParticipantProfilePage = () => {
   const { currentUser } = useAuthStore();
   const { push } = useToastStore();
@@ -98,33 +112,141 @@ export const ParticipantProfilePage = () => {
   const [leaderboard, setLeaderboard] = useState<LeaderboardRow[]>([]);
   const [myGradebook, setMyGradebook] = useState<GradebookRowDto | null>(null);
   const [myAttendance, setMyAttendance] = useState<StudentAttendanceRow | null>(null);
+  const [loadErrors, setLoadErrors] = useState<ProfileLoadErrors>({});
   const [isLoading, setIsLoading] = useState(true);
+  const [isTokenCopied, setIsTokenCopied] = useState(false);
+  const isMountedRef = useRef(true);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
-    void Promise.all([
-      attemptsApi.getHistory().catch(() => [] as AttemptHistoryEntry[]),
-      leaderboardApi.getAll().catch(() => [] as LeaderboardRow[]),
-      gradebookApi.getMyGradebookRow().catch(() => null),
-      attendanceApi.getMyAttendance().catch(() => null),
-    ])
-      .then(([hist, lb, gb, att]) => {
-        setHistory(hist);
-        setLeaderboard(lb);
-        setMyGradebook(gb);
-        setMyAttendance(att);
-      })
-      .catch(() => {
-        push({
-          title: "Ошибка загрузки профиля",
-          variant: "error",
-        });
-      })
-      .finally(() => {
-        setIsLoading(false);
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      if (copyTimerRef.current !== null) {
+        clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  const loadProfile = useCallback(async () => {
+    setIsLoading(true);
+    setLoadErrors({});
+
+    const [histRes, lbRes, gbRes, attRes] = await Promise.allSettled([
+      attemptsApi.getHistory(),
+      leaderboardApi.getAll(),
+      gradebookApi.getMyGradebookRow(),
+      attendanceApi.getMyAttendance(),
+    ]);
+
+    if (!isMountedRef.current) return;
+
+    const nextErrors: ProfileLoadErrors = {};
+
+    if (histRes.status === "fulfilled") {
+      setHistory(histRes.value);
+    } else {
+      setHistory([]);
+      nextErrors.history = getErrorMessage(histRes.reason, "Не удалось загрузить историю сабмитов");
+    }
+
+    if (lbRes.status === "fulfilled") {
+      setLeaderboard(lbRes.value);
+    } else {
+      setLeaderboard([]);
+      nextErrors.leaderboard = getErrorMessage(lbRes.reason, "Не удалось загрузить рейтинг");
+    }
+
+    if (gbRes.status === "fulfilled") {
+      setMyGradebook(gbRes.value);
+    } else {
+      setMyGradebook(null);
+      nextErrors.gradebook = getErrorMessage(gbRes.reason, "Не удалось загрузить ведомость");
+    }
+
+    if (attRes.status === "fulfilled") {
+      setMyAttendance(attRes.value);
+    } else {
+      setMyAttendance(null);
+      nextErrors.attendance = getErrorMessage(attRes.reason, "Не удалось загрузить посещаемость");
+    }
+
+    setLoadErrors(nextErrors);
+    setIsLoading(false);
+
+    if (Object.keys(nextErrors).length > 0) {
+      push({
+        title:
+          Object.keys(nextErrors).length === 4
+            ? "Не удалось загрузить данные профиля"
+            : "Часть данных профиля не удалось загрузить",
+        variant: "error",
       });
+    }
   }, [push]);
 
+  useEffect(() => {
+    void loadProfile();
+  }, [loadProfile]);
+
+  const handleCopyToken = async (token: string) => {
+    try {
+      await navigator.clipboard.writeText(token);
+      setIsTokenCopied(true);
+      if (copyTimerRef.current !== null) {
+        clearTimeout(copyTimerRef.current);
+      }
+      copyTimerRef.current = setTimeout(() => {
+        if (isMountedRef.current) {
+          setIsTokenCopied(false);
+        }
+      }, 2000);
+      push({
+        title: "Токен скопирован в буфер обмена",
+        variant: "success",
+      });
+    } catch {
+      push({
+        title: "Не удалось скопировать токен",
+        variant: "error",
+      });
+    }
+  };
+
   if (isLoading) return <Loader label="Загрузка профиля..." />;
+
+  const failedSectionsCount = Object.keys(loadErrors).length;
+  const allRequestsFailed = failedSectionsCount === 4;
+
+  if (allRequestsFailed) {
+    return (
+      <div className="space-y-5">
+        <PageHeader
+          title="Профиль студента и успеваемость"
+          subtitle="Не удалось получить данные профиля с сервера."
+        />
+        <Card>
+          <div className="space-y-4">
+            <div className="flex items-start gap-2.5 text-sm font-medium text-danger" role="alert">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>
+                {loadErrors.gradebook ??
+                  loadErrors.history ??
+                  "Произошла ошибка при загрузке данных профиля."}
+              </span>
+            </div>
+            <div>
+              <Button type="button" variant="secondary" onClick={() => void loadProfile()}>
+                <RefreshCw className="h-4 w-4" aria-hidden="true" />
+                <span>Повторить</span>
+              </Button>
+            </div>
+          </div>
+        </Card>
+      </div>
+    );
+  }
 
   const myLbEntry = currentUser
     ? leaderboard.find(
@@ -176,6 +298,33 @@ export const ParticipantProfilePage = () => {
         subtitle={`Сводка баллов по регламенту курса: Лабораторные (143 б.), Контрольные точки (КТ 1–4), CTF (${ctfNorm} б.), Успеваемость S% и Посещаемость.`}
         actions={<Badge tone={statusMeta.tone}>{statusMeta.label}</Badge>}
       />
+
+      {failedSectionsCount > 0 && (
+        <div
+          role="alert"
+          className="flex flex-col gap-3 rounded-md border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-danger sm:flex-row sm:items-center sm:justify-between"
+        >
+          <div className="flex items-start gap-2.5">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+            <div className="min-w-0 space-y-0.5">
+              <strong className="block">Не все разделы профиля удалось загрузить.</strong>
+              <span className="block text-xs opacity-90">
+                {Object.values(loadErrors).join(" · ")}
+              </span>
+            </div>
+          </div>
+          <Button
+            type="button"
+            size="sm"
+            variant="secondary"
+            className="shrink-0"
+            onClick={() => void loadProfile()}
+          >
+            <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Повторить</span>
+          </Button>
+        </div>
+      )}
 
       {statusMeta.bannerText && (
         <div
@@ -315,13 +464,19 @@ export const ParticipantProfilePage = () => {
               </p>
               <div className="flex items-baseline gap-1.5 tabular-nums">
                 <span className="text-3xl font-bold tracking-tight text-foreground">
-                  {myAttendance ? `${myAttendance.attendancePercent.toFixed(1)}%` : "—"}
+                  {loadErrors.attendance
+                    ? "Ошибка"
+                    : myAttendance
+                      ? `${myAttendance.attendancePercent.toFixed(1)}%`
+                      : "—"}
                 </span>
               </div>
               <p className="text-xs text-muted-foreground tabular-nums">
-                {myAttendance
-                  ? `${attendedTotalCount}/${markedTotalCount} отм. · ${attendedTotalCount}/16 всего`
-                  : "Нет записей журнала"}
+                {loadErrors.attendance
+                  ? "Не удалось загрузить посещаемость"
+                  : myAttendance
+                    ? `${attendedTotalCount}/${markedTotalCount} отм. · ${attendedTotalCount}/16 всего`
+                    : "Нет записей журнала"}
               </p>
             </div>
             <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-sm bg-muted text-primary">
@@ -388,10 +543,31 @@ export const ParticipantProfilePage = () => {
                   {ctfScore} / {ctfNorm} (коэфф. {ctfCoeff.toFixed(2)}, {cPercent.toFixed(2)}%)
                 </dd>
               </div>
-              <div className="flex flex-col gap-1 py-2.5 first:pt-0 last:pb-0 sm:flex-row sm:items-baseline sm:justify-between sm:gap-4">
+              <div className="flex flex-col gap-1 py-2.5 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
                 <dt className="shrink-0 text-sm text-muted-foreground">Токен</dt>
-                <dd className="min-w-0 break-all font-mono text-sm font-semibold text-foreground sm:text-right">
-                  {myGradebook?.token || "—"}
+                <dd className="flex min-w-0 flex-wrap items-center gap-2 sm:justify-end">
+                  <span className="break-all font-mono text-sm font-semibold text-foreground sm:text-right">
+                    {myGradebook?.token || "—"}
+                  </span>
+                  {myGradebook?.token && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => {
+                        if (myGradebook.token) {
+                          void handleCopyToken(myGradebook.token);
+                        }
+                      }}
+                    >
+                      {isTokenCopied ? (
+                        <Check className="h-3.5 w-3.5 text-success" aria-hidden="true" />
+                      ) : (
+                        <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                      )}
+                      <span>{isTokenCopied ? "Скопировано" : "Скопировать"}</span>
+                    </Button>
+                  )}
                 </dd>
               </div>
               <div className="flex flex-col gap-1 py-2.5 first:pt-0 last:pb-0 sm:flex-row sm:items-baseline sm:justify-between sm:gap-4">
@@ -442,7 +618,14 @@ export const ParticipantProfilePage = () => {
               <h3 className="text-base font-semibold text-foreground">История сабмитов CTF</h3>
               {history.length > 0 && <Badge tone="neutral">{history.length}</Badge>}
             </div>
-            {history.length > 0 ? (
+            {loadErrors.history ? (
+              <div className="space-y-3 rounded-sm border border-danger/30 bg-danger/10 p-3.5">
+                <p className="text-sm text-danger">{loadErrors.history}</p>
+                <Button type="button" size="sm" variant="secondary" onClick={() => void loadProfile()}>
+                  Повторить
+                </Button>
+              </div>
+            ) : history.length > 0 ? (
               <ul className="max-h-[360px] divide-y divide-border overflow-y-auto pr-1">
                 {history.map((item) => (
                   <li
@@ -475,6 +658,20 @@ export const ParticipantProfilePage = () => {
           </div>
         </Card>
       </div>
+
+      {loadErrors.gradebook && !myGradebook && (
+        <Card>
+          <div className="space-y-3">
+            <h3 className="text-base font-semibold text-foreground">
+              Детализация по ведомости (ЛР 1–8 и КТ 1–4)
+            </h3>
+            <p className="text-sm text-danger">{loadErrors.gradebook}</p>
+            <Button type="button" size="sm" variant="secondary" onClick={() => void loadProfile()}>
+              Повторить
+            </Button>
+          </div>
+        </Card>
+      )}
 
       {myGradebook && (
         <Card>
@@ -629,6 +826,20 @@ export const ParticipantProfilePage = () => {
         </Card>
       )}
 
+      {loadErrors.attendance && !myAttendance && (
+        <Card>
+          <div className="space-y-3">
+            <h3 className="text-base font-semibold text-foreground">
+              Моя посещаемость лекций и практик
+            </h3>
+            <p className="text-sm text-danger">{loadErrors.attendance}</p>
+            <Button type="button" size="sm" variant="secondary" onClick={() => void loadProfile()}>
+              Повторить
+            </Button>
+          </div>
+        </Card>
+      )}
+
       {myAttendance && (
         <Card>
           <div className="space-y-4">
@@ -639,6 +850,24 @@ export const ParticipantProfilePage = () => {
               <p className="text-xs leading-relaxed text-muted-foreground tabular-nums sm:text-sm">
                 Знаменатель процента — число проведённых (отмеченных в журнале) занятий ({markedTotalCount} из 16 по плану курса; присутствий: {attendedTotalCount}, уважительных пропусков: {myAttendance.excusedCount}).
               </p>
+            </div>
+
+            <div
+              aria-label="Расшифровка отметок посещаемости"
+              className="flex flex-wrap items-center gap-x-4 gap-y-1.5 rounded-sm border border-border bg-muted/60 px-3 py-2 text-xs text-muted-foreground"
+            >
+              <span className="inline-flex items-center gap-1.5">
+                <strong className="font-bold text-success">П</strong>
+                <span>— присутствовал</span>
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <strong className="font-bold text-danger">Н</strong>
+                <span>— отсутствовал</span>
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <strong className="font-bold text-warning">У</strong>
+                <span>— уважительная причина</span>
+              </span>
             </div>
 
             {/* Mobile & small tablet attendance cards */}

@@ -32,6 +32,7 @@ import type { Group, Stream, Student } from "@/shared/types/education";
 import { Badge } from "@/shared/ui/Badge/Badge";
 import { Button } from "@/shared/ui/Button/Button";
 import { Card } from "@/shared/ui/Card/Card";
+import { ConfirmModal } from "@/shared/ui/ConfirmModal/ConfirmModal";
 import { Input } from "@/shared/ui/Input/Input";
 import { Loader } from "@/shared/ui/Loader/Loader";
 import { MarkdownContent } from "@/shared/ui/MarkdownContent/MarkdownContent";
@@ -114,6 +115,12 @@ export const CompetitionsPage = () => {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState(initialForm);
+  const [initialSnapshot, setInitialSnapshot] = useState<{
+    form: typeof initialForm;
+    taskIds: string[];
+  }>({ form: initialForm, taskIds: [] });
+  const [deleteTarget, setDeleteTarget] = useState<Competition | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [filters, setFilters] = useState<CompetitionFilterState>(DEFAULT_COMPETITION_FILTERS);
   const startsAtInputRef = useRef<HTMLInputElement | null>(null);
@@ -155,17 +162,14 @@ export const CompetitionsPage = () => {
     setTaskPoolFilter("");
     setTaskBankFilter("");
     setForm(initialForm);
+    setInitialSnapshot({ form: initialForm, taskIds: [] });
     setFormError(null);
     setIsModalOpen(true);
   };
 
   const handleEditClick = (competition: Competition) => {
-    setEditingId(competition.id);
-    setSelectedTaskIds(competition.taskIds ?? competition.tasks?.map((t) => t.id) ?? []);
-    setTaskSearch("");
-    setTaskPoolFilter("");
-    setTaskBankFilter("");
-    setForm({
+    const nextTaskIds = competition.taskIds ?? competition.tasks?.map((t) => t.id) ?? [];
+    const nextForm = {
       title: competition.title,
       description: competition.description || "",
       startsAt: formatToLocalTime(competition.startsAt),
@@ -177,27 +181,50 @@ export const CompetitionsPage = () => {
       visibilityScope: competition.visibilityScope ?? "ALL",
       targetFlowIds: competition.targetFlowIds ?? [],
       targetGroupIds: competition.targetGroupIds ?? [],
-    });
+    };
+    setEditingId(competition.id);
+    setSelectedTaskIds(nextTaskIds);
+    setTaskSearch("");
+    setTaskPoolFilter("");
+    setTaskBankFilter("");
+    setForm(nextForm);
+    setInitialSnapshot({ form: nextForm, taskIds: nextTaskIds });
     setFormError(null);
     setIsModalOpen(true);
   };
 
-  const handleDeleteClick = async (id: string) => {
-    if (!window.confirm("Вы действительно хотите удалить соревнование?")) {
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget || isDeleting) {
       return;
     }
 
+    setIsDeleting(true);
     try {
-      await adminCompetitionsApi.delete(id);
-      setItems((current) => current.filter((item) => item.id !== id));
+      await adminCompetitionsApi.delete(deleteTarget.id);
+      setItems((current) => current.filter((item) => item.id !== deleteTarget.id));
+      setDeleteTarget(null);
       push({ title: "Соревнование удалено", variant: "success" });
     } catch (error) {
       push({
         title: error instanceof Error ? error.message : "Не удалось удалить соревнование",
         variant: "error",
       });
+    } finally {
+      setIsDeleting(false);
     }
   };
+
+  const isFormDirty = useMemo(() => {
+    const sortedCurrentTasks = [...selectedTaskIds].sort();
+    const sortedInitialTasks = [...initialSnapshot.taskIds].sort();
+    if (sortedCurrentTasks.length !== sortedInitialTasks.length) {
+      return true;
+    }
+    if (sortedCurrentTasks.some((id, idx) => id !== sortedInitialTasks[idx])) {
+      return true;
+    }
+    return JSON.stringify(form) !== JSON.stringify(initialSnapshot.form);
+  }, [form, selectedTaskIds, initialSnapshot]);
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
@@ -633,7 +660,7 @@ export const CompetitionsPage = () => {
                         size="sm"
                         className="min-h-[40px] md:min-h-[34px]"
                         variant="danger"
-                        onClick={() => void handleDeleteClick(competition.id)}
+                        onClick={() => setDeleteTarget(competition)}
                       >
                         Удалить
                       </Button>
@@ -651,6 +678,7 @@ export const CompetitionsPage = () => {
         size="lg"
         title={editingId ? "Редактировать соревнование" : "Новое соревнование"}
         onClose={() => setIsModalOpen(false)}
+        isDirty={isFormDirty}
       >
         <form className="grid gap-4" onSubmit={handleSubmit}>
           <Input
@@ -982,6 +1010,24 @@ export const CompetitionsPage = () => {
           </div>
         </form>
       </Modal>
+
+      <ConfirmModal
+        isOpen={Boolean(deleteTarget)}
+        title="Удалить соревнование?"
+        description={
+          deleteTarget && (
+            <>
+              Соревнование <strong className="text-foreground">«{deleteTarget.title}»</strong> будет
+              удалено безвозвратно вместе с привязками к заданиям.
+            </>
+          )
+        }
+        confirmLabel="Удалить"
+        variant="danger"
+        isLoading={isDeleting}
+        onConfirm={handleConfirmDelete}
+        onCancel={() => setDeleteTarget(null)}
+      />
     </div>
   );
 };

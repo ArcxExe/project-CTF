@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  AlertTriangle,
   CheckCircle2,
   Clock,
   FlaskConical,
+  RefreshCw,
   Search,
   UserCheck,
   XCircle,
@@ -22,6 +24,7 @@ import { compareStudentNames } from "@/shared/lib/sort";
 import { Badge } from "@/shared/ui/Badge/Badge";
 import { Button } from "@/shared/ui/Button/Button";
 import { Card } from "@/shared/ui/Card/Card";
+import { ConfirmModal } from "@/shared/ui/ConfirmModal/ConfirmModal";
 import { Input } from "@/shared/ui/Input/Input";
 import { Loader } from "@/shared/ui/Loader/Loader";
 import { LabHistoryPanel } from "./LabHistoryPanel";
@@ -45,22 +48,31 @@ export const AdminLabsCreditsTab = () => {
   const [students, setStudents] = useState<AdminStudentLabSummaryDto[]>([]);
   const [groups, setGroups] = useState<Group[]>([]);
   const [isLoadingList, setIsLoadingList] = useState(true);
+  const [listError, setListError] = useState<string | null>(null);
   const [selectedStudentId, setSelectedStudentId] = useState<string | null>(null);
   const [studentDetail, setStudentDetail] = useState<StudentLabsOverviewDto | null>(null);
   const [isLoadingDetail, setIsLoadingDetail] = useState(false);
+  const [detailError, setDetailError] = useState<string | null>(null);
+  const [detailRetryKey, setDetailRetryKey] = useState(0);
   const [selectedLabNumber, setSelectedLabNumber] = useState<number>(1);
   const [search, setSearch] = useState("");
   const [selectedGroupId, setSelectedGroupId] = useState("");
   const [onlyPending, setOnlyPending] = useState(false);
   const [creditNote, setCreditNote] = useState("");
   const [isMutating, setIsMutating] = useState(false);
+  const [revokeTarget, setRevokeTarget] = useState<{
+    studentId: string;
+    studentName: string;
+    labNumber: number;
+  } | null>(null);
 
   const loadList = useCallback(async () => {
     setIsLoadingList(true);
+    setListError(null);
     try {
       const [studentsData, groupsData] = await Promise.all([
         labsApi.getAdminStudents(),
-        groupsApi.getAll().catch(() => [] as Group[]),
+        groupsApi.getAll(),
       ]);
       const sorted = [...studentsData].sort(
         (a, b) =>
@@ -76,8 +88,13 @@ export const AdminLabsCreditsTab = () => {
         return sorted[0]?.studentId ?? null;
       });
     } catch (error) {
+      const message =
+        error instanceof Error && error.message
+          ? error.message
+          : "Не удалось загрузить список студентов";
+      setListError(message);
       push({
-        title: error instanceof Error ? error.message : "Не удалось загрузить список студентов",
+        title: message,
         variant: "error",
       });
     } finally {
@@ -92,11 +109,13 @@ export const AdminLabsCreditsTab = () => {
   useEffect(() => {
     if (!selectedStudentId) {
       setStudentDetail(null);
+      setDetailError(null);
       return;
     }
 
     let isMounted = true;
     setIsLoadingDetail(true);
+    setDetailError(null);
 
     void labsApi
       .getAdminStudentLabs(selectedStudentId)
@@ -108,8 +127,14 @@ export const AdminLabsCreditsTab = () => {
       })
       .catch((error: unknown) => {
         if (!isMounted) return;
+        const message =
+          error instanceof Error && error.message
+            ? error.message
+            : "Не удалось загрузить данные студента";
+        setDetailError(message);
+        setStudentDetail(null);
         push({
-          title: error instanceof Error ? error.message : "Не удалось загрузить данные студента",
+          title: message,
           variant: "error",
         });
       })
@@ -120,7 +145,7 @@ export const AdminLabsCreditsTab = () => {
     return () => {
       isMounted = false;
     };
-  }, [selectedStudentId, push]);
+  }, [selectedStudentId, detailRetryKey, push]);
 
   const filteredStudents = useMemo(() => {
     const query = search.trim().toLowerCase();
@@ -180,14 +205,17 @@ export const AdminLabsCreditsTab = () => {
     );
   }, [studentDetail, selectedLabNumber]);
 
-  const handleToggleCredit = async () => {
-    if (!studentDetail || !selectedLab || isMutating) return;
-    const nextAccepted = !selectedLab.accepted;
+  const executeCreditUpdate = async (
+    studentId: string,
+    labNumber: number,
+    nextAccepted: boolean,
+  ) => {
+    if (isMutating) return;
     setIsMutating(true);
     try {
       const updated = await labsApi.updateLabCredit(
-        studentDetail.studentId,
-        selectedLab.labNumber,
+        studentId,
+        labNumber,
         nextAccepted,
         creditNote.trim() || undefined,
       );
@@ -195,8 +223,8 @@ export const AdminLabsCreditsTab = () => {
       setCreditNote("");
       push({
         title: nextAccepted
-          ? `Зачёт по ЛР ${selectedLab.labNumber} поставлен`
-          : `Зачёт по ЛР ${selectedLab.labNumber} снят`,
+          ? `Зачёт по ЛР ${labNumber} поставлен`
+          : `Зачёт по ЛР ${labNumber} снят`,
         variant: "success",
       });
     } catch (error) {
@@ -207,6 +235,25 @@ export const AdminLabsCreditsTab = () => {
     } finally {
       setIsMutating(false);
     }
+  };
+
+  const handleToggleCreditClick = () => {
+    if (!studentDetail || !selectedLab || isMutating) return;
+    if (selectedLab.accepted) {
+      setRevokeTarget({
+        studentId: studentDetail.studentId,
+        studentName: studentDetail.fullName,
+        labNumber: selectedLab.labNumber,
+      });
+      return;
+    }
+    void executeCreditUpdate(studentDetail.studentId, selectedLab.labNumber, true);
+  };
+
+  const handleConfirmRevoke = async () => {
+    if (!revokeTarget) return;
+    await executeCreditUpdate(revokeTarget.studentId, revokeTarget.labNumber, false);
+    setRevokeTarget(null);
   };
 
   const handleAcceptAllScored = async () => {
@@ -235,6 +282,31 @@ export const AdminLabsCreditsTab = () => {
 
   if (isLoadingList) {
     return <Loader label="Загружаем список студентов и статусы ЛР..." />;
+  }
+
+  if (listError) {
+    return (
+      <Card>
+        <div
+          role="alert"
+          className="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between"
+        >
+          <div className="flex items-start gap-3">
+            <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-danger" aria-hidden="true" />
+            <div className="space-y-1">
+              <p className="m-0 text-sm font-semibold text-foreground">
+                Не удалось загрузить лабораторные работы
+              </p>
+              <p className="m-0 text-sm text-muted-foreground">{listError}</p>
+            </div>
+          </div>
+          <Button type="button" variant="secondary" onClick={() => void loadList()}>
+            <RefreshCw className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>Повторить</span>
+          </Button>
+        </div>
+      </Card>
+    );
   }
 
   return (
@@ -359,6 +431,31 @@ export const AdminLabsCreditsTab = () => {
         {isLoadingDetail ? (
           <Card>
             <Loader label="Загружаем лабораторные работы студента..." />
+          </Card>
+        ) : detailError ? (
+          <Card>
+            <div
+              role="alert"
+              className="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between"
+            >
+              <div className="flex items-start gap-3">
+                <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-danger" aria-hidden="true" />
+                <div className="space-y-1">
+                  <p className="m-0 text-sm font-semibold text-foreground">
+                    Не удалось загрузить лабораторные работы студента
+                  </p>
+                  <p className="m-0 text-sm text-muted-foreground">{detailError}</p>
+                </div>
+              </div>
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => setDetailRetryKey((prev) => prev + 1)}
+              >
+                <RefreshCw className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>Повторить</span>
+              </Button>
+            </div>
           </Card>
         ) : !studentDetail ? (
           <Card>
@@ -495,7 +592,7 @@ export const AdminLabsCreditsTab = () => {
                   <Button
                     variant={selectedLab.accepted ? "danger" : "primary"}
                     disabled={isMutating}
-                    onClick={() => void handleToggleCredit()}
+                    onClick={handleToggleCreditClick}
                     className="w-full sm:w-auto"
                   >
                     {selectedLab.accepted ? "Снять зачёт" : "Поставить зачёт"}
@@ -511,6 +608,28 @@ export const AdminLabsCreditsTab = () => {
           </Card>
         )}
       </div>
+
+      <ConfirmModal
+        isOpen={Boolean(revokeTarget)}
+        title="Снять зачёт по лабораторной работе?"
+        description={
+          revokeTarget && (
+            <>
+              Вы собираетесь снять зачёт по{" "}
+              <strong className="text-foreground">
+                Лабораторной работе №{revokeTarget.labNumber}
+              </strong>{" "}
+              у студента <strong className="text-foreground">{revokeTarget.studentName}</strong>.
+              Это может повлиять на допуск студента (8/8 ЛР). Баллы за работу сохранятся.
+            </>
+          )
+        }
+        confirmLabel="Снять зачёт"
+        variant="danger"
+        isLoading={isMutating}
+        onConfirm={handleConfirmRevoke}
+        onCancel={() => setRevokeTarget(null)}
+      />
     </div>
   );
 };

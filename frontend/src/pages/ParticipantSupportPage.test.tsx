@@ -49,6 +49,10 @@ describe("ParticipantSupportPage", () => {
 
     render(<ParticipantSupportPage />);
     expect(await screen.findByText(/не настроена/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Обратитесь к преподавателю или администратору курса/i),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/в разделе администрирования/i)).not.toBeInTheDocument();
     expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
   });
 
