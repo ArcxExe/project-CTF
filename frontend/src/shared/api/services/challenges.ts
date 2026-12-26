@@ -234,4 +234,11 @@ export const adminChallengesApi = {
       method: "DELETE",
     });
   },
+
+  async clone(id: string): Promise<Challenge> {
+    const response = await apiRequest<BackendChallengeResponse>(`/api/challenges/${id}/clone`, {
+      method: "POST",
+    });
+    return toChallenge(response);
+  },
 };

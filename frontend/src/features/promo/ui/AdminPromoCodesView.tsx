@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { History, Plus, Search, Trash2, User } from "lucide-react";
+import { History, Plus, Search, Sparkles, Trash2, User } from "lucide-react";
 import { useToastStore } from "@/entities/notification/model/toastStore";
 import {
   CREATABLE_PROMO_TYPE_OPTIONS,
@@ -10,6 +10,7 @@ import {
   isLegacyPromoType,
 } from "@/features/promo/lib/promoFormat";
 import { AdminPromoHistoryModal } from "@/features/promo/ui/AdminPromoHistoryModal";
+import { BatchPromoCodesModal } from "@/features/promo/ui/BatchPromoCodesModal";
 import {
   adminPromoCodesApi,
   type CreatablePromoEffectType,
@@ -112,6 +113,7 @@ export const AdminPromoCodesView = () => {
   const [deleteTarget, setDeleteTarget] = useState<PromoCode | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const [isCreateOpen, setIsCreateOpen] = useState(false);
+  const [isBatchOpen, setIsBatchOpen] = useState(false);
   const [form, setForm] = useState<PromoFormState>(createInitialFormState);
 
   const [historyPromo, setHistoryPromo] = useState<PromoCode | null>(null);
@@ -272,10 +274,16 @@ export const AdminPromoCodesView = () => {
         title="Промокоды"
         subtitle="Управление промокодами: баллы CTF, ЛР и КТ, оценка за экзамен, срок действия и история применений."
         actions={
-          <Button onClick={() => setIsCreateOpen(true)}>
-            <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span>Создать промокод</span>
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="secondary" onClick={() => setIsBatchOpen(true)}>
+              <Sparkles className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>Сгенерировать пачку</span>
+            </Button>
+            <Button onClick={() => setIsCreateOpen(true)}>
+              <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>Создать промокод</span>
+            </Button>
+          </div>
         }
       />
 
@@ -580,6 +588,12 @@ export const AdminPromoCodesView = () => {
         isLoading={isHistoryLoading}
         error={historyError}
         onClose={handleCloseHistory}
+      />
+
+      <BatchPromoCodesModal
+        open={isBatchOpen}
+        onClose={() => setIsBatchOpen(false)}
+        onCreated={(created) => setPromoCodes((current) => [...created, ...current])}
       />
 
       <ConfirmModal

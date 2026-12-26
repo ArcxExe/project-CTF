@@ -483,6 +483,50 @@ public class CompetitionService {
     }
 
     @Transactional
+    public CompetitionResponse cloneCompetition(UUID id) {
+        Competition source = competitionRepository.findById(id)
+                .orElseThrow(() -> new IllegalArgumentException("Competition not found"));
+
+        String copyTitle = appendCopySuffix(source.getTitle(), 200);
+        Competition copy = Competition.builder()
+                .title(copyTitle)
+                .description(source.getDescription())
+                .startDate(source.getStartDate())
+                .endDate(source.getEndDate())
+                .status(CompetitionStatus.DRAFT)
+                .sumTestPoints(source.isSumTestPoints())
+                .leaderboardHidden(source.isLeaderboardHidden())
+                .testMode(source.isTestMode())
+                .hiddenStudentIds(source.getHiddenStudentIds() != null
+                        ? new ArrayList<>(source.getHiddenStudentIds())
+                        : new ArrayList<>())
+                .visibilityScope(source.getVisibilityScope() != null ? source.getVisibilityScope() : VisibilityScope.ALL)
+                .targetFlows(source.getTargetFlows() != null
+                        ? new LinkedHashSet<>(source.getTargetFlows())
+                        : new LinkedHashSet<>())
+                .targetGroups(source.getTargetGroups() != null
+                        ? new LinkedHashSet<>(source.getTargetGroups())
+                        : new LinkedHashSet<>())
+                .tasks(source.getTasks() != null
+                        ? new LinkedHashSet<>(source.getTasks())
+                        : new LinkedHashSet<>())
+                .build();
+
+        Competition saved = competitionRepository.save(copy);
+        broadcastLeaderboard();
+        return competitionMapper.mapping(saved);
+    }
+
+    private static String appendCopySuffix(String title, int maxLength) {
+        String suffix = " (копия)";
+        String base = title != null ? title.trim() : "";
+        if (base.length() + suffix.length() <= maxLength) {
+            return base + suffix;
+        }
+        return base.substring(0, Math.max(0, maxLength - suffix.length())).trim() + suffix;
+    }
+
+    @Transactional
     public void deleteCompetition(UUID id) {
         Competition competition = competitionRepository.findById(id).orElse(null);
         Set<UUID> exclusiveTaskIds = resolveExclusiveTaskIds(competition, id);

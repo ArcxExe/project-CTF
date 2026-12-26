@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
-import { ArrowDown, ArrowUp, Pencil, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, Copy, Eye, Pencil, Trash2 } from "lucide-react";
 import type { QuizQuestion } from "@/shared/api/services/tests";
 import { cn } from "@/shared/lib/cn";
 import { stripMarkdown } from "@/shared/lib/markdown";
+import { Button } from "@/shared/ui/Button/Button";
 import { Loader } from "@/shared/ui/Loader/Loader";
 import { Modal } from "@/shared/ui/Modal/Modal";
 
@@ -17,8 +18,11 @@ export interface TestConstructorModalProps {
   onSelectQuestion: (question: QuizQuestion) => void;
   onStartEditQuestion: (question: QuizQuestion) => void;
   onDeleteQuestion: (questionId: string) => void;
+  onCloneQuestion?: (question: QuizQuestion) => void;
+  onPreviewTest?: () => void;
   onMoveQuestion?: (questionId: string, direction: "up" | "down") => void;
   isReordering?: boolean;
+  isCloningQuestion?: boolean;
   questionPanelFooter: ReactNode;
   optionsPanel: ReactNode;
 }
@@ -33,8 +37,11 @@ export const TestConstructorModal = ({
   onSelectQuestion,
   onStartEditQuestion,
   onDeleteQuestion,
+  onCloneQuestion,
+  onPreviewTest,
   onMoveQuestion,
   isReordering = false,
+  isCloningQuestion = false,
   questionPanelFooter,
   optionsPanel,
 }: TestConstructorModalProps) => {
@@ -97,10 +104,18 @@ export const TestConstructorModal = ({
             activeTab === "questions" ? "flex" : "hidden lg:flex",
           )}
         >
-          <h4 className="shrink-0 text-sm font-semibold text-foreground sm:text-base">
-            Вопросы ({questions.length}) · Макс. баллов:{" "}
-            <span className="tabular-nums">{totalPoints}</span>
-          </h4>
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
+            <h4 className="text-sm font-semibold text-foreground sm:text-base">
+              Вопросы ({questions.length}) · Макс. баллов:{" "}
+              <span className="tabular-nums">{totalPoints}</span>
+            </h4>
+            {onPreviewTest && (
+              <Button type="button" size="sm" variant="secondary" onClick={onPreviewTest}>
+                <Eye className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>Предпросмотр</span>
+              </Button>
+            )}
+          </div>
 
           <div className="min-h-0 flex-1 space-y-2 lg:min-h-[120px] lg:overflow-y-auto lg:pr-1">
             {isQuestionsLoading ? (
@@ -160,6 +175,18 @@ export const TestConstructorModal = ({
                             <ArrowDown className="h-4 w-4" aria-hidden="true" />
                           </button>
                         </>
+                      )}
+                      {onCloneQuestion && (
+                        <button
+                          type="button"
+                          aria-label="Дублировать вопрос"
+                          title="Дублировать"
+                          disabled={isCloningQuestion}
+                          onClick={() => onCloneQuestion(q)}
+                          className="inline-flex h-10 w-10 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring lg:h-8 lg:w-8"
+                        >
+                          <Copy className="h-4 w-4" aria-hidden="true" />
+                        </button>
                       )}
                       <button
                         type="button"

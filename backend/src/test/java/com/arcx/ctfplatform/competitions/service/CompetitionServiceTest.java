@@ -837,4 +837,61 @@ class CompetitionServiceTest {
         assertEquals(0L, ratedResp.tasks().get(0).solvedCount());
         assertFalse(ratedResp.tasks().get(0).firstBloodTaken());
     }
+
+    @Test
+    @DisplayName("cloneCompetition creates DRAFT copy with suffix, audience scope, flags, and linked tasks")
+    void cloneCompetitionCreatesDraftCopy() {
+        UUID sourceId = UUID.randomUUID();
+        UUID taskId = UUID.randomUUID();
+        UUID flowId = UUID.randomUUID();
+        UUID groupId = UUID.randomUUID();
+        UUID hiddenId = UUID.randomUUID();
+
+        CtfTask task = new CtfTask();
+        task.setId(taskId);
+        task.setTitle("Task 1");
+        task.setPool("MAIN");
+
+        AcademicFlow flow = AcademicFlow.builder().id(flowId).name("Flow A").build();
+        AcademicGroup group = AcademicGroup.builder().id(groupId).name("Group B").build();
+
+        Competition source = Competition.builder()
+                .id(sourceId)
+                .title("Spring CTF")
+                .description("Rules & description")
+                .status(CompetitionStatus.ACTIVE)
+                .startDate(Instant.parse("2026-04-01T10:00:00Z"))
+                .endDate(Instant.parse("2026-04-02T10:00:00Z"))
+                .sumTestPoints(true)
+                .leaderboardHidden(true)
+                .testMode(true)
+                .hiddenStudentIds(new java.util.ArrayList<>(List.of(hiddenId)))
+                .visibilityScope(VisibilityScope.TARGETED)
+                .targetFlows(new LinkedHashSet<>(List.of(flow)))
+                .targetGroups(new LinkedHashSet<>(List.of(group)))
+                .tasks(new LinkedHashSet<>(List.of(task)))
+                .build();
+
+        when(competitionRepository.findById(sourceId)).thenReturn(Optional.of(source));
+        when(competitionRepository.save(any(Competition.class))).thenAnswer(inv -> {
+            Competition c = inv.getArgument(0);
+            c.setId(UUID.randomUUID());
+            return c;
+        });
+
+        CompetitionResponse copy = competitionService.cloneCompetition(sourceId);
+
+        assertEquals("Spring CTF (копия)", copy.title());
+        assertEquals("Rules & description", copy.description());
+        assertEquals(CompetitionStatus.DRAFT, copy.status());
+        assertTrue(copy.sumTestPoints());
+        assertTrue(copy.leaderboardHidden());
+        assertTrue(copy.testMode());
+        assertEquals(List.of(hiddenId), copy.hiddenStudentIds());
+        assertEquals(VisibilityScope.TARGETED, copy.visibilityScope());
+        assertEquals(List.of(flowId), copy.targetFlowIds());
+        assertEquals(List.of(groupId), copy.targetGroupIds());
+        assertEquals(List.of(taskId), copy.taskIds());
+        assertFalse(sourceId.equals(copy.id()));
+    }
 }

@@ -128,4 +128,10 @@ public class AdminCtfTaskController {
                     || "ROLE_INSTRUCTOR".equals(r) || "INSTRUCTOR".equals(r);
         });
     }
+
+    @PostMapping("/{id}/clone")
+    @PreAuthorize("hasAnyRole('ADMIN', 'INSTRUCTOR')")
+    public ResponseEntity<CtfTaskResponse> cloneTask(@PathVariable UUID id) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(ctfTaskService.cloneTask(id));
+    }
 }

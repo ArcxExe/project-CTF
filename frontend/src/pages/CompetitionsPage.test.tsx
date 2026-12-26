@@ -16,6 +16,7 @@ vi.mock("@/shared/api/services/competitions", () => ({
     create: vi.fn(),
     update: vi.fn(),
     delete: vi.fn(),
+    clone: vi.fn(),
     linkTasks: vi.fn(),
   },
 }));
@@ -277,5 +278,23 @@ describe("CompetitionsPage filtering and sorting", () => {
         testMode: true,
       }),
     );
+  });
+
+  it("clones competition when clicking Дублировать", async () => {
+    const user = userEvent.setup();
+    vi.mocked(adminCompetitionsApi.clone).mockResolvedValueOnce({
+      ...competitions[0],
+      id: "c-clone",
+      title: "Общий CTF (копия)",
+      status: "draft",
+    });
+
+    render(<CompetitionsPage />);
+    const titleEl = await screen.findByText("Общий CTF");
+    const card = titleEl.closest("section") ?? titleEl.parentElement!.parentElement!.parentElement!;
+    await user.click(within(card).getByRole("button", { name: "Дублировать" }));
+
+    expect(adminCompetitionsApi.clone).toHaveBeenCalledWith(competitions[0].id);
+    expect(await screen.findByText("Общий CTF (копия)")).toBeInTheDocument();
   });
 });

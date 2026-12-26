@@ -1,9 +1,11 @@
 package com.arcx.ctfplatform.tests.service;
 
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -35,6 +37,9 @@ import com.arcx.ctfplatform.competitions.entity.Competition;
 import com.arcx.ctfplatform.competitions.entity.CompetitionStatus;
 import com.arcx.ctfplatform.competitions.repository.CompetitionRepository;
 import com.arcx.ctfplatform.leaderboard.service.LeaderboardService;
+import com.arcx.ctfplatform.tests.dto.QuizOptionAdminResponse;
+import com.arcx.ctfplatform.tests.dto.QuizQuestionAdminResponse;
+import com.arcx.ctfplatform.tests.dto.QuizQuestionWithOptionsAdminResponse;
 import com.arcx.ctfplatform.tests.dto.TestRequest;
 import com.arcx.ctfplatform.tests.dto.TestResponse;
 import com.arcx.ctfplatform.tests.entity.QuizAttempt;
@@ -709,5 +714,162 @@ public class TestService {
             broadcastLeaderboard();
             logStaffAudit("TEST_CHALLENGE_REMOVE", testId.toString(), "challengeId=" + challengeId, "REMOVED");
         }
+    }
+
+    @Transactional
+    public TestResponse cloneTest(UUID id) {
+        Test source = testRepository.findById(id)
+                .orElseThrow(() -> new IllegalArgumentException("Test not found"));
+
+        Test copy = Test.builder()
+                .title(appendTestCopySuffix(source.getTitle(), 200))
+                .description(source.getDescription())
+                .status(TestStatus.DRAFT)
+                .timeLimitMinutes(source.getTimeLimitMinutes() != null ? source.getTimeLimitMinutes() : 60)
+                .passingScore(source.getPassingScore() != null ? source.getPassingScore() : 50)
+                .questionsCount(0)
+                .competitionId(source.getCompetitionId())
+                .type(source.getType() != null ? source.getType() : TestType.LECTURE)
+                .ktNumber(source.getKtNumber())
+                .visibilityScope(source.getVisibilityScope() != null ? source.getVisibilityScope() : VisibilityScope.ALL)
+                .targetFlows(source.getTargetFlows() != null
+                        ? new LinkedHashSet<>(source.getTargetFlows())
+                        : new LinkedHashSet<>())
+                .targetGroups(source.getTargetGroups() != null
+                        ? new LinkedHashSet<>(source.getTargetGroups())
+                        : new LinkedHashSet<>())
+                .tasks(source.getTasks() != null
+                        ? new LinkedHashSet<>(source.getTasks())
+                        : new LinkedHashSet<>())
+                .build();
+
+        Test savedTest = testRepository.save(copy);
+
+        if (quizQuestionRepository != null) {
+            List<QuizQuestion> sourceQuestions = quizQuestionRepository.findAllByTestIdOrderByOrderingAsc(id);
+            if (!sourceQuestions.isEmpty()) {
+                List<UUID> sourceQuestionIds = sourceQuestions.stream()
+                        .map(QuizQuestion::getId)
+                        .filter(Objects::nonNull)
+                        .toList();
+                Map<UUID, List<QuizOption>> optionsByQuestion = new HashMap<>();
+                if (quizOptionRepository != null && !sourceQuestionIds.isEmpty()) {
+                    List<QuizOption> allOptions = quizOptionRepository.findAllByQuestionIdIn(sourceQuestionIds);
+                    for (QuizOption opt : allOptions) {
+                        if (opt != null && opt.getQuestionId() != null) {
+                            optionsByQuestion.computeIfAbsent(opt.getQuestionId(), k -> new ArrayList<>()).add(opt);
+                        }
+                    }
+                }
+                List<QuizOption> optionsToSave = new ArrayList<>();
+                for (QuizQuestion sq : sourceQuestions) {
+                    QuizQuestion copiedQ = QuizQuestion.builder()
+                            .testId(savedTest.getId())
+                            .type(sq.getType())
+                            .text(sq.getText())
+                            .description(sq.getDescription())
+                            .points(sq.getPoints() != null ? sq.getPoints() : 0)
+                            .ordering(sq.getOrdering() != null ? sq.getOrdering() : 0)
+                            .build();
+                    QuizQuestion savedQ = quizQuestionRepository.save(copiedQ);
+
+                    List<QuizOption> srcOpts = new ArrayList<>(optionsByQuestion.getOrDefault(sq.getId(), Collections.emptyList()));
+                    srcOpts.sort(QuizService.CANONICAL_OPTION_COMPARATOR);
+                    for (QuizOption so : srcOpts) {
+                        optionsToSave.add(QuizOption.builder()
+                                .questionId(savedQ.getId())
+                                .optionText(so.getOptionText())
+                                .isCorrect(so.isCorrect())
+                                .sequenceOrder(so.getSequenceOrder())
+                                .build());
+                    }
+                }
+                if (quizOptionRepository != null && !optionsToSave.isEmpty()) {
+                    quizOptionRepository.saveAll(optionsToSave);
+                }
+                savedTest.setQuestionsCount(sourceQuestions.size());
+                savedTest = testRepository.save(savedTest);
+            }
+        }
+
+        broadcastLeaderboard();
+        logStaffAudit(
+                "TEST_CLONE",
+                savedTest.getId() != null ? savedTest.getId().toString() : id.toString(),
+                "sourceId=" + id,
+                "status=" + savedTest.getStatus() + ", questions=" + savedTest.getQuestionsCount()
+        );
+        return mapTest(savedTest);
+    }
+
+    @Transactional
+    public QuizQuestionWithOptionsAdminResponse cloneQuestion(UUID testId, UUID questionId) {
+        Test test = testRepository.findById(testId)
+                .orElseThrow(() -> new IllegalArgumentException("Test not found"));
+        if (quizQuestionRepository == null) {
+            throw new IllegalStateException("Quiz question repository is not configured");
+        }
+        QuizQuestion source = quizQuestionRepository.findById(questionId)
+                .orElseThrow(() -> new IllegalArgumentException("Question not found"));
+        if (!testId.equals(source.getTestId())) {
+            throw new IllegalArgumentException("Question does not belong to this test");
+        }
+
+        List<QuizQuestion> existing = quizQuestionRepository.findAllByTestIdOrderByOrderingAsc(testId);
+        int nextOrdering = existing.stream()
+                .mapToInt(q -> q.getOrdering() != null ? q.getOrdering() : 0)
+                .max()
+                .orElse(0) + 1;
+
+        QuizQuestion copiedQ = QuizQuestion.builder()
+                .testId(testId)
+                .type(source.getType())
+                .text(source.getText())
+                .description(source.getDescription())
+                .points(source.getPoints() != null ? source.getPoints() : 0)
+                .ordering(nextOrdering)
+                .build();
+        QuizQuestion savedQ = quizQuestionRepository.save(copiedQ);
+
+        List<QuizOption> savedOptions = new ArrayList<>();
+        if (quizOptionRepository != null) {
+            List<QuizOption> sourceOptions = new ArrayList<>(quizOptionRepository.findAllByQuestionIdIn(List.of(questionId)));
+            sourceOptions.sort(QuizService.CANONICAL_OPTION_COMPARATOR);
+            List<QuizOption> optionCopies = sourceOptions.stream()
+                    .map(so -> QuizOption.builder()
+                            .questionId(savedQ.getId())
+                            .optionText(so.getOptionText())
+                            .isCorrect(so.isCorrect())
+                            .sequenceOrder(so.getSequenceOrder())
+                            .build())
+                    .toList();
+            if (!optionCopies.isEmpty()) {
+                savedOptions = quizOptionRepository.saveAll(optionCopies);
+            }
+        }
+
+        test.setQuestionsCount(existing.size() + 1);
+        testRepository.save(test);
+        broadcastLeaderboard();
+        logStaffAudit(
+                "QUIZ_QUESTION_CLONE",
+                savedQ.getId() != null ? savedQ.getId().toString() : questionId.toString(),
+                "sourceQuestionId=" + questionId,
+                "testId=" + testId + ", ordering=" + nextOrdering
+        );
+
+        List<QuizOptionAdminResponse> optionDtos = savedOptions.stream()
+                .map(QuizOptionAdminResponse::from)
+                .toList();
+        return new QuizQuestionWithOptionsAdminResponse(QuizQuestionAdminResponse.from(savedQ), optionDtos);
+    }
+
+    private static String appendTestCopySuffix(String title, int maxLength) {
+        String suffix = " (копия)";
+        String base = title != null ? title.trim() : "";
+        if (base.length() + suffix.length() <= maxLength) {
+            return base + suffix;
+        }
+        return base.substring(0, Math.max(0, maxLength - suffix.length())).trim() + suffix;
     }
 }

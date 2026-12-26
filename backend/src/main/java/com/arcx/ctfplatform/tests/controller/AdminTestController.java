@@ -18,6 +18,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.arcx.ctfplatform.challenges.dto.CtfTaskResponse;
+import com.arcx.ctfplatform.tests.dto.QuizQuestionWithOptionsAdminResponse;
 import com.arcx.ctfplatform.tests.dto.TestRequest;
 import com.arcx.ctfplatform.tests.dto.TestResponse;
 import com.arcx.ctfplatform.tests.service.TestService;
@@ -51,6 +52,18 @@ public class AdminTestController {
     public ResponseEntity<Void> deleteTest(@PathVariable UUID id) {
         testService.deleteTest(id);
         return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/{id}/clone")
+    public ResponseEntity<TestResponse> cloneTest(@PathVariable UUID id) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(testService.cloneTest(id));
+    }
+
+    @PostMapping("/{testId}/questions/{questionId}/clone")
+    public ResponseEntity<QuizQuestionWithOptionsAdminResponse> cloneQuestion(
+            @PathVariable UUID testId,
+            @PathVariable UUID questionId) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(testService.cloneQuestion(testId, questionId));
     }
 
     @GetMapping("/{testId}/challenges")

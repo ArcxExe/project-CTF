@@ -567,4 +567,50 @@ public class CtfTaskService {
         }
         return normalized.toUpperCase(Locale.ROOT);
     }
+
+    @Transactional
+    public CtfTaskResponse cloneTask(UUID id) {
+        CtfTask source = ctfTaskRepository.findById(id)
+                .orElseThrow(() -> new IllegalArgumentException("Task not found"));
+
+        CtfTask copy = new CtfTask();
+        copy.setTitle(appendTaskCopySuffix(source.getTitle(), 255));
+        copy.setDescription(source.getDescription());
+        copy.setCategory(source.getCategory());
+        copy.setDifficulty(source.getDifficulty());
+        copy.setBaseScore(source.getBaseScore() != null ? source.getBaseScore() : 100);
+        copy.setMaxScore(source.getMaxScore() != null && source.getMaxScore() > 0 ? source.getMaxScore() : copy.getBaseScore());
+        copy.setFirstBloodOnly(source.isFirstBloodOnly());
+        copy.setTaskType(source.getTaskType() != null ? source.getTaskType() : TaskType.FLAG);
+        // Preserve stored flag hash/value intact without double-hashing
+        copy.setFlag(source.getFlag() != null ? source.getFlag() : "");
+        if (source.getAttachments() != null && !source.getAttachments().isEmpty()) {
+            Map<String, Object> copiedAttachments = new HashMap<>(source.getAttachments());
+            Object filesObj = source.getAttachments().get("files");
+            if (filesObj instanceof List<?> list) {
+                copiedAttachments.put("files", new ArrayList<>(list));
+            }
+            copy.setAttachments(copiedAttachments);
+        } else {
+            copy.setAttachments(new HashMap<>());
+        }
+        // Avoid unique task_code collision and default to RESERVE (hidden from students)
+        copy.setTaskCode(null);
+        copy.setBankId(source.getBankId() != null && !source.getBankId().isBlank() ? source.getBankId() : "GLOBAL");
+        copy.setPool("RESERVE");
+        copy.setWave(source.getWave());
+        copy.setSolutionInternal(source.getSolutionInternal());
+
+        CtfTask saved = ctfTaskRepository.save(copy);
+        return ctfTaskMapper.mapping(saved);
+    }
+
+    private static String appendTaskCopySuffix(String title, int maxLength) {
+        String suffix = " (копия)";
+        String base = title != null ? title.trim() : "";
+        if (base.length() + suffix.length() <= maxLength) {
+            return base + suffix;
+        }
+        return base.substring(0, Math.max(0, maxLength - suffix.length())).trim() + suffix;
+    }
 }
