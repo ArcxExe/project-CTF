@@ -78,6 +78,11 @@ const AdminPromoCodesPage = lazy(() =>
   import("@/pages/AdminPages").then((m) => ({ default: m.AdminPromoCodesPage })),
 );
 
+const ParticipantDashboardPage = lazy(() =>
+  import("@/pages/ParticipantDashboardPage").then((m) => ({
+    default: m.ParticipantDashboardPage,
+  })),
+);
 const ParticipantProfilePage = lazy(() =>
   import("@/pages/ParticipantProfilePage").then((m) => ({ default: m.ParticipantProfilePage })),
 );
@@ -188,7 +193,8 @@ export const router = createBrowserRouter([
           </RoleGuard>
         ),
         children: [
-          { index: true, element: withSuspense(<ParticipantProfilePage />) },
+          { index: true, element: withSuspense(<ParticipantDashboardPage />) },
+          { path: "dashboard", element: withSuspense(<ParticipantDashboardPage />) },
           { path: "profile", element: withSuspense(<ParticipantProfilePage />) },
           { path: "competition", element: withSuspense(<ParticipantCompetitionPage />) },
           { path: "competitions/:competitionId", element: withSuspense(<ParticipantCompetitionPage />) },

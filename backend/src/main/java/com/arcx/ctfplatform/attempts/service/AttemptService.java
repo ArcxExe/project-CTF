@@ -1,7 +1,11 @@
 package com.arcx.ctfplatform.attempts.service;
 
+import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 
 import com.arcx.ctfplatform.academic.entity.Student;
@@ -9,7 +13,9 @@ import com.arcx.ctfplatform.academic.entity.StudentStatus;
 import com.arcx.ctfplatform.academic.repository.StudentRepository;
 import com.arcx.ctfplatform.academic.service.StudentScoreCalculator;
 import com.arcx.ctfplatform.attempts.dto.ChallengeSubmitResponse;
+import com.arcx.ctfplatform.attempts.dto.FlagRateLimitStatusDto;
 import com.arcx.ctfplatform.attempts.entity.Attempt;
+import com.arcx.ctfplatform.attempts.exception.FlagRateLimitException;
 import com.arcx.ctfplatform.attempts.repository.AttemptRepository;
 import com.arcx.ctfplatform.challenges.entity.CtfTask;
 import com.arcx.ctfplatform.challenges.entity.TaskType;
@@ -31,10 +37,8 @@ import com.arcx.ctfplatform.users.entity.User;
 import com.arcx.ctfplatform.users.repository.UserRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.server.ResponseStatusException;
 
 @Service
 public class AttemptService {
@@ -162,7 +166,10 @@ public class AttemptService {
             throw new IllegalArgumentException("First Blood Only challenge has already been solved");
         }
 
-        ensureFlagSubmitRateLimit(task.getId(), student.getId());
+        Instant now = Instant.now();
+        List<Attempt> wrongLastHour = loadRecentWrongAttempts(task.getId(), student.getId(), now);
+        FlagRateLimitStatusDto preSubmitStatus = computeRateLimitStatus(wrongLastHour, now);
+        ensureFlagSubmitRateLimit(preSubmitStatus, wrongLastHour, now);
 
         boolean isCorrect = matchesStoredFlag(task, submittedFlag);
         boolean isFirstBlood = isCorrect && !anyCorrectAlready;
@@ -180,6 +187,19 @@ public class AttemptService {
                 .build();
 
         attemptRepository.save(attempt);
+
+        FlagRateLimitStatusDto postSubmitStatus = preSubmitStatus;
+        if (!isCorrect) {
+            Instant recordedAt = attempt.getSubmittedAt() != null ? attempt.getSubmittedAt() : now;
+            List<Attempt> updatedWrong = new ArrayList<>(wrongLastHour);
+            updatedWrong.add(Attempt.builder()
+                    .taskId(task.getId())
+                    .studentId(student.getId())
+                    .isCorrect(false)
+                    .submittedAt(recordedAt)
+                    .build());
+            postSubmitStatus = computeRateLimitStatus(updatedWrong, recordedAt);
+        }
 
         if (isCorrect) {
             leaderboardService.broadcastUpdate();
@@ -203,7 +223,19 @@ public class AttemptService {
         } else {
             message = "Неверный флаг. Попробуйте ещё раз.";
         }
-        return new ChallengeSubmitResponse(task.getId(), isCorrect, message, awardedPoints);
+        return new ChallengeSubmitResponse(task.getId(), isCorrect, message, awardedPoints, postSubmitStatus);
+    }
+
+    @Transactional(readOnly = true)
+    public FlagRateLimitStatusDto getFlagRateLimitStatus(UUID userId, UUID taskId) {
+        Student student = studentRepository.findByUserId(userId)
+                .orElseThrow(() -> new IllegalArgumentException("Student not found"));
+        if (!ctfTaskRepository.existsById(taskId)) {
+            throw new IllegalArgumentException("Task not found");
+        }
+        Instant now = Instant.now();
+        List<Attempt> wrongLastHour = loadRecentWrongAttempts(taskId, student.getId(), now);
+        return computeRateLimitStatus(wrongLastHour, now);
     }
 
     private void validateStudentCanSubmit(Student student) {
@@ -328,21 +360,92 @@ public class AttemptService {
         }
     }
 
-    private void ensureFlagSubmitRateLimit(UUID taskId, UUID studentId) {
-        Instant now = Instant.now();
-        long wrongLastMinute = attemptRepository.countByTaskIdAndStudentIdAndIsCorrectFalseAndSubmittedAtAfter(
-                taskId, studentId, now.minusSeconds(60));
-        if (wrongLastMinute >= maxWrongFlagAttemptsPerMinute) {
-            throw new ResponseStatusException(
-                    HttpStatus.TOO_MANY_REQUESTS,
-                    "Too many wrong attempts. Please wait before trying again.");
+    private List<Attempt> loadRecentWrongAttempts(UUID taskId, UUID studentId, Instant now) {
+        Instant hourStart = now.minusSeconds(3600);
+        List<Attempt> rows = attemptRepository
+                .findAllByTaskIdAndStudentIdAndIsCorrectFalseAndSubmittedAtAfterOrderBySubmittedAtAsc(
+                        taskId, studentId, hourStart);
+        if (rows == null || rows.isEmpty()) {
+            return List.of();
         }
-        long wrongLastHour = attemptRepository.countByTaskIdAndStudentIdAndIsCorrectFalseAndSubmittedAtAfter(
-                taskId, studentId, now.minusSeconds(3600));
-        if (wrongLastHour >= maxWrongFlagAttemptsPerHour) {
-            throw new ResponseStatusException(
-                    HttpStatus.TOO_MANY_REQUESTS,
-                    "Hourly wrong flag attempt limit reached. Please try again later.");
+        return rows.stream()
+                .filter(Objects::nonNull)
+                .filter(a -> a.getSubmittedAt() != null && a.getSubmittedAt().isAfter(hourStart))
+                .sorted(Comparator.comparing(Attempt::getSubmittedAt))
+                .toList();
+    }
+
+    private FlagRateLimitStatusDto computeRateLimitStatus(List<Attempt> wrongLastHour, Instant now) {
+        Instant minuteStart = now.minusSeconds(60);
+        List<Instant> hourTimestamps = wrongLastHour.stream()
+                .map(Attempt::getSubmittedAt)
+                .filter(Objects::nonNull)
+                .sorted()
+                .toList();
+        List<Instant> minuteTimestamps = hourTimestamps.stream()
+                .filter(ts -> ts.isAfter(minuteStart))
+                .toList();
+
+        int wrongMinuteCount = minuteTimestamps.size();
+        int wrongHourCount = hourTimestamps.size();
+
+        int remainingMinute = Math.max(0, maxWrongFlagAttemptsPerMinute - wrongMinuteCount);
+        int remainingHour = Math.max(0, maxWrongFlagAttemptsPerHour - wrongHourCount);
+
+        long retryMinute = computeRetryAfterSeconds(minuteTimestamps, maxWrongFlagAttemptsPerMinute, 60L, now);
+        long retryHour = computeRetryAfterSeconds(hourTimestamps, maxWrongFlagAttemptsPerHour, 3600L, now);
+        long retryAfter = Math.max(retryMinute, retryHour);
+
+        return new FlagRateLimitStatusDto(
+                remainingMinute,
+                maxWrongFlagAttemptsPerMinute,
+                remainingHour,
+                maxWrongFlagAttemptsPerHour,
+                retryAfter
+        );
+    }
+
+    private long computeRetryAfterSeconds(List<Instant> sortedAsc, int maxAttempts, long windowSeconds, Instant now) {
+        if (sortedAsc.size() < maxAttempts) {
+            return 0L;
+        }
+        int blockingIndex = sortedAsc.size() - maxAttempts;
+        Instant expiresAt = sortedAsc.get(blockingIndex).plusSeconds(windowSeconds);
+        long millisLeft = Duration.between(now, expiresAt).toMillis();
+        if (millisLeft <= 0) {
+            return 1L;
+        }
+        return (millisLeft + 999L) / 1000L;
+    }
+
+    private void ensureFlagSubmitRateLimit(FlagRateLimitStatusDto status, List<Attempt> wrongLastHour, Instant now) {
+        if (status.remainingAttemptsMinute() <= 0) {
+            Instant minuteStart = now.minusSeconds(60);
+            List<Instant> minuteTimestamps = wrongLastHour.stream()
+                    .map(Attempt::getSubmittedAt)
+                    .filter(ts -> ts != null && ts.isAfter(minuteStart))
+                    .sorted()
+                    .toList();
+            List<Instant> hourTimestamps = wrongLastHour.stream()
+                    .map(Attempt::getSubmittedAt)
+                    .filter(Objects::nonNull)
+                    .sorted()
+                    .toList();
+            long retryMinute = computeRetryAfterSeconds(minuteTimestamps, maxWrongFlagAttemptsPerMinute, 60L, now);
+            long retryHour = computeRetryAfterSeconds(hourTimestamps, maxWrongFlagAttemptsPerHour, 3600L, now);
+            if (retryHour > retryMinute && status.remainingAttemptsHour() <= 0) {
+                throw new FlagRateLimitException(
+                        "Hourly wrong flag attempt limit reached. Please try again later.",
+                        status);
+            }
+            throw new FlagRateLimitException(
+                    "Too many wrong attempts. Please wait before trying again.",
+                    status);
+        }
+        if (status.remainingAttemptsHour() <= 0) {
+            throw new FlagRateLimitException(
+                    "Hourly wrong flag attempt limit reached. Please try again later.",
+                    status);
         }
     }
 

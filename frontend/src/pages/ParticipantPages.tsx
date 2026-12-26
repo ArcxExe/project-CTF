@@ -21,9 +21,9 @@ import { cn } from "@/shared/lib/cn";
 import { useToastStore } from "@/entities/notification/model/toastStore";
 import { useAuthStore } from "@/features/auth/model/authStore";
 import { ThemeToggle } from "@/features/theme/ui/ThemeToggle";
-import { authTokenStorage, connectSseStream } from "@/shared/api/client";
+import { ApiError, authTokenStorage, connectSseStream } from "@/shared/api/client";
 import { attemptsApi } from "@/shared/api/services/attempts";
-import type { AttemptHistoryEntry } from "@/shared/api/services/attempts";
+import type { AttemptHistoryEntry, FlagRateLimitStatus } from "@/shared/api/services/attempts";
 import { challengesApi } from "@/shared/api/services/challenges";
 import type { Challenge } from "@/shared/api/services/challenges";
 import { leaderboardApi } from "@/shared/api/services/leaderboard";
@@ -629,12 +629,38 @@ export const ParticipantTaskPage = () => {
   const [task, setTask] = useState<Challenge | null>(null);
   const [history, setHistory] = useState<AttemptHistoryEntry[]>([]);
   const [flag, setFlag] = useState("");
+  const [rateLimit, setRateLimit] = useState<FlagRateLimitStatus | null>(null);
+  const [cooldownSeconds, setCooldownSeconds] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [reloadVersion, setReloadVersion] = useState(0);
   const currentTaskRef = useRef<Challenge | null>(null);
   currentTaskRef.current = task;
+  const previousCooldownRef = useRef(0);
+
+  const applyRateLimit = useCallback((status: FlagRateLimitStatus | null) => {
+    if (!status) {
+      return;
+    }
+    setRateLimit(status);
+    setCooldownSeconds(Math.max(0, Math.ceil(status.retryAfterSeconds)));
+  }, []);
+
+  const refreshSubmitStatus = useCallback(
+    async (targetTaskId: string, isCancelled?: () => boolean) => {
+      try {
+        const status = await attemptsApi.getSubmitStatus(targetTaskId);
+        if (isCancelled?.()) {
+          return;
+        }
+        applyRateLimit(status);
+      } catch {
+        // Ignore rate-limit status errors (e.g., non-student preview or transient error)
+      }
+    },
+    [applyRateLimit],
+  );
 
   const backToCtfUrl = useMemo(() => {
     const params = new URLSearchParams();
@@ -663,12 +689,15 @@ export const ParticipantTaskPage = () => {
     setTask(null);
     setHistory([]);
     setFlag("");
+    setRateLimit(null);
+    setCooldownSeconds(0);
 
     void Promise.all([challengesApi.getById(taskId), attemptsApi.getHistory(taskId)])
       .then(([challenge, attemptHistory]) => {
         if (cancelled) return;
         setTask(challenge);
         setHistory(attemptHistory);
+        void refreshSubmitStatus(taskId, () => cancelled);
       })
       .catch((error: unknown) => {
         if (cancelled) return;
@@ -733,12 +762,30 @@ export const ParticipantTaskPage = () => {
       cancelled = true;
       closeSse();
     };
-  }, [push, taskId, reloadVersion]);
+  }, [push, refreshSubmitStatus, taskId, reloadVersion]);
+
+  useEffect(() => {
+    const prev = previousCooldownRef.current;
+    previousCooldownRef.current = cooldownSeconds;
+    if (cooldownSeconds <= 0) {
+      if (prev > 0 && taskId) {
+        void refreshSubmitStatus(taskId);
+      }
+      return;
+    }
+
+    const timer = window.setInterval(() => {
+      setCooldownSeconds((current) => (current <= 1 ? 0 : current - 1));
+    }, 1000);
+    return () => {
+      window.clearInterval(timer);
+    };
+  }, [cooldownSeconds, refreshSubmitStatus, taskId]);
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
 
-    if (!task || flag.trim().length === 0) {
+    if (!task || flag.trim().length === 0 || cooldownSeconds > 0) {
       return;
     }
 
@@ -754,6 +801,11 @@ export const ParticipantTaskPage = () => {
         title: toastTitle,
         variant: isCorrect ? "success" : "error",
       });
+      if (response.rateLimit) {
+        applyRateLimit(response.rateLimit);
+      } else {
+        void refreshSubmitStatus(task.id);
+      }
       const attemptHistory = await attemptsApi.getHistory(task.id);
       setHistory(attemptHistory);
       if (isCorrect) {
@@ -769,6 +821,28 @@ export const ParticipantTaskPage = () => {
       }
       setFlag("");
     } catch (error) {
+      if (error instanceof ApiError && error.status === 429) {
+        const retrySec =
+          typeof error.retryAfterSeconds === "number" && error.retryAfterSeconds > 0
+            ? Math.ceil(error.retryAfterSeconds)
+            : 0;
+        if (retrySec > 0) {
+          setCooldownSeconds(retrySec);
+        }
+        setRateLimit((prev) => {
+          const maxMin = error.maxAttemptsMinute ?? prev?.maxAttemptsMinute ?? 5;
+          const maxHour = error.maxAttemptsHour ?? prev?.maxAttemptsHour ?? 25;
+          const remMin = error.remainingAttemptsMinute ?? prev?.remainingAttemptsMinute ?? 0;
+          const remHour = error.remainingAttemptsHour ?? prev?.remainingAttemptsHour ?? maxHour;
+          return {
+            remainingAttemptsMinute: remMin,
+            maxAttemptsMinute: maxMin,
+            remainingAttemptsHour: remHour,
+            maxAttemptsHour: maxHour,
+            retryAfterSeconds: retrySec,
+          };
+        });
+      }
       push({
         title: error instanceof Error ? error.message : "Не удалось отправить флаг",
         variant: "error",
@@ -950,13 +1024,41 @@ export const ParticipantTaskPage = () => {
                 placeholder="CTF{...}"
                 className="font-mono"
                 value={flag}
-                disabled={isFirstBloodLocked}
+                disabled={isFirstBloodLocked || cooldownSeconds > 0}
                 onChange={(event) => setFlag(event.target.value)}
               />
+              {!isSolvedByMe && !isFirstBloodLocked && rateLimit && (
+                <p
+                  className={cn(
+                    "m-0 text-xs tabular-nums",
+                    rateLimit.remainingAttemptsMinute <= 1 || rateLimit.remainingAttemptsHour <= 2
+                      ? "font-medium text-warning"
+                      : "text-muted-foreground",
+                  )}
+                >
+                  Осталось попыток: {rateLimit.remainingAttemptsMinute} из{" "}
+                  {rateLimit.maxAttemptsMinute} за минуту · {rateLimit.remainingAttemptsHour} из{" "}
+                  {rateLimit.maxAttemptsHour} за час
+                </p>
+              )}
+              {!isSolvedByMe && !isFirstBloodLocked && cooldownSeconds > 0 && (
+                <p
+                  role="status"
+                  aria-live="polite"
+                  className="m-0 rounded-sm border border-amber-500/30 bg-amber-500/[0.12] px-2.5 py-1.5 text-xs font-medium text-warning tabular-nums"
+                >
+                  Подождите {cooldownSeconds} сек перед следующей попыткой
+                </p>
+              )}
               <Button
                 type="submit"
                 className="w-full sm:w-auto"
-                disabled={isSubmitting || isFirstBloodLocked || flag.trim().length === 0}
+                disabled={
+                  isSubmitting ||
+                  isFirstBloodLocked ||
+                  cooldownSeconds > 0 ||
+                  flag.trim().length === 0
+                }
               >
                 {isSubmitting ? "Отправляем..." : "Отправить флаг"}
               </Button>

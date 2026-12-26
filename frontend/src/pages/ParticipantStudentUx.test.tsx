@@ -35,11 +35,17 @@ vi.mock("@/shared/api/services/challenges", async (importOriginal) => {
   };
 });
 
-vi.mock("@/shared/api/services/attempts", () => ({
-  attemptsApi: {
-    getHistory: vi.fn(),
-  },
-}));
+vi.mock("@/shared/api/services/attempts", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/shared/api/services/attempts")>();
+  return {
+    ...actual,
+    attemptsApi: {
+      ...actual.attemptsApi,
+      getHistory: vi.fn(),
+      getSubmitStatus: vi.fn(),
+    },
+  };
+});
 
 vi.mock("@/shared/api/services/tests", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/shared/api/services/tests")>();
@@ -129,6 +135,13 @@ describe("Student UX Stage 1 improvements", () => {
         createdAt: "2026-12-01T10:00:00Z",
       });
       vi.mocked(attemptsApi.getHistory).mockResolvedValue([]);
+      vi.mocked(attemptsApi.getSubmitStatus).mockResolvedValue({
+        remainingAttemptsMinute: 4,
+        maxAttemptsMinute: 5,
+        remainingAttemptsHour: 24,
+        maxAttemptsHour: 25,
+        retryAfterSeconds: 0,
+      });
 
       render(
         <MemoryRouter initialEntries={["/participant/tasks/task-1?ctf=comp-42"]}>
@@ -139,6 +152,9 @@ describe("Student UX Stage 1 improvements", () => {
       );
 
       expect(await screen.findByText("SQL Injection 101")).toBeInTheDocument();
+      expect(
+        await screen.findByText(/Осталось попыток: 4 из 5 за минуту · 24 из 25 за час/),
+      ).toBeInTheDocument();
       const backLink = screen.getByRole("link", { name: "← К списку CTF" });
       expect(backLink).toHaveAttribute("href", "/participant/ctf?ctf=comp-42");
 
@@ -227,6 +243,76 @@ describe("Student UX Stage 1 improvements", () => {
       await user.click(screen.getByRole("button", { name: "Повторить" }));
       expect(await screen.findByText("Восстановленная задача")).toBeInTheDocument();
       expect(screen.getByText("Средняя")).toBeInTheDocument();
+    });
+
+    it("shows live cooldown countdown on 429 and refreshes submit status when countdown expires", async () => {
+      const { ApiError } = await import("@/shared/api/client");
+      const user = userEvent.setup();
+      vi.mocked(challengesApi.getById).mockResolvedValue({
+        id: "task-cd",
+        title: "Cooldown Task",
+        description: "Test cooldown",
+        category: "Web",
+        difficulty: "easy",
+        baseScore: 100,
+        points: 100,
+        taskType: "FLAG",
+        createdAt: "2026-12-01T10:00:00Z",
+      });
+      vi.mocked(attemptsApi.getHistory).mockResolvedValue([]);
+      vi.mocked(attemptsApi.getSubmitStatus)
+        .mockResolvedValueOnce({
+          remainingAttemptsMinute: 1,
+          maxAttemptsMinute: 5,
+          remainingAttemptsHour: 21,
+          maxAttemptsHour: 25,
+          retryAfterSeconds: 0,
+        })
+        .mockResolvedValueOnce({
+          remainingAttemptsMinute: 1,
+          maxAttemptsMinute: 5,
+          remainingAttemptsHour: 21,
+          maxAttemptsHour: 25,
+          retryAfterSeconds: 0,
+        });
+      vi.mocked(challengesApi.submitFlag).mockRejectedValueOnce(
+        new ApiError("Слишком много неверных попыток.", 429, {
+          retryAfterSeconds: 2,
+          remainingAttemptsMinute: 0,
+          maxAttemptsMinute: 5,
+          remainingAttemptsHour: 20,
+          maxAttemptsHour: 25,
+        }),
+      );
+
+      render(
+        <MemoryRouter initialEntries={["/participant/tasks/task-cd"]}>
+          <Routes>
+            <Route path="/participant/tasks/:taskId" element={<ParticipantTaskPage />} />
+          </Routes>
+        </MemoryRouter>,
+      );
+
+      expect(await screen.findByText("Cooldown Task")).toBeInTheDocument();
+      const input = screen.getByPlaceholderText("CTF{...}");
+      await user.type(input, "CTF{wrong}");
+      await user.click(screen.getByRole("button", { name: "Отправить флаг" }));
+
+      expect(
+        await screen.findByText("Подождите 2 сек перед следующей попыткой"),
+      ).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Отправить флаг" })).toBeDisabled();
+      expect(
+        screen.getByText(/Осталось попыток: 0 из 5 за минуту · 20 из 25 за час/),
+      ).toBeInTheDocument();
+
+      await waitFor(
+        () => {
+          expect(screen.queryByText(/Подождите \d+ сек/)).not.toBeInTheDocument();
+          expect(attemptsApi.getSubmitStatus).toHaveBeenCalledTimes(2);
+        },
+        { timeout: 3500 },
+      );
     });
   });
 

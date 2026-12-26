@@ -107,6 +107,7 @@ const participantGroups = (showDodep: boolean): NavGroup[] => [
   {
     title: "Участник",
     items: [
+      { to: "/participant/dashboard", label: "Главная", icon: LayoutDashboard },
       { to: "/participant/profile", label: "Профиль", icon: User },
       { to: "/participant/competition", label: "Соревнование", icon: Trophy },
       { to: "/participant/test", label: "Тест", icon: ClipboardCheck },
@@ -152,7 +153,7 @@ function resolveActiveSectionTitle(
     return "Панель управления";
   }
   if (pathname === "/participant" || pathname === "/participant/") {
-    return "Профиль";
+    return "Главная";
   }
   return fallbackTitle;
 }

@@ -1,0 +1,59 @@
+import { apiRequest } from "@/shared/api/client";
+
+export interface StudentDashboardCompetition {
+  id: string;
+  title: string;
+  startsAt: string | null;
+  endsAt: string | null;
+  status: string;
+  solvedCount: number;
+  totalTasks: number;
+  testMode: boolean;
+}
+
+export interface StudentDashboardTest {
+  id: string;
+  title: string;
+  endsAt: string | null;
+  remainingAttempts: number;
+  inProgress?: boolean;
+  timeLimitMinutes?: number | null;
+}
+
+export interface StudentDashboardLabsSummary {
+  completedCount: number;
+  totalCount: number;
+  pendingCount: number;
+}
+
+export interface StudentDashboardMaterial {
+  id: string;
+  title: string;
+  categoryName: string;
+  createdAt: string;
+}
+
+export interface StudentDashboardResponse {
+  fullName: string;
+  groupName: string | null;
+  bindingStatus: string;
+  totalScore: number;
+  currentGrade: number | null;
+  nextGrade: number | null;
+  pointsToNextGrade: number | null;
+  labScore: number;
+  labMax: number;
+  ctfScore: number;
+  ktScore: number;
+  activeCompetitions: StudentDashboardCompetition[];
+  upcomingCompetitions: StudentDashboardCompetition[];
+  availableTests: StudentDashboardTest[];
+  labsSummary: StudentDashboardLabsSummary;
+  recentMaterials: StudentDashboardMaterial[];
+}
+
+export const studentDashboardApi = {
+  async getDashboard(): Promise<StudentDashboardResponse> {
+    return apiRequest<StudentDashboardResponse>("/api/student/dashboard");
+  },
+};

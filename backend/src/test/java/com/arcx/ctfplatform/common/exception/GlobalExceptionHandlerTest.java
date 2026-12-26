@@ -1,11 +1,14 @@
 package com.arcx.ctfplatform.common.exception;
 
+import com.arcx.ctfplatform.attempts.dto.FlagRateLimitStatusDto;
+import com.arcx.ctfplatform.attempts.exception.FlagRateLimitException;
 import com.arcx.ctfplatform.common.response.ApiErrorResponse;
 import com.arcx.ctfplatform.common.time.TimeProvider;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -73,6 +76,24 @@ class GlobalExceptionHandlerTest {
         assertThat(deniedResp.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
         assertThat(deniedResp.getBody()).isNotNull();
         assertThat(deniedResp.getBody().getMessage()).isEqualTo("Недостаточно прав для выполнения операции");
+    }
+
+    @Test
+    @DisplayName("Handles FlagRateLimitException as 429 with Retry-After header and remaining counts")
+    void handlesFlagRateLimit() {
+        FlagRateLimitStatusDto status = new FlagRateLimitStatusDto(0, 5, 19, 25, 42L);
+        ResponseEntity<ApiErrorResponse> resp = handler.handleFlagRateLimit(
+                new FlagRateLimitException("Too many wrong attempts. Please wait before trying again.", status),
+                request
+        );
+        assertThat(resp.getStatusCode()).isEqualTo(HttpStatus.TOO_MANY_REQUESTS);
+        assertThat(resp.getHeaders().getFirst(HttpHeaders.RETRY_AFTER)).isEqualTo("42");
+        assertThat(resp.getBody()).isNotNull();
+        assertThat(resp.getBody().getMessage())
+                .isEqualTo("Слишком много неверных попыток. Подождите немного перед следующей отправкой");
+        assertThat(resp.getBody().getRetryAfterSeconds()).isEqualTo(42L);
+        assertThat(resp.getBody().getRemainingAttemptsMinute()).isEqualTo(0);
+        assertThat(resp.getBody().getRemainingAttemptsHour()).isEqualTo(19);
     }
 
     @Test

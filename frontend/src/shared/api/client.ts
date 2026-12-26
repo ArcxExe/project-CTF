@@ -33,13 +33,31 @@ function applyCsrfHeader(headers: Headers, method: string): void {
   }
 }
 
+export interface ApiErrorRateLimit {
+  retryAfterSeconds?: number;
+  remainingAttemptsMinute?: number;
+  maxAttemptsMinute?: number;
+  remainingAttemptsHour?: number;
+  maxAttemptsHour?: number;
+}
+
 export class ApiError extends Error {
   readonly status: number;
+  readonly retryAfterSeconds?: number;
+  readonly remainingAttemptsMinute?: number;
+  readonly maxAttemptsMinute?: number;
+  readonly remainingAttemptsHour?: number;
+  readonly maxAttemptsHour?: number;
 
-  constructor(message: string, status: number) {
+  constructor(message: string, status: number, rateLimit?: ApiErrorRateLimit) {
     super(message);
     this.name = "ApiError";
     this.status = status;
+    this.retryAfterSeconds = rateLimit?.retryAfterSeconds;
+    this.remainingAttemptsMinute = rateLimit?.remainingAttemptsMinute;
+    this.maxAttemptsMinute = rateLimit?.maxAttemptsMinute;
+    this.remainingAttemptsHour = rateLimit?.remainingAttemptsHour;
+    this.maxAttemptsHour = rateLimit?.maxAttemptsHour;
   }
 }
 
@@ -93,6 +111,11 @@ interface ApiErrorBody {
   message?: string;
   error?: string;
   validationErrors?: Record<string, string>;
+  retryAfterSeconds?: number;
+  remainingAttemptsMinute?: number;
+  maxAttemptsMinute?: number;
+  remainingAttemptsHour?: number;
+  maxAttemptsHour?: number;
 }
 
 export const authTokenStorage = {
@@ -480,7 +503,40 @@ function refreshSession(): Promise<boolean> {
       }
 
       const body = await parseErrorBody(response);
-      throw new ApiError(getErrorMessage(body, `HTTP ${response.status}`), response.status);
+      let rateLimit: ApiErrorRateLimit | undefined;
+    if (response.status === 429) {
+      const errorBody = body && typeof body === "object" ? (body as ApiErrorBody) : undefined;
+      const retryAfterHeader = response.headers.get("Retry-After");
+      const parsedHeader =
+        retryAfterHeader && /^\d+$/.test(retryAfterHeader.trim())
+          ? Number.parseInt(retryAfterHeader.trim(), 10)
+          : undefined;
+      const retryAfterSeconds =
+        typeof errorBody?.retryAfterSeconds === "number" && Number.isFinite(errorBody.retryAfterSeconds)
+          ? Math.max(0, Math.ceil(errorBody.retryAfterSeconds))
+          : parsedHeader;
+      rateLimit = {
+        retryAfterSeconds,
+        remainingAttemptsMinute:
+          typeof errorBody?.remainingAttemptsMinute === "number"
+            ? errorBody.remainingAttemptsMinute
+            : undefined,
+        maxAttemptsMinute:
+          typeof errorBody?.maxAttemptsMinute === "number"
+            ? errorBody.maxAttemptsMinute
+            : undefined,
+        remainingAttemptsHour:
+          typeof errorBody?.remainingAttemptsHour === "number"
+            ? errorBody.remainingAttemptsHour
+            : undefined,
+        maxAttemptsHour:
+          typeof errorBody?.maxAttemptsHour === "number"
+            ? errorBody.maxAttemptsHour
+            : undefined,
+      };
+    }
+
+    throw new ApiError(getErrorMessage(body, `HTTP ${response.status}`), response.status, rateLimit);
     } finally {
       inFlightRefresh = null;
     }
@@ -562,7 +618,40 @@ export async function apiRequest<T>(path: string, init: RequestInit = {}): Promi
       notifyUnauthorized();
     }
 
-    throw new ApiError(getErrorMessage(body, `HTTP ${response.status}`), response.status);
+    let rateLimit: ApiErrorRateLimit | undefined;
+    if (response.status === 429) {
+      const errorBody = body && typeof body === "object" ? (body as ApiErrorBody) : undefined;
+      const retryAfterHeader = response.headers.get("Retry-After");
+      const parsedHeader =
+        retryAfterHeader && /^\d+$/.test(retryAfterHeader.trim())
+          ? Number.parseInt(retryAfterHeader.trim(), 10)
+          : undefined;
+      const retryAfterSeconds =
+        typeof errorBody?.retryAfterSeconds === "number" && Number.isFinite(errorBody.retryAfterSeconds)
+          ? Math.max(0, Math.ceil(errorBody.retryAfterSeconds))
+          : parsedHeader;
+      rateLimit = {
+        retryAfterSeconds,
+        remainingAttemptsMinute:
+          typeof errorBody?.remainingAttemptsMinute === "number"
+            ? errorBody.remainingAttemptsMinute
+            : undefined,
+        maxAttemptsMinute:
+          typeof errorBody?.maxAttemptsMinute === "number"
+            ? errorBody.maxAttemptsMinute
+            : undefined,
+        remainingAttemptsHour:
+          typeof errorBody?.remainingAttemptsHour === "number"
+            ? errorBody.remainingAttemptsHour
+            : undefined,
+        maxAttemptsHour:
+          typeof errorBody?.maxAttemptsHour === "number"
+            ? errorBody.maxAttemptsHour
+            : undefined,
+      };
+    }
+
+    throw new ApiError(getErrorMessage(body, `HTTP ${response.status}`), response.status, rateLimit);
   }
 
   return body as T;

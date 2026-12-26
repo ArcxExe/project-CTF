@@ -18,4 +18,9 @@ public class ApiErrorResponse {
     private final String message;
     private final String path;
     private final Map<String, String> validationErrors;
+    private final Long retryAfterSeconds;
+    private final Integer remainingAttemptsMinute;
+    private final Integer maxAttemptsMinute;
+    private final Integer remainingAttemptsHour;
+    private final Integer maxAttemptsHour;
 }
