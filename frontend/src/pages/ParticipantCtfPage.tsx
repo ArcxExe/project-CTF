@@ -369,21 +369,6 @@ export const ParticipantCtfPage = () => {
     return "";
   }, [selectableCompetitions, selectedCompetitionParam]);
 
-  const solvedIds = useMemo(() => {
-    if (selectedCompetitionId) {
-      return getSolvedIdsForCompetition(selectedCompetitionId);
-    }
-    const set = new Set<string>();
-    for (const entry of history) {
-      const challengeId = entry.challengeId || (entry as { taskId?: string }).taskId;
-      const isCorrect = Boolean(entry.correct ?? (entry as { isCorrect?: boolean }).isCorrect);
-      if (challengeId && isCorrect && !entry.testCompetition) {
-        set.add(challengeId);
-      }
-    }
-    return set;
-  }, [getSolvedIdsForCompetition, history, selectedCompetitionId]);
-
   const scopedCompetitions = useMemo(
     () =>
       selectedCompetitionId
@@ -391,6 +376,19 @@ export const ParticipantCtfPage = () => {
         : selectableCompetitions,
     [selectableCompetitions, selectedCompetitionId],
   );
+
+  const scopedSolvedIds = useMemo(() => {
+    const set = new Set<string>();
+    for (const comp of scopedCompetitions) {
+      const compSolved = getSolvedIdsForCompetition(comp.id);
+      for (const task of comp.tasks ?? []) {
+        if (compSolved.has(task.id)) {
+          set.add(task.id);
+        }
+      }
+    }
+    return set;
+  }, [scopedCompetitions, getSolvedIdsForCompetition]);
 
   const hasTimedActiveCompetitions = useMemo(
     () => scopedCompetitions.some((comp) => parseCompetitionDate(comp.endsAt) !== null),
@@ -404,8 +402,12 @@ export const ParticipantCtfPage = () => {
   );
 
   const allActiveSolvedCount = useMemo(
-    () => allActiveTasks.filter((task) => solvedIds.has(task.id)).length,
-    [allActiveTasks, solvedIds],
+    () =>
+      selectableCompetitions.reduce((sum, comp) => {
+        const compSolved = getSolvedIdsForCompetition(comp.id);
+        return sum + (comp.tasks ?? []).filter((task) => compSolved.has(task.id)).length;
+      }, 0),
+    [selectableCompetitions, getSolvedIdsForCompetition],
   );
 
   const scopedTasks = useMemo(
@@ -414,8 +416,8 @@ export const ParticipantCtfPage = () => {
   );
 
   const categorySummaries = useMemo(
-    () => buildCategorySummaries(scopedTasks, solvedIds),
-    [scopedTasks, solvedIds],
+    () => buildCategorySummaries(scopedTasks, scopedSolvedIds),
+    [scopedTasks, scopedSolvedIds],
   );
 
   const effectiveSelectedCategory = useMemo(() => {
@@ -426,8 +428,12 @@ export const ParticipantCtfPage = () => {
   }, [categorySummaries, selectedCategory]);
 
   const totalSolvedCount = useMemo(
-    () => scopedTasks.filter((task) => solvedIds.has(task.id)).length,
-    [scopedTasks, solvedIds],
+    () =>
+      scopedCompetitions.reduce((sum, comp) => {
+        const compSolved = getSolvedIdsForCompetition(comp.id);
+        return sum + (comp.tasks ?? []).filter((task) => compSolved.has(task.id)).length;
+      }, 0),
+    [scopedCompetitions, getSolvedIdsForCompetition],
   );
 
   const competitionViews = useMemo(() => {

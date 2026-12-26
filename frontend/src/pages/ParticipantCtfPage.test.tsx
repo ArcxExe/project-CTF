@@ -183,4 +183,78 @@ describe("ParticipantCtfPage", () => {
 
     expect(screen.getByText("Description for CTF Первый")).toBeInTheDocument();
   });
+
+  it("shows badge, notice, and accurate solved count for a single active testMode competition", async () => {
+    vi.mocked(competitionsApi.getAll).mockResolvedValue([
+      {
+        ...makeCompetition("c-test", "CTF Практика", [makeTask("t1", "Practice Task", "Web")]),
+        testMode: true,
+      },
+    ]);
+    vi.mocked(attemptsApi.getHistory).mockResolvedValue([
+      {
+        attemptId: "a-test",
+        challengeId: "t1",
+        challengeTitle: "Practice Task",
+        correct: true,
+        earnedPoints: 100,
+        submittedAt: "2026-12-26T10:00:00Z",
+        competitionId: "c-test",
+        testCompetition: true,
+      },
+    ]);
+
+    render(
+      <MemoryRouter>
+        <ParticipantCtfPage />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText("CTF Практика")).toBeInTheDocument();
+    expect(screen.getByText("Тестовое CTF")).toBeInTheDocument();
+    expect(
+      screen.getByText("Тестовое CTF: баллы условные и не учитываются в общем рейтинге, ведомости и играх."),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Решено 1 из 1")).toBeInTheDocument();
+  });
+
+  it("isolates solved counts when a shared task is solved only in a testMode competition", async () => {
+    const sharedTask = makeTask("shared-1", "Shared Task", "Web");
+    vi.mocked(competitionsApi.getAll).mockResolvedValue([
+      {
+        ...makeCompetition("c-test", "Тест", [sharedTask]),
+        testMode: true,
+      },
+      {
+        ...makeCompetition("c-rated", "Боевой", [sharedTask]),
+        testMode: false,
+      },
+    ]);
+    vi.mocked(attemptsApi.getHistory).mockResolvedValue([
+      {
+        attemptId: "a-test",
+        challengeId: "shared-1",
+        challengeTitle: "Shared Task",
+        correct: true,
+        earnedPoints: 100,
+        submittedAt: "2026-12-26T10:00:00Z",
+        competitionId: "c-test",
+        testCompetition: true,
+      },
+    ]);
+
+    render(
+      <MemoryRouter>
+        <ParticipantCtfPage />
+      </MemoryRouter>,
+    );
+
+    const ctfTablist = await screen.findByRole("tablist", { name: "Выбор соревнования CTF" });
+    const tabs = within(ctfTablist).getAllByRole("tab");
+    expect(tabs[0]).toHaveTextContent("1/2");
+    expect(tabs[1]).toHaveTextContent("Тест (тестовое)");
+    expect(tabs[1]).toHaveTextContent("1/1");
+    expect(tabs[2]).toHaveTextContent("Боевой");
+    expect(tabs[2]).toHaveTextContent("0/1");
+  });
 });
