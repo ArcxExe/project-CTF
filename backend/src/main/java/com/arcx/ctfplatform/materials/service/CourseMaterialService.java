@@ -15,9 +15,13 @@ import com.arcx.ctfplatform.materials.entity.CourseMaterial;
 import com.arcx.ctfplatform.materials.entity.MaterialCategory;
 import com.arcx.ctfplatform.materials.entity.MaterialVisibilityScope;
 import com.arcx.ctfplatform.materials.repository.CourseMaterialRepository;
+import com.arcx.ctfplatform.notifications.entity.NotificationType;
+import com.arcx.ctfplatform.notifications.event.NotificationEvent;
 import com.arcx.ctfplatform.users.entity.Role;
 import com.arcx.ctfplatform.users.entity.User;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -45,6 +49,13 @@ public class CourseMaterialService {
     private final StudentRepository studentRepository;
     private final FileStorageService fileStorageService;
     private final AuditService auditService;
+
+    @Autowired(required = false)
+    private ApplicationEventPublisher eventPublisher;
+
+    public void setEventPublisher(ApplicationEventPublisher eventPublisher) {
+        this.eventPublisher = eventPublisher;
+    }
 
     @Transactional(readOnly = true)
     public List<CourseMaterialResponse> listMaterials(
@@ -135,6 +146,10 @@ public class CourseMaterialService {
                     null
             );
 
+            if (saved.isPublished()) {
+                publishMaterialNotification(saved);
+            }
+
             return toResponse(saved);
         } catch (RuntimeException ex) {
             fileStorageService.deleteMaterialQuietly(stored.storedPath());
@@ -162,7 +177,8 @@ public class CourseMaterialService {
         String normalizedDescription = normalizeDescription(description);
         MaterialCategory resolvedCategory = category != null ? category : material.getCategory();
         MaterialVisibilityScope resolvedScope = visibilityScope != null ? visibilityScope : material.getVisibilityScope();
-        boolean resolvedPublished = published != null ? published : material.isPublished();
+        boolean wasPublished = material.isPublished();
+        boolean resolvedPublished = published != null ? published : wasPublished;
 
         ScopeTargets targets = resolveScopeTargets(resolvedScope, streamId, groupId);
 
@@ -207,6 +223,10 @@ public class CourseMaterialService {
                             saved.isPublished(), saved.getOriginalFilename()),
                     null
             );
+
+            if (!wasPublished && saved.isPublished()) {
+                publishMaterialNotification(saved);
+            }
 
             return toResponse(saved);
         } catch (RuntimeException ex) {
@@ -410,6 +430,48 @@ public class CourseMaterialService {
             });
         } else {
             fileStorageService.deleteMaterialQuietly(storedPath);
+        }
+    }
+
+    private void publishMaterialNotification(CourseMaterial material) {
+        if (eventPublisher == null || material == null || !material.isPublished()) {
+            return;
+        }
+        try {
+            List<Student> students = switch (material.getVisibilityScope()) {
+                case ALL -> studentRepository.findAllWithAcademicGroup();
+                case STREAM -> material.getAcademicFlow() != null && material.getAcademicFlow().getId() != null
+                        ? studentRepository.findByAcademicFlowId(material.getAcademicFlow().getId())
+                        : List.of();
+                case GROUP -> material.getAcademicGroup() != null && material.getAcademicGroup().getId() != null
+                        ? studentRepository.findByAcademicGroupId(material.getAcademicGroup().getId())
+                        : List.of();
+            };
+            if (students == null || students.isEmpty()) {
+                return;
+            }
+            List<UUID> recipientIds = students.stream()
+                    .filter(s -> s != null && s.getUserId() != null)
+                    .filter(s -> s.getStatus() != StudentStatus.BLOCKED
+                            && s.getStatus() != StudentStatus.PENDING_BINDING_VERIFICATION)
+                    .map(Student::getUserId)
+                    .distinct()
+                    .toList();
+            if (recipientIds.isEmpty()) {
+                return;
+            }
+            String body = material.getDescription() != null && !material.getDescription().isBlank()
+                    ? material.getDescription()
+                    : material.getOriginalFilename();
+            eventPublisher.publishEvent(NotificationEvent.forUsers(
+                    recipientIds,
+                    NotificationType.MATERIAL_PUBLISHED,
+                    "Новый материал: " + material.getTitle(),
+                    body,
+                    "/participant/materials"
+            ));
+        } catch (RuntimeException ignored) {
+            // Notification failures must not disrupt material publication
         }
     }
 }

@@ -3,6 +3,8 @@ package com.arcx.ctfplatform.students.service.lab;
 import com.arcx.ctfplatform.academic.entity.Student;
 import com.arcx.ctfplatform.academic.repository.StudentRepository;
 import com.arcx.ctfplatform.audit.service.AuditService;
+import com.arcx.ctfplatform.notifications.entity.NotificationType;
+import com.arcx.ctfplatform.notifications.event.NotificationEvent;
 import com.arcx.ctfplatform.students.dto.lab.AdminStudentLabSummaryDto;
 import com.arcx.ctfplatform.students.dto.lab.LabDetailItemDto;
 import com.arcx.ctfplatform.students.dto.lab.LabHistoryEntryDto;
@@ -28,6 +30,7 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -46,8 +49,15 @@ public class StudentLabManagementService {
     @Autowired(required = false)
     private AuditService auditService;
 
+    @Autowired(required = false)
+    private ApplicationEventPublisher eventPublisher;
+
     public void setAuditService(AuditService auditService) {
         this.auditService = auditService;
+    }
+
+    public void setEventPublisher(ApplicationEventPublisher eventPublisher) {
+        this.eventPublisher = eventPublisher;
     }
 
     public static String resolveLabStatus(double score, boolean accepted) {
@@ -191,6 +201,15 @@ public class StudentLabManagementService {
 
         logAudit(actor, "LAB_CREDIT_UPDATE", "STUDENT:" + studentId + ":LAB:" + labNumber,
                 String.valueOf(oldAccepted), String.valueOf(accepted));
+        if (oldAccepted != accepted) {
+            publishLabNotification(
+                    student,
+                    accepted
+                            ? "Лабораторная №" + labNumber + " зачтена"
+                            : "Зачёт по лабораторной №" + labNumber + " снят",
+                    entryReason
+            );
+        }
         labScoreService.broadcastAfterBulkUpdate();
         return buildOverview(studentId, false);
     }
@@ -234,6 +253,13 @@ public class StudentLabManagementService {
         recalculateEligibilityAndSave(student, allLabs);
         logAudit(actor, "LAB_ACCEPT_ALL_SCORED", "STUDENT:" + studentId,
                 null, "acceptedLabs=" + acceptedCount);
+        if (acceptedCount > 0) {
+            publishLabNotification(
+                    student,
+                    "Зачтено лабораторных работ: " + acceptedCount,
+                    entryReason
+            );
+        }
         labScoreService.broadcastAfterBulkUpdate();
         return buildOverview(studentId, false);
     }
@@ -470,5 +496,22 @@ public class StudentLabManagementService {
 
     private String resolveStudentStatus(Student s) {
         return s.getStatus() != null ? s.getStatus().name().toLowerCase() : "";
+    }
+
+    private void publishLabNotification(Student student, String title, String body) {
+        if (eventPublisher == null || student == null || student.getUserId() == null) {
+            return;
+        }
+        try {
+            eventPublisher.publishEvent(NotificationEvent.forUser(
+                    student.getUserId(),
+                    NotificationType.LAB_UPDATED,
+                    title,
+                    body,
+                    "/participant/labs"
+            ));
+        } catch (RuntimeException ignored) {
+            // Notification failures must not disrupt lab credit updates
+        }
     }
 }
