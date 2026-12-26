@@ -154,4 +154,34 @@ describe("AppLayout", () => {
     await user.click(screen.getByRole("menuitem", { name: /Выйти/i }));
     expect(logout).toHaveBeenCalledTimes(1);
   });
+
+  it("localizes workspace labels and syncs document.title with active route", () => {
+    useAuthStore.setState({
+      currentUser: {
+        id: "a1",
+        fullName: "Админ",
+        email: "admin@example.com",
+        role: "admin",
+      } as never,
+      logout,
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/admin/students"]}>
+        <Routes>
+          <Route path="/admin" element={<AdminLayout />}>
+            <Route path="students" element={<div>Студенты экран</div>} />
+          </Route>
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByText("Панель администратора")).toBeInTheDocument();
+    expect(screen.getAllByText("CTF Платформа").length).toBeGreaterThan(0);
+    expect(screen.getByRole("link", { name: /Панель управления/i })).toHaveAttribute(
+      "href",
+      "/admin/dashboard",
+    );
+    expect(document.title).toBe("Студенты — CTF Платформа");
+  });
 });

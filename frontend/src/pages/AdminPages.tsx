@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { Link } from "react-router-dom";
-import { Download, Pencil, Plus, Search, Trash2, Upload } from "lucide-react";
+import { Link, useInRouterContext, useSearchParams } from "react-router-dom";
+import { Download, Pencil, Plus, RotateCcw, Search, Trash2, Upload } from "lucide-react";
 import { useToastStore } from "@/entities/notification/model/toastStore";
 import { cn } from "@/shared/lib/cn";
 import { getCompetitionWindowState } from "@/shared/lib/competitionWindow";
@@ -22,6 +22,7 @@ import type { LeaderboardRow } from "@/shared/api/services/leaderboard";
 import { Badge } from "@/shared/ui/Badge/Badge";
 import { Button } from "@/shared/ui/Button/Button";
 import { Card } from "@/shared/ui/Card/Card";
+import { ConfirmModal } from "@/shared/ui/ConfirmModal/ConfirmModal";
 import { DataTable } from "@/shared/ui/DataTable/DataTable";
 import { Input } from "@/shared/ui/Input/Input";
 import { Loader } from "@/shared/ui/Loader/Loader";
@@ -99,9 +100,17 @@ const AdminTasksManagerPage = () => {
   // Monotonic id of the latest getFlag() request; stale responses are ignored (issue #128).
   const secretsRequestRef = useRef(0);
   const [form, setForm] = useState(emptyTaskForm);
+  const [initialTaskForm, setInitialTaskForm] = useState(emptyTaskForm);
+  const [deleteTarget, setDeleteTarget] = useState<Challenge | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
   const [isCustomCategory, setIsCustomCategory] = useState(false);
   const [isCustomBank, setIsCustomBank] = useState(false);
   const [isCustomWave, setIsCustomWave] = useState(false);
+
+  const isTaskFormDirty = useMemo(
+    () => !isLoadingSecrets && JSON.stringify(form) !== JSON.stringify(initialTaskForm),
+    [form, initialTaskForm, isLoadingSecrets],
+  );
 
   // Bulk Import Modal state
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
@@ -245,6 +254,7 @@ const AdminTasksManagerPage = () => {
       }
 
       setForm(emptyTaskForm);
+      setInitialTaskForm(emptyTaskForm);
       resetCustomFieldModes();
       setEditingTask(null);
       setPreviousFlag("");
@@ -264,9 +274,7 @@ const AdminTasksManagerPage = () => {
     const categoryVal = task.category?.trim() || "";
     const bankVal = (task.bankId || "GLOBAL").trim().toUpperCase();
     const waveVal = task.wave != null ? String(task.wave) : "";
-
-    setEditingTask(task);
-    setForm({
+    const nextForm = {
       taskCode: task.taskCode || "",
       title: task.title,
       description: task.description || "",
@@ -280,7 +288,11 @@ const AdminTasksManagerPage = () => {
       wave: waveVal,
       artifactUrl: (task.attachments || []).join("; "),
       solutionInternal: "",
-    });
+    };
+
+    setEditingTask(task);
+    setForm(nextForm);
+    setInitialTaskForm(nextForm);
     setIsCustomCategory(Boolean(categoryVal) && !taskCategoryOptions.includes(categoryVal));
     setIsCustomBank(Boolean(bankVal) && !banks.includes(bankVal));
     setIsCustomWave(Boolean(waveVal) && !waveOptions.includes(Number(waveVal)));
@@ -301,6 +313,11 @@ const AdminTasksManagerPage = () => {
         flag: response.flag,
         solutionInternal: response.solutionInternal ?? "",
       }));
+      setInitialTaskForm((current) => ({
+        ...current,
+        flag: response.flag,
+        solutionInternal: response.solutionInternal ?? "",
+      }));
     } catch (err) {
       if (requestId !== secretsRequestRef.current) return;
       console.error("Failed to load task flag", err);
@@ -315,20 +332,24 @@ const AdminTasksManagerPage = () => {
     }
   };
 
-  const handleDelete = async (task: Challenge) => {
-    if (!window.confirm(`Удалить задание "${task.title}"?`)) {
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget || isDeleting) {
       return;
     }
 
+    setIsDeleting(true);
     try {
-      await adminChallengesApi.delete(task.id);
-      setTasks((current) => current.filter((item) => item.id !== task.id));
+      await adminChallengesApi.delete(deleteTarget.id);
+      setTasks((current) => current.filter((item) => item.id !== deleteTarget.id));
+      setDeleteTarget(null);
       push({ title: "Задание удалено", variant: "success" });
     } catch (error) {
       push({
         title: error instanceof Error ? error.message : "Не удалось удалить задание",
         variant: "error",
       });
+    } finally {
+      setIsDeleting(false);
     }
   };
 
@@ -435,6 +456,7 @@ const AdminTasksManagerPage = () => {
                 setPreviousFlag("");
                 setIsFlagHashed(false);
                 setForm(emptyTaskForm);
+                setInitialTaskForm(emptyTaskForm);
                 resetCustomFieldModes();
                 setIsModalOpen(true);
               }}
@@ -612,7 +634,7 @@ const AdminTasksManagerPage = () => {
                   size="sm"
                   className="min-h-[40px] md:min-h-[34px]"
                   variant="danger"
-                  onClick={() => void handleDelete(task)}
+                  onClick={() => setDeleteTarget(task)}
                 >
                   Удалить
                 </Button>
@@ -756,6 +778,7 @@ const AdminTasksManagerPage = () => {
         open={isModalOpen}
         size="lg"
         title={editingTask ? "Редактировать задание" : "Новое задание"}
+        isDirty={isTaskFormDirty}
         onClose={() => {
           secretsRequestRef.current += 1;
           setIsLoadingSecrets(false);
@@ -763,6 +786,7 @@ const AdminTasksManagerPage = () => {
           setEditingTask(null);
           setPreviousFlag("");
           setForm(emptyTaskForm);
+          setInitialTaskForm(emptyTaskForm);
           resetCustomFieldModes();
         }}
       >
@@ -1032,8 +1056,41 @@ const AdminTasksManagerPage = () => {
           </div>
         </form>
       </Modal>
+
+      <ConfirmModal
+        isOpen={Boolean(deleteTarget)}
+        title="Удалить задание?"
+        description={
+          deleteTarget && (
+            <>
+              Задание <strong className="text-foreground">«{deleteTarget.title}»</strong>
+              {deleteTarget.taskCode ? ` (${deleteTarget.taskCode})` : ""} будет удалено из банка
+              заданий безвозвратно.
+            </>
+          )
+        }
+        confirmLabel="Удалить"
+        variant="danger"
+        isLoading={isDeleting}
+        onConfirm={handleConfirmDelete}
+        onCancel={() => setDeleteTarget(null)}
+      />
     </div>
   );
+};
+
+const emptyTestForm = {
+  title: "",
+  description: "",
+  status: "draft" as CtfTest["status"],
+  type: "LECTURE" as "LECTURE" | "CONTROL_POINT",
+  ktNumber: "",
+  timeLimitMinutes: "30",
+  passingScore: "50",
+  competitionId: "",
+  visibilityScope: "ALL" as VisibilityScope,
+  targetFlowIds: [] as string[],
+  targetGroupIds: [] as string[],
 };
 
 const AdminTestsManagerPage = () => {
@@ -1074,19 +1131,19 @@ const AdminTestsManagerPage = () => {
   });
   const [editingOptionId, setEditingOptionId] = useState<string | null>(null);
 
-  const [form, setForm] = useState({
-    title: "",
-    description: "",
-    status: "draft" as CtfTest["status"],
-    type: "LECTURE" as "LECTURE" | "CONTROL_POINT",
-    ktNumber: "",
-    timeLimitMinutes: "30",
-    passingScore: "50",
-    competitionId: "",
-    visibilityScope: "ALL" as VisibilityScope,
-    targetFlowIds: [] as string[],
-    targetGroupIds: [] as string[],
-  });
+  const [form, setForm] = useState(emptyTestForm);
+  const [initialTestForm, setInitialTestForm] = useState(emptyTestForm);
+  const [deleteTestTarget, setDeleteTestTarget] = useState<CtfTest | null>(null);
+  const [isDeletingTest, setIsDeletingTest] = useState(false);
+  const [deleteQuestionTarget, setDeleteQuestionTarget] = useState<QuizQuestion | null>(null);
+  const [isDeletingQuestion, setIsDeletingQuestion] = useState(false);
+  const [deleteOptionTarget, setDeleteOptionTarget] = useState<QuizOption | null>(null);
+  const [isDeletingOption, setIsDeletingOption] = useState(false);
+
+  const isTestFormDirty = useMemo(
+    () => JSON.stringify(form) !== JSON.stringify(initialTestForm),
+    [form, initialTestForm],
+  );
 
   const computeNextSequenceOrder = (opts: QuizOption[] | undefined): number => {
     if (!opts || opts.length === 0) {
@@ -1163,25 +1220,13 @@ const AdminTestsManagerPage = () => {
 
   const handleCreateClick = () => {
     setEditingTestId(null);
-    setForm({
-      title: "",
-      description: "",
-      status: "draft",
-      type: "LECTURE",
-      ktNumber: "",
-      timeLimitMinutes: "30",
-      passingScore: "50",
-      competitionId: "",
-      visibilityScope: "ALL",
-      targetFlowIds: [],
-      targetGroupIds: [],
-    });
+    setForm(emptyTestForm);
+    setInitialTestForm(emptyTestForm);
     setIsModalOpen(true);
   };
 
   const handleEditTest = (test: CtfTest) => {
-    setEditingTestId(test.id);
-    setForm({
+    const nextForm = {
       title: test.title,
       description: test.description || "",
       status: test.status,
@@ -1193,27 +1238,34 @@ const AdminTestsManagerPage = () => {
       visibilityScope: test.visibilityScope ?? "ALL",
       targetFlowIds: test.targetFlowIds ?? [],
       targetGroupIds: test.targetGroupIds ?? [],
-    });
+    };
+    setEditingTestId(test.id);
+    setForm(nextForm);
+    setInitialTestForm(nextForm);
     setIsModalOpen(true);
   };
 
-  const handleDeleteTest = async (id: string) => {
-    if (!window.confirm("Вы действительно хотите удалить этот тест?")) {
+  const handleConfirmDeleteTest = async () => {
+    if (!deleteTestTarget || isDeletingTest) {
       return;
     }
 
+    setIsDeletingTest(true);
     try {
-      await adminTestsApi.delete(id);
-      setTests((current) => current.filter((t) => t.id !== id));
-      if (selectedTestId === id) {
+      await adminTestsApi.delete(deleteTestTarget.id);
+      setTests((current) => current.filter((t) => t.id !== deleteTestTarget.id));
+      if (selectedTestId === deleteTestTarget.id) {
         setSelectedTestId("");
       }
+      setDeleteTestTarget(null);
       push({ title: "Тест удален", variant: "success" });
     } catch (error) {
       push({
         title: error instanceof Error ? error.message : "Не удалось удалить тест",
         variant: "error",
       });
+    } finally {
+      setIsDeletingTest(false);
     }
   };
 
@@ -1280,19 +1332,8 @@ const AdminTestsManagerPage = () => {
         setSelectedTestId(created.id);
         push({ title: "Тест создан", variant: "success" });
       }
-      setForm({
-        title: "",
-        description: "",
-        status: "draft",
-        type: "LECTURE",
-        ktNumber: "",
-        timeLimitMinutes: "30",
-        passingScore: "50",
-        competitionId: "",
-        visibilityScope: "ALL",
-        targetFlowIds: [],
-        targetGroupIds: [],
-      });
+      setForm(emptyTestForm);
+      setInitialTestForm(emptyTestForm);
       setIsModalOpen(false);
       setEditingTestId(null);
     } catch (error) {
@@ -1451,10 +1492,19 @@ const AdminTestsManagerPage = () => {
     }
   };
 
-  const handleDeleteQuestion = async (id: string) => {
-    if (!window.confirm("Вы действительно хотите удалить этот вопрос?")) {
+  const handleRequestDeleteQuestion = (id: string) => {
+    const target = questions.find((q) => q.id === id) ?? null;
+    if (target) {
+      setDeleteQuestionTarget(target);
+    }
+  };
+
+  const handleConfirmDeleteQuestion = async () => {
+    if (!deleteQuestionTarget || isDeletingQuestion) {
       return;
     }
+    const id = deleteQuestionTarget.id;
+    setIsDeletingQuestion(true);
     try {
       await adminTestsApi.deleteQuestion(id);
       const nextQuestions = questions.filter((q) => q.id !== id);
@@ -1470,12 +1520,15 @@ const AdminTestsManagerPage = () => {
         setSelectedQuestionId(fallback?.id ?? null);
         resetOptionForm(computeNextSequenceOrder(fallback?.options));
       }
+      setDeleteQuestionTarget(null);
       push({ title: "Вопрос удален", variant: "success" });
     } catch (error) {
       push({
         title: error instanceof Error ? error.message : "Не удалось удалить вопрос",
         variant: "error",
       });
+    } finally {
+      setIsDeletingQuestion(false);
     }
   };
 
@@ -1568,10 +1621,12 @@ const AdminTestsManagerPage = () => {
     }
   };
 
-  const handleDeleteOption = async (optionId: string) => {
-    if (!window.confirm("Вы действительно хотите удалить этот вариант ответа?")) {
+  const handleConfirmDeleteOption = async () => {
+    if (!deleteOptionTarget || isDeletingOption) {
       return;
     }
+    const optionId = deleteOptionTarget.id;
+    setIsDeletingOption(true);
     try {
       await adminTestsApi.deleteOption(optionId);
       let nextSeq = 1;
@@ -1590,12 +1645,15 @@ const AdminTestsManagerPage = () => {
       } else if (!editingOptionId) {
         setOptionForm((prev) => ({ ...prev, sequenceOrder: String(nextSeq) }));
       }
+      setDeleteOptionTarget(null);
       push({ title: "Вариант ответа удален", variant: "success" });
     } catch (error) {
       push({
         title: error instanceof Error ? error.message : "Не удалось удалить вариант ответа",
         variant: "error",
       });
+    } finally {
+      setIsDeletingOption(false);
     }
   };
 
@@ -1776,7 +1834,7 @@ const AdminTestsManagerPage = () => {
                   size="sm"
                   className="min-h-[40px] md:min-h-[34px]"
                   variant="danger"
-                  onClick={() => void handleDeleteTest(test.id)}
+                  onClick={() => setDeleteTestTarget(test)}
                 >
                   Удалить
                 </Button>
@@ -1787,7 +1845,13 @@ const AdminTestsManagerPage = () => {
         rows={filteredTests}
       />
 
-      <Modal open={isModalOpen} size="lg" title={editingTestId ? "Редактировать тест" : "Новый тест"} onClose={() => setIsModalOpen(false)}>
+      <Modal
+        open={isModalOpen}
+        size="lg"
+        title={editingTestId ? "Редактировать тест" : "Новый тест"}
+        onClose={() => setIsModalOpen(false)}
+        isDirty={isTestFormDirty}
+      >
         <form className="space-y-4" onSubmit={handleSubmit}>
           <Input
             label="Название"
@@ -1938,7 +2002,7 @@ const AdminTestsManagerPage = () => {
         isQuestionsLoading={isQuestionsLoading}
         onSelectQuestion={handleSelectQuestion}
         onStartEditQuestion={handleStartEditQuestion}
-        onDeleteQuestion={(id) => void handleDeleteQuestion(id)}
+        onDeleteQuestion={handleRequestDeleteQuestion}
         questionPanelFooter={
           <form
             onSubmit={handleSaveQuestion}
@@ -2102,7 +2166,7 @@ const AdminTestsManagerPage = () => {
                         type="button"
                         aria-label="Удалить вариант ответа"
                         title="Удалить вариант ответа"
-                        onClick={() => void handleDeleteOption(o.id)}
+                        onClick={() => setDeleteOptionTarget(o)}
                         className="inline-flex h-10 w-10 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-muted hover:text-danger focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring lg:h-8 lg:w-8"
                       >
                         <Trash2 className="h-4 w-4" aria-hidden="true" />
@@ -2199,6 +2263,61 @@ const AdminTestsManagerPage = () => {
           void refreshPendingReviewCounts();
         }}
       />
+
+      <ConfirmModal
+        isOpen={Boolean(deleteTestTarget)}
+        title="Удалить тест?"
+        description={
+          deleteTestTarget && (
+            <>
+              Тест <strong className="text-foreground">«{deleteTestTarget.title}»</strong> будет
+              удалён вместе со всеми его вопросами и вариантами ответов. Это действие необратимо.
+            </>
+          )
+        }
+        confirmLabel="Удалить"
+        variant="danger"
+        isLoading={isDeletingTest}
+        onConfirm={handleConfirmDeleteTest}
+        onCancel={() => setDeleteTestTarget(null)}
+      />
+
+      <ConfirmModal
+        isOpen={Boolean(deleteQuestionTarget)}
+        title="Удалить вопрос?"
+        description={
+          deleteQuestionTarget && (
+            <>
+              Вопрос <strong className="text-foreground">«{deleteQuestionTarget.text}»</strong> и
+              все его варианты ответов будут удалены безвозвратно.
+            </>
+          )
+        }
+        confirmLabel="Удалить"
+        variant="danger"
+        isLoading={isDeletingQuestion}
+        onConfirm={handleConfirmDeleteQuestion}
+        onCancel={() => setDeleteQuestionTarget(null)}
+      />
+
+      <ConfirmModal
+        isOpen={Boolean(deleteOptionTarget)}
+        title="Удалить вариант ответа?"
+        description={
+          deleteOptionTarget && (
+            <>
+              Вариант ответа{" "}
+              <strong className="text-foreground">«{deleteOptionTarget.text}»</strong> будет удалён
+              из вопроса.
+            </>
+          )
+        }
+        confirmLabel="Удалить"
+        variant="danger"
+        isLoading={isDeletingOption}
+        onConfirm={handleConfirmDeleteOption}
+        onCancel={() => setDeleteOptionTarget(null)}
+      />
     </div>
   );
 };
@@ -2213,12 +2332,21 @@ export const AdminGroupsPage = () => {
   const [isSaving, setIsSaving] = useState(false);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingGroupId, setEditingGroupId] = useState<string | null>(null);
-  const [form, setForm] = useState({
+  const [deleteTarget, setDeleteTarget] = useState<Group | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+  const defaultGroupForm = {
     name: "",
     streamId: "",
     maxLabs: "0",
     ctfNorm: String(DEFAULT_CTF_NORM),
-  });
+  };
+  const [form, setForm] = useState(defaultGroupForm);
+  const [initialGroupForm, setInitialGroupForm] = useState(defaultGroupForm);
+  const isGroupFormDirty =
+    form.name !== initialGroupForm.name ||
+    form.streamId !== initialGroupForm.streamId ||
+    form.maxLabs !== initialGroupForm.maxLabs ||
+    form.ctfNorm !== initialGroupForm.ctfNorm;
 
   const loadData = async () => {
     try {
@@ -2240,20 +2368,42 @@ export const AdminGroupsPage = () => {
   }, [push]);
 
   const handleAddClick = () => {
+    const nextForm = { name: "", streamId: "", maxLabs: "0", ctfNorm: String(DEFAULT_CTF_NORM) };
     setEditingGroupId(null);
-    setForm({ name: "", streamId: "", maxLabs: "0", ctfNorm: String(DEFAULT_CTF_NORM) });
+    setForm(nextForm);
+    setInitialGroupForm(nextForm);
     setIsModalOpen(true);
   };
 
   const handleEditClick = (g: any) => {
-    setEditingGroupId(g.id);
-    setForm({
+    const nextForm = {
       name: g.name,
       streamId: g.streamId || "",
       maxLabs: (g.maxLabs || 0).toString(),
       ctfNorm: String(g.ctfNorm ?? DEFAULT_CTF_NORM),
-    });
+    };
+    setEditingGroupId(g.id);
+    setForm(nextForm);
+    setInitialGroupForm(nextForm);
     setIsModalOpen(true);
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget || isDeleting) return;
+    setIsDeleting(true);
+    try {
+      await groupsApi.delete(deleteTarget.id);
+      push({ title: "Группа удалена", variant: "success" });
+      setDeleteTarget(null);
+      await loadData();
+    } catch (error) {
+      push({
+        title: error instanceof Error ? error.message : "Не удалось удалить группу",
+        variant: "error",
+      });
+    } finally {
+      setIsDeleting(false);
+    }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -2366,20 +2516,7 @@ export const AdminGroupsPage = () => {
                 size="sm"
                 className="min-h-[40px] md:min-h-[34px]"
                 variant="danger"
-                onClick={async () => {
-                  if(!confirm("Удалить?")) return;
-
-                  try {
-                    await groupsApi.delete(g.id);
-                    push({ title: "Группа удалена", variant: "success" });
-                    await loadData();
-                  } catch (error) {
-                    push({
-                      title: error instanceof Error ? error.message : "Не удалось удалить группу",
-                      variant: "error",
-                    });
-                  }
-                }}
+                onClick={() => setDeleteTarget(g)}
               >
                 Удалить
               </Button>
@@ -2388,7 +2525,12 @@ export const AdminGroupsPage = () => {
         ]}
         rows={filtered}
       />
-      <Modal open={isModalOpen} title={editingGroupId ? "Редактировать группу" : "Новая группа"} onClose={() => setIsModalOpen(false)}>
+      <Modal
+        open={isModalOpen}
+        title={editingGroupId ? "Редактировать группу" : "Новая группа"}
+        onClose={() => setIsModalOpen(false)}
+        isDirty={isGroupFormDirty}
+      >
         <form className="space-y-4" onSubmit={handleSubmit}>
           <Input label="Название" value={form.name} onChange={(e) => setForm(c => ({...c, name: e.target.value}))} required />
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
@@ -2443,6 +2585,24 @@ export const AdminGroupsPage = () => {
           </div>
         </form>
       </Modal>
+
+      <ConfirmModal
+        isOpen={Boolean(deleteTarget)}
+        title="Удалить группу?"
+        description={
+          deleteTarget && (
+            <>
+              Учебная группа <strong className="text-foreground">«{deleteTarget.name}»</strong>{" "}
+              будет удалена. Студенты группы могут остаться без привязки к учебной группе.
+            </>
+          )
+        }
+        confirmLabel="Удалить"
+        variant="danger"
+        isLoading={isDeleting}
+        onConfirm={handleConfirmDelete}
+        onCancel={() => setDeleteTarget(null)}
+      />
     </div>
   );
 };
@@ -2457,6 +2617,8 @@ export const AdminStreamsPage = () => {
   const [isSaving, setIsSaving] = useState(false);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isResetModalOpen, setIsResetModalOpen] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<Stream | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
   const [form, setForm] = useState({ name: "" });
 
   const loadData = async () => {
@@ -2495,6 +2657,24 @@ export const AdminStreamsPage = () => {
     }
   };
 
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget || isDeleting) return;
+    setIsDeleting(true);
+    try {
+      await streamsApi.delete(deleteTarget.id);
+      push({ title: "Поток удален", variant: "success" });
+      setDeleteTarget(null);
+      await loadData();
+    } catch (error) {
+      push({
+        title: error instanceof Error ? error.message : "Не удалось удалить поток",
+        variant: "error",
+      });
+    } finally {
+      setIsDeleting(false);
+    }
+  };
+
   const filtered = streams.filter(s => s.name.toLowerCase().includes(search.toLowerCase()));
 
   if (isLoading) return <Loader label="Загрузка потоков..." />;
@@ -2511,31 +2691,12 @@ export const AdminStreamsPage = () => {
               <span>Создать поток</span>
             </Button>
             <Button variant="danger" onClick={() => setIsResetModalOpen(true)}>
-              Очистить данные курса
+              <RotateCcw className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>Очистить данные курса</span>
             </Button>
           </div>
         }
       />
-
-      <Card>
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="min-w-0">
-            <h3 className="text-base font-semibold text-foreground">
-              Подготовка к новому семестру (Очистка данных)
-            </h3>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Безопасный сброс академических результатов или полная очистка перед набором новых студентов. Каталог задач CTF и тесты сохраняются.
-            </p>
-          </div>
-          <Button
-            variant="danger"
-            className="w-full shrink-0 sm:w-auto"
-            onClick={() => setIsResetModalOpen(true)}
-          >
-            Очистить данные курса
-          </Button>
-        </div>
-      </Card>
 
       <Card>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:flex lg:items-end">
@@ -2579,20 +2740,7 @@ export const AdminStreamsPage = () => {
                   size="sm"
                   className="min-h-[40px] md:min-h-[34px]"
                   variant="danger"
-                  onClick={async () => {
-                    if(!confirm("Удалить?")) return;
-
-                    try {
-                      await streamsApi.delete(s.id);
-                      push({ title: "Поток удален", variant: "success" });
-                      await loadData();
-                    } catch (error) {
-                      push({
-                        title: error instanceof Error ? error.message : "Не удалось удалить поток",
-                        variant: "error",
-                      });
-                    }
-                  }}
+                  onClick={() => setDeleteTarget(s)}
                 >
                   Удалить
                 </Button>
@@ -2602,7 +2750,12 @@ export const AdminStreamsPage = () => {
         ]}
         rows={filtered}
       />
-      <Modal open={isModalOpen} title="Новый поток" onClose={() => setIsModalOpen(false)}>
+      <Modal
+        open={isModalOpen}
+        title="Новый поток"
+        onClose={() => setIsModalOpen(false)}
+        isDirty={form.name.trim().length > 0}
+      >
         <form className="space-y-4" onSubmit={handleCreate}>
           <Input label="Название" value={form.name} onChange={(e) => setForm({name: e.target.value})} required />
           <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end sm:gap-3">
@@ -2628,6 +2781,24 @@ export const AdminStreamsPage = () => {
         streams={streams}
         groups={groups}
       />
+
+      <ConfirmModal
+        isOpen={Boolean(deleteTarget)}
+        title="Удалить поток?"
+        description={
+          deleteTarget && (
+            <>
+              Поток <strong className="text-foreground">«{deleteTarget.name}»</strong> будет удалён.
+              Привязанные учебные группы останутся без потока.
+            </>
+          )
+        }
+        confirmLabel="Удалить"
+        variant="danger"
+        isLoading={isDeleting}
+        onConfirm={handleConfirmDelete}
+        onCancel={() => setDeleteTarget(null)}
+      />
     </div>
   );
 };
@@ -2636,22 +2807,28 @@ export const AdminTestsPage = () => <AdminTestsManagerPage />;
 export const AdminTasksPage = () => <AdminTasksManagerPage />;
 type AdminRatingTab = "gradebook" | "labs" | "ctf";
 
+const isValidAdminRatingTab = (value: string | null | undefined): value is AdminRatingTab =>
+  value === "labs" || value === "ctf" || value === "gradebook";
+
 const resolveInitialAdminRatingTab = (initialTab?: AdminRatingTab): AdminRatingTab => {
   if (initialTab) return initialTab;
   if (typeof window !== "undefined") {
     const tabParam = new URLSearchParams(window.location.search).get("tab");
-    if (tabParam === "labs" || tabParam === "ctf" || tabParam === "gradebook") {
+    if (isValidAdminRatingTab(tabParam)) {
       return tabParam;
     }
   }
   return "gradebook";
 };
 
-export const AdminRatingPage = ({ initialTab }: { initialTab?: AdminRatingTab } = {}) => {
+const AdminRatingPageContent = ({
+  activeTab,
+  onSelectTab,
+}: {
+  activeTab: AdminRatingTab;
+  onSelectTab: (tab: AdminRatingTab) => void;
+}) => {
   const { push } = useToastStore();
-  const [activeTab, setActiveTab] = useState<AdminRatingTab>(() =>
-    resolveInitialAdminRatingTab(initialTab),
-  );
   const [rows, setRows] = useState<LeaderboardRow[]>([]);
   const [students, setStudents] = useState<Student[]>([]);
   const [competitions, setCompetitions] = useState<Competition[]>([]);
@@ -2800,22 +2977,25 @@ export const AdminRatingPage = ({ initialTab }: { initialTab?: AdminRatingTab } 
       <div className="flex flex-wrap gap-2">
         <Button
           variant={activeTab === "gradebook" ? "primary" : "secondary"}
+          aria-pressed={activeTab === "gradebook"}
           className="w-full sm:w-auto"
-          onClick={() => setActiveTab("gradebook")}
+          onClick={() => onSelectTab("gradebook")}
         >
           Ведомость курса (Рейтинг ЛР 1–8 / КТ 1–4 / CTF)
         </Button>
         <Button
           variant={activeTab === "labs" ? "primary" : "secondary"}
+          aria-pressed={activeTab === "labs"}
           className="w-full sm:w-auto"
-          onClick={() => setActiveTab("labs")}
+          onClick={() => onSelectTab("labs")}
         >
           Лабораторные и зачёты
         </Button>
         <Button
           variant={activeTab === "ctf" ? "primary" : "secondary"}
+          aria-pressed={activeTab === "ctf"}
           className="w-full sm:w-auto"
-          onClick={() => setActiveTab("ctf")}
+          onClick={() => onSelectTab("ctf")}
         >
           Табло CTF и корректировки баллов
         </Button>
@@ -2977,6 +3157,42 @@ export const AdminRatingPage = ({ initialTab }: { initialTab?: AdminRatingTab } 
   );
 };
 export const AdminPromoCodesPage = () => <AdminPromoCodesView />;
+
+const AdminRatingPageWithRouter = ({ initialTab }: { initialTab?: AdminRatingTab }) => {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tabParam = searchParams.get("tab");
+  const activeTab: AdminRatingTab = isValidAdminRatingTab(tabParam)
+    ? tabParam
+    : (initialTab ?? "gradebook");
+
+  const handleSelectTab = (nextTab: AdminRatingTab) => {
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        next.set("tab", nextTab);
+        return next;
+      },
+      { replace: true },
+    );
+  };
+
+  return <AdminRatingPageContent activeTab={activeTab} onSelectTab={handleSelectTab} />;
+};
+
+const AdminRatingPageStandalone = ({ initialTab }: { initialTab?: AdminRatingTab }) => {
+  const [activeTab, setActiveTab] = useState<AdminRatingTab>(() =>
+    resolveInitialAdminRatingTab(initialTab),
+  );
+  return <AdminRatingPageContent activeTab={activeTab} onSelectTab={setActiveTab} />;
+};
+
+export const AdminRatingPage = ({ initialTab }: { initialTab?: AdminRatingTab } = {}) => {
+  const inRouter = useInRouterContext();
+  if (inRouter) {
+    return <AdminRatingPageWithRouter initialTab={initialTab} />;
+  }
+  return <AdminRatingPageStandalone initialTab={initialTab} />;
+};
 
 export const AdminLabsPage = () => <AdminRatingPage initialTab="labs" />;
 

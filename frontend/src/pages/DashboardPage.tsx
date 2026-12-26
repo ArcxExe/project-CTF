@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { ArrowRight, Compass, Flag, ShieldCheck, Target, Users } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { AlertTriangle, ArrowRight, Compass, Flag, RefreshCw, ShieldCheck, Target, Users } from "lucide-react";
 import { Link } from "react-router-dom";
 import { useToastStore } from "@/entities/notification/model/toastStore";
 import {
@@ -28,35 +28,76 @@ export const DashboardPage = () => {
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
   const [selectedLog, setSelectedLog] = useState<AuditLog | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
-  useEffect(() => {
-    void dashboardApi
-      .getStats()
-      .then((data) => {
-        setStats(data);
-        if (Array.isArray(data.recentAuditLogs)) {
-          setAuditLogs(data.recentAuditLogs.map(normalizeAuditLog));
-        }
-      })
-      .catch((error: unknown) => {
-        push({
-          title: error instanceof Error ? error.message : "Не удалось загрузить dashboard",
-          variant: "error",
-        });
-      })
-      .finally(() => setIsLoading(false));
+  const loadStats = useCallback(async () => {
+    setIsLoading(true);
+    setLoadError(null);
+    try {
+      const data = await dashboardApi.getStats();
+      setStats(data);
+      if (Array.isArray(data.recentAuditLogs)) {
+        setAuditLogs(data.recentAuditLogs.map(normalizeAuditLog));
+      } else {
+        setAuditLogs([]);
+      }
+    } catch (error: unknown) {
+      const message =
+        error instanceof Error && error.message
+          ? error.message
+          : "Не удалось загрузить данные обзора";
+      setLoadError(message);
+      push({
+        title: message,
+        variant: "error",
+      });
+    } finally {
+      setIsLoading(false);
+    }
   }, [push]);
 
+  useEffect(() => {
+    void loadStats();
+  }, [loadStats]);
+
   if (isLoading) {
-    return <Loader label="Загружаем dashboard..." />;
+    return <Loader label="Загружаем обзор..." />;
+  }
+
+  if (loadError) {
+    return (
+      <div className="space-y-5">
+        <PageHeader
+          title="Обзор"
+          subtitle="Сводка учебной CTF-платформы и быстрый переход к ключевым рабочим разделам."
+        />
+        <Card>
+          <div role="alert" className="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-start gap-3">
+              <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-danger" aria-hidden="true" />
+              <div className="space-y-1">
+                <p className="m-0 text-sm font-semibold text-foreground">
+                  Не удалось загрузить данные панели
+                </p>
+                <p className="m-0 text-sm text-muted-foreground">{loadError}</p>
+              </div>
+            </div>
+            <Button type="button" variant="secondary" onClick={() => void loadStats()}>
+              <RefreshCw className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>Повторить</span>
+            </Button>
+          </div>
+        </Card>
+      </div>
+    );
   }
 
   return (
     <div className="space-y-5">
       <PageHeader
-        title="Административная панель"
+        title="Обзор"
         subtitle="Сводка учебной CTF-платформы и быстрый переход к ключевым рабочим разделам."
-        actions={<Badge tone="success">backend live</Badge>}
+        actions={<Badge tone="success">Сервер активен</Badge>}
       />
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">

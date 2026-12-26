@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback, useRef } from "react";
-import { ArrowDown, ArrowUp, CheckCircle2, Clock, ListChecks } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowUp, CheckCircle2, Clock, ListChecks, Play, Target } from "lucide-react";
 import { useNavigate, useParams } from "react-router-dom";
 import { useToastStore } from "@/entities/notification/model/toastStore";
 import { useAuthStore } from "@/features/auth/model/authStore";
@@ -16,6 +16,7 @@ import type {
 import { Badge } from "@/shared/ui/Badge/Badge";
 import { Button } from "@/shared/ui/Button/Button";
 import { Card } from "@/shared/ui/Card/Card";
+import { ConfirmModal } from "@/shared/ui/ConfirmModal/ConfirmModal";
 import { Input } from "@/shared/ui/Input/Input";
 import { Loader } from "@/shared/ui/Loader/Loader";
 import { MarkdownContent } from "@/shared/ui/MarkdownContent/MarkdownContent";
@@ -27,6 +28,8 @@ interface TimerAnchor {
   initialRemainingMs: number;
   anchoredAtPerfMs: number;
 }
+
+type DraftSaveStatus = "idle" | "saving" | "saved" | "error";
 
 const AUTO_SUBMIT_RETRY_INTERVAL_MS = 4000;
 const MAX_AUTO_SUBMIT_RETRIES = 20;
@@ -101,6 +104,9 @@ export const ParticipantTestRunnerPage = () => {
   attemptRef.current = attempt;
   const isSubmittingRef = useRef(false);
   const isHydratedRef = useRef(false);
+  const hasUserEditedRef = useRef(false);
+  const isMountedRef = useRef(true);
+  const draftSaveSeqRef = useRef(0);
   const autoSubmittedAttemptIdRef = useRef<string | null>(null);
   const autoSubmitRetryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const autoSubmitRetriesRef = useRef(0);
@@ -109,8 +115,12 @@ export const ParticipantTestRunnerPage = () => {
   const [sequenceInputs, setSequenceInputs] = useState<Record<string, string>>({});
 
   const [isLoading, setIsLoading] = useState(true);
+  const [isStarting, setIsStarting] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [startError, setStartError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isSubmitConfirmOpen, setIsSubmitConfirmOpen] = useState(false);
+  const [draftSaveStatus, setDraftSaveStatus] = useState<DraftSaveStatus>("idle");
   const [timeLeft, setTimeLeft] = useState<number | null>(null);
   const [timerAnchor, setTimerAnchor] = useState<TimerAnchor | null>(null);
 
@@ -123,7 +133,9 @@ export const ParticipantTestRunnerPage = () => {
   }, []);
 
   useEffect(() => {
+    isMountedRef.current = true;
     return () => {
+      isMountedRef.current = false;
       clearAutoSubmitRetryTimer();
       if (draftSaveTimerRef.current !== null) {
         clearTimeout(draftSaveTimerRef.current);
@@ -132,10 +144,91 @@ export const ParticipantTestRunnerPage = () => {
     };
   }, [clearAutoSubmitRetryTimer]);
 
+  const activateQuizAttempt = useCallback(
+    async (currentTest: CtfTest, isCancelled?: () => boolean) => {
+      const targetTestId = currentTest.id;
+      const newAttempt = await testsApi.startQuiz(targetTestId);
+      const attemptReceivedAtPerfMs = performance.now();
+      if (isCancelled?.() || !isMountedRef.current) return;
+
+      if (isAttemptSubmitted(newAttempt.status)) {
+        setAttempt(newAttempt);
+        return;
+      }
+
+      const loadedQuestions = await testsApi.getQuestions(targetTestId);
+      if (isCancelled?.() || !isMountedRef.current) return;
+
+      // Hydrate saved answers from user+attempt scoped localStorage (or server draft fallback)
+      const scopedDraftKey = buildDraftStorageKey(currentUserId, newAttempt.id);
+      let parsedLocalDraft: Record<string, string[]> | null = null;
+      if (scopedDraftKey) {
+        const savedAnswers = localStorage.getItem(scopedDraftKey);
+        if (savedAnswers) {
+          try {
+            const parsed = JSON.parse(savedAnswers) as Record<string, string[]>;
+            if (parsed && typeof parsed === "object") {
+              parsedLocalDraft = parsed;
+            }
+          } catch (e) {
+            console.error("Failed to parse saved answers", e);
+          }
+        }
+      }
+
+      const sourceDraft =
+        parsedLocalDraft && Object.keys(parsedLocalDraft).length > 0
+          ? parsedLocalDraft
+          : newAttempt.draftAnswers ?? null;
+      const hydratedAnswers = sanitizeHydratedAnswers(sourceDraft, loadedQuestions);
+      const hydratedInputs: Record<string, string> = {};
+      loadedQuestions.forEach((q) => {
+        if (q.type === "SEQUENCE") {
+          const ans = hydratedAnswers[q.id] || [];
+          const indices = ans
+            .map((id: string) => {
+              const idx = q.options.findIndex((opt) => opt.id === id);
+              return idx !== -1 ? String(idx + 1) : "";
+            })
+            .filter(Boolean);
+          if (indices.length > 0) {
+            hydratedInputs[q.id] = indices.join(", ");
+          }
+        }
+      });
+
+      answersRef.current = hydratedAnswers;
+      hasUserEditedRef.current = false;
+      isHydratedRef.current = true;
+      setDraftSaveStatus("idle");
+      setQuestions(loadedQuestions);
+      setAnswers(hydratedAnswers);
+      setSequenceInputs(hydratedInputs);
+
+      const initialRemainingMs = computeInitialRemainingMs(newAttempt, currentTest.timeLimitMinutes);
+      if (initialRemainingMs !== null) {
+        setTimerAnchor({
+          attemptId: newAttempt.id,
+          initialRemainingMs,
+          anchoredAtPerfMs: attemptReceivedAtPerfMs,
+        });
+        setTimeLeft(initialRemainingMs);
+      } else {
+        setTimerAnchor(null);
+        setTimeLeft(null);
+      }
+
+      setAttempt(newAttempt);
+    },
+    [currentUserId],
+  );
+
   useEffect(() => {
     if (!testId) return;
     let cancelled = false;
     isHydratedRef.current = false;
+    hasUserEditedRef.current = false;
+    draftSaveSeqRef.current += 1;
     autoSubmittedAttemptIdRef.current = null;
     autoSubmitRetriesRef.current = 0;
     clearAutoSubmitRetryTimer();
@@ -146,6 +239,10 @@ export const ParticipantTestRunnerPage = () => {
     setSequenceInputs({});
     setTimerAnchor(null);
     setTimeLeft(null);
+    setStartError(null);
+    setIsStarting(false);
+    setIsSubmitConfirmOpen(false);
+    setDraftSaveStatus("idle");
 
     // Clean up any legacy unscoped key from shared browsers (#112)
     try {
@@ -176,76 +273,12 @@ export const ParticipantTestRunnerPage = () => {
           return;
         }
 
-        const newAttempt = await testsApi.startQuiz(testId);
-        const attemptReceivedAtPerfMs = performance.now();
-        if (cancelled) return;
-
-        if (isAttemptSubmitted(newAttempt.status)) {
-          setAttempt(newAttempt);
-          return;
+        const inProgressAttempt = existingAttempts.find(
+          (a) => a.quizId === testId && a.status === "IN_PROGRESS",
+        );
+        if (inProgressAttempt) {
+          await activateQuizAttempt(currentTest, () => cancelled);
         }
-
-        const loadedQuestions = await testsApi.getQuestions(testId);
-        if (cancelled) return;
-
-        // Hydrate saved answers from user+attempt scoped localStorage (or server draft fallback)
-        const scopedDraftKey = buildDraftStorageKey(currentUserId, newAttempt.id);
-        let parsedLocalDraft: Record<string, string[]> | null = null;
-        if (scopedDraftKey) {
-          const savedAnswers = localStorage.getItem(scopedDraftKey);
-          if (savedAnswers) {
-            try {
-              const parsed = JSON.parse(savedAnswers) as Record<string, string[]>;
-              if (parsed && typeof parsed === "object") {
-                parsedLocalDraft = parsed;
-              }
-            } catch (e) {
-              console.error("Failed to parse saved answers", e);
-            }
-          }
-        }
-
-        const sourceDraft =
-          parsedLocalDraft && Object.keys(parsedLocalDraft).length > 0
-            ? parsedLocalDraft
-            : newAttempt.draftAnswers ?? null;
-        const hydratedAnswers = sanitizeHydratedAnswers(sourceDraft, loadedQuestions);
-        const hydratedInputs: Record<string, string> = {};
-        loadedQuestions.forEach((q) => {
-          if (q.type === "SEQUENCE") {
-            const ans = hydratedAnswers[q.id] || [];
-            const indices = ans
-              .map((id: string) => {
-                const idx = q.options.findIndex((opt) => opt.id === id);
-                return idx !== -1 ? String(idx + 1) : "";
-              })
-              .filter(Boolean);
-            if (indices.length > 0) {
-              hydratedInputs[q.id] = indices.join(", ");
-            }
-          }
-        });
-
-        answersRef.current = hydratedAnswers;
-        isHydratedRef.current = true;
-        setQuestions(loadedQuestions);
-        setAnswers(hydratedAnswers);
-        setSequenceInputs(hydratedInputs);
-
-        const initialRemainingMs = computeInitialRemainingMs(newAttempt, currentTest.timeLimitMinutes);
-        if (initialRemainingMs !== null) {
-          setTimerAnchor({
-            attemptId: newAttempt.id,
-            initialRemainingMs,
-            anchoredAtPerfMs: attemptReceivedAtPerfMs,
-          });
-          setTimeLeft(initialRemainingMs);
-        } else {
-          setTimerAnchor(null);
-          setTimeLeft(null);
-        }
-
-        setAttempt(newAttempt);
       } catch (error) {
         if (cancelled) return;
         const message = error instanceof Error ? error.message : "Ошибка загрузки теста";
@@ -265,7 +298,28 @@ export const ParticipantTestRunnerPage = () => {
     return () => {
       cancelled = true;
     };
-  }, [testId, currentUserId, push, clearAutoSubmitRetryTimer]);
+  }, [testId, currentUserId, push, clearAutoSubmitRetryTimer, activateQuizAttempt]);
+
+  const handleStartQuiz = useCallback(async () => {
+    if (!test || isStarting) return;
+    setIsStarting(true);
+    setStartError(null);
+    try {
+      await activateQuizAttempt(test);
+    } catch (error) {
+      if (!isMountedRef.current) return;
+      const message = error instanceof Error ? error.message : "Не удалось начать тест";
+      setStartError(message);
+      push({
+        title: message,
+        variant: "error",
+      });
+    } finally {
+      if (isMountedRef.current) {
+        setIsStarting(false);
+      }
+    }
+  }, [test, isStarting, activateQuizAttempt, push]);
 
   const handleSubmit = useCallback(
     async (
@@ -418,9 +472,40 @@ export const ParticipantTestRunnerPage = () => {
 
   const isTimeExpired = timeLeft !== null && timeLeft <= 0;
 
+  useEffect(() => {
+    if (isTimeExpired || isAttemptSubmitted(attempt?.status)) {
+      setIsSubmitConfirmOpen(false);
+    }
+  }, [isTimeExpired, attempt?.status]);
+
+  const saveDraftNow = useCallback(async () => {
+    if (!testId || attemptRef.current?.status !== "IN_PROGRESS" || isSubmittingRef.current) {
+      return;
+    }
+    const seq = ++draftSaveSeqRef.current;
+    setDraftSaveStatus("saving");
+    try {
+      await testsApi.saveDraft(testId, answersRef.current);
+      if (isMountedRef.current && seq === draftSaveSeqRef.current) {
+        setDraftSaveStatus("saved");
+      }
+    } catch {
+      if (isMountedRef.current && seq === draftSaveSeqRef.current) {
+        setDraftSaveStatus("error");
+      }
+    }
+  }, [testId]);
+
   // Save answers to user+attempt scoped localStorage AND debounce server draft sync while timer is active
   useEffect(() => {
-    if (!isHydratedRef.current || !attempt || attempt.status !== "IN_PROGRESS" || !testId || isTimeExpired) {
+    if (
+      !isHydratedRef.current ||
+      !hasUserEditedRef.current ||
+      !attempt ||
+      attempt.status !== "IN_PROGRESS" ||
+      !testId ||
+      isTimeExpired
+    ) {
       return;
     }
     const scopedKey = buildDraftStorageKey(currentUserId, attempt.id);
@@ -432,15 +517,12 @@ export const ParticipantTestRunnerPage = () => {
       }
     }
 
+    setDraftSaveStatus("saving");
     if (draftSaveTimerRef.current !== null) {
       clearTimeout(draftSaveTimerRef.current);
     }
     draftSaveTimerRef.current = setTimeout(() => {
-      if (attemptRef.current?.status === "IN_PROGRESS" && !isSubmittingRef.current) {
-        void testsApi.saveDraft(testId, answersRef.current).catch(() => {
-          // Transient network failures are handled by localStorage + next autosave/submit
-        });
-      }
+      void saveDraftNow();
     }, DRAFT_SAVE_DEBOUNCE_MS);
 
     return () => {
@@ -449,12 +531,13 @@ export const ParticipantTestRunnerPage = () => {
         draftSaveTimerRef.current = null;
       }
     };
-  }, [answers, attempt, testId, currentUserId, isTimeExpired]);
+  }, [answers, attempt, testId, currentUserId, isTimeExpired, saveDraftNow]);
 
   const areInputsLocked = isSubmitting || isTimeExpired;
 
   const handleTextAnswerChange = (questionId: string, value: string) => {
     if (areInputsLocked) return;
+    hasUserEditedRef.current = true;
     setAnswers((prev) => ({
       ...prev,
       [questionId]: value.length > 0 ? [value] : [],
@@ -463,6 +546,7 @@ export const ParticipantTestRunnerPage = () => {
 
   const handleAnswerChange = (questionId: string, value: string, type: "RADIO" | "CHECKBOX" | "SEQUENCE") => {
     if (areInputsLocked) return;
+    hasUserEditedRef.current = true;
     setAnswers((prev) => {
       if (type === "RADIO") {
         return { ...prev, [questionId]: [value] };
@@ -478,6 +562,7 @@ export const ParticipantTestRunnerPage = () => {
 
   const handleSequenceInputChange = (questionId: string, text: string, options: QuizQuestion["options"]) => {
     if (areInputsLocked) return;
+    hasUserEditedRef.current = true;
     setSequenceInputs((prev) => ({ ...prev, [questionId]: text }));
 
     const tokens = text.split(/[\s,]+/).filter(Boolean);
@@ -506,6 +591,7 @@ export const ParticipantTestRunnerPage = () => {
 
   const applySequenceOrder = (question: QuizQuestion, orderedIds: string[]) => {
     if (areInputsLocked) return;
+    hasUserEditedRef.current = true;
     setAnswers((prev) => ({ ...prev, [question.id]: orderedIds }));
     const indices = orderedIds
       .map((id) => {
@@ -578,7 +664,97 @@ export const ParticipantTestRunnerPage = () => {
       ? (answers[q.id]?.[0]?.trim().length ?? 0) > 0
       : (answers[q.id]?.length ?? 0) > 0,
   ).length;
+  const unansweredCount = Math.max(0, questions.length - answeredCount);
   const progressPct = questions.length > 0 ? Math.round((answeredCount / questions.length) * 100) : 0;
+
+  if (!attempt) {
+    return (
+      <div className="space-y-5">
+        <PageHeader
+          title={test.title}
+          subtitle={test.description ? stripMarkdown(test.description) : undefined}
+        />
+
+        <Card>
+          <div className="space-y-5">
+            <div className="space-y-2">
+              <h2 className="text-lg font-semibold text-foreground">Перед началом теста</h2>
+              {test.description && test.description.trim().length > 0 ? (
+                <div className="rounded-sm border border-border bg-muted/40 px-4 py-3 text-sm">
+                  <MarkdownContent content={test.description} compact />
+                </div>
+              ) : (
+                <p className="text-sm text-muted-foreground">
+                  Ознакомьтесь с параметрами теста и нажмите «Начать тест», когда будете готовы.
+                </p>
+              )}
+            </div>
+
+            <div className="flex flex-wrap gap-2 text-xs font-semibold text-muted-foreground tabular-nums">
+              <span className="inline-flex items-center gap-1.5 rounded-sm border border-border bg-muted px-3 py-1.5">
+                <ListChecks className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+                Вопросов: {test.questionsCount}
+              </span>
+              <span className="inline-flex items-center gap-1.5 rounded-sm border border-border bg-muted px-3 py-1.5">
+                <Clock className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+                {test.timeLimitMinutes > 0
+                  ? `Лимит времени: ${test.timeLimitMinutes} мин`
+                  : "Без ограничения по времени"}
+              </span>
+              {test.maxScore > 0 && (
+                <span className="inline-flex items-center gap-1.5 rounded-sm border border-border bg-muted px-3 py-1.5">
+                  <Target className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+                  Макс. балл: {test.maxScore}
+                </span>
+              )}
+              {typeof test.passingScore === "number" && test.passingScore > 0 && (
+                <span className="inline-flex items-center gap-1.5 rounded-sm border border-border bg-muted px-3 py-1.5">
+                  Проходной балл: {test.passingScore}
+                </span>
+              )}
+            </div>
+
+            <div className="rounded-sm border border-border bg-muted/60 px-4 py-3 text-sm leading-relaxed text-muted-foreground">
+              {test.timeLimitMinutes > 0
+                ? "После нажатия кнопки «Начать тест» запустится таймер. Отсчёт времени не останавливается при закрытии страницы, а ответы автоматически сохраняются в черновик."
+                : "После нажатия кнопки «Начать тест» откроются вопросы теста. Ваши ответы будут автоматически сохраняться в черновик."}
+            </div>
+
+            {startError && (
+              <div
+                role="alert"
+                className="rounded-sm border border-danger/30 bg-danger/10 px-4 py-3 text-sm font-medium text-danger"
+              >
+                {startError}
+              </div>
+            )}
+
+            <div className="flex flex-col-reverse gap-2 border-t border-border pt-4 sm:flex-row sm:items-center sm:justify-between">
+              <Button
+                type="button"
+                variant="secondary"
+                className="w-full sm:w-auto"
+                disabled={isStarting}
+                onClick={() => navigate("/participant/test")}
+              >
+                <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+                <span>К списку тестов</span>
+              </Button>
+              <Button
+                type="button"
+                className="w-full sm:w-auto"
+                disabled={isStarting}
+                onClick={() => void handleStartQuiz()}
+              >
+                <Play className="h-4 w-4" aria-hidden="true" />
+                <span>{isStarting ? "Запуск теста..." : "Начать тест"}</span>
+              </Button>
+            </div>
+          </div>
+        </Card>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-5">
@@ -774,14 +950,44 @@ export const ParticipantTestRunnerPage = () => {
             )}
           >
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-2 text-sm font-medium text-foreground tabular-nums">
-                <ListChecks className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
-                <span>
-                  Отвечено:{" "}
-                  <strong>
-                    {answeredCount} / {questions.length}
-                  </strong>
-                </span>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <div className="flex items-center gap-2 text-sm font-medium text-foreground tabular-nums">
+                  <ListChecks className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
+                  <span>
+                    Отвечено:{" "}
+                    <strong>
+                      {answeredCount} / {questions.length}
+                    </strong>
+                  </span>
+                </div>
+
+                {draftSaveStatus === "saving" && (
+                  <span role="status" aria-live="polite">
+                    <Badge tone="info">Сохраняется…</Badge>
+                  </span>
+                )}
+                {draftSaveStatus === "saved" && (
+                  <span role="status" aria-live="polite">
+                    <Badge tone="success">Черновик сохранён</Badge>
+                  </span>
+                )}
+                {draftSaveStatus === "error" && (
+                  <div
+                    role="status"
+                    aria-live="polite"
+                    className="inline-flex flex-wrap items-center gap-2"
+                  >
+                    <Badge tone="danger">Не удалось сохранить черновик</Badge>
+                    <button
+                      type="button"
+                      disabled={isSubmitting || isTimeExpired}
+                      onClick={() => void saveDraftNow()}
+                      className="text-xs font-semibold text-primary underline underline-offset-2 hover:text-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+                    >
+                      Повторить
+                    </button>
+                  </div>
+                )}
               </div>
 
               {attempt?.status === "IN_PROGRESS" && timeLeft !== null && (
@@ -1047,13 +1253,56 @@ export const ParticipantTestRunnerPage = () => {
             <div className="flex justify-end pt-2">
               <Button
                 className="w-full sm:w-auto"
-                onClick={() => void handleSubmit(false)}
+                onClick={() => {
+                  if (isTimeExpired) {
+                    void handleSubmit(false);
+                  } else {
+                    setIsSubmitConfirmOpen(true);
+                  }
+                }}
                 disabled={isSubmitting}
               >
                 {isSubmitting ? "Отправка..." : isTimeExpired ? "Повторить отправку" : "Завершить тест"}
               </Button>
             </div>
           )}
+
+          <ConfirmModal
+            isOpen={isSubmitConfirmOpen}
+            title="Завершить тест?"
+            variant={unansweredCount > 0 ? "warning" : "primary"}
+            confirmLabel="Завершить и отправить"
+            cancelLabel="Вернуться к вопросам"
+            isLoading={isSubmitting}
+            description={
+              <div className="space-y-2">
+                <p>
+                  Отвечено на{" "}
+                  <strong className="text-foreground tabular-nums">
+                    {answeredCount} из {questions.length}
+                  </strong>{" "}
+                  вопросов.
+                </p>
+                {unansweredCount > 0 && (
+                  <p className="font-semibold text-warning tabular-nums">
+                    Неотвеченных вопросов: {unansweredCount}.
+                  </p>
+                )}
+                <p>После отправки изменить ответы будет невозможно.</p>
+              </div>
+            }
+            onCancel={() => {
+              if (!isSubmitting) {
+                setIsSubmitConfirmOpen(false);
+              }
+            }}
+            onConfirm={async () => {
+              const ok = await handleSubmit(false);
+              if (ok && isMountedRef.current) {
+                setIsSubmitConfirmOpen(false);
+              }
+            }}
+          />
         </div>
       )}
     </div>

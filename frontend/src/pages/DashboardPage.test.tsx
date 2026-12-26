@@ -1,0 +1,74 @@
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router-dom";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { dashboardApi } from "@/shared/api/services/dashboard";
+import { DashboardPage } from "./DashboardPage";
+
+const mockPush = vi.fn();
+
+vi.mock("@/entities/notification/model/toastStore", () => ({
+  useToastStore: () => ({ push: mockPush }),
+}));
+
+vi.mock("@/shared/api/services/dashboard", () => ({
+  dashboardApi: {
+    getStats: vi.fn(),
+  },
+}));
+
+describe("DashboardPage", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("shows localized Russian heading and status badge on success", async () => {
+    vi.mocked(dashboardApi.getStats).mockResolvedValue({
+      registeredStudents: 42,
+      publishedChallenges: 15,
+      solvedChallenges: 30,
+      attemptsCount: 90,
+      recentAuditLogs: [],
+    });
+
+    render(
+      <MemoryRouter>
+        <DashboardPage />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByRole("heading", { name: "Обзор" })).toBeInTheDocument();
+    expect(screen.getByText("Сервер активен")).toBeInTheDocument();
+    expect(screen.queryByText("backend live")).not.toBeInTheDocument();
+    expect(screen.getByText("42")).toBeInTheDocument();
+  });
+
+  it("renders inline error state with retry button when loading fails", async () => {
+    const user = userEvent.setup();
+    vi.mocked(dashboardApi.getStats)
+      .mockRejectedValueOnce(new Error("Сервер недоступен"))
+      .mockResolvedValueOnce({
+        registeredStudents: 12,
+        publishedChallenges: 5,
+        solvedChallenges: 7,
+        attemptsCount: 20,
+        recentAuditLogs: [],
+      });
+
+    render(
+      <MemoryRouter>
+        <DashboardPage />
+      </MemoryRouter>,
+    );
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Сервер недоступен");
+
+    await user.click(screen.getByRole("button", { name: "Повторить" }));
+
+    await waitFor(() => {
+      expect(screen.getByText("12")).toBeInTheDocument();
+    });
+    expect(dashboardApi.getStats).toHaveBeenCalledTimes(2);
+  });
+});

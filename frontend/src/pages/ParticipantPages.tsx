@@ -1,25 +1,28 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import {
   Award,
   ClipboardCheck,
   Clock,
+  Eye,
+  EyeOff,
   Flag,
   History,
   ListChecks,
   Paperclip,
+  RefreshCw,
   Shield,
   Snowflake,
   Target,
   Ticket,
   Upload,
 } from "lucide-react";
-import { Link, Navigate, useNavigate, useParams } from "react-router-dom";
+import { Link, Navigate, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { cn } from "@/shared/lib/cn";
 import { useToastStore } from "@/entities/notification/model/toastStore";
 import { useAuthStore } from "@/features/auth/model/authStore";
 import { ThemeToggle } from "@/features/theme/ui/ThemeToggle";
-import { apiRequest, authTokenStorage, connectSseStream } from "@/shared/api/client";
+import { authTokenStorage, connectSseStream } from "@/shared/api/client";
 import { attemptsApi } from "@/shared/api/services/attempts";
 import type { AttemptHistoryEntry } from "@/shared/api/services/attempts";
 import { challengesApi } from "@/shared/api/services/challenges";
@@ -53,6 +56,24 @@ import "./pages.css";
 
 const USERNAME_CLIENT_PATTERN = /^[a-zA-Z0-9_.-]{3,50}$/;
 
+const DIFFICULTY_LABELS: Record<string, string> = {
+  easy: "Лёгкая",
+  medium: "Средняя",
+  hard: "Сложная",
+  insane: "Экспертная",
+  expert: "Экспертная",
+  легкая: "Лёгкая",
+  лёгкая: "Лёгкая",
+  средняя: "Средняя",
+  сложная: "Сложная",
+};
+
+export const formatDifficultyLabel = (difficulty?: string | null): string => {
+  const trimmed = difficulty?.trim();
+  if (!trimmed) return "—";
+  return DIFFICULTY_LABELS[trimmed.toLowerCase()] ?? trimmed;
+};
+
 export const RegisterPage = () => {
   const { push } = useToastStore();
   const { currentUser, isAuthenticated, register, isLoading, isSessionHydrated, restoreSession } =
@@ -61,6 +82,7 @@ export const RegisterPage = () => {
   const [email, setEmail] = useState("");
   const [studentCode, setStudentCode] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const hasStoredToken = Boolean(authTokenStorage.get());
 
   useEffect(() => {
@@ -128,7 +150,7 @@ export const RegisterPage = () => {
               <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-sm bg-primary text-primary-foreground">
                 <Shield className="h-4 w-4" aria-hidden="true" />
               </span>
-              <span className="text-sm font-bold text-foreground">CTF Platform</span>
+              <span className="text-sm font-bold text-foreground">CTF Платформа</span>
             </div>
             <ThemeToggle compact />
           </div>
@@ -147,6 +169,7 @@ export const RegisterPage = () => {
             <Input
               label="Имя пользователя (логин)"
               placeholder="ivanov_21 (латиница, цифры, ., _, -)"
+              autoComplete="username"
               maxLength={50}
               value={username}
               onChange={(event) => setUsername(event.target.value)}
@@ -155,6 +178,7 @@ export const RegisterPage = () => {
             <Input
               label="Email"
               type="email"
+              autoComplete="email"
               maxLength={150}
               value={email}
               onChange={(event) => setEmail(event.target.value)}
@@ -162,20 +186,43 @@ export const RegisterPage = () => {
             />
             <Input
               label="Шифр / токен студента"
+              autoComplete="off"
               maxLength={64}
               value={studentCode}
               onChange={(event) => setStudentCode(event.target.value)}
               required
             />
-            <Input
-              label="Пароль"
-              type="password"
-              placeholder="От 8 до 72 символов"
-              maxLength={72}
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-              required
-            />
+            <div className="ui-field">
+              <label htmlFor="register-password" className="ui-field__label">
+                Пароль
+              </label>
+              <div className="relative">
+                <input
+                  id="register-password"
+                  type={showPassword ? "text" : "password"}
+                  autoComplete="new-password"
+                  placeholder="От 8 до 72 символов"
+                  maxLength={72}
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
+                  required
+                  className="ui-input pr-10"
+                />
+                <button
+                  type="button"
+                  aria-label={showPassword ? "Скрыть пароль" : "Показать пароль"}
+                  aria-pressed={showPassword}
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  className="absolute right-1.5 top-1/2 inline-flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  {showPassword ? (
+                    <EyeOff className="h-4 w-4" aria-hidden="true" />
+                  ) : (
+                    <Eye className="h-4 w-4" aria-hidden="true" />
+                  )}
+                </button>
+              </div>
+            </div>
             <Button type="submit" fullWidth disabled={isLoading} className="mt-1">
               {isLoading ? "Регистрируем..." : "Зарегистрироваться"}
             </Button>
@@ -390,7 +437,10 @@ export const ParticipantCompetitionPage = () => {
                         </button>
                       )}
                       {isActive ? (
-                        <Link className={actionLinkClass} to="/participant/ctf">
+                        <Link
+                          className={actionLinkClass}
+                          to={`/participant/ctf?ctf=${encodeURIComponent(competition.id)}`}
+                        >
                           <Flag className="h-4 w-4 shrink-0" aria-hidden="true" />
                           <span>
                             {isWindowOpen ? "Открыть CTF" : "Открыть CTF (окно закрыто)"}
@@ -554,7 +604,7 @@ export const ParticipantTestPage = () => {
       ) : (
         <Card>
           <p className="text-sm text-muted-foreground">
-            Опубликованных тестов пока нет. Создайте и опубликуйте тест в админке.
+            Сейчас нет доступных тестов. Когда преподаватель опубликует тест, он появится в этом разделе.
           </p>
         </Card>
       )}
@@ -564,25 +614,46 @@ export const ParticipantTestPage = () => {
 
 export const ParticipantTaskPage = () => {
   const { taskId } = useParams();
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const { push } = useToastStore();
   const [task, setTask] = useState<Challenge | null>(null);
   const [history, setHistory] = useState<AttemptHistoryEntry[]>([]);
   const [flag, setFlag] = useState("");
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isUploadingFile, setIsUploadingFile] = useState(false);
+  const [reloadVersion, setReloadVersion] = useState(0);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const currentTaskRef = useRef<Challenge | null>(null);
   currentTaskRef.current = task;
 
+  const backToCtfUrl = useMemo(() => {
+    const params = new URLSearchParams();
+    const ctf = searchParams.get("ctf");
+    const topic = searchParams.get("topic");
+    if (ctf) params.set("ctf", ctf);
+    if (topic) params.set("topic", topic);
+    const qs = params.toString();
+    return qs ? `/participant/ctf?${qs}` : "/participant/ctf";
+  }, [searchParams]);
+
+  const handleRetryLoad = useCallback(() => {
+    setReloadVersion((v) => v + 1);
+  }, []);
+
   useEffect(() => {
     if (!taskId) {
+      setIsLoading(false);
+      setLoadError("Не указан идентификатор задания.");
       return;
     }
 
     let cancelled = false;
     setIsLoading(true);
+    setLoadError(null);
     setTask(null);
     setHistory([]);
     setFlag("");
@@ -599,8 +670,10 @@ export const ParticipantTaskPage = () => {
       })
       .catch((error: unknown) => {
         if (cancelled) return;
+        const message = error instanceof Error ? error.message : "Не удалось загрузить задание";
+        setLoadError(message);
         push({
-          title: error instanceof Error ? error.message : "Не удалось загрузить задание",
+          title: message,
           variant: "error",
         });
       })
@@ -658,12 +731,12 @@ export const ParticipantTaskPage = () => {
       cancelled = true;
       closeSse();
     };
-  }, [push, taskId]);
+  }, [push, taskId, reloadVersion]);
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
 
-    if (!task) {
+    if (!task || flag.trim().length === 0) {
       return;
     }
 
@@ -719,20 +792,9 @@ export const ParticipantTaskPage = () => {
 
     setIsUploadingFile(true);
     try {
-      const submitFileFn = (challengesApi as any).submitFile ?? (attemptsApi as any).submitFile;
-      let response: any;
-      if (typeof submitFileFn === "function") {
-        response = await submitFileFn(task.id, selectedFile);
-      } else {
-        const formData = new FormData();
-        formData.append("file", selectedFile);
-        response = await apiRequest<any>(`/api/challenges/${task.id}/submit-file`, {
-          method: "POST",
-          body: formData,
-        });
-      }
+      const response = await challengesApi.submitFile(task.id, selectedFile);
       push({
-        title: response?.message || "Файл успешно отправлен на проверку",
+        title: response.message || "Файл успешно отправлен на проверку",
         variant: "success",
       });
       setSelectedFile(null);
@@ -756,18 +818,64 @@ export const ParticipantTaskPage = () => {
   }
 
   if (!task) {
-    return <Navigate to="/participant/ctf" replace />;
+    return (
+      <div className="min-w-0 space-y-5">
+        <div>
+          <Link
+            to={backToCtfUrl}
+            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-sm px-2 text-sm font-semibold text-primary transition-colors hover:bg-surface-hover hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            ← К списку CTF
+          </Link>
+        </div>
+        <PageHeader
+          title="Не удалось загрузить задание"
+          subtitle="Попробуйте повторить загрузку или вернитесь к списку заданий CTF."
+        />
+        <Card>
+          <div className="space-y-4">
+            <p className="text-sm font-medium text-danger" role="alert">
+              {loadError ?? "Задание не найдено или временно недоступно."}
+            </p>
+            <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+              <Button type="button" onClick={handleRetryLoad} className="w-full sm:w-auto">
+                <RefreshCw className="h-4 w-4" aria-hidden="true" />
+                <span>Повторить</span>
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => navigate(backToCtfUrl)}
+                className="w-full sm:w-auto"
+              >
+                ← К списку CTF
+              </Button>
+            </div>
+          </div>
+        </Card>
+      </div>
+    );
   }
 
-  const isFileUploadTask = (task as any).taskType === "FILE_UPLOAD";
-  const isSolvedByMe = history.some((item) => Boolean(item.correct ?? (item as any).isCorrect));
+  const isFileUploadTask = task.taskType === "FILE_UPLOAD";
+  const isSolvedByMe = history.some((item) => Boolean(item.correct ?? item.isCorrect));
   const isFirstBloodLocked = Boolean(task.isFirstBloodOnly && task.firstBloodTaken && !isSolvedByMe);
+  const difficultyLabel = formatDifficultyLabel(task.difficulty);
 
   return (
     <div className="min-w-0 space-y-5">
+      <div>
+        <Link
+          to={backToCtfUrl}
+          className="inline-flex min-h-[36px] items-center gap-1.5 rounded-sm px-2 text-sm font-semibold text-primary transition-colors hover:bg-surface-hover hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          ← К списку CTF
+        </Link>
+      </div>
+
       <PageHeader
         title="Карточка задания"
-        subtitle="Описание, метаданные, вложения, подсказки и отправка флага."
+        subtitle="Описание, метаданные, вложения и отправка решения."
         actions={
           <div className="flex flex-wrap items-center gap-2">
             {isSolvedByMe && <Badge tone="success">✓ Решено</Badge>}
@@ -778,7 +886,7 @@ export const ParticipantTaskPage = () => {
             {!task.isFirstBloodOnly && task.firstBloodTaken && !isSolvedByMe && (
               <Badge tone="neutral">First Blood взят</Badge>
             )}
-            <Badge tone="info">{task.difficulty}</Badge>
+            <Badge tone="info">{difficultyLabel}</Badge>
           </div>
         }
       />
@@ -797,9 +905,9 @@ export const ParticipantTaskPage = () => {
         <Card>
           <div className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <Badge tone="neutral">{task.category}</Badge>
+              <Badge tone="neutral">{task.category || "Без категории"}</Badge>
               <strong className="text-base font-bold text-foreground tabular-nums">
-                {task.points} pts
+                {task.points} б.
               </strong>
             </div>
 
@@ -872,44 +980,40 @@ export const ParticipantTaskPage = () => {
                 <Button
                   type="submit"
                   className="w-full sm:w-auto"
-                  disabled={isSubmitting || isFirstBloodLocked}
+                  disabled={isSubmitting || isFirstBloodLocked || flag.trim().length === 0}
                 >
                   {isSubmitting ? "Отправляем..." : "Отправить флаг"}
                 </Button>
               </form>
             )}
 
-            <form
-              className={cn(
-                "space-y-3",
-                !isFileUploadTask && "border-t border-border pt-4",
-              )}
-              onSubmit={handleFileUpload}
-            >
-              <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
-                <Upload className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-                <span>Загрузка файла решения</span>
-              </div>
-              <label className="ui-field">
-                <span className="ui-field__label">Выберите файл (.pdf, .zip, .txt)</span>
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept=".pdf,.zip,.txt"
-                  className="ui-input"
-                  disabled={isFirstBloodLocked}
-                  onChange={(event) => setSelectedFile(event.target.files?.[0] ?? null)}
-                />
-              </label>
-              <Button
-                type="submit"
-                className="w-full sm:w-auto"
-                variant={isFileUploadTask ? "primary" : "secondary"}
-                disabled={isUploadingFile || !selectedFile || isFirstBloodLocked}
-              >
-                {isUploadingFile ? "Загружаем..." : "Отправить файл"}
-              </Button>
-            </form>
+            {isFileUploadTask && (
+              <form className="space-y-3" onSubmit={handleFileUpload}>
+                <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
+                  <Upload className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                  <span>Загрузка файла решения</span>
+                </div>
+                <label className="ui-field">
+                  <span className="ui-field__label">Выберите файл (.pdf, .zip, .txt)</span>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept=".pdf,.zip,.txt"
+                    className="ui-input"
+                    disabled={isFirstBloodLocked}
+                    onChange={(event) => setSelectedFile(event.target.files?.[0] ?? null)}
+                  />
+                </label>
+                <Button
+                  type="submit"
+                  className="w-full sm:w-auto"
+                  variant="primary"
+                  disabled={isUploadingFile || !selectedFile || isFirstBloodLocked}
+                >
+                  {isUploadingFile ? "Загружаем..." : "Отправить файл"}
+                </Button>
+              </form>
+            )}
 
             <div className="grid gap-2.5 rounded-sm border border-dashed border-border bg-muted p-3.5 sm:p-4">
               <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
@@ -919,7 +1023,7 @@ export const ParticipantTaskPage = () => {
               {history.length > 0 ? (
                 <ul className="grid gap-2 text-sm">
                   {history.map((item) => {
-                    const isItemCorrect = Boolean(item.correct ?? (item as any).isCorrect);
+                    const isItemCorrect = Boolean(item.correct ?? item.isCorrect);
                     return (
                       <li
                         key={item.attemptId}
@@ -1000,14 +1104,11 @@ export const ParticipantRatingPage = () => {
   );
 
   const leaderboardHidden = useMemo(() => {
-    if (selectedCompetitionId) {
-      return Boolean(selectedCompetition?.leaderboardHidden);
+    if (!selectedCompetitionId) {
+      return false;
     }
-    const now = new Date();
-    return competitions.some(
-      (comp) => getCompetitionWindowState(comp, now).isWindowOpen && comp.leaderboardHidden,
-    );
-  }, [competitions, selectedCompetition, selectedCompetitionId]);
+    return Boolean(selectedCompetition?.leaderboardHidden);
+  }, [selectedCompetition, selectedCompetitionId]);
 
   useEffect(() => {
     if (activeTab !== "ctf" || !competitionChecked || leaderboardHidden) {
@@ -1089,8 +1190,14 @@ export const ParticipantRatingPage = () => {
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+      <div
+        role="tablist"
+        aria-label="Разделы рейтинга"
+        className="flex flex-col gap-2 sm:flex-row sm:flex-wrap"
+      >
         <Button
+          role="tab"
+          aria-selected={activeTab === "gradebook"}
           variant={activeTab === "gradebook" ? "primary" : "secondary"}
           className="w-full sm:w-auto"
           onClick={() => setActiveTab("gradebook")}
@@ -1098,6 +1205,8 @@ export const ParticipantRatingPage = () => {
           Ведомость курса (Рейтинг ЛР 1–8 / КТ 1–4 / CTF)
         </Button>
         <Button
+          role="tab"
+          aria-selected={activeTab === "ctf"}
           variant={activeTab === "ctf" ? "primary" : "secondary"}
           className="w-full sm:w-auto"
           onClick={() => setActiveTab("ctf")}

@@ -1,23 +1,62 @@
 import { useEffect, useState } from "react";
-import { Shield } from "lucide-react";
-import { Link, Navigate } from "react-router-dom";
+import { AlertCircle, Eye, EyeOff, Shield } from "lucide-react";
+import { Link, Navigate, useSearchParams } from "react-router-dom";
 import { useToastStore } from "@/entities/notification/model/toastStore";
 import { useAuthStore } from "@/features/auth/model/authStore";
 import { ThemeToggle } from "@/features/theme/ui/ThemeToggle";
 import { authTokenStorage } from "@/shared/api/client";
+import type { Role } from "@/shared/types/common";
 import { Button } from "@/shared/ui/Button/Button";
 import { Card } from "@/shared/ui/Card/Card";
 import { Input } from "@/shared/ui/Input/Input";
 import { Loader } from "@/shared/ui/Loader/Loader";
 import "./pages.css";
 
+export function resolvePostLoginRedirect(
+  returnTo: string | null | undefined,
+  role: Role,
+): string {
+  const defaultTarget = role === "admin" ? "/admin/dashboard" : "/participant/profile";
+  if (!returnTo) {
+    return defaultTarget;
+  }
+  const trimmed = returnTo.trim();
+  if (!trimmed.startsWith("/") || trimmed.startsWith("//") || trimmed.startsWith("/\\")) {
+    return defaultTarget;
+  }
+  const rolePrefix = role === "admin" ? "/admin" : "/participant";
+  if (
+    trimmed === rolePrefix ||
+    trimmed.startsWith(`${rolePrefix}/`) ||
+    trimmed.startsWith(`${rolePrefix}?`)
+  ) {
+    return trimmed;
+  }
+  return defaultTarget;
+}
+
 export const LoginPage = () => {
-  const { currentUser, isAuthenticated, login, isLoading, isSessionHydrated, restoreSession } =
-    useAuthStore();
+  const {
+    currentUser,
+    isAuthenticated,
+    login,
+    isLoading,
+    isSessionHydrated,
+    sessionRestoreError,
+    pendingReturnTo,
+    restoreSession,
+    clearPendingReturnTo,
+  } = useAuthStore();
   const { push } = useToastStore();
+  const [searchParams] = useSearchParams();
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const hasStoredToken = Boolean(authTokenStorage.get());
+
+  useEffect(() => {
+    document.title = "Вход — CTF Платформа";
+  }, []);
 
   useEffect(() => {
     if (!isSessionHydrated && hasStoredToken) {
@@ -25,12 +64,19 @@ export const LoginPage = () => {
     }
   }, [hasStoredToken, isSessionHydrated, restoreSession]);
 
+  useEffect(() => {
+    if (currentUser && isAuthenticated && pendingReturnTo) {
+      clearPendingReturnTo();
+    }
+  }, [clearPendingReturnTo, currentUser, isAuthenticated, pendingReturnTo]);
+
   if (!isSessionHydrated && hasStoredToken) {
     return <Loader label="Проверяем сессию..." />;
   }
 
   if (currentUser && isAuthenticated) {
-    const target = currentUser.role === "admin" ? "/admin/dashboard" : "/participant/profile";
+    const requestedReturnTo = searchParams.get("returnTo") ?? pendingReturnTo;
+    const target = resolvePostLoginRedirect(requestedReturnTo, currentUser.role);
     return <Navigate to={target} replace />;
   }
 
@@ -57,7 +103,7 @@ export const LoginPage = () => {
               <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-sm bg-primary text-primary-foreground">
                 <Shield className="h-4 w-4" aria-hidden="true" />
               </span>
-              <span className="text-sm font-bold text-foreground">CTF Platform</span>
+              <span className="text-sm font-bold text-foreground">CTF Платформа</span>
             </div>
             <ThemeToggle compact />
           </div>
@@ -71,22 +117,57 @@ export const LoginPage = () => {
             </p>
           </div>
 
+          {sessionRestoreError && (
+            <div
+              role="alert"
+              className="mt-4 flex items-start gap-2.5 rounded-sm border border-danger/40 bg-danger/10 px-3.5 py-3 text-sm text-danger"
+            >
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              <span className="min-w-0 flex-1 leading-snug">{sessionRestoreError}</span>
+            </div>
+          )}
+
           <form className="mt-6 grid gap-4" onSubmit={handleSubmit}>
             <Input
               label="Email или имя пользователя"
-              placeholder="name@example.com или username"
+              placeholder="name@example.com или логин"
               type="text"
+              autoComplete="username"
+              required
               maxLength={150}
               value={identifier}
               onChange={(event) => setIdentifier(event.target.value)}
             />
-            <Input
-              label="Пароль"
-              type="password"
-              maxLength={72}
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-            />
+            <div className="ui-field">
+              <label htmlFor="login-password" className="ui-field__label">
+                Пароль
+              </label>
+              <div className="relative">
+                <input
+                  id="login-password"
+                  type={showPassword ? "text" : "password"}
+                  autoComplete="current-password"
+                  required
+                  maxLength={72}
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
+                  className="ui-input pr-10"
+                />
+                <button
+                  type="button"
+                  aria-label={showPassword ? "Скрыть пароль" : "Показать пароль"}
+                  aria-pressed={showPassword}
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  className="absolute right-1.5 top-1/2 inline-flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  {showPassword ? (
+                    <EyeOff className="h-4 w-4" aria-hidden="true" />
+                  ) : (
+                    <Eye className="h-4 w-4" aria-hidden="true" />
+                  )}
+                </button>
+              </div>
+            </div>
             <Button type="submit" fullWidth disabled={isLoading} className="mt-1">
               {isLoading ? "Входим..." : "Войти"}
             </Button>

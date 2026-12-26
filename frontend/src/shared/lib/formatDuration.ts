@@ -33,5 +33,5 @@ export function formatDateTime(iso?: string | null): string {
   if (Number.isNaN(parsed.getTime())) {
     return "—";
   }
-  return parsed.toLocaleString("ru");
+  return parsed.toLocaleString("ru-RU");
 }

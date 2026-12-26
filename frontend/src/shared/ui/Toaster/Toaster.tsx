@@ -1,9 +1,11 @@
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, type FocusEvent } from "react";
 import { AlertCircle, CheckCircle2, Info, X } from "lucide-react";
 import { useToastStore } from "@/entities/notification/model/toastStore";
 import { cn } from "@/shared/lib/cn";
 
-const TOAST_LIFETIME_MS = 3000;
+export const ERROR_TOAST_LIFETIME_MS = 7000;
+export const DEFAULT_TOAST_LIFETIME_MS = 4000;
+export const MAX_VISIBLE_TOASTS = 5;
 
 const variantStyles = {
   success: {
@@ -23,9 +25,75 @@ const variantStyles = {
   },
 } as const;
 
+interface TimerEntry {
+  timerId: number | null;
+  remainingMs: number;
+  startedAt: number | null;
+  hovered: boolean;
+  focused: boolean;
+}
+
 export const Toaster = () => {
   const { items, remove } = useToastStore();
-  const timersRef = useRef<Map<string, number>>(new Map());
+  const timersRef = useRef<Map<string, TimerEntry>>(new Map());
+
+  const startTimer = useCallback(
+    (id: string, entry: TimerEntry) => {
+      if (entry.timerId !== null || entry.hovered || entry.focused) {
+        return;
+      }
+      if (entry.remainingMs <= 0) {
+        timersRef.current.delete(id);
+        remove(id);
+        return;
+      }
+      entry.startedAt = Date.now();
+      entry.timerId = window.setTimeout(() => {
+        timersRef.current.delete(id);
+        remove(id);
+      }, entry.remainingMs);
+    },
+    [remove],
+  );
+
+  const pauseTimer = useCallback((id: string, source: "hover" | "focus") => {
+    const entry = timersRef.current.get(id);
+    if (!entry) {
+      return;
+    }
+    if (source === "hover") {
+      entry.hovered = true;
+    } else {
+      entry.focused = true;
+    }
+    if (entry.timerId !== null) {
+      window.clearTimeout(entry.timerId);
+      entry.timerId = null;
+      if (entry.startedAt !== null) {
+        const elapsed = Date.now() - entry.startedAt;
+        entry.remainingMs = Math.max(0, entry.remainingMs - elapsed);
+        entry.startedAt = null;
+      }
+    }
+  }, []);
+
+  const resumeTimer = useCallback(
+    (id: string, source: "hover" | "focus") => {
+      const entry = timersRef.current.get(id);
+      if (!entry) {
+        return;
+      }
+      if (source === "hover") {
+        entry.hovered = false;
+      } else {
+        entry.focused = false;
+      }
+      if (!entry.hovered && !entry.focused) {
+        startTimer(id, entry);
+      }
+    },
+    [startTimer],
+  );
 
   // One independent timer per toast: start it only for new ids so existing toasts are never restarted.
   useEffect(() => {
@@ -34,41 +102,65 @@ export const Toaster = () => {
 
     items.forEach((item) => {
       if (!timers.has(item.id)) {
-        const timerId = window.setTimeout(() => {
-          timers.delete(item.id);
-          remove(item.id);
-        }, TOAST_LIFETIME_MS);
-        timers.set(item.id, timerId);
+        const duration =
+          item.variant === "error" ? ERROR_TOAST_LIFETIME_MS : DEFAULT_TOAST_LIFETIME_MS;
+        const entry: TimerEntry = {
+          timerId: null,
+          remainingMs: duration,
+          startedAt: null,
+          hovered: false,
+          focused: false,
+        };
+        timers.set(item.id, entry);
+        startTimer(item.id, entry);
       }
     });
 
-    timers.forEach((timerId, id) => {
+    timers.forEach((entry, id) => {
       if (!activeIds.has(id)) {
-        window.clearTimeout(timerId);
+        if (entry.timerId !== null) {
+          window.clearTimeout(entry.timerId);
+        }
         timers.delete(id);
       }
     });
-  }, [items, remove]);
+  }, [items, startTimer]);
 
   useEffect(() => {
     const timers = timersRef.current;
     return () => {
-      timers.forEach((timerId) => window.clearTimeout(timerId));
+      timers.forEach((entry) => {
+        if (entry.timerId !== null) {
+          window.clearTimeout(entry.timerId);
+        }
+      });
       timers.clear();
     };
   }, []);
 
+  const visibleItems = items.slice(-MAX_VISIBLE_TOASTS);
+
+  const handleBlur = (id: string, event: FocusEvent<HTMLDivElement>) => {
+    if (event.currentTarget.contains(event.relatedTarget as Node | null)) {
+      return;
+    }
+    resumeTimer(id, "focus");
+  };
+
   return (
-    <div
-      aria-live="polite"
-      className="pointer-events-none fixed inset-x-3 bottom-3 z-[60] flex flex-col gap-2.5 sm:bottom-4 sm:left-auto sm:right-4 sm:w-[360px]"
-    >
-      {items.map((item) => {
+    <div className="pointer-events-none fixed inset-x-3 bottom-3 z-[60] flex flex-col gap-2.5 sm:bottom-4 sm:left-auto sm:right-4 sm:w-[360px]">
+      {visibleItems.map((item) => {
         const { border, iconClass, Icon } = variantStyles[item.variant];
+        const isError = item.variant === "error";
         return (
           <div
             key={item.id}
-            role="status"
+            role={isError ? "alert" : "status"}
+            aria-live={isError ? "assertive" : "polite"}
+            onMouseEnter={() => pauseTimer(item.id, "hover")}
+            onMouseLeave={() => resumeTimer(item.id, "hover")}
+            onFocus={() => pauseTimer(item.id, "focus")}
+            onBlur={(event) => handleBlur(item.id, event)}
             className={cn(
               "pointer-events-auto flex items-start gap-3 rounded-md border bg-surface px-4 py-3 text-sm text-foreground shadow-soft",
               border,

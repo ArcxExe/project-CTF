@@ -76,7 +76,15 @@ describe("ParticipantRatingPage CTF scoreboard", () => {
     const user = userEvent.setup();
     render(<ParticipantRatingPage />);
 
-    await user.click(screen.getByRole("button", { name: "Табло CTF и история корректировок" }));
+    const tablist = screen.getByRole("tablist", { name: "Разделы рейтинга" });
+    const gradebookTab = within(tablist).getByRole("tab", { name: /Ведомость курса/i });
+    const ctfTab = within(tablist).getByRole("tab", { name: "Табло CTF и история корректировок" });
+    expect(gradebookTab).toHaveAttribute("aria-selected", "true");
+    expect(ctfTab).toHaveAttribute("aria-selected", "false");
+
+    await user.click(ctfTab);
+    expect(ctfTab).toHaveAttribute("aria-selected", "true");
+    expect(gradebookTab).toHaveAttribute("aria-selected", "false");
 
     await waitFor(() => {
       expect(connectSseStream).toHaveBeenCalled();
@@ -150,10 +158,78 @@ describe("ParticipantRatingPage CTF scoreboard", () => {
     const user = userEvent.setup();
     render(<ParticipantRatingPage />);
 
-    await user.click(screen.getByRole("button", { name: "Табло CTF и история корректировок" }));
+    await user.click(screen.getByRole("tab", { name: "Табло CTF и история корректировок" }));
 
     const table = await screen.findAllByRole("table").then((tables) => tables[0]);
     expect(within(table).getByText("Сидоров Сидор Сидорович")).toBeInTheDocument();
     expect(within(table).queryByText("sidor_nick")).not.toBeInTheDocument();
+  });
+
+  it("does not hide general 'Все соревнования' leaderboard when one individual competition is frozen", async () => {
+    vi.mocked(competitionsApi.getAll).mockResolvedValue([
+      {
+        id: "c-frozen",
+        title: "Замороженный CTF",
+        description: "",
+        status: "active",
+        startsAt: "2026-12-01T10:00:00Z",
+        endsAt: null,
+        ratingVisible: true,
+        promoCodesEnabled: true,
+        sumTestPoints: false,
+        leaderboardHidden: true,
+        hiddenStudentIds: [],
+      },
+      {
+        id: "c-open",
+        title: "Открытый CTF",
+        description: "",
+        status: "active",
+        startsAt: "2026-12-01T10:00:00Z",
+        endsAt: null,
+        ratingVisible: true,
+        promoCodesEnabled: true,
+        sumTestPoints: false,
+        leaderboardHidden: false,
+        hiddenStudentIds: [],
+      },
+    ]);
+    vi.mocked(connectSseStream).mockImplementation((_url, options) => {
+      options?.onFallback?.();
+      return vi.fn();
+    });
+    vi.mocked(leaderboardApi.getAll).mockResolvedValue([
+      {
+        studentId: "s-1",
+        place: 1,
+        participant: "ivan_nick",
+        fullName: "Иванов Иван Иванович",
+        group: "БИСТ-22-1",
+        score: 150,
+        solved: 3,
+        lPercent: 0,
+        kPercent: 0,
+        cPercent: 100,
+        sScore: 0,
+        isEligible: false,
+        recommendedGrade: null,
+      },
+    ]);
+
+    const user = userEvent.setup();
+    render(<ParticipantRatingPage />);
+
+    await user.click(screen.getByRole("tab", { name: "Табло CTF и история корректировок" }));
+
+    expect(
+      await screen.findByText("Рейтинг временно заморожен организаторами"),
+    ).toBeInTheDocument();
+
+    const select = screen.getByLabelText("Соревнование CTF");
+    await user.selectOptions(select, "");
+
+    const table = await screen.findAllByRole("table").then((tables) => tables[0]);
+    expect(within(table).getByText("Иванов Иван Иванович")).toBeInTheDocument();
+    expect(screen.queryByText("Рейтинг временно заморожен организаторами")).not.toBeInTheDocument();
   });
 });

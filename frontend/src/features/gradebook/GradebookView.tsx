@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  AlertTriangle,
   Download,
   FileSpreadsheet,
   LayoutGrid,
@@ -30,6 +31,7 @@ import type { Group, Stream } from "@/shared/types/education";
 import { Badge } from "@/shared/ui/Badge/Badge";
 import { Button } from "@/shared/ui/Button/Button";
 import { Card } from "@/shared/ui/Card/Card";
+import { ConfirmModal } from "@/shared/ui/ConfirmModal/ConfirmModal";
 import { Input } from "@/shared/ui/Input/Input";
 import { Loader } from "@/shared/ui/Loader/Loader";
 import { Modal } from "@/shared/ui/Modal/Modal";
@@ -113,6 +115,8 @@ export const GradebookView = ({
   const [selectedGroupId, setSelectedGroupId] = useState<string>("");
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [filtersError, setFiltersError] = useState<string | null>(null);
   const [savingStudentId, setSavingStudentId] = useState<string | null>(null);
 
   const [viewMode, setViewMode] = useState<ViewMode>(() =>
@@ -122,6 +126,12 @@ export const GradebookView = ({
 
   const [drafts, setDrafts] = useState<Record<string, RowDraft>>({});
   const [dirtyRows, setDirtyRows] = useState<Record<string, boolean>>({});
+  const [pendingDiscardAction, setPendingDiscardAction] = useState<(() => void) | null>(null);
+
+  const hasDirtyRows = useMemo(
+    () => Object.values(dirtyRows).some(Boolean),
+    [dirtyRows],
+  );
 
   // Mobile/detail modal target student
   const [detailStudentId, setDetailStudentId] = useState<string | null>(null);
@@ -175,22 +185,37 @@ export const GradebookView = ({
     void loadGradebook();
   }, [selectedGroupId, selectedStreamId]);
 
+  useEffect(() => {
+    if (!editable || !hasDirtyRows) return;
+    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    return () => window.removeEventListener("beforeunload", handleBeforeUnload);
+  }, [editable, hasDirtyRows]);
+
   const loadFilters = async () => {
+    if (!showScopeFilters) {
+      return;
+    }
+    setFiltersError(null);
     try {
-      if (!showScopeFilters) {
-        return;
-      }
       const [gList, sList] = await Promise.all([
-        groupsApi.getAll().catch(() => []),
-        streamsApi.getAll().catch(() => []),
+        groupsApi.getAll(),
+        streamsApi.getAll(),
       ]);
       setGroups(gList);
       setStreams(sList);
       if (gList.length > 0 && !importGroupId) {
         setImportGroupId(gList[0].id);
       }
-    } catch {
-      // Ignore filter load errors for non-admin users
+    } catch (error) {
+      const message =
+        error instanceof Error && error.message
+          ? error.message
+          : "Не удалось загрузить фильтры потоков и групп";
+      setFiltersError(message);
     }
   };
 
@@ -240,6 +265,7 @@ export const GradebookView = ({
 
   const loadGradebook = async () => {
     setIsLoading(true);
+    setLoadError(null);
     try {
       const data = await gradebookApi.getGradebook(
         selectedGroupId || undefined,
@@ -248,13 +274,24 @@ export const GradebookView = ({
       setRows(data);
       initDrafts(data);
     } catch (error) {
+      const message =
+        error instanceof Error && error.message ? error.message : "Ошибка загрузки ведомости";
+      setLoadError(message);
       push({
-        title: error instanceof Error ? error.message : "Ошибка загрузки ведомости",
+        title: message,
         variant: "error",
       });
     } finally {
       setIsLoading(false);
     }
+  };
+
+  const runOrConfirmDiscard = (action: () => void) => {
+    if (editable && hasDirtyRows) {
+      setPendingDiscardAction(() => action);
+      return;
+    }
+    action();
   };
 
   const updateDraftField = (studentId: string, updater: (prev: RowDraft) => RowDraft) => {
@@ -512,9 +549,16 @@ export const GradebookView = ({
   const detailDraft = detailRow ? drafts[detailRow.studentId] : undefined;
 
   const resetAllFilters = () => {
-    setSearchQuery("");
-    setSelectedGroupId("");
-    setSelectedStreamId("");
+    const clearFilters = () => {
+      setSearchQuery("");
+      setSelectedGroupId("");
+      setSelectedStreamId("");
+    };
+    if (selectedGroupId || selectedStreamId) {
+      runOrConfirmDiscard(clearFilters);
+      return;
+    }
+    clearFilters();
   };
 
   const switchViewMode = (nextView: ViewMode) => {
@@ -563,6 +607,25 @@ export const GradebookView = ({
       />
 
       <Card className="space-y-4">
+        {filtersError && (
+          <div
+            role="alert"
+            className="flex flex-col items-start gap-2 rounded-sm border border-danger/30 bg-danger/10 px-3 py-2.5 text-sm sm:flex-row sm:items-center sm:justify-between"
+          >
+            <div className="flex items-center gap-2 text-foreground">
+              <AlertTriangle className="h-4 w-4 shrink-0 text-danger" aria-hidden="true" />
+              <span>{filtersError}</span>
+            </div>
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              onClick={() => void loadFilters()}
+            >
+              Повторить
+            </Button>
+          </div>
+        )}
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:flex lg:flex-wrap lg:items-end">
           {showScopeFilters && streams.length > 0 && (
             <label className="ui-field min-w-0 lg:min-w-[190px]">
@@ -571,8 +634,11 @@ export const GradebookView = ({
                 className="ui-input"
                 value={selectedStreamId}
                 onChange={(e) => {
-                  setSelectedStreamId(e.target.value);
-                  setSelectedGroupId("");
+                  const nextStreamId = e.target.value;
+                  runOrConfirmDiscard(() => {
+                    setSelectedStreamId(nextStreamId);
+                    setSelectedGroupId("");
+                  });
                 }}
               >
                 <option value="">Все потоки</option>
@@ -591,7 +657,10 @@ export const GradebookView = ({
               <select
                 className="ui-input"
                 value={selectedGroupId}
-                onChange={(e) => setSelectedGroupId(e.target.value)}
+                onChange={(e) => {
+                  const nextGroupId = e.target.value;
+                  runOrConfirmDiscard(() => setSelectedGroupId(nextGroupId));
+                }}
               >
                 <option value="">Все группы</option>
                 {filteredGroups.map((g) => (
@@ -625,7 +694,7 @@ export const GradebookView = ({
             <Button
               variant="ghost"
               className="w-full sm:w-auto"
-              onClick={() => void loadGradebook()}
+              onClick={() => runOrConfirmDiscard(() => void loadGradebook())}
             >
               <RefreshCw className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span>Обновить</span>
@@ -671,6 +740,27 @@ export const GradebookView = ({
 
       {isLoading ? (
         <Loader label="Загружаем ведомость..." />
+      ) : loadError ? (
+        <Card>
+          <div
+            role="alert"
+            className="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between"
+          >
+            <div className="flex items-start gap-3">
+              <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-danger" aria-hidden="true" />
+              <div className="space-y-1">
+                <p className="m-0 text-sm font-semibold text-foreground">
+                  Не удалось загрузить ведомость
+                </p>
+                <p className="m-0 text-sm text-muted-foreground">{loadError}</p>
+              </div>
+            </div>
+            <Button type="button" variant="secondary" onClick={() => void loadGradebook()}>
+              <RefreshCw className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>Повторить</span>
+            </Button>
+          </div>
+        </Card>
       ) : viewMode === "cards" ? (
         <GradebookMobileCards
           rows={filteredRows}
@@ -1596,6 +1686,21 @@ export const GradebookView = ({
           </div>
         </div>
       </Modal>
+
+      <ConfirmModal
+        isOpen={pendingDiscardAction !== null}
+        title="Несохранённые изменения"
+        description="Есть несохранённые изменения в ведомости. Сбросить их?"
+        confirmLabel="Сбросить"
+        cancelLabel="Остаться"
+        variant="warning"
+        onConfirm={() => {
+          const action = pendingDiscardAction;
+          setPendingDiscardAction(null);
+          action?.();
+        }}
+        onCancel={() => setPendingDiscardAction(null)}
+      />
     </div>
   );
 };

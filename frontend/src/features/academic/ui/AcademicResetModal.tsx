@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { AlertTriangle, Download } from "lucide-react";
 import { useToastStore } from "@/entities/notification/model/toastStore";
 import { academicResetApi, ResetMode, ResetResultDto } from "@/shared/api/services/academicReset";
@@ -31,6 +31,18 @@ export const AcademicResetModal = ({
   const [confirmationPhrase, setConfirmationPhrase] = useState<string>("");
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [isDownloading, setIsDownloading] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (!open) {
+      setScopeType("ALL");
+      setSelectedStreamId("");
+      setSelectedGroupId("");
+      setMode("PROGRESS_ONLY");
+      setConfirmationPhrase("");
+      setIsSubmitting(false);
+      setIsDownloading(false);
+    }
+  }, [open]);
 
   const isPhraseValid =
     confirmationPhrase.trim() === "ОЧИСТИТЬ КУРС" ||
@@ -103,6 +115,7 @@ export const AcademicResetModal = ({
       title="Подготовка к новому семестру (Очистка данных)"
       onClose={onClose}
       size="lg"
+      closeDisabled={isSubmitting}
     >
       <div className="flex flex-col gap-4 sm:gap-5">
         <div className="flex flex-col gap-3 rounded-sm border border-danger bg-red-500/[0.08] p-3.5 text-foreground sm:flex-row sm:items-start sm:gap-4 sm:p-4">

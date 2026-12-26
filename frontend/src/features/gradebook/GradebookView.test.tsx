@@ -369,4 +369,67 @@ describe("GradebookView", () => {
     );
     expect(cardHeadings).toEqual(expectedOrder);
   });
+
+  it("shows ConfirmModal before reloading or changing filters when edits are unsaved and guards beforeunload", async () => {
+    const user = userEvent.setup();
+    vi.mocked(groupsApi.getAll).mockResolvedValue([
+      { id: "g1", name: "ИБ-101", ctfNorm: 40 } as never,
+      { id: "g2", name: "ИБ-102", ctfNorm: 40 } as never,
+    ]);
+
+    render(<GradebookView editable />);
+    await waitFor(() => expect(screen.getByText("Борис Волков")).toBeInTheDocument());
+    expect(gradebookApi.getGradebook).toHaveBeenCalledTimes(1);
+
+    // Edit a cell to mark the gradebook dirty
+    const kt1Input = screen.getByLabelText("КТ 1 — Борис Волков") as HTMLInputElement;
+    await user.clear(kt1Input);
+    await user.type(kt1Input, "22");
+
+    // Verify beforeunload calls preventDefault while dirty
+    const unloadEvent = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(unloadEvent);
+    expect(unloadEvent.defaultPrevented).toBe(true);
+
+    // Clicking "Обновить" opens ConfirmModal instead of immediately reloading
+    await user.click(screen.getByRole("button", { name: "Обновить" }));
+    expect(gradebookApi.getGradebook).toHaveBeenCalledTimes(1);
+    expect(
+      await screen.findByText("Есть несохранённые изменения в ведомости. Сбросить их?"),
+    ).toBeInTheDocument();
+
+    // Cancel keeps edits intact
+    await user.click(screen.getByRole("button", { name: "Остаться" }));
+    expect(gradebookApi.getGradebook).toHaveBeenCalledTimes(1);
+    expect(kt1Input.value).toBe("22");
+
+    // Changing group filter also intercepts with ConfirmModal; confirming discards and reloads
+    await user.selectOptions(screen.getByLabelText("Учебная группа"), "g2");
+    expect(gradebookApi.getGradebook).toHaveBeenCalledTimes(1);
+    expect(
+      await screen.findByText("Есть несохранённые изменения в ведомости. Сбросить их?"),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Сбросить" }));
+    await waitFor(() => {
+      expect(gradebookApi.getGradebook).toHaveBeenCalledWith("g2", undefined);
+    });
+  });
+
+  it("shows inline error state with retry button when gradebook fails to load", async () => {
+    const user = userEvent.setup();
+    vi.mocked(gradebookApi.getGradebook)
+      .mockRejectedValueOnce(new Error("Ведомость недоступна"))
+      .mockResolvedValueOnce([sampleRow]);
+
+    render(<GradebookView editable />);
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Ведомость недоступна");
+
+    await user.click(screen.getByRole("button", { name: "Повторить" }));
+    await waitFor(() => {
+      expect(screen.getByText("Борис Волков")).toBeInTheDocument();
+    });
+  });
 });

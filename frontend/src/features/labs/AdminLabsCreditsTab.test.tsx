@@ -269,4 +269,58 @@ describe("AdminLabsCreditsTab", () => {
       expect(labsApi.acceptAllScoredLabs).toHaveBeenCalledWith("4", undefined);
     });
   });
+
+  it("requires ConfirmModal confirmation before revoking a lab credit", async () => {
+    const user = userEvent.setup();
+    const revokedDetail: StudentLabsOverviewDto = {
+      ...makeDetail("4", "Абрамов Дмитрий"),
+      acceptedLabsCount: 0,
+      labs: makeDetail("4", "Абрамов Дмитрий").labs.map((l) =>
+        l.labNumber === 2 ? { ...l, accepted: false, status: "needs_confirm" } : l,
+      ),
+    };
+    vi.mocked(labsApi.updateLabCredit).mockResolvedValue(revokedDetail);
+
+    render(<AdminLabsCreditsTab />);
+
+    await waitFor(() => {
+      expect(labsApi.getAdminStudentLabs).toHaveBeenCalledWith("4");
+    });
+
+    // Switch to Lab 2 which is already accepted
+    await user.click(screen.getByRole("button", { name: /ЛР 2/i }));
+    await user.click(screen.getByRole("button", { name: "Снять зачёт" }));
+
+    expect(labsApi.updateLabCredit).not.toHaveBeenCalled();
+
+    const confirmDialog = await screen.findByRole("dialog", {
+      name: "Снять зачёт по лабораторной работе?",
+    });
+    expect(within(confirmDialog).getByText("Абрамов Дмитрий")).toBeInTheDocument();
+    expect(within(confirmDialog).getByText("Лабораторной работе №2")).toBeInTheDocument();
+
+    await user.click(within(confirmDialog).getByRole("button", { name: "Снять зачёт" }));
+
+    await waitFor(() => {
+      expect(labsApi.updateLabCredit).toHaveBeenCalledWith("4", 2, false, undefined);
+    });
+  });
+
+  it("shows inline error state with retry button when list fails to load", async () => {
+    const user = userEvent.setup();
+    vi.mocked(labsApi.getAdminStudents)
+      .mockRejectedValueOnce(new Error("Сетевая ошибка ЛР"))
+      .mockResolvedValueOnce([makeSummary("4", "Абрамов Дмитрий", "g-1", "ИБ-101", 1, 1)]);
+
+    render(<AdminLabsCreditsTab />);
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Сетевая ошибка ЛР");
+
+    await user.click(screen.getByRole("button", { name: "Повторить" }));
+
+    await waitFor(() => {
+      expect(screen.getAllByText("Абрамов Дмитрий").length).toBeGreaterThan(0);
+    });
+  });
 });

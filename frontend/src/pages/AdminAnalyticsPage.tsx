@@ -1221,7 +1221,7 @@ export const AdminAnalyticsPage = () => {
                   render: (r: any) => (
                     <span className="tabular-nums">
                       {r.firstBloodTime !== "-"
-                        ? new Date(r.firstBloodTime).toLocaleString("ru")
+                        ? new Date(r.firstBloodTime).toLocaleString("ru-RU")
                         : "-"}
                     </span>
                   ),

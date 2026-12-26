@@ -33,4 +33,65 @@ describe("Modal", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(screen.queryByText("Скрытый текст")).not.toBeInTheDocument();
   });
+
+  it("shows in-modal dirty confirmation on Escape and close button without calling window.confirm", async () => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    const confirmSpy = vi.spyOn(window, "confirm");
+
+    render(
+      <Modal open title="Редактирование формы" onClose={onClose} isDirty>
+        <p>Изменённые поля</p>
+      </Modal>,
+    );
+
+    await user.keyboard("{Escape}");
+    expect(onClose).not.toHaveBeenCalled();
+    expect(confirmSpy).not.toHaveBeenCalled();
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+    expect(
+      screen.getByText("Есть несохранённые изменения. Закрыть без сохранения?"),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Остаться" }));
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "Закрыть" }));
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Закрыть без сохранения" }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(confirmSpy).not.toHaveBeenCalled();
+
+    confirmSpy.mockRestore();
+  });
+
+  it("resets internal dirty confirmation prompt when modal closes and reopens", async () => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+
+    const { rerender } = render(
+      <Modal open title="Форма" onClose={onClose} isDirty>
+        <p>Поле</p>
+      </Modal>,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Закрыть" }));
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+
+    rerender(
+      <Modal open={false} title="Форма" onClose={onClose} isDirty>
+        <p>Поле</p>
+      </Modal>,
+    );
+
+    rerender(
+      <Modal open title="Форма" onClose={onClose} isDirty>
+        <p>Поле</p>
+      </Modal>,
+    );
+
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  });
 });

@@ -3,6 +3,7 @@ import { Navigate, createBrowserRouter } from "react-router-dom";
 import { RoleGuard, RoleRedirect } from "@/features/auth/ui/RoleGuard";
 import { DodepGuard } from "@/features/lottery/ui/DodepGuard";
 import { LoginPage } from "@/pages/LoginPage";
+import { RouteErrorFallback } from "@/shared/ui/ErrorBoundary/ErrorBoundary";
 import { Loader } from "@/shared/ui/Loader/Loader";
 
 const AdminLayout = lazy(() =>
@@ -124,83 +125,88 @@ const withSuspense = (element: ReactNode) => (
 
 export const router = createBrowserRouter([
   {
-    path: "/",
-    element: <RoleRedirect />,
-  },
-  {
-    path: "/login",
-    element: <LoginPage />,
-  },
-  {
-    path: "/register",
-    element: withSuspense(<RegisterPage />),
-  },
-  {
-    path: "/admin",
-    element: (
-      <RoleGuard allowedRoles={["admin"]}>
-        {withSuspense(<AdminLayout />)}
-      </RoleGuard>
-    ),
+    errorElement: <RouteErrorFallback />,
     children: [
-      { index: true, element: withSuspense(<DashboardPage />) },
-      { path: "dashboard", element: withSuspense(<DashboardPage />) },
-      { path: "audit", element: withSuspense(<AdminAuditPage />) },
-      { path: "progress", element: withSuspense(<AdminProgressPage />) },
-      { path: "students", element: withSuspense(<StudentsPage />) },
-      { path: "attendance", element: withSuspense(<AdminAttendancePage />) },
-      { path: "groups", element: withSuspense(<AdminGroupsPage />) },
-      { path: "streams", element: withSuspense(<AdminStreamsPage />) },
-      { path: "competitions", element: withSuspense(<CompetitionsPage />) },
-      { path: "tests", element: withSuspense(<AdminTestsPage />) },
-      { path: "tasks", element: withSuspense(<AdminTasksPage />) },
-      { path: "rating", element: withSuspense(<AdminRatingPage />) },
-      { path: "promo-codes", element: withSuspense(<AdminPromoCodesPage />) },
-      { path: "lottery", element: withSuspense(<AdminLotteryPage />) },
-      { path: "poker", element: withSuspense(<PokerAdmin />) },
-      { path: "drop", element: withSuspense(<DropAdmin />) },
-      { path: "roulette", element: withSuspense(<RouletteAdmin />) },
-      { path: "labs", element: <Navigate to="/admin/rating?tab=labs" replace /> },
-      { path: "materials", element: withSuspense(<AdminMaterialsPage />) },
-      { path: "grading-scales", element: withSuspense(<AdminGradingScalePage />) },
-      { path: "analytics", element: withSuspense(<AdminAnalyticsPage />) },
-      { path: "ai-support", element: withSuspense(<AdminAiSupportPage />) },
+      {
+        path: "/",
+        element: <RoleRedirect />,
+      },
+      {
+        path: "/login",
+        element: <LoginPage />,
+      },
+      {
+        path: "/register",
+        element: withSuspense(<RegisterPage />),
+      },
+      {
+        path: "/admin",
+        element: (
+          <RoleGuard allowedRoles={["admin"]}>
+            {withSuspense(<AdminLayout />)}
+          </RoleGuard>
+        ),
+        children: [
+          { index: true, element: withSuspense(<DashboardPage />) },
+          { path: "dashboard", element: withSuspense(<DashboardPage />) },
+          { path: "audit", element: withSuspense(<AdminAuditPage />) },
+          { path: "progress", element: withSuspense(<AdminProgressPage />) },
+          { path: "students", element: withSuspense(<StudentsPage />) },
+          { path: "attendance", element: withSuspense(<AdminAttendancePage />) },
+          { path: "groups", element: withSuspense(<AdminGroupsPage />) },
+          { path: "streams", element: withSuspense(<AdminStreamsPage />) },
+          { path: "competitions", element: withSuspense(<CompetitionsPage />) },
+          { path: "tests", element: withSuspense(<AdminTestsPage />) },
+          { path: "tasks", element: withSuspense(<AdminTasksPage />) },
+          { path: "rating", element: withSuspense(<AdminRatingPage />) },
+          { path: "promo-codes", element: withSuspense(<AdminPromoCodesPage />) },
+          { path: "lottery", element: withSuspense(<AdminLotteryPage />) },
+          { path: "poker", element: withSuspense(<PokerAdmin />) },
+          { path: "drop", element: withSuspense(<DropAdmin />) },
+          { path: "roulette", element: withSuspense(<RouletteAdmin />) },
+          { path: "labs", element: <Navigate to="/admin/rating?tab=labs" replace /> },
+          { path: "materials", element: withSuspense(<AdminMaterialsPage />) },
+          { path: "grading-scales", element: withSuspense(<AdminGradingScalePage />) },
+          { path: "analytics", element: withSuspense(<AdminAnalyticsPage />) },
+          { path: "ai-support", element: withSuspense(<AdminAiSupportPage />) },
+        ],
+      },
+      {
+        element: <RoleGuard allowedRoles={["participant"]}><DodepGuard /></RoleGuard>,
+        children: [
+          { path: "/participant/lottery", element: withSuspense(<ParticipantLotteryPage />) },
+          { path: "/participant/drop", element: withSuspense(<DropPage />) },
+          { path: "/participant/poker", element: withSuspense(<PokerPage />) },
+          { path: "/participant/roulette", element: withSuspense(<RoulettePage />) },
+        ],
+      },
+      {
+        path: "/participant",
+        element: (
+          <RoleGuard allowedRoles={["participant"]}>
+            {withSuspense(<ParticipantLayout />)}
+          </RoleGuard>
+        ),
+        children: [
+          { index: true, element: withSuspense(<ParticipantProfilePage />) },
+          { path: "profile", element: withSuspense(<ParticipantProfilePage />) },
+          { path: "competition", element: withSuspense(<ParticipantCompetitionPage />) },
+          { path: "competitions/:competitionId", element: withSuspense(<ParticipantCompetitionPage />) },
+          { path: "test", element: withSuspense(<ParticipantTestPage />) },
+          { path: "test/:testId", element: withSuspense(<ParticipantTestRunnerPage />) },
+          { path: "ctf", element: withSuspense(<ParticipantCtfPage />) },
+          { path: "tasks/:taskId", element: withSuspense(<ParticipantTaskPage />) },
+          { path: "rating", element: withSuspense(<ParticipantRatingPage />) },
+          { path: "labs", element: withSuspense(<ParticipantLabsPage />) },
+          { path: "materials", element: withSuspense(<ParticipantMaterialsPage />) },
+          { path: "promo-code", element: withSuspense(<PromoCodePage />) },
+          { path: "support", element: withSuspense(<ParticipantSupportPage />) },
+        ],
+      },
+      {
+        path: "*",
+        element: withSuspense(<NotFoundPage />),
+      },
     ],
-  },
-  {
-    element: <RoleGuard allowedRoles={["participant"]}><DodepGuard /></RoleGuard>,
-    children: [
-      { path: "/participant/lottery", element: withSuspense(<ParticipantLotteryPage />) },
-      { path: "/participant/drop", element: withSuspense(<DropPage />) },
-      { path: "/participant/poker", element: withSuspense(<PokerPage />) },
-      { path: "/participant/roulette", element: withSuspense(<RoulettePage />) },
-    ],
-  },
-  {
-    path: "/participant",
-    element: (
-      <RoleGuard allowedRoles={["participant"]}>
-        {withSuspense(<ParticipantLayout />)}
-      </RoleGuard>
-    ),
-    children: [
-      { index: true, element: withSuspense(<ParticipantProfilePage />) },
-      { path: "profile", element: withSuspense(<ParticipantProfilePage />) },
-      { path: "competition", element: withSuspense(<ParticipantCompetitionPage />) },
-      { path: "competitions/:competitionId", element: withSuspense(<ParticipantCompetitionPage />) },
-      { path: "test", element: withSuspense(<ParticipantTestPage />) },
-      { path: "test/:testId", element: withSuspense(<ParticipantTestRunnerPage />) },
-      { path: "ctf", element: withSuspense(<ParticipantCtfPage />) },
-      { path: "tasks/:taskId", element: withSuspense(<ParticipantTaskPage />) },
-      { path: "rating", element: withSuspense(<ParticipantRatingPage />) },
-      { path: "labs", element: withSuspense(<ParticipantLabsPage />) },
-      { path: "materials", element: withSuspense(<ParticipantMaterialsPage />) },
-      { path: "promo-code", element: withSuspense(<PromoCodePage />) },
-      { path: "support", element: withSuspense(<ParticipantSupportPage />) },
-    ],
-  },
-  {
-    path: "*",
-    element: withSuspense(<NotFoundPage />),
   },
 ]);

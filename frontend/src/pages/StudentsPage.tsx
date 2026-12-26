@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { Plus, RotateCcw, Search, Upload } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { AlertTriangle, Plus, RefreshCw, RotateCcw, Search, Upload } from "lucide-react";
 import { useToastStore } from "@/entities/notification/model/toastStore";
 import { AcademicResetModal } from "@/features/academic/ui/AcademicResetModal";
 import { useAuthStore } from "@/features/auth/model/authStore";
@@ -11,6 +11,7 @@ import type { Group, Stream, Student } from "@/shared/types/education";
 import { Badge } from "@/shared/ui/Badge/Badge";
 import { Button } from "@/shared/ui/Button/Button";
 import { Card } from "@/shared/ui/Card/Card";
+import { ConfirmModal } from "@/shared/ui/ConfirmModal/ConfirmModal";
 import { DataTable } from "@/shared/ui/DataTable/DataTable";
 import { Input } from "@/shared/ui/Input/Input";
 import { Loader } from "@/shared/ui/Loader/Loader";
@@ -18,6 +19,32 @@ import { Modal } from "@/shared/ui/Modal/Modal";
 import { PageHeader } from "@/shared/ui/PageHeader/PageHeader";
 
 const PAGE_SIZE = 50;
+
+const STUDENT_STATUS_LABELS: Record<string, string> = {
+  active: "Активен",
+  blocked: "Заблокирован",
+  out_of_rating: "Вне рейтинга",
+  disqualified: "Дисквалифицирован",
+  pending_binding_verification: "Ожидает подтверждения",
+  pending_verification: "Ожидает подтверждения",
+  pending: "Ожидает подтверждения",
+};
+
+const getStudentStatusLabel = (status: string): string =>
+  STUDENT_STATUS_LABELS[status] ?? status;
+
+const getStudentStatusTone = (status: string): "success" | "danger" | "warning" | "info" => {
+  if (status === "active") return "success";
+  if (status === "blocked" || status === "disqualified") return "danger";
+  if (
+    status === "pending_binding_verification" ||
+    status === "pending_verification" ||
+    status === "pending"
+  ) {
+    return "warning";
+  }
+  return "info";
+};
 
 const formatCodeOrToken = (student: Pick<Student, "studentCode" | "tokenInfo">): string => {
   const code = student.studentCode?.trim();
@@ -40,7 +67,10 @@ export const StudentsPage = () => {
   const [groupFilter, setGroupFilter] = useState("");
   const [currentPage, setCurrentPage] = useState(1);
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [isResetModalOpen, setIsResetModalOpen] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<Student | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
 
   // Create Student Modal State
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
@@ -60,6 +90,14 @@ export const StudentsPage = () => {
   const [editStudentCode, setEditStudentCode] = useState("");
   const [editGroupId, setEditGroupId] = useState("");
   const [editPairNumber, setEditPairNumber] = useState("");
+  const [initialEditValues, setInitialEditValues] = useState({
+    firstName: "",
+    lastName: "",
+    middleName: "",
+    studentCode: "",
+    groupId: "",
+    pairNumber: "",
+  });
 
   // Import Students / Gradebook Modal State
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
@@ -74,12 +112,25 @@ export const StudentsPage = () => {
 
   const { push } = useToastStore();
 
-  const loadData = () => {
+  const isCreateDirty = Boolean(
+    firstName || lastName || middleName || studentCode || groupId || pairNumber,
+  );
+  const isEditDirty =
+    editFirstName !== initialEditValues.firstName ||
+    editLastName !== initialEditValues.lastName ||
+    editMiddleName !== initialEditValues.middleName ||
+    editStudentCode !== initialEditValues.studentCode ||
+    editGroupId !== initialEditValues.groupId ||
+    editPairNumber !== initialEditValues.pairNumber;
+
+  const loadData = useCallback(() => {
+    setIsLoading(true);
+    setLoadError(null);
     Promise.all([
-      studentsApi.getAll().catch(() => [] as Student[]),
-      studentsApi.getPending().catch(() => [] as Student[]),
-      groupsApi.getAll().catch(() => [] as Group[]),
-      streamsApi.getAll().catch(() => [] as Stream[]),
+      studentsApi.getAll(),
+      studentsApi.getPending(),
+      groupsApi.getAll(),
+      streamsApi.getAll(),
     ])
       .then(([allStudents, pending, fetchedGroups, fetchedStreams]) => {
         setStudents(allStudents);
@@ -88,19 +139,24 @@ export const StudentsPage = () => {
         setAllStreams(fetchedStreams);
       })
       .catch((error: unknown) => {
+        const message =
+          error instanceof Error && error.message
+            ? error.message
+            : "Не удалось загрузить списки студентов";
+        setLoadError(message);
         push({
-          title: error instanceof Error ? error.message : "Не удалось загрузить списки студентов",
+          title: message,
           variant: "error",
         });
       })
       .finally(() => {
         setIsLoading(false);
       });
-  };
+  }, [push]);
 
   useEffect(() => {
     loadData();
-  }, [push]);
+  }, [loadData]);
 
   useEffect(() => {
     setCurrentPage(1);
@@ -183,13 +239,22 @@ export const StudentsPage = () => {
   };
 
   const handleEditClick = (student: Student) => {
+    const initial = {
+      firstName: student.firstName ?? "",
+      lastName: student.lastName ?? "",
+      middleName: student.middleName ?? "",
+      studentCode: student.studentCode ?? "",
+      groupId: student.groupId ?? "",
+      pairNumber: student.pairNumber != null ? String(student.pairNumber) : "",
+    };
     setEditingStudentId(student.id);
-    setEditFirstName(student.firstName ?? "");
-    setEditLastName(student.lastName ?? "");
-    setEditMiddleName(student.middleName ?? "");
-    setEditStudentCode(student.studentCode ?? "");
-    setEditGroupId(student.groupId ?? "");
-    setEditPairNumber(student.pairNumber != null ? String(student.pairNumber) : "");
+    setEditFirstName(initial.firstName);
+    setEditLastName(initial.lastName);
+    setEditMiddleName(initial.middleName);
+    setEditStudentCode(initial.studentCode);
+    setEditGroupId(initial.groupId);
+    setEditPairNumber(initial.pairNumber);
+    setInitialEditValues(initial);
     setIsEditModalOpen(true);
   };
 
@@ -213,17 +278,21 @@ export const StudentsPage = () => {
     }
   };
 
-  const handleDeleteStudent = async (id: string) => {
-    if (!window.confirm("Вы уверены, что хотите удалить этого студента?")) {
+  const handleConfirmDeleteStudent = async () => {
+    if (!deleteTarget || isDeleting) {
       return;
     }
+    setIsDeleting(true);
     try {
-      await studentsApi.deleteStudent(id);
+      await studentsApi.deleteStudent(deleteTarget.id);
       push({ title: "Студент успешно удален", variant: "success" });
+      setDeleteTarget(null);
       loadData();
     } catch (e: unknown) {
       const errMsg = e instanceof Error ? e.message : "Ошибка при удалении студента";
       push({ title: errMsg, variant: "error" });
+    } finally {
+      setIsDeleting(false);
     }
   };
 
@@ -346,6 +415,37 @@ export const StudentsPage = () => {
     return <Loader label="Загружаем списки..." />;
   }
 
+  if (loadError) {
+    return (
+      <div className="space-y-5">
+        <PageHeader
+          title="Студенты"
+          subtitle="Управление студентами, импорт списков и ведомостей (.xlsx / .csv), назначение пар и статусов."
+        />
+        <Card>
+          <div
+            role="alert"
+            className="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between"
+          >
+            <div className="flex items-start gap-3">
+              <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-danger" aria-hidden="true" />
+              <div className="space-y-1">
+                <p className="m-0 text-sm font-semibold text-foreground">
+                  Не удалось загрузить списки студентов
+                </p>
+                <p className="m-0 text-sm text-muted-foreground">{loadError}</p>
+              </div>
+            </div>
+            <Button type="button" variant="secondary" onClick={loadData}>
+              <RefreshCw className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>Повторить</span>
+            </Button>
+          </div>
+        </Card>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-5">
       <PageHeader
@@ -377,7 +477,13 @@ export const StudentsPage = () => {
         title="Импорт списка студентов / ведомости (.xlsx, .csv)"
         onClose={() => setIsImportModalOpen(false)}
       >
-        <div className="space-y-4">
+        <form
+          className="space-y-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void handleImportSubmit();
+          }}
+        >
           <p className="m-0 text-sm leading-relaxed text-muted-foreground">
             Поддерживаются таблицы Excel (
             <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs text-foreground">
@@ -449,6 +555,7 @@ export const StudentsPage = () => {
           </label>
           <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end sm:gap-3">
             <Button
+              type="button"
               variant="secondary"
               className="w-full sm:w-auto"
               onClick={() => setIsImportModalOpen(false)}
@@ -456,53 +563,41 @@ export const StudentsPage = () => {
               Отмена
             </Button>
             <Button
+              type="submit"
               className="w-full sm:w-auto"
               disabled={!importFile || isImporting}
-              onClick={() => void handleImportSubmit()}
             >
               {isImporting ? "Импортируем..." : "Импортировать"}
             </Button>
           </div>
-        </div>
+        </form>
       </Modal>
-
-      <Card>
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="min-w-0">
-            <h3 className="text-base font-semibold text-foreground">
-              Подготовка к новому семестру (Очистка данных)
-            </h3>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Безопасный сброс академических результатов или полная очистка перед набором новых
-              студентов. Каталог задач CTF и тесты сохраняются.
-            </p>
-          </div>
-          <Button
-            variant="danger"
-            className="w-full shrink-0 sm:w-auto"
-            onClick={() => setIsResetModalOpen(true)}
-          >
-            Очистить данные курса
-          </Button>
-        </div>
-      </Card>
 
       <Modal
         open={isCreateModalOpen}
         title="Создание студента"
         onClose={() => setIsCreateModalOpen(false)}
+        isDirty={isCreateDirty}
       >
-        <div className="space-y-4">
+        <form
+          className="space-y-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void handleCreateStudent();
+          }}
+        >
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Input
               label="Имя"
               value={firstName}
               onChange={(e) => setFirstName(e.target.value)}
+              required
             />
             <Input
               label="Фамилия"
               value={lastName}
               onChange={(e) => setLastName(e.target.value)}
+              required
             />
             <Input
               label="Отчество"
@@ -513,6 +608,7 @@ export const StudentsPage = () => {
               label="Код студента (ИСУ и т.п.)"
               value={studentCode}
               onChange={(e) => setStudentCode(e.target.value)}
+              required
             />
             <Input
               label="Номер пары (подгруппы)"
@@ -544,6 +640,7 @@ export const StudentsPage = () => {
           </div>
           <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end sm:gap-3">
             <Button
+              type="button"
               variant="secondary"
               className="w-full sm:w-auto"
               onClick={() => setIsCreateModalOpen(false)}
@@ -551,32 +648,41 @@ export const StudentsPage = () => {
               Отмена
             </Button>
             <Button
+              type="submit"
               className="w-full sm:w-auto"
-              onClick={handleCreateStudent}
               disabled={!firstName || !lastName || !studentCode}
             >
               Создать
             </Button>
           </div>
-        </div>
+        </form>
       </Modal>
 
       <Modal
         open={isEditModalOpen}
         title="Редактирование студента"
         onClose={() => setIsEditModalOpen(false)}
+        isDirty={isEditDirty}
       >
-        <div className="space-y-4">
+        <form
+          className="space-y-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void handleUpdateStudent();
+          }}
+        >
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Input
               label="Имя"
               value={editFirstName}
               onChange={(e) => setEditFirstName(e.target.value)}
+              required
             />
             <Input
               label="Фамилия"
               value={editLastName}
               onChange={(e) => setEditLastName(e.target.value)}
+              required
             />
             <Input
               label="Отчество"
@@ -587,6 +693,7 @@ export const StudentsPage = () => {
               label="Код студента (ИСУ и т.п.)"
               value={editStudentCode}
               onChange={(e) => setEditStudentCode(e.target.value)}
+              required
             />
             <Input
               label="Номер пары (подгруппы)"
@@ -618,6 +725,7 @@ export const StudentsPage = () => {
           </div>
           <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end sm:gap-3">
             <Button
+              type="button"
               variant="secondary"
               className="w-full sm:w-auto"
               onClick={() => setIsEditModalOpen(false)}
@@ -625,14 +733,14 @@ export const StudentsPage = () => {
               Отмена
             </Button>
             <Button
+              type="submit"
               className="w-full sm:w-auto"
-              onClick={handleUpdateStudent}
               disabled={!editFirstName || !editLastName || !editStudentCode}
             >
               Сохранить
             </Button>
           </div>
-        </div>
+        </form>
       </Modal>
 
       <Modal
@@ -642,6 +750,7 @@ export const StudentsPage = () => {
           setResetTargetStudent(null);
           setResetNewPassword("");
         }}
+        isDirty={Boolean(resetNewPassword)}
       >
         <form className="space-y-4" onSubmit={handleAdminPasswordReset}>
           <p className="m-0 text-sm text-muted-foreground">
@@ -791,15 +900,10 @@ export const StudentsPage = () => {
             key: "status",
             title: "Статус",
             render: (student) => {
-              const tone =
-                student.status === "active"
-                  ? "success"
-                  : student.status === "blocked" || student.status === "disqualified"
-                    ? "danger"
-                    : "info";
+              const tone = getStudentStatusTone(student.status);
               return (
                 <div className="flex flex-wrap items-center justify-end gap-2 md:justify-start">
-                  <Badge tone={tone}>{student.status}</Badge>
+                  <Badge tone={tone}>{getStudentStatusLabel(student.status)}</Badge>
                   <select
                     className="ui-input min-h-[40px] w-full min-w-[140px] px-2.5 py-1 text-xs sm:w-auto md:min-h-[34px]"
                     value={student.status}
@@ -849,7 +953,7 @@ export const StudentsPage = () => {
                   size="sm"
                   className="min-h-[40px] md:min-h-[34px]"
                   variant="danger"
-                  onClick={() => handleDeleteStudent(student.id)}
+                  onClick={() => setDeleteTarget(student)}
                 >
                   Удалить
                 </Button>
@@ -896,6 +1000,25 @@ export const StudentsPage = () => {
         onSuccess={loadData}
         streams={allStreams}
         groups={allGroups}
+      />
+
+      <ConfirmModal
+        isOpen={Boolean(deleteTarget)}
+        title="Удалить студента?"
+        description={
+          deleteTarget && (
+            <>
+              Профиль студента <strong className="text-foreground">{deleteTarget.fullName}</strong>
+              {deleteTarget.group ? ` (${deleteTarget.group})` : ""} будет удалён вместе с его
+              учебными данными и результатами. Это действие необратимо.
+            </>
+          )
+        }
+        confirmLabel="Удалить"
+        variant="danger"
+        isLoading={isDeleting}
+        onConfirm={handleConfirmDeleteStudent}
+        onCancel={() => setDeleteTarget(null)}
       />
     </div>
   );

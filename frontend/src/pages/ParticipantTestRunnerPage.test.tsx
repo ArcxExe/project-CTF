@@ -106,10 +106,126 @@ describe("ParticipantTestRunnerPage", () => {
     vi.mocked(testsApi.getMyReview).mockRejectedValue(new Error("No review"));
   });
 
+  it("shows pre-start confirmation screen before calling startQuiz and resumes IN_PROGRESS directly", async () => {
+    const user = userEvent.setup();
+    const { unmount } = renderRunner();
+
+    expect(await screen.findByText("Перед началом теста")).toBeInTheDocument();
+    expect(screen.getByText(/Вопросов:\s*2/)).toBeInTheDocument();
+    expect(screen.getByText(/Лимит времени:\s*20 мин/)).toBeInTheDocument();
+    expect(testsApi.startQuiz).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: /Начать тест/i }));
+
+    await waitFor(() => {
+      expect(testsApi.startQuiz).toHaveBeenCalledWith("t1");
+      expect(screen.getByText("Вопрос 1")).toBeInTheDocument();
+    });
+
+    unmount();
+    vi.mocked(testsApi.startQuiz).mockClear();
+    vi.mocked(testsApi.getAttempts).mockResolvedValue([
+      {
+        id: "att1",
+        quizId: "t1",
+        studentId: "u1",
+        startedAt: new Date().toISOString(),
+        score: 0,
+        status: "IN_PROGRESS",
+        remainingSeconds: 500,
+      },
+    ]);
+
+    renderRunner();
+
+    await waitFor(() => {
+      expect(testsApi.startQuiz).toHaveBeenCalledWith("t1");
+      expect(screen.getByText("Вопрос 1")).toBeInTheDocument();
+    });
+    expect(screen.queryByText("Перед началом теста")).not.toBeInTheDocument();
+  });
+
+  it("opens ConfirmModal with unanswered count warning before submitting and respects cancel", async () => {
+    const user = userEvent.setup();
+    vi.mocked(testsApi.getAttempts).mockResolvedValue([
+      {
+        id: "att1",
+        quizId: "t1",
+        studentId: "u1",
+        startedAt: new Date().toISOString(),
+        score: 0,
+        status: "IN_PROGRESS",
+        remainingSeconds: 600,
+      },
+    ]);
+    renderRunner();
+
+    await waitFor(() => expect(screen.getByText("Вопрос 1")).toBeInTheDocument());
+
+    await user.click(screen.getByText("Вариант А"));
+    await user.click(screen.getByRole("button", { name: /Завершить тест/i }));
+
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(screen.getByText(/1 из 2/)).toBeInTheDocument();
+    expect(screen.getByText(/Неотвеченных вопросов:\s*1/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /Вернуться к вопросам/i }));
+    expect(testsApi.submitAnswers).not.toHaveBeenCalled();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /Завершить тест/i }));
+    await user.click(screen.getByRole("button", { name: /Завершить и отправить/i }));
+
+    await waitFor(() => {
+      expect(testsApi.submitAnswers).toHaveBeenCalledWith("t1", { q1: ["o1"] });
+    });
+  });
+
+  it("shows draft auto-save error badge with retry button and transitions to saved", async () => {
+    const user = userEvent.setup();
+    vi.mocked(testsApi.getAttempts).mockResolvedValue([
+      {
+        id: "att1",
+        quizId: "t1",
+        studentId: "u1",
+        startedAt: new Date().toISOString(),
+        score: 0,
+        status: "IN_PROGRESS",
+        remainingSeconds: 600,
+      },
+    ]);
+    vi.mocked(testsApi.saveDraft)
+      .mockRejectedValueOnce(new Error("Network error"))
+      .mockResolvedValueOnce({
+        id: "att1",
+        quizId: "t1",
+        studentId: "u1",
+        startedAt: new Date().toISOString(),
+        score: 0,
+        status: "IN_PROGRESS",
+      });
+
+    renderRunner();
+
+    await waitFor(() => expect(screen.getByText("Вопрос 1")).toBeInTheDocument());
+
+    await user.click(screen.getByText("Вариант А"));
+    expect(screen.getByText("Сохраняется…")).toBeInTheDocument();
+
+    expect(
+      await screen.findByText("Не удалось сохранить черновик", {}, { timeout: 2500 }),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Повторить" }));
+
+    expect(await screen.findByText("Черновик сохранён")).toBeInTheDocument();
+  });
+
   it("renders sticky status bar, updates answered count on selection, and submits attempt", async () => {
     const user = userEvent.setup();
     renderRunner();
 
+    await user.click(await screen.findByRole("button", { name: /Начать тест/i }));
     await waitFor(() => expect(screen.getByText("Вопрос 1")).toBeInTheDocument());
 
     const stickyBar = screen.getByTestId("test-runner-sticky-bar");
@@ -124,6 +240,7 @@ describe("ParticipantTestRunnerPage", () => {
     expect(stickyBar).toHaveTextContent(/2\s*\/\s*2/);
 
     await user.click(screen.getByRole("button", { name: /Завершить тест/i }));
+    await user.click(screen.getByRole("button", { name: /Завершить и отправить/i }));
 
     await waitFor(() => {
       expect(testsApi.submitAnswers).toHaveBeenCalledWith("t1", {
@@ -153,6 +270,7 @@ describe("ParticipantTestRunnerPage", () => {
 
     renderRunner();
 
+    await user.click(await screen.findByRole("button", { name: /Начать тест/i }));
     await waitFor(() => expect(screen.getByText("Упорядочите шаги")).toBeInTheDocument());
 
     const moveDownFirst = screen.getByRole("button", {
@@ -164,6 +282,7 @@ describe("ParticipantTestRunnerPage", () => {
     expect(stickyBar).toHaveTextContent(/1\s*\/\s*1/);
 
     await user.click(screen.getByRole("button", { name: /Завершить тест/i }));
+    await user.click(screen.getByRole("button", { name: /Завершить и отправить/i }));
 
     await waitFor(() => {
       expect(testsApi.submitAnswers).toHaveBeenCalledWith("t1", {
@@ -215,6 +334,7 @@ describe("ParticipantTestRunnerPage", () => {
 
     renderRunner();
 
+    await user.click(await screen.findByRole("button", { name: /Начать тест/i }));
     await waitFor(() => {
       expect(screen.getByText("Опишите принцип работы TLS")).toBeInTheDocument();
       expect(screen.getByText("ClientHello").tagName).toBe("STRONG");
@@ -228,6 +348,7 @@ describe("ParticipantTestRunnerPage", () => {
     expect(stickyBar).toHaveTextContent(/1\s*\/\s*1/);
 
     await user.click(screen.getByRole("button", { name: /Завершить тест/i }));
+    await user.click(screen.getByRole("button", { name: /Завершить и отправить/i }));
 
     await waitFor(() => {
       expect(testsApi.submitAnswers).toHaveBeenCalledWith("t1", {

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ApiError,
+  NETWORK_ERROR_MESSAGE,
   apiRequest,
   authTokenStorage,
   downloadApiFile,
@@ -368,5 +369,24 @@ describe("api client transparent token refresh", () => {
     });
     expect(unauthorizedSpy).toHaveBeenCalledTimes(1);
     expect(authTokenStorage.get()).toBeNull();
+  });
+
+  it.each([
+    ["Failed to fetch", new TypeError("Failed to fetch")],
+    ["NetworkError", new Error("NetworkError when attempting to fetch resource.")],
+    ["Load failed", new TypeError("Load failed")],
+  ])("localizes raw browser network error (%s) into Russian", async (_label, rawError) => {
+    fetchMock.mockRejectedValueOnce(rawError);
+
+    await expect(apiRequest("/api/tasks")).rejects.toMatchObject({
+      message: NETWORK_ERROR_MESSAGE,
+    });
+  });
+
+  it("preserves AbortError without converting it to network error", async () => {
+    const abortError = new DOMException("Aborted", "AbortError");
+    fetchMock.mockRejectedValueOnce(abortError);
+
+    await expect(apiRequest("/api/tasks")).rejects.toBe(abortError);
   });
 });
