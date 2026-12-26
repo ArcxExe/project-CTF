@@ -344,7 +344,6 @@ describe("AdminPromoCodesView", () => {
 
   it("warns in delete confirmation that applied points/grades are not rolled back when usedCount > 0", async () => {
     const user = userEvent.setup();
-    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(false);
 
     render(<AdminPromoCodesView />);
     const table = await screen.findByRole("table");
@@ -353,14 +352,28 @@ describe("AdminPromoCodesView", () => {
     // Row for ACTLAB (usedCount = 0)
     const activeRow = rows.find((row) => within(row).queryByText("ACTLAB"))!;
     await user.click(within(activeRow).getByRole("button", { name: "Удалить" }));
-    expect(confirmSpy).toHaveBeenCalledTimes(1);
-    expect(confirmSpy.mock.calls[0][0]).not.toMatch(/не.*откат/i);
+    const activeDialog = await screen.findByRole("dialog");
+    expect(within(activeDialog).getByText("ACTLAB")).toBeInTheDocument();
+    expect(within(activeDialog).queryByText(/не откатываются/i)).not.toBeInTheDocument();
+    await user.click(within(activeDialog).getByRole("button", { name: "Отмена" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+    expect(adminPromoCodesApi.delete).not.toHaveBeenCalled();
 
     // Row for BULK5 (usedCount = 5)
     const usedRow = rows.find((row) => within(row).queryByText("BULK5"))!;
     await user.click(within(usedRow).getByRole("button", { name: "Удалить" }));
-    expect(confirmSpy).toHaveBeenCalledTimes(2);
-    expect(confirmSpy.mock.calls[1][0]).toMatch(/не.*откат|не будут отменены|не откатываются/i);
+    const usedDialog = await screen.findByRole("dialog");
+    expect(within(usedDialog).getByText("BULK5")).toBeInTheDocument();
+    expect(within(usedDialog).getByText(/не откатываются/i)).toBeInTheDocument();
+    await user.click(within(usedDialog).getByRole("button", { name: "Удалить" }));
+    await waitFor(() => {
+      expect(adminPromoCodesApi.delete).toHaveBeenCalledWith("promo-many");
+    });
+    await waitFor(() => {
+      expect(within(table).queryByText("BULK5")).not.toBeInTheDocument();
+    });
   });
 
   it("ignores stale getClaims response when opening history for another promo code", async () => {

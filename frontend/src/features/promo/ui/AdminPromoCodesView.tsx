@@ -22,6 +22,7 @@ import { formatDateTime } from "@/shared/lib/formatDuration";
 import { Badge } from "@/shared/ui/Badge/Badge";
 import { Button } from "@/shared/ui/Button/Button";
 import { Card } from "@/shared/ui/Card/Card";
+import { ConfirmModal } from "@/shared/ui/ConfirmModal/ConfirmModal";
 import { DataTable } from "@/shared/ui/DataTable/DataTable";
 import { Input } from "@/shared/ui/Input/Input";
 import { Loader } from "@/shared/ui/Loader/Loader";
@@ -108,6 +109,8 @@ export const AdminPromoCodesView = () => {
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("ALL");
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<PromoCode | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [form, setForm] = useState<PromoFormState>(createInitialFormState);
 
@@ -234,28 +237,26 @@ export const AdminPromoCodesView = () => {
     }
   };
 
-  const handleDelete = async (promoCode: PromoCode) => {
-    const message =
-      promoCode.usedCount > 0
-        ? "Вы уверены, что хотите удалить этот промокод? Уже начисленные или списанные баллы и оценки за экзамен не откатываются."
-        : "Вы уверены, что хотите удалить этот промокод?";
+  const handleDelete = (promoCode: PromoCode) => {
+    setDeleteTarget(promoCode);
+  };
 
-    if (!confirm(message)) {
-      return;
-    }
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
 
-    setIsSaving(true);
+    setIsDeleting(true);
     try {
-      await adminPromoCodesApi.delete(promoCode.id);
-      setPromoCodes((current) => current.filter((item) => item.id !== promoCode.id));
+      await adminPromoCodesApi.delete(deleteTarget.id);
+      setPromoCodes((current) => current.filter((item) => item.id !== deleteTarget.id));
       push({ title: "Промокод удалён", variant: "success" });
+      setDeleteTarget(null);
     } catch (error) {
       push({
         title: error instanceof Error ? error.message : "Не удалось удалить промокод",
         variant: "error",
       });
     } finally {
-      setIsSaving(false);
+      setIsDeleting(false);
     }
   };
 
@@ -579,6 +580,35 @@ export const AdminPromoCodesView = () => {
         isLoading={isHistoryLoading}
         error={historyError}
         onClose={handleCloseHistory}
+      />
+
+      <ConfirmModal
+        isOpen={deleteTarget !== null}
+        title="Удалить промокод?"
+        description={
+          deleteTarget && (
+            <div className="space-y-2">
+              <p>
+                Промокод <strong className="font-mono text-foreground">{deleteTarget.code}</strong>{" "}
+                будет удалён безвозвратно.
+              </p>
+              {deleteTarget.usedCount > 0 && (
+                <p className="text-warning">
+                  Уже начисленные или списанные баллы и оценки за экзамен не откатываются.
+                </p>
+              )}
+            </div>
+          )
+        }
+        confirmLabel="Удалить"
+        variant="danger"
+        isLoading={isDeleting}
+        onConfirm={handleConfirmDelete}
+        onCancel={() => {
+          if (!isDeleting) {
+            setDeleteTarget(null);
+          }
+        }}
       />
     </div>
   );
