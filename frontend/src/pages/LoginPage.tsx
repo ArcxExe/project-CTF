@@ -16,7 +16,7 @@ export function resolvePostLoginRedirect(
   returnTo: string | null | undefined,
   role: Role,
 ): string {
-  const defaultTarget = role === "admin" ? "/admin/dashboard" : "/participant/profile";
+  const defaultTarget = role === "admin" ? "/admin/dashboard" : "/participant/dashboard";
   if (!returnTo) {
     return defaultTarget;
   }

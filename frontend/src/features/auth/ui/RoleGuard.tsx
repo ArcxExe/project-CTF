@@ -84,7 +84,7 @@ export const RoleGuard = ({ allowedRoles, children }: RoleGuardProps) => {
   }
 
   if (!allowedRoles.includes(currentUser.role)) {
-    const fallback = currentUser.role === "admin" ? "/admin/dashboard" : "/participant/profile";
+    const fallback = currentUser.role === "admin" ? "/admin/dashboard" : "/participant/dashboard";
     return <Navigate to={fallback} replace />;
   }
 
@@ -128,7 +128,7 @@ export const RoleRedirect = () => {
 
   return (
     <Navigate
-      to={currentUser.role === "admin" ? "/admin/dashboard" : "/participant/profile"}
+      to={currentUser.role === "admin" ? "/admin/dashboard" : "/participant/dashboard"}
       replace
     />
   );

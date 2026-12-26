@@ -90,10 +90,10 @@ describe("LoginPage", () => {
     );
     expect(resolvePostLoginRedirect("//evil.com/admin", "admin")).toBe("/admin/dashboard");
     expect(resolvePostLoginRedirect("https://evil.com", "participant")).toBe(
-      "/participant/profile",
+      "/participant/dashboard",
     );
     expect(resolvePostLoginRedirect("/admin/students", "participant")).toBe(
-      "/participant/profile",
+      "/participant/dashboard",
     );
     expect(resolvePostLoginRedirect("/participant/ctf", "admin")).toBe("/admin/dashboard");
     expect(resolvePostLoginRedirect("/admin-fake", "admin")).toBe("/admin/dashboard");

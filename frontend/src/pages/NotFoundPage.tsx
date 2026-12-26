@@ -18,7 +18,7 @@ export const NotFoundPage = () => {
     isAuthenticated && currentUser
       ? currentUser.role === "admin"
         ? "/admin/dashboard"
-        : "/participant/profile"
+        : "/participant/dashboard"
       : "/login";
 
   const homeLabel =

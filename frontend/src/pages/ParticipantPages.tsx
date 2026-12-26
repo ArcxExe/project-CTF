@@ -96,7 +96,7 @@ export const RegisterPage = () => {
   }
 
   if (currentUser && isAuthenticated) {
-    const target = currentUser.role === "admin" ? "/admin/dashboard" : "/participant/profile";
+    const target = currentUser.role === "admin" ? "/admin/dashboard" : "/participant/dashboard";
     return <Navigate to={target} replace />;
   }
 

@@ -29,7 +29,7 @@ describe("NotFoundPage", () => {
     );
   });
 
-  it("links authenticated participant to /participant/profile", () => {
+  it("links authenticated participant to /participant/dashboard", () => {
     useAuthStore.setState({
       currentUser: {
         id: "p1",
@@ -48,7 +48,7 @@ describe("NotFoundPage", () => {
 
     expect(screen.getByRole("link", { name: "На главную" })).toHaveAttribute(
       "href",
-      "/participant/profile",
+      "/participant/dashboard",
     );
   });
 
