@@ -4,7 +4,8 @@ import com.arcx.ctfplatform.common.time.TimeProvider;
 import com.arcx.ctfplatform.users.entity.Role;
 import com.arcx.ctfplatform.users.entity.User;
 import com.arcx.ctfplatform.users.entity.UserStatus;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.junit.jupiter.api.AfterEach;
@@ -163,7 +164,7 @@ class JwtAuthenticationFilterTest {
     @Test
     @DisplayName("Issue #55: SecurityConfig.writeErrorResponse does not write JSON onto an already-committed SSE response")
     void writeErrorResponseSkipsCommittedResponse() throws Exception {
-        ObjectMapper mapper = new ObjectMapper().findAndRegisterModules();
+        ObjectMapper mapper = JsonMapper.builder().findAndAddModules().build();
         TimeProvider tp = new TimeProvider(Clock.systemUTC());
         SecurityConfig config = new SecurityConfig(
                 mock(AuthRateLimitFilter.class),

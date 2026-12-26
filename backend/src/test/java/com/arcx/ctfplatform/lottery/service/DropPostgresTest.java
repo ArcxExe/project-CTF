@@ -11,7 +11,7 @@ import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
@@ -80,7 +80,7 @@ class DropPostgresTest {
         var teacher = new UsernamePasswordAuthenticationToken(admin,null,admin.getAuthorities());
         var request = new Config(drop.config().revision(),true,List.of(box));
         mvc.perform(put("/api/admin/lottery/drop").with(authentication(teacher)).contentType("application/json")
-                        .content(new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsBytes(request)))
+                        .content(tools.jackson.databind.json.JsonMapper.builder().build().writeValueAsBytes(request)))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.cases[0].appearance.upload").doesNotExist())
                 .andExpect(jsonPath("$.cases[0].appearance.imageId").isString());
         var cfg = drop.config();
@@ -93,7 +93,7 @@ class DropPostgresTest {
                 .andExpect(jsonPath("$.data").isString());
         var off = drop.configure(admin,new Config(cfg.revision(),false,cfg.cases()));
         mvc.perform(get(path).with(authentication(auth))).andExpect(status().isNotFound())
-                .andExpect(header().doesNotExist(org.springframework.http.HttpHeaders.CACHE_CONTROL));
+                .andExpect(header().string(org.springframework.http.HttpHeaders.CACHE_CONTROL, "no-cache, no-store, max-age=0, must-revalidate"));
         mvc.perform(get(path).with(authentication(teacher))).andExpect(status().isOk())
                 .andExpect(header().string(org.springframework.http.HttpHeaders.CACHE_CONTROL, "private, max-age=31536000, immutable"));
         var replaced = drop.configure(admin,new Config(off.revision(),true,List.of(box)));

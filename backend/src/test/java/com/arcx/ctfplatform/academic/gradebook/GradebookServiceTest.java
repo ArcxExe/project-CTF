@@ -634,7 +634,7 @@ class GradebookServiceTest {
     @Test
     @DisplayName("Issue #28: examScore can be explicitly cleared via clearExamScore or JSON null, while omitted keeps value")
     void testExamScoreClearAndJsonDeserialization() throws Exception {
-        com.fasterxml.jackson.databind.ObjectMapper mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+        tools.jackson.databind.ObjectMapper mapper = tools.jackson.databind.json.JsonMapper.builder().build();
 
         GradebookUpdateRequest nullInJson = mapper.readValue("{\"examScore\": null}", GradebookUpdateRequest.class);
         assertThat(nullInJson.examScore()).isNull();

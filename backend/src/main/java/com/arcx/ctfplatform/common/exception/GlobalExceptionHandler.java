@@ -105,7 +105,7 @@ public class GlobalExceptionHandler {
             MaxUploadSizeExceededException ex,
             HttpServletRequest request
     ) {
-        return build(HttpStatus.PAYLOAD_TOO_LARGE, "Размер загружаемого файла превышает допустимый лимит", request, null);
+        return build(HttpStatus.CONTENT_TOO_LARGE, "Размер загружаемого файла превышает допустимый лимит", request, null);
     }
 
     @ExceptionHandler(FlagRateLimitException.class)

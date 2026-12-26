@@ -1,7 +1,7 @@
 # CTF Platform - Проектирование взаимодействия (Architecture)
 
 ## Архитектурный стиль
-Платформа спроектирована как **модульный монолит** (Backend на Spring Boot 3) и клиентское SPA-приложение (Frontend на React + TypeScript + Vite).
+Платформа спроектирована как **модульный монолит** (Backend на Spring Boot 4) и клиентское SPA-приложение (Frontend на React + TypeScript + Vite).
 
 ---
 

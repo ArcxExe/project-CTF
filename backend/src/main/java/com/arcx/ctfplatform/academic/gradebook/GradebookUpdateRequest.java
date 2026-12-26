@@ -1,19 +1,18 @@
 package com.arcx.ctfplatform.academic.gradebook;
 
-import com.fasterxml.jackson.core.JsonParser;
-import com.fasterxml.jackson.core.JsonToken;
-import com.fasterxml.jackson.core.ObjectCodec;
-import com.fasterxml.jackson.databind.DeserializationContext;
-import com.fasterxml.jackson.databind.JavaType;
-import com.fasterxml.jackson.databind.JsonDeserializer;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.JsonParser;
+import tools.jackson.core.JsonToken;
+import tools.jackson.databind.DeserializationContext;
+import tools.jackson.databind.JavaType;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ValueDeserializer;
+import tools.jackson.databind.annotation.JsonDeserialize;
 import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Size;
-import java.io.IOException;
 import java.util.Map;
 
 @JsonDeserialize(using = GradebookUpdateRequest.Deserializer.class)
@@ -44,18 +43,17 @@ public record GradebookUpdateRequest(
         this(pairNumber, labScores, labAccepted, kt1, kt2, kt3, kt4, token, examScore, null);
     }
 
-    static final class Deserializer extends JsonDeserializer<GradebookUpdateRequest> {
+    static final class Deserializer extends ValueDeserializer<GradebookUpdateRequest> {
         @Override
-        public GradebookUpdateRequest deserialize(JsonParser p, DeserializationContext ctxt) throws IOException {
-            ObjectCodec codec = p.getCodec();
-            JsonNode node = codec.readTree(p);
+        public GradebookUpdateRequest deserialize(JsonParser p, DeserializationContext ctxt) throws JacksonException {
+            JsonNode node = ctxt.readTree(p);
             if (node == null || !node.isObject()) {
-                throw ctxt.wrongTokenException(
-                        p,
+                ctxt.reportWrongTokenException(
                         GradebookUpdateRequest.class,
                         JsonToken.START_OBJECT,
                         "Expected JSON object"
                 );
+                return null;
             }
 
             Integer pairNumber = readField(node, "pairNumber", Integer.class, ctxt);
@@ -87,8 +85,7 @@ public record GradebookUpdateRequest(
             );
         }
 
-        private <T> T readField(JsonNode node, String fieldName, Class<T> type, DeserializationContext ctxt)
-                throws IOException {
+        private <T> T readField(JsonNode node, String fieldName, Class<T> type, DeserializationContext ctxt) {
             JsonNode field = node.get(fieldName);
             if (field == null || field.isNull()) {
                 return null;
@@ -103,7 +100,7 @@ public record GradebookUpdateRequest(
                 Class<K> keyType,
                 Class<V> valueType,
                 DeserializationContext ctxt
-        ) throws IOException {
+        ) {
             JsonNode field = node.get(fieldName);
             if (field == null || field.isNull()) {
                 return null;

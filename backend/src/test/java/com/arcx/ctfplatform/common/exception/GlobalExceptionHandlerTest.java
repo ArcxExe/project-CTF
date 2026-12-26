@@ -97,11 +97,11 @@ class GlobalExceptionHandlerTest {
     }
 
     @Test
-    @DisplayName("Handles MaxUploadSizeExceededException as 413 Payload Too Large")
+    @DisplayName("Handles MaxUploadSizeExceededException as 413 Content Too Large")
     void handlesMaxUploadSize() {
         ResponseEntity<ApiErrorResponse> resp = handler.handleMaxUploadSize(
                 new MaxUploadSizeExceededException(25_000_000L), request);
-        assertThat(resp.getStatusCode()).isEqualTo(HttpStatus.PAYLOAD_TOO_LARGE);
+        assertThat(resp.getStatusCode()).isEqualTo(HttpStatus.CONTENT_TOO_LARGE);
         assertThat(resp.getBody()).isNotNull();
         assertThat(resp.getBody().getStatus()).isEqualTo(413);
     }
@@ -192,7 +192,7 @@ class GlobalExceptionHandlerTest {
         assertThat(methodResp.getStatusCode()).isEqualTo(HttpStatus.METHOD_NOT_ALLOWED);
 
         ResponseEntity<ApiErrorResponse> resourceResp = handler.handleNoResourceFound(
-                new NoResourceFoundException(HttpMethod.GET, "/api/missing"), request);
+                new NoResourceFoundException(HttpMethod.GET, "/api/missing", "missing"), request);
         assertThat(resourceResp.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
 
         ResponseEntity<Void> asyncResp = handler.handleAsyncRequestNotUsable(

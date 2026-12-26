@@ -1,9 +1,9 @@
 package com.arcx.ctfplatform.support.llm;
 
 import com.arcx.ctfplatform.support.entity.AiProvider;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.springframework.stereotype.Service;
 
 import java.net.URI;
@@ -259,14 +259,14 @@ public class AiLlmClient {
         try {
             JsonNode root = objectMapper.readTree(body);
             JsonNode nestedMessage = root.path("error").path("message");
-            if (nestedMessage.isTextual() && !nestedMessage.asText().isBlank()) {
-                return nestedMessage.asText();
+            if (nestedMessage.isString() && !nestedMessage.asString().isBlank()) {
+                return nestedMessage.asString();
             }
             JsonNode topMessage = root.path("message");
-            if (topMessage.isTextual() && !topMessage.asText().isBlank()) {
-                return topMessage.asText();
+            if (topMessage.isString() && !topMessage.asString().isBlank()) {
+                return topMessage.asString();
             }
-        } catch (JsonProcessingException ignored) {
+        } catch (JacksonException ignored) {
             // Fall back to raw response body when provider error is not JSON.
         }
         return body;
@@ -283,7 +283,7 @@ public class AiLlmClient {
         JsonNode root;
         try {
             root = objectMapper.readTree(body);
-        } catch (JsonProcessingException ex) {
+        } catch (JacksonException ex) {
             throw new AiLlmException("Invalid JSON response from LLM provider", 502, ex);
         }
 
@@ -299,16 +299,16 @@ public class AiLlmClient {
             return null;
         }
         JsonNode contentNode = choices.get(0).path("message").path("content");
-        if (contentNode.isTextual()) {
-            return contentNode.asText();
+        if (contentNode.isString()) {
+            return contentNode.asString();
         }
         if (contentNode.isArray()) {
             StringBuilder sb = new StringBuilder();
             for (JsonNode part : contentNode) {
-                if (part.isTextual()) {
-                    sb.append(part.asText());
-                } else if (part.has("text") && part.path("text").isTextual()) {
-                    sb.append(part.path("text").asText());
+                if (part.isString()) {
+                    sb.append(part.asString());
+                } else if (part.has("text") && part.path("text").isString()) {
+                    sb.append(part.path("text").asString());
                 }
             }
             return sb.toString();
@@ -330,8 +330,8 @@ public class AiLlmClient {
             if (part.path("thought").asBoolean(false)) {
                 continue;
             }
-            if (part.has("text") && part.path("text").isTextual()) {
-                sb.append(part.path("text").asText());
+            if (part.has("text") && part.path("text").isString()) {
+                sb.append(part.path("text").asString());
             }
         }
         return sb.toString();
@@ -340,7 +340,7 @@ public class AiLlmClient {
     private String writeJson(Map<String, Object> payload) {
         try {
             return objectMapper.writeValueAsString(payload);
-        } catch (JsonProcessingException ex) {
+        } catch (JacksonException ex) {
             throw new IllegalStateException("Failed to serialize LLM request payload", ex);
         }
     }

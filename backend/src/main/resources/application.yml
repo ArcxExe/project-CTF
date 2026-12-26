@@ -1,6 +1,9 @@
 spring:
   application:
     name: ctf-platform
+  jackson:
+    deserialization:
+      fail-on-null-for-primitives: false
   servlet:
     multipart:
       max-file-size: 50MB

@@ -10,7 +10,8 @@ import com.arcx.ctfplatform.users.dto.UserResponse;
 import com.arcx.ctfplatform.users.entity.Role;
 import com.arcx.ctfplatform.users.entity.User;
 import com.arcx.ctfplatform.users.entity.UserStatus;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -57,7 +58,7 @@ class AuthCookieAndCsrfTest {
     void setUp() {
         SecurityContextHolder.clearContext();
         authCookieService = new AuthCookieService(false, ACCESS_TTL_MILLIS, REFRESH_TTL_MILLIS);
-        ObjectMapper mapper = new ObjectMapper().findAndRegisterModules();
+        ObjectMapper mapper = JsonMapper.builder().findAndAddModules().build();
         TimeProvider timeProvider = new TimeProvider(Clock.systemUTC());
         csrfFilter = new CsrfProtectingFilter(authCookieService, mapper, timeProvider);
         jwtService = new JwtService(TEST_SECRET, ACCESS_TTL_MILLIS, new StandardEnvironment());

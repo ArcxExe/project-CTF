@@ -3,7 +3,7 @@
 > Веб-платформа для проведения соревнований, автоматизации учебного процесса и интерактивной оценки знаний студентов.
 
 [![Java](https://img.shields.io/badge/Java-21-orange?logo=openjdk)](https://openjdk.org/)
-[![Spring Boot](https://img.shields.io/badge/Spring_Boot-3.x-green?logo=springboot)](https://spring.io/projects/spring-boot)
+[![Spring Boot](https://img.shields.io/badge/Spring_Boot-4.x-green?logo=springboot)](https://spring.io/projects/spring-boot)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-blue?logo=postgresql)](https://www.postgresql.org/)
 [![React](https://img.shields.io/badge/React-18-61DAFB?logo=react)](https://react.dev/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.x-blue?logo=typescript)](https://www.typescriptlang.org/)
@@ -44,7 +44,7 @@
 
 ## 🛠 Стек технологий
 
-* **Backend:** Java 21, Spring Boot 3, Spring Data JPA, Spring Security, PostgreSQL 16, Flyway, JUnit 5, Mockito, Gradle.
+* **Backend:** Java 21, Spring Boot 4, Spring Data JPA, Spring Security, PostgreSQL 16, Flyway, JUnit 5, Mockito, Gradle.
 * **Frontend:** React 18, TypeScript, Vite, Feature-Sliced Design (FSD), Zustand, React Router DOM 6, CSS Modules / Custom CSS.
 * **DevOps & Tooling:** Docker, Docker Compose, Nginx, Gradle.
 * **AI Orchestration:** Gemini Flash / Pro, Prompt Engineering.
@@ -56,7 +56,7 @@
 ```text
 ├── .agents/               # Правила, контекст и планы для AI-агентов
 ├── docs/                  # ТЗ (requirements.md), архитектура и ограничения
-├── backend/               # Серверная часть (Spring Boot 3 + Gradle)
+├── backend/               # Серверная часть (Spring Boot 4 + Gradle)
 │   ├── src/main/java/com/arcx/ctfplatform/
 │   │   ├── academic/      # Учебные потоки, группы, аналитика и шкалы оценок
 │   │   ├── attempts/      # Проверка флагов, сабмиты файлов и история сдачи

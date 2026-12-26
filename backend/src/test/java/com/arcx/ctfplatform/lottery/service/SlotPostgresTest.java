@@ -15,12 +15,12 @@ import com.arcx.ctfplatform.students.entity.lab.StudentLab;
 import com.arcx.ctfplatform.students.service.lab.LabScoreService;
 import com.arcx.ctfplatform.users.entity.*;
 import com.arcx.ctfplatform.users.repository.UserRepository;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.test.web.servlet.MockMvc;
@@ -265,7 +265,7 @@ class SlotPostgresTest {
     @Test void animationSpeedIsValidatedAndSharedWithThePlayer() throws Exception {
         var actor = new UsernamePasswordAuthenticationToken(admin,null,admin.getAuthorities());
         var request = json.valueToTree(settings);
-        var levels = (com.fasterxml.jackson.databind.node.ObjectNode) request.at("/rules/table/levels");
+        var levels = (tools.jackson.databind.node.ObjectNode) request.at("/rules/table/levels");
         for (int speed : new int[]{49,201}) {
             levels.put("speedPercent",speed);
             mvc.perform(put("/api/admin/lottery/slots").with(authentication(actor)).contentType("application/json")

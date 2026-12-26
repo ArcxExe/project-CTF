@@ -2,7 +2,7 @@ package com.arcx.ctfplatform.common.security;
 
 import com.arcx.ctfplatform.common.response.ApiErrorResponse;
 import com.arcx.ctfplatform.common.time.TimeProvider;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import jakarta.servlet.DispatcherType;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;

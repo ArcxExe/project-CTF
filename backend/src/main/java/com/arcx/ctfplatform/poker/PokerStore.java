@@ -1,7 +1,7 @@
 package com.arcx.ctfplatform.poker;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 import jakarta.validation.constraints.*;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -47,11 +47,11 @@ class PokerStore {
 
     private String write(Object data) {
         try { return json.writeValueAsString(data); }
-        catch (JsonProcessingException e) { throw new IllegalStateException("Ошибка сохранения покера", e); }
+        catch (JacksonException e) { throw new IllegalStateException("Ошибка сохранения покера", e); }
     }
     private <T> T read(String data, Class<T> type) {
         try { return json.readValue(data, type); }
-        catch (JsonProcessingException e) { throw new IllegalStateException("Ошибка загрузки покера", e); }
+        catch (JacksonException e) { throw new IllegalStateException("Ошибка загрузки покера", e); }
     }
     Config config(boolean exclusive) {
         return db.queryForObject("select revision,config from poker_settings where id=1 " +

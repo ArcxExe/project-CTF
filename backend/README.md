@@ -5,7 +5,7 @@
 ## Технологии
 
 - Java 21
-- Spring Boot 3.x
+- Spring Boot 4.x
 - Gradle
 - PostgreSQL
 - Spring Web, Security, Data JPA, Validation, Actuator

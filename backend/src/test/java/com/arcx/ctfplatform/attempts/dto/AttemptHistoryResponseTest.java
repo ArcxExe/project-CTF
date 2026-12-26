@@ -5,16 +5,16 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import java.time.Instant;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
 class AttemptHistoryResponseTest {
 
-    private final ObjectMapper objectMapper = new ObjectMapper().registerModule(new JavaTimeModule());
+    private final ObjectMapper objectMapper = JsonMapper.builder().build();
 
     @Test
     void sixArgConstructorDefaultsCompetitionFieldsAndEarnedPoints() {
@@ -89,8 +89,8 @@ class AttemptHistoryResponseTest {
         assertEquals("Тренировочный CTF", response.competitionTitle());
 
         JsonNode json = objectMapper.readTree(objectMapper.writeValueAsString(response));
-        assertEquals(taskId.toString(), json.get("challengeId").asText());
-        assertEquals("Тренировочный CTF", json.get("competitionTitle").asText());
+        assertEquals(taskId.toString(), json.get("challengeId").asString());
+        assertEquals("Тренировочный CTF", json.get("competitionTitle").asString());
         assertTrue(json.get("testCompetition").asBoolean());
         assertEquals(0, json.get("earnedPoints").asInt());
     }

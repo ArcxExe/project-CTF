@@ -10,8 +10,8 @@ import com.arcx.ctfplatform.modifiers.entity.ScoreAdjustment;
 import com.arcx.ctfplatform.modifiers.repository.ScoreAdjustmentRepository;
 import com.arcx.ctfplatform.students.repository.lab.LabScoreRepository;
 import com.arcx.ctfplatform.users.entity.User;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
@@ -45,19 +45,19 @@ public class DropService {
 
     private <T> List<T> read(String data, Class<T[]> type) {
         try { return List.of(json.readValue(data,type)); }
-        catch (JsonProcessingException e) { throw new IllegalStateException("Не удалось загрузить кейсы", e); }
+        catch (JacksonException e) { throw new IllegalStateException("Не удалось загрузить кейсы", e); }
     }
 
     private <T> T decode(String data, Class<T> type) {
         if (data == null) return null;
         try { return json.readValue(data,type); }
-        catch (JsonProcessingException e) { throw new IllegalStateException("Не удалось загрузить настройки кейсов",e); }
+        catch (JacksonException e) { throw new IllegalStateException("Не удалось загрузить настройки кейсов",e); }
     }
 
     private String encode(Object data) {
         if (data == null) return null;
         try { return json.writeValueAsString(data); }
-        catch (JsonProcessingException e) { throw new IllegalStateException("Не удалось сохранить настройки кейсов",e); }
+        catch (JacksonException e) { throw new IllegalStateException("Не удалось сохранить настройки кейсов",e); }
     }
 
     @Transactional(readOnly = true)
@@ -387,7 +387,7 @@ public class DropService {
             var charges = receipts.get(i);
             String receipt;
             try { receipt = json.writeValueAsString(charges); }
-            catch (JsonProcessingException e) { throw new IllegalStateException("Не удалось записать оплату",e); }
+            catch (JacksonException e) { throw new IllegalStateException("Не удалось записать оплату",e); }
             Long opening = db.queryForObject("""
                     insert into ctf_drop_openings(student_id,opened_at,box_id,title,theme,source,source_slot,price,
                     prize,pending,lost,old_grade,new_grade,revision,batch_id,amount,gained,charges,icon)

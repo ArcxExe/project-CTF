@@ -23,7 +23,7 @@
 
 В файле [docker-compose.prod.yml](file:///home/arcx/code/project-CTF/docker-compose.prod.yml) применены следующие настройки:
 
-* **Backend (Spring Boot 3 / Java 21) — ~310 МБ в рантайме (лимит 480 МБ):**
+* **Backend (Spring Boot 4 / Java 21) — ~310 МБ в рантайме (лимит 480 МБ):**
   * `JAVA_TOOL_OPTIONS`: `-Xms128m -Xmx256m -XX:MaxMetaspaceSize=128m -XX:+UseSerialGC -Xss256k -XX:TieredStopAtLevel=1`
     * `SerialGC` расходует минимум памяти на метаданные сборщика мусора (в отличие от `G1GC`).
     * `-Xss256k` уменьшает размер стека каждого потока с 1 МБ до 256 КБ.

@@ -1,7 +1,7 @@
-FROM gradle:8.14.4-jdk21 AS build
+FROM gradle:9.9.4-jdk21 AS build
 WORKDIR /workspace
 
-COPY --chown=gradle:gradle build.gradle settings.gradle ./
+COPY --chown=gradle:gradle build.gradle settings.gradle gradle.properties ./
 
 # Используем кэш BuildKit для сохранения скачанных зависимостей между сборками
 RUN --mount=type=cache,target=/home/gradle/.gradle \

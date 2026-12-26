@@ -1,8 +1,9 @@
 package com.arcx.ctfplatform.support.llm;
 
 import com.arcx.ctfplatform.support.entity.AiProvider;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 
@@ -20,7 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class AiLlmClientTest {
 
-    private final ObjectMapper objectMapper = new ObjectMapper();
+    private final ObjectMapper objectMapper = JsonMapper.builder().build();
 
     @Test
     void sendsOpenRouterRequestAndParsesArrayContent() throws Exception {
@@ -73,10 +74,10 @@ class AiLlmClientTest {
         assertEquals(Duration.ofSeconds(45), capturedTimeout.get());
 
         JsonNode requestJson = objectMapper.readTree(capturedBody.get());
-        assertEquals("deepseek/deepseek-chat", requestJson.path("model").asText());
+        assertEquals("deepseek/deepseek-chat", requestJson.path("model").asString());
         assertEquals(2, requestJson.path("messages").size());
-        assertEquals("system", requestJson.path("messages").get(0).path("role").asText());
-        assertEquals("user", requestJson.path("messages").get(1).path("role").asText());
+        assertEquals("system", requestJson.path("messages").get(0).path("role").asString());
+        assertEquals("user", requestJson.path("messages").get(1).path("role").asString());
     }
 
     @Test
@@ -136,16 +137,16 @@ class AiLlmClientTest {
         JsonNode systemParts = requestJson.path("system_instruction").path("parts");
         assertTrue(systemParts.isArray());
         assertEquals(1, systemParts.size());
-        assertEquals("Context block", systemParts.get(0).path("text").asText());
+        assertEquals("Context block", systemParts.get(0).path("text").asString());
 
         JsonNode contents = requestJson.path("contents");
         assertEquals(3, contents.size());
-        assertEquals("user", contents.get(0).path("role").asText());
+        assertEquals("user", contents.get(0).path("role").asString());
         assertEquals(2, contents.get(0).path("parts").size());
-        assertEquals("First user turn", contents.get(0).path("parts").get(0).path("text").asText());
-        assertEquals("Second user turn", contents.get(0).path("parts").get(1).path("text").asText());
-        assertEquals("model", contents.get(1).path("role").asText());
-        assertEquals("user", contents.get(2).path("role").asText());
+        assertEquals("First user turn", contents.get(0).path("parts").get(0).path("text").asString());
+        assertEquals("Second user turn", contents.get(0).path("parts").get(1).path("text").asString());
+        assertEquals("model", contents.get(1).path("role").asString());
+        assertEquals("user", contents.get(2).path("role").asString());
     }
 
     @Test
@@ -188,7 +189,7 @@ class AiLlmClientTest {
 
         assertEquals("Local model reply", reply);
         assertEquals("http://localhost:11434/v1/chat/completions", capturedUrl.get());
-        assertEquals("gpt-4o-mini", objectMapper.readTree(capturedBody.get()).path("model").asText());
+        assertEquals("gpt-4o-mini", objectMapper.readTree(capturedBody.get()).path("model").asString());
     }
 
     @Test
@@ -196,7 +197,7 @@ class AiLlmClientTest {
         String secret = "sk-or-secret-token-999";
         AiHttpTransport transport = (url, headers, body, timeout) ->
                 new AiHttpTransport.HttpResult(401, "Invalid key: Bearer " + secret + " rejected");
-        AiLlmClient client = new AiLlmClient(transport, new ObjectMapper());
+        AiLlmClient client = new AiLlmClient(transport, JsonMapper.builder().build());
         AiLlmException ex = assertThrows(AiLlmException.class, () ->
                 client.complete(new AiLlmRequest(
                         AiProvider.OPENROUTER,
@@ -264,7 +265,7 @@ class AiLlmClientTest {
         assertTrue(ex.getMessage().length() - prefix.length() <= 300);
 
         try (AnnotationConfigApplicationContext ctx = new AnnotationConfigApplicationContext()) {
-            ctx.registerBean(ObjectMapper.class);
+            ctx.registerBean(ObjectMapper.class, () -> JsonMapper.builder().build());
             ctx.scan("com.arcx.ctfplatform.support.llm");
             ctx.refresh();
             AiLlmClient wired = ctx.getBean(AiLlmClient.class);

@@ -24,7 +24,7 @@ import com.arcx.ctfplatform.academic.dto.ResetResultDto;
 import com.arcx.ctfplatform.academic.service.AcademicResetService;
 import com.arcx.ctfplatform.common.exception.GlobalExceptionHandler;
 import com.arcx.ctfplatform.common.time.TimeProvider;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 @ExtendWith(MockitoExtension.class)
 class AdminResetControllerTest {
@@ -33,7 +33,7 @@ class AdminResetControllerTest {
     private AcademicResetService academicResetService;
 
     private MockMvc mockMvc;
-    private ObjectMapper objectMapper;
+    private JsonMapper objectMapper;
 
     @BeforeEach
     void setUp() {
@@ -41,7 +41,7 @@ class AdminResetControllerTest {
         mockMvc = MockMvcBuilders.standaloneSetup(controller)
                 .setControllerAdvice(new GlobalExceptionHandler(new TimeProvider(java.time.Clock.systemUTC())))
                 .build();
-        objectMapper = new ObjectMapper();
+        objectMapper = JsonMapper.builder().build();
     }
 
     @Test
