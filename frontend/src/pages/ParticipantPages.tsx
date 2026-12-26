@@ -338,8 +338,18 @@ export const ParticipantCompetitionPage = () => {
                         <h3 className="text-lg font-semibold text-foreground">
                           {competition.title}
                         </h3>
-                        <Badge tone={windowStateTone}>{windowStateLabel}</Badge>
+                        <div className="flex flex-wrap gap-1.5">
+                          {competition.testMode && (
+                            <Badge tone="warning">Тестовое CTF</Badge>
+                          )}
+                          <Badge tone={windowStateTone}>{windowStateLabel}</Badge>
+                        </div>
                       </div>
+                      {competition.testMode && (
+                        <p className="text-xs font-medium text-warning">
+                          Тренировочное соревнование: баллы условные и не идут в рейтинг, ведомость и игры.
+                        </p>
+                      )}
                       <CollapsibleDescription
                         storageKey={competition.id}
                         content={competition.description}
@@ -812,7 +822,20 @@ export const ParticipantTaskPage = () => {
     );
   }
 
-  const isSolvedByMe = history.some((item) => Boolean(item.correct ?? item.isCorrect));
+  const activeCompetitionParam = searchParams.get("ctf");
+  const isSolvedByMe = history.some((item) => {
+    const isCorrect = Boolean(item.correct ?? item.isCorrect);
+    if (!isCorrect) {
+      return false;
+    }
+    if (activeCompetitionParam && item.competitionId) {
+      return item.competitionId === activeCompetitionParam;
+    }
+    if (activeCompetitionParam && !item.competitionId) {
+      return !item.testCompetition;
+    }
+    return true;
+  });
   const isFirstBloodLocked = Boolean(task.isFirstBloodOnly && task.firstBloodTaken && !isSolvedByMe);
   const difficultyLabel = formatDifficultyLabel(task.difficulty);
 
@@ -962,7 +985,11 @@ export const ParticipantTaskPage = () => {
                             isItemCorrect ? "text-success" : "text-danger",
                           )}
                         >
-                          {isItemCorrect ? `верно (+${item.earnedPoints ?? 0})` : "неверно"}
+                          {isItemCorrect
+                            ? item.testCompetition
+                              ? `верно (+${item.earnedPoints ?? 0} тест.)`
+                              : `верно (+${item.earnedPoints ?? 0})`
+                            : "неверно"}
                         </span>
                       </li>
                     );
@@ -1003,7 +1030,11 @@ export const ParticipantRatingPage = () => {
         setCompetitions(comps);
         if (comps.length > 0) {
           const now = new Date();
+          const ratedComps = comps.filter((comp) => !comp.testMode);
           const defaultComp =
+            ratedComps.find((comp) => getCompetitionWindowState(comp, now).isWindowOpen) ||
+            ratedComps.find((comp) => comp.status === "active" || comp.status === "published") ||
+            ratedComps[0] ||
             comps.find((comp) => getCompetitionWindowState(comp, now).isWindowOpen) ||
             comps.find((comp) => comp.status === "active" || comp.status === "published") ||
             comps[0];
@@ -1167,13 +1198,22 @@ export const ParticipantRatingPage = () => {
                         : "Активно";
                     return (
                       <option key={comp.id} value={comp.id}>
-                        {comp.title} [{statusText}] — {formatAudienceScopeLabel(comp)}
+                        {comp.title}
+                        {comp.testMode ? " (тестовое)" : ""} [{statusText}] — {formatAudienceScopeLabel(comp)}
                       </option>
                     );
                   })}
                 </select>
               </label>
             </Card>
+          )}
+          {selectedCompetition?.testMode && (
+            <div
+              role="status"
+              className="rounded-sm border border-warning/40 bg-warning/10 px-4 py-3 text-sm text-foreground"
+            >
+              <strong>Тестовое CTF:</strong> показаны тренировочные результаты. Эти баллы условные и не учитываются в общем рейтинге, ведомости и играх.
+            </div>
           )}
           {leaderboardHidden ? (
             <Card>

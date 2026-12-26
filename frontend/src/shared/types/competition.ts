@@ -17,6 +17,7 @@ export interface Competition {
   updatedAt?: ISODateTime;
   sumTestPoints: boolean;
   leaderboardHidden: boolean;
+  testMode?: boolean;
   hiddenStudentIds: string[];
   tasks?: Challenge[];
   taskIds?: Identifier[];

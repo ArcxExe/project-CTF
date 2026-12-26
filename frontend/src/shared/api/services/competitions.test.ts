@@ -126,4 +126,32 @@ describe("competitions API service", () => {
     expect(backendPayload.targetFlowIds).toEqual(["f-1"]);
     expect(backendPayload.targetGroupIds).toEqual(["g-1", "g-2"]);
   });
+
+  it("maps testMode flag to and from backend", () => {
+    const mapped = toCompetition({
+      id: "c-test",
+      title: "Test CTF",
+      description: null,
+      startDate: null,
+      endDate: null,
+      status: "ACTIVE",
+      createdAt: null,
+      sumTestPoints: false,
+      leaderboardHidden: false,
+      testMode: true,
+      hiddenStudentIds: [],
+      tasks: [],
+    });
+    expect(mapped.testMode).toBe(true);
+
+    const payload = toBackendPayload({
+      title: "Test CTF",
+      status: "active",
+      sumTestPoints: false,
+      leaderboardHidden: false,
+      testMode: true,
+      hiddenStudentIds: [],
+    });
+    expect(payload.testMode).toBe(true);
+  });
 });

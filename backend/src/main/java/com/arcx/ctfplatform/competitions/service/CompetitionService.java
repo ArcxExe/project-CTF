@@ -194,7 +194,8 @@ public class CompetitionService {
                             AudienceScope.extractFlowIds(c.getTargetFlows()),
                             AudienceScope.extractFlowNames(c.getTargetFlows()),
                             AudienceScope.extractGroupIds(c.getTargetGroups()),
-                            AudienceScope.extractGroupNames(c.getTargetGroups())
+                            AudienceScope.extractGroupNames(c.getTargetGroups()),
+                            c.isTestMode()
                     ))
                     .toList();
         }
@@ -260,7 +261,8 @@ public class CompetitionService {
                             AudienceScope.extractFlowIds(c.getTargetFlows()),
                             AudienceScope.extractFlowNames(c.getTargetFlows()),
                             AudienceScope.extractGroupIds(c.getTargetGroups()),
-                            AudienceScope.extractGroupNames(c.getTargetGroups())
+                            AudienceScope.extractGroupNames(c.getTargetGroups()),
+                            c.isTestMode()
                     );
                 })
                 .toList();
@@ -335,17 +337,32 @@ public class CompetitionService {
                 .distinct()
                 .toList();
 
-        Map<UUID, Long> solvedCounts = new HashMap<>();
+        record CompTaskKey(UUID competitionId, UUID taskId) {}
+        Map<CompTaskKey, Long> solvedCountsByCompTask = new HashMap<>();
+        Map<UUID, Long> fallbackSolvedCounts = new HashMap<>();
+        boolean useScopedCounts = false;
         if (!taskIds.isEmpty()) {
-            List<Object[]> rows = attemptRepository.countCorrectAttemptsByTaskIdIn(taskIds);
-            if (rows != null) {
-                for (Object[] row : rows) {
-                    if (row != null && row.length >= 2 && row[0] instanceof UUID tid && row[1] instanceof Number cnt) {
-                        solvedCounts.put(tid, cnt.longValue());
+            List<Object[]> scopedRows = attemptRepository.countCorrectAttemptsByCompetitionIdAndTaskIdIn(taskIds);
+            if (scopedRows != null && !scopedRows.isEmpty()) {
+                useScopedCounts = true;
+                for (Object[] row : scopedRows) {
+                    if (row != null && row.length >= 3 && row[1] instanceof UUID tid && row[2] instanceof Number cnt) {
+                        UUID cid = row[0] instanceof UUID u ? u : null;
+                        solvedCountsByCompTask.merge(new CompTaskKey(cid, tid), cnt.longValue(), Long::sum);
+                    }
+                }
+            } else {
+                List<Object[]> rows = attemptRepository.countCorrectAttemptsByTaskIdIn(taskIds);
+                if (rows != null) {
+                    for (Object[] row : rows) {
+                        if (row != null && row.length >= 2 && row[0] instanceof UUID tid && row[1] instanceof Number cnt) {
+                            fallbackSolvedCounts.put(tid, cnt.longValue());
+                        }
                     }
                 }
             }
         }
+        final boolean scopedAvailable = useScopedCounts;
         return responses.stream()
                 .map(comp -> {
                     if (comp == null || comp.tasks() == null || comp.tasks().isEmpty()) {
@@ -353,9 +370,21 @@ public class CompetitionService {
                     }
                     boolean hideStats = forStudent && comp.leaderboardHidden();
                     List<CtfTaskResponse> enrichedTasks = comp.tasks().stream()
-                            .map(t -> t == null || t.id() == null
-                                    ? t
-                                    : t.withSolveStats(hideStats ? 0L : solvedCounts.getOrDefault(t.id(), 0L)))
+                            .map(t -> {
+                                if (t == null || t.id() == null) {
+                                    return t;
+                                }
+                                long count = 0L;
+                                if (!hideStats) {
+                                    if (scopedAvailable) {
+                                        count = solvedCountsByCompTask.getOrDefault(new CompTaskKey(comp.id(), t.id()), 0L)
+                                                + solvedCountsByCompTask.getOrDefault(new CompTaskKey(null, t.id()), 0L);
+                                    } else {
+                                        count = fallbackSolvedCounts.getOrDefault(t.id(), 0L);
+                                    }
+                                }
+                                return t.withSolveStats(count);
+                            })
                             .toList();
                     return new CompetitionResponse(
                             comp.id(),
@@ -375,7 +404,8 @@ public class CompetitionService {
                             comp.targetFlowIds(),
                             comp.targetFlowNames(),
                             comp.targetGroupIds(),
-                            comp.targetGroupNames()
+                            comp.targetGroupNames(),
+                            comp.testMode()
                     );
                 })
                 .toList();
@@ -400,6 +430,7 @@ public class CompetitionService {
                 .status(request.status())
                 .sumTestPoints(request.sumTestPoints())
                 .leaderboardHidden(request.leaderboardHidden())
+                .testMode(request.testMode())
                 .hiddenStudentIds(request.hiddenStudentIds() != null ? request.hiddenStudentIds() : new java.util.ArrayList<>())
                 .visibilityScope(targets.scope())
                 .targetFlows(targets.flows())
@@ -436,6 +467,7 @@ public class CompetitionService {
         competition.setStatus(request.status());
         competition.setSumTestPoints(request.sumTestPoints());
         competition.setLeaderboardHidden(request.leaderboardHidden());
+        competition.setTestMode(request.testMode());
         competition.setHiddenStudentIds(request.hiddenStudentIds() != null ? request.hiddenStudentIds() : new java.util.ArrayList<>());
         competition.setVisibilityScope(targets.scope());
         competition.setTargetFlows(targets.flows());
@@ -662,7 +694,8 @@ public class CompetitionService {
                 resp.targetFlowIds(),
                 resp.targetFlowNames(),
                 resp.targetGroupIds(),
-                resp.targetGroupNames()
+                resp.targetGroupNames(),
+                resp.testMode()
         );
     }
 

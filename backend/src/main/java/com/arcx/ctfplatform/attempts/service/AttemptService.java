@@ -147,11 +147,17 @@ public class AttemptService {
             throw new IllegalArgumentException("Invalid task type for this endpoint");
         }
 
-        UUID competitionId = resolveCompetitionForTaskSubmission(task, student);
-        checkIfAlreadySolved(taskId, student.getId());
+        Competition resolvedComp = resolveCompetitionForTaskSubmission(task, student);
+        UUID competitionId = resolvedComp != null ? resolvedComp.getId() : null;
+        boolean isTestCompetition = resolvedComp != null && resolvedComp.isTestMode();
+        checkIfAlreadySolved(taskId, student.getId(), competitionId);
 
-        long solves = attemptRepository.countByTaskIdAndIsCorrect(task.getId(), true);
-        boolean anyCorrectAlready = solves > 0 || attemptRepository.existsByTaskIdAndIsCorrectTrue(task.getId());
+        long solves = competitionId != null
+                ? attemptRepository.countByTaskIdAndCompetitionIdAndIsCorrect(task.getId(), competitionId, true)
+                : attemptRepository.countByTaskIdAndCompetitionIdIsNullAndIsCorrect(task.getId(), true);
+        boolean anyCorrectAlready = solves > 0 || (competitionId != null
+                ? attemptRepository.existsByTaskIdAndCompetitionIdAndIsCorrectTrue(task.getId(), competitionId)
+                : attemptRepository.existsByTaskIdAndCompetitionIdIsNullAndIsCorrectTrue(task.getId()));
         if (task.isFirstBloodOnly() && anyCorrectAlready) {
             throw new IllegalArgumentException("First Blood Only challenge has already been solved");
         }
@@ -177,7 +183,7 @@ public class AttemptService {
 
         if (isCorrect) {
             leaderboardService.broadcastUpdate();
-            if (isFirstBlood && !shouldSuppressFirstBloodBroadcast(task, student.getId())) {
+            if (isFirstBlood && !isTestCompetition && !shouldSuppressFirstBloodBroadcast(task, student.getId())) {
                 String username = student.getUserId() != null
                         ? userRepository.findById(student.getUserId())
                                 .map(User::getUsername)
@@ -189,9 +195,14 @@ public class AttemptService {
         }
 
         int awardedPoints = score != null ? score : 0;
-        String message = isCorrect
-                ? "Флаг принят! Начислено баллов: " + awardedPoints
-                : "Неверный флаг. Попробуйте ещё раз.";
+        String message;
+        if (isCorrect && isTestCompetition) {
+            message = "Флаг принят! Тестовое CTF: +" + awardedPoints + " усл. баллов (не идёт в рейтинг)";
+        } else if (isCorrect) {
+            message = "Флаг принят! Начислено баллов: " + awardedPoints;
+        } else {
+            message = "Неверный флаг. Попробуйте ещё раз.";
+        }
         return new ChallengeSubmitResponse(task.getId(), isCorrect, message, awardedPoints);
     }
 
@@ -232,7 +243,7 @@ public class AttemptService {
                 .orElseThrow(() -> new IllegalArgumentException("Task not found"));
     }
 
-    private UUID resolveCompetitionForTaskSubmission(CtfTask task, Student student) {
+    private Competition resolveCompetitionForTaskSubmission(CtfTask task, Student student) {
         UUID studentId = student.getId();
         AudienceScope.StudentAudience studentAudience = AudienceScope.resolveFromStudent(student, null);
         List<Competition> allCompsWithTask = competitionRepository.findAll().stream()
@@ -246,9 +257,12 @@ public class AttemptService {
         List<Competition> activeMatchingComps = competitions.stream()
                 .filter(c -> c.getStatus() == CompetitionStatus.ACTIVE)
                 .toList();
-        Competition activeComp = StudentScoreCalculator.selectActiveCompetition(activeMatchingComps, now);
+        Competition activeComp = StudentScoreCalculator.selectActiveRatedCompetition(activeMatchingComps, now);
+        if (activeComp == null) {
+            activeComp = StudentScoreCalculator.selectActiveCompetition(activeMatchingComps, now);
+        }
         if (activeComp != null) {
-            return activeComp.getId();
+            return activeComp;
         }
 
         boolean hasActive = false;
@@ -305,8 +319,11 @@ public class AttemptService {
         return QuizService.isAttemptExpired(test, attempt, now, QuizService.SUBMIT_GRACE_SECONDS);
     }
 
-    private void checkIfAlreadySolved(UUID taskId, UUID studentId) {
-        if (attemptRepository.existsByTaskIdAndStudentIdAndIsCorrect(taskId, studentId, true)) {
+    private void checkIfAlreadySolved(UUID taskId, UUID studentId, UUID competitionId) {
+        boolean alreadySolved = competitionId != null
+                ? attemptRepository.existsByTaskIdAndStudentIdAndCompetitionIdAndIsCorrect(taskId, studentId, competitionId, true)
+                : attemptRepository.existsByTaskIdAndStudentIdAndCompetitionIdIsNullAndIsCorrect(taskId, studentId, true);
+        if (alreadySolved) {
             throw new IllegalArgumentException("Challenge already solved");
         }
     }

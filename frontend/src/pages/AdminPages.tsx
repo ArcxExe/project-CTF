@@ -2969,7 +2969,11 @@ const AdminRatingPageContent = ({
 
       if (comps.length > 0) {
         const now = new Date();
+        const ratedComps = comps.filter((c) => !c.testMode);
         const defaultComp =
+          ratedComps.find((c) => getCompetitionWindowState(c, now).isWindowOpen) ||
+          ratedComps.find((c) => c.status === "active" || c.status === "published") ||
+          ratedComps[0] ||
           comps.find((c) => getCompetitionWindowState(c, now).isWindowOpen) ||
           comps.find((c) => c.status === "active" || c.status === "published") ||
           comps[0];
@@ -3165,13 +3169,23 @@ const AdminRatingPageContent = ({
                           : "Активно";
                     return (
                       <option key={comp.id} value={comp.id}>
-                        {comp.title} [{statusText}] — {formatAudienceScopeLabel(comp)}
+                        {comp.title}
+                        {comp.testMode ? " (тестовое)" : ""} [{statusText}] — {formatAudienceScopeLabel(comp)}
                       </option>
                     );
                   })}
                 </select>
               </label>
             </Card>
+          )}
+
+          {competitions.find((c) => c.id === selectedCompetitionId)?.testMode && (
+            <div
+              role="status"
+              className="rounded-sm border border-warning/40 bg-warning/10 px-4 py-3 text-sm text-foreground"
+            >
+              <strong>Тестовое CTF:</strong> показаны тренировочные результаты. Эти баллы условные и не учитываются в общем рейтинге, ведомости и играх.
+            </div>
           )}
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">

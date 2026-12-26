@@ -193,8 +193,47 @@ public class CtfTaskService {
         if (forStudent && isLeaderboardFrozen()) {
             return response.withSolveStats(0L);
         }
-        long solvedCount = attemptRepository.countByTaskIdAndIsCorrect(response.id(), true);
+        long solvedCount;
+        if (forStudent && competitionRepository != null) {
+            Competition activeComp = resolveActiveCompetitionForTask(response.id());
+            if (activeComp != null && activeComp.getId() != null) {
+                solvedCount = attemptRepository.countByTaskIdAndCompetitionIdAndIsCorrect(
+                        response.id(), activeComp.getId(), true);
+            } else {
+                solvedCount = attemptRepository.countByTaskIdAndIsCorrect(response.id(), true);
+            }
+        } else {
+            solvedCount = attemptRepository.countByTaskIdAndIsCorrect(response.id(), true);
+        }
         return response.withSolveStats(solvedCount);
+    }
+
+    private Competition resolveActiveCompetitionForTask(UUID taskId) {
+        if (competitionRepository == null || taskId == null) {
+            return null;
+        }
+        Student student = resolveCurrentEligibleStudent();
+        AudienceScope.StudentAudience audience = student != null
+                ? AudienceScope.resolveFromStudent(student, null)
+                : AudienceScope.StudentAudience.NONE;
+        List<Competition> activeComps = competitionRepository.findAllByStatus(CompetitionStatus.ACTIVE);
+        if (activeComps == null || activeComps.isEmpty()) {
+            return null;
+        }
+        List<Competition> matching = activeComps.stream()
+                .filter(Objects::nonNull)
+                .filter(c -> AudienceScope.isCompetitionVisibleToStudent(c, audience))
+                .filter(c -> c.getTasks() != null && c.getTasks().stream()
+                        .anyMatch(t -> t != null && taskId.equals(t.getId())))
+                .toList();
+        if (matching.isEmpty()) {
+            return null;
+        }
+        Instant now = Instant.now();
+        Competition rated = com.arcx.ctfplatform.academic.service.StudentScoreCalculator
+                .selectActiveRatedCompetition(matching, now);
+        return rated != null ? rated
+                : com.arcx.ctfplatform.academic.service.StudentScoreCalculator.selectActiveCompetition(matching, now);
     }
 
     private List<CtfTaskResponse> enrichWithSolveStats(List<CtfTaskResponse> responses, boolean forStudent) {
@@ -236,9 +275,14 @@ public class CtfTaskService {
         AudienceScope.StudentAudience audience = student != null
                 ? AudienceScope.resolveFromStudent(student, null)
                 : AudienceScope.StudentAudience.NONE;
-        return competitionRepository.findAllByStatus(CompetitionStatus.ACTIVE).stream()
+        List<Competition> activeVisible = competitionRepository.findAllByStatus(CompetitionStatus.ACTIVE).stream()
                 .filter(c -> AudienceScope.isCompetitionVisibleToStudent(c, audience))
-                .anyMatch(Competition::isLeaderboardHidden);
+                .toList();
+        List<Competition> ratedVisible = activeVisible.stream()
+                .filter(c -> !c.isTestMode())
+                .toList();
+        List<Competition> relevant = ratedVisible.isEmpty() ? activeVisible : ratedVisible;
+        return relevant.stream().anyMatch(Competition::isLeaderboardHidden);
     }
 
     @Transactional

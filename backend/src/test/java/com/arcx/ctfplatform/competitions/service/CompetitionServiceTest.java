@@ -730,4 +730,111 @@ class CompetitionServiceTest {
         assertEquals(1, replaced.tasks().size());
         assertEquals(newTaskId, replaced.tasks().get(0).id());
     }
+
+    @Test
+    @DisplayName("createCompetition and updateCompetition persist testMode flag")
+    void testCreateAndUpdatePersistTestMode() {
+        UUID compId = UUID.randomUUID();
+        when(competitionRepository.save(any(Competition.class))).thenAnswer(inv -> {
+            Competition saved = inv.getArgument(0);
+            if (saved.getId() == null) {
+                saved.setId(compId);
+            }
+            return saved;
+        });
+
+        CompetitionRequest createReq = new CompetitionRequest(
+                "Practice CTF",
+                "Unrated",
+                null,
+                null,
+                CompetitionStatus.ACTIVE,
+                false,
+                false,
+                List.of(),
+                VisibilityScope.ALL,
+                List.of(),
+                List.of(),
+                true
+        );
+        CompetitionResponse created = competitionService.createCompetition(createReq);
+        assertTrue(created.testMode());
+
+        Competition stored = Competition.builder()
+                .id(compId)
+                .title("Practice CTF")
+                .status(CompetitionStatus.ACTIVE)
+                .testMode(true)
+                .build();
+        when(competitionRepository.findById(compId)).thenReturn(Optional.of(stored));
+
+        CompetitionRequest updateReq = new CompetitionRequest(
+                "Rated CTF",
+                "Now rated",
+                null,
+                null,
+                CompetitionStatus.ACTIVE,
+                false,
+                false,
+                List.of(),
+                VisibilityScope.ALL,
+                List.of(),
+                List.of(),
+                false
+        );
+        CompetitionResponse updated = competitionService.updateCompetition(compId, updateReq);
+        assertFalse(updated.testMode());
+    }
+
+    @Test
+    @DisplayName("enrichCompetitionsWithSolveStats isolates solves between testMode and rated competitions sharing a task")
+    void testSolveStatsIsolatedByCompetition() {
+        AttemptRepository attemptRepository = mock(AttemptRepository.class);
+        competitionService.setAttemptRepository(attemptRepository);
+
+        UUID testCompId = UUID.randomUUID();
+        UUID ratedCompId = UUID.randomUUID();
+        UUID studentUserId = UUID.randomUUID();
+        CtfTask sharedTask = new CtfTask();
+        sharedTask.setId(UUID.randomUUID());
+        sharedTask.setTitle("Shared");
+        sharedTask.setFirstBloodOnly(true);
+        sharedTask.setPool("MAIN");
+
+        Competition testComp = Competition.builder()
+                .id(testCompId)
+                .title("Test CTF")
+                .status(CompetitionStatus.ACTIVE)
+                .testMode(true)
+                .tasks(new LinkedHashSet<>(List.of(sharedTask)))
+                .build();
+        Competition ratedComp = Competition.builder()
+                .id(ratedCompId)
+                .title("Rated CTF")
+                .status(CompetitionStatus.ACTIVE)
+                .testMode(false)
+                .tasks(new LinkedHashSet<>(List.of(sharedTask)))
+                .build();
+
+        User student = User.builder().id(studentUserId).role(Role.STUDENT).build();
+        Student activeProfile = Student.builder()
+                .id(UUID.randomUUID())
+                .userId(studentUserId)
+                .status(StudentStatus.ACTIVE)
+                .build();
+
+        when(studentRepository.findByUserId(studentUserId)).thenReturn(Optional.of(activeProfile));
+        when(competitionRepository.findAll()).thenReturn(List.of(testComp, ratedComp));
+        when(attemptRepository.countCorrectAttemptsByCompetitionIdAndTaskIdIn(List.of(sharedTask.getId())))
+                .thenReturn(List.<Object[]>of(new Object[] { testCompId, sharedTask.getId(), 2L }));
+
+        List<CompetitionResponse> comps = competitionService.getCompetitionsForUser(student);
+        CompetitionResponse testResp = comps.stream().filter(c -> testCompId.equals(c.id())).findFirst().orElseThrow();
+        CompetitionResponse ratedResp = comps.stream().filter(c -> ratedCompId.equals(c.id())).findFirst().orElseThrow();
+
+        assertEquals(2L, testResp.tasks().get(0).solvedCount());
+        assertTrue(testResp.tasks().get(0).firstBloodTaken());
+        assertEquals(0L, ratedResp.tasks().get(0).solvedCount());
+        assertFalse(ratedResp.tasks().get(0).firstBloodTaken());
+    }
 }

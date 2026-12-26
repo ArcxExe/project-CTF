@@ -9,6 +9,8 @@ export interface AttemptHistoryEntry {
   isCorrect?: boolean;
   earnedPoints: number;
   submittedAt: string;
+  competitionId?: string | null;
+  testCompetition?: boolean;
 }
 
 export const attemptsApi = {
@@ -29,6 +31,8 @@ export const attemptsApi = {
         isCorrect: isCorr,
         earnedPoints: Number(item.earnedPoints ?? item.scoreAwarded ?? 0),
         submittedAt: String(item.submittedAt ?? ""),
+        competitionId: item.competitionId ? String(item.competitionId) : null,
+        testCompetition: Boolean(item.testCompetition),
       };
     });
   },

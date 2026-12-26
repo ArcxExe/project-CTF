@@ -163,6 +163,17 @@ public final class StudentScoreCalculator {
         }
     }
 
+    public static Competition selectActiveRatedCompetition(List<Competition> competitions, Instant now) {
+        if (competitions == null || competitions.isEmpty()) {
+            return null;
+        }
+        List<Competition> rated = competitions.stream()
+                .filter(Objects::nonNull)
+                .filter(c -> !c.isTestMode())
+                .toList();
+        return selectActiveCompetition(rated, now);
+    }
+
     public static Competition selectActiveCompetition(List<Competition> competitions, Instant now) {
         if (competitions == null || competitions.isEmpty()) {
             return null;
@@ -222,12 +233,14 @@ public final class StudentScoreCalculator {
                 if (isSelectedActive) {
                     continue;
                 }
-                if (activeComp == null && comp.getStatus() == CompetitionStatus.ACTIVE && comp.getId() != null) {
+                if (activeComp == null && comp.getStatus() == CompetitionStatus.ACTIVE
+                        && !comp.isTestMode() && comp.getId() != null) {
                     activeCompetitionIds.add(comp.getId());
                 }
                 for (CtfTask task : safeCompetitionTasks(comp)) {
                     if (task != null && task.getId() != null) {
                         if (activeComp == null && comp.getStatus() == CompetitionStatus.ACTIVE
+                                && !comp.isTestMode()
                                 && !"RESERVE".equalsIgnoreCase(task.getPool())) {
                             activeRatedTaskIds.add(task.getId());
                         } else {
@@ -339,11 +352,12 @@ public final class StudentScoreCalculator {
                 if (isSelectedActive || comp.getId() == null) {
                     continue;
                 }
-                if (activeComp == null && comp.getStatus() == CompetitionStatus.ACTIVE) {
+                if (activeComp == null && comp.getStatus() == CompetitionStatus.ACTIVE && !comp.isTestMode()) {
                     activeCompetitionIds.add(comp.getId());
                 }
                 for (TaskPoolEntry entry : tasksByCompetitionId.getOrDefault(comp.getId(), Collections.emptyList())) {
                     if (activeComp == null && comp.getStatus() == CompetitionStatus.ACTIVE
+                            && !comp.isTestMode()
                             && !"RESERVE".equalsIgnoreCase(entry.pool())) {
                         activeRatedTaskIds.add(entry.taskId());
                     } else {

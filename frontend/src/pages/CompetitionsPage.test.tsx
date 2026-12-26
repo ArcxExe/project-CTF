@@ -243,4 +243,39 @@ describe("CompetitionsPage filtering and sorting", () => {
     expect(screen.getByText("Показано 4 из 4")).toBeInTheDocument();
     expect(screen.getByText("Общий CTF")).toBeInTheDocument();
   });
+
+  it("shows testMode badge on test competitions and submits testMode checkbox value", async () => {
+    const user = userEvent.setup();
+    vi.mocked(adminCompetitionsApi.getAll).mockResolvedValue([
+      {
+        ...competitions[0],
+        id: "c-test-mode",
+        title: "Тренировочный CTF",
+        testMode: true,
+      },
+    ]);
+    vi.mocked(adminCompetitionsApi.create).mockResolvedValue({
+      ...competitions[0],
+      id: "c-created",
+      title: "Новый тестовый",
+      testMode: true,
+    });
+    vi.mocked(adminCompetitionsApi.linkTasks).mockResolvedValue(undefined);
+
+    render(<CompetitionsPage />);
+    expect(await screen.findByText("Тренировочный CTF")).toBeInTheDocument();
+    expect(screen.getByText("Тестовое CTF")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /Создать соревнование/i }));
+    await user.type(screen.getByLabelText("Название"), "Новый тестовый");
+    await user.click(screen.getByLabelText(/Тестовое CTF/i));
+    await user.click(screen.getByRole("button", { name: /^Создать$/i }));
+
+    expect(adminCompetitionsApi.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: "Новый тестовый",
+        testMode: true,
+      }),
+    );
+  });
 });
