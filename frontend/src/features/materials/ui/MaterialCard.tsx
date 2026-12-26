@@ -29,6 +29,9 @@ export interface MaterialCardProps {
   onTogglePublish?: (material: CourseMaterial) => void;
   onDelete?: (material: CourseMaterial) => void;
   isBusy?: boolean;
+  selectable?: boolean;
+  selected?: boolean;
+  onToggleSelect?: (materialId: string) => void;
 }
 
 function renderFileIcon(ext: string) {
@@ -78,13 +81,32 @@ export const MaterialCard = ({
   onTogglePublish,
   onDelete,
   isBusy = false,
+  selectable = false,
+  selected = false,
+  onToggleSelect,
 }: MaterialCardProps) => {
   const ext = getFileExtension(material.originalFilename);
   const updatedLabel = formatDate(material.updatedAt || material.createdAt);
 
   return (
-    <Card className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
+    <Card
+      className={
+        selected
+          ? "flex flex-col gap-3 border-primary bg-primary/5 sm:flex-row sm:items-start sm:justify-between sm:gap-4"
+          : "flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4"
+      }
+    >
       <div className="flex min-w-0 flex-1 items-start gap-3">
+        {selectable && (
+          <input
+            type="checkbox"
+            aria-label={`Выбрать материал ${material.title}`}
+            checked={selected}
+            disabled={isBusy}
+            onChange={() => onToggleSelect?.(material.id)}
+            className="mt-3 h-4 w-4 shrink-0 cursor-pointer accent-primary"
+          />
+        )}
         <div className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-sm border border-border bg-muted">
           {renderFileIcon(ext)}
         </div>

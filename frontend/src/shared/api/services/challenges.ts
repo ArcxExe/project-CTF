@@ -1,4 +1,8 @@
 import { apiRequest, downloadApiFile } from "@/shared/api/client";
+import {
+  normalizeFlagRateLimitStatus,
+  type FlagRateLimitStatus,
+} from "@/shared/api/services/attempts";
 
 /**
  * Frontend CTF Task model (formerly Challenge).
@@ -81,12 +85,30 @@ export interface TaskImportResultDto {
   warnings: string[];
 }
 
+export interface BulkActionResponse {
+  updatedCount: number;
+  skippedCount: number;
+  errors: string[];
+}
+
+export type TaskBulkAction = "PUBLISH" | "UNPUBLISH" | "DELETE" | "UPDATE_META";
+
+export interface TaskBulkActionPayload {
+  ids: string[];
+  action: TaskBulkAction;
+  pool?: string;
+  bank?: string;
+  wave?: number;
+  category?: string;
+}
+
 export interface SubmitFlagResponse {
   challengeId: string;
   correct: boolean;
   isCorrect?: boolean;
   message: string;
   pointsAdded: number;
+  rateLimit?: FlagRateLimitStatus | null;
 }
 
 export const toChallenge = (response: BackendChallengeResponse): Challenge => {
@@ -144,6 +166,7 @@ export const normalizeSubmitFlagResponse = (
     isCorrect: correct,
     message: String(res.message ?? ""),
     pointsAdded: Number.isFinite(pointsAdded) ? pointsAdded : 0,
+    rateLimit: normalizeFlagRateLimitStatus(res.rateLimit),
   };
 };
 
@@ -233,5 +256,19 @@ export const adminChallengesApi = {
     await apiRequest<void>(`/api/challenges/${id}`, {
       method: "DELETE",
     });
+  },
+
+  async bulkAction(payload: TaskBulkActionPayload): Promise<BulkActionResponse> {
+    return await apiRequest<BulkActionResponse>("/api/admin/tasks/bulk", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async clone(id: string): Promise<Challenge> {
+    const response = await apiRequest<BackendChallengeResponse>(`/api/challenges/${id}/clone`, {
+      method: "POST",
+    });
+    return toChallenge(response);
   },
 };

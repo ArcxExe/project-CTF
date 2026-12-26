@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
-import { AlertTriangle, Plus, RefreshCw, RotateCcw, Search, Upload } from "lucide-react";
+import { AlertTriangle, Ban, CheckCircle2, Plus, RefreshCw, RotateCcw, Search, Upload, Users } from "lucide-react";
 import { useToastStore } from "@/entities/notification/model/toastStore";
 import { AcademicResetModal } from "@/features/academic/ui/AcademicResetModal";
 import { useAuthStore } from "@/features/auth/model/authStore";
@@ -9,10 +9,11 @@ import { streamsApi } from "@/shared/api/services/streams";
 import { studentsApi } from "@/shared/api/services/students";
 import type { Group, Stream, Student } from "@/shared/types/education";
 import { Badge } from "@/shared/ui/Badge/Badge";
+import { BulkActionBar } from "@/shared/ui/BulkActionBar/BulkActionBar";
 import { Button } from "@/shared/ui/Button/Button";
 import { Card } from "@/shared/ui/Card/Card";
 import { ConfirmModal } from "@/shared/ui/ConfirmModal/ConfirmModal";
-import { DataTable } from "@/shared/ui/DataTable/DataTable";
+import { DataTable, type RowKey } from "@/shared/ui/DataTable/DataTable";
 import { Input } from "@/shared/ui/Input/Input";
 import { Loader } from "@/shared/ui/Loader/Loader";
 import { Modal } from "@/shared/ui/Modal/Modal";
@@ -110,6 +111,13 @@ export const StudentsPage = () => {
   const [resetNewPassword, setResetNewPassword] = useState("");
   const [isResettingPassword, setIsResettingPassword] = useState(false);
 
+  // Bulk Selection State
+  const [selectedKeys, setSelectedKeys] = useState<Set<RowKey>>(new Set());
+  const [bulkStatusAction, setBulkStatusAction] = useState<"BLOCK" | "UNBLOCK" | null>(null);
+  const [isBulkGroupOpen, setIsBulkGroupOpen] = useState(false);
+  const [bulkTargetGroupId, setBulkTargetGroupId] = useState("");
+  const [isBulkMutating, setIsBulkMutating] = useState(false);
+
   const { push } = useToastStore();
 
   const isCreateDirty = Boolean(
@@ -160,6 +168,7 @@ export const StudentsPage = () => {
 
   useEffect(() => {
     setCurrentPage(1);
+    setSelectedKeys(new Set());
   }, [search, groupFilter]);
 
   const handleUpdateStatus = async (id: string, status: string) => {
@@ -306,6 +315,69 @@ export const StudentsPage = () => {
         title: e instanceof Error ? e.message : "Не удалось отклонить заявку",
         variant: "error",
       });
+    }
+  };
+
+  const handleConfirmBulkStatus = async () => {
+    if (!bulkStatusAction || selectedKeys.size === 0 || isBulkMutating) {
+      return;
+    }
+    setIsBulkMutating(true);
+    try {
+      const ids = Array.from(selectedKeys).map(String);
+      const res = await studentsApi.bulkAction({ ids, action: bulkStatusAction });
+      const label = bulkStatusAction === "BLOCK" ? "Заблокировано" : "Разблокировано";
+      push({
+        title:
+          res.skippedCount > 0
+            ? `${label}: ${res.updatedCount}, пропущено: ${res.skippedCount}`
+            : `${label}: ${res.updatedCount}`,
+        variant: res.errors.length > 0 && res.updatedCount === 0 ? "error" : "success",
+      });
+      setBulkStatusAction(null);
+      setSelectedKeys(new Set());
+      loadData();
+    } catch (e: unknown) {
+      push({
+        title: e instanceof Error ? e.message : "Не удалось выполнить массовую операцию",
+        variant: "error",
+      });
+    } finally {
+      setIsBulkMutating(false);
+    }
+  };
+
+  const handleBulkGroupSubmit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!bulkTargetGroupId || selectedKeys.size === 0 || isBulkMutating) {
+      return;
+    }
+    setIsBulkMutating(true);
+    try {
+      const ids = Array.from(selectedKeys).map(String);
+      const res = await studentsApi.bulkAction({
+        ids,
+        action: "CHANGE_GROUP",
+        groupId: bulkTargetGroupId,
+      });
+      push({
+        title:
+          res.skippedCount > 0
+            ? `Переведено в группу: ${res.updatedCount}, пропущено: ${res.skippedCount}`
+            : `Переведено в группу: ${res.updatedCount}`,
+        variant: res.errors.length > 0 && res.updatedCount === 0 ? "error" : "success",
+      });
+      setIsBulkGroupOpen(false);
+      setBulkTargetGroupId("");
+      setSelectedKeys(new Set());
+      loadData();
+    } catch (e: unknown) {
+      push({
+        title: e instanceof Error ? e.message : "Не удалось перевести студентов",
+        variant: "error",
+      });
+    } finally {
+      setIsBulkMutating(false);
     }
   };
 
@@ -878,7 +950,50 @@ export const StudentsPage = () => {
         </div>
       </Card>
 
+      <BulkActionBar
+        selectedCount={selectedKeys.size}
+        onClearSelection={() => setSelectedKeys(new Set())}
+      >
+        <Button
+          type="button"
+          size="sm"
+          variant="secondary"
+          disabled={isBulkMutating}
+          onClick={() => {
+            setBulkTargetGroupId("");
+            setIsBulkGroupOpen(true);
+          }}
+        >
+          <Users className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <span>Перевести в группу</span>
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant="danger"
+          disabled={isBulkMutating}
+          onClick={() => setBulkStatusAction("BLOCK")}
+        >
+          <Ban className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <span>Заблокировать</span>
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant="secondary"
+          disabled={isBulkMutating}
+          onClick={() => setBulkStatusAction("UNBLOCK")}
+        >
+          <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <span>Разблокировать</span>
+        </Button>
+      </BulkActionBar>
+
       <DataTable
+        getRowKey={(student) => student.id}
+        selectable
+        selectedKeys={selectedKeys}
+        onSelectionChange={setSelectedKeys}
         columns={[
           { key: "fullName", title: "ФИО" },
           {
@@ -1020,6 +1135,68 @@ export const StudentsPage = () => {
         onConfirm={handleConfirmDeleteStudent}
         onCancel={() => setDeleteTarget(null)}
       />
+
+      <ConfirmModal
+        isOpen={bulkStatusAction !== null}
+        title={
+          bulkStatusAction === "BLOCK"
+            ? "Заблокировать выбранных студентов?"
+            : "Разблокировать выбранных студентов?"
+        }
+        description={
+          bulkStatusAction === "BLOCK"
+            ? `Выбрано студентов: ${selectedKeys.size}. Их учётные записи также будут заблокированы.`
+            : `Выбрано студентов: ${selectedKeys.size}. Их статус станет «Активен».`
+        }
+        confirmLabel={bulkStatusAction === "BLOCK" ? "Заблокировать" : "Разблокировать"}
+        variant={bulkStatusAction === "BLOCK" ? "danger" : "primary"}
+        isLoading={isBulkMutating}
+        onConfirm={handleConfirmBulkStatus}
+        onCancel={() => setBulkStatusAction(null)}
+      />
+
+      <Modal
+        open={isBulkGroupOpen}
+        title={`Перевести в группу (${selectedKeys.size})`}
+        onClose={() => setIsBulkGroupOpen(false)}
+        closeDisabled={isBulkMutating}
+      >
+        <form className="space-y-4" onSubmit={handleBulkGroupSubmit}>
+          <label className="ui-field">
+            <span className="ui-field__label">Целевая группа</span>
+            <select
+              className="ui-input"
+              required
+              value={bulkTargetGroupId}
+              onChange={(e) => setBulkTargetGroupId(e.target.value)}
+            >
+              <option value="">Выберите группу</option>
+              {groupedGroups.map((grouping) => (
+                <optgroup key={grouping.streamId || "no-stream"} label={grouping.streamName}>
+                  {grouping.groups.map((group) => (
+                    <option key={group.id} value={group.id}>
+                      {group.name}
+                    </option>
+                  ))}
+                </optgroup>
+              ))}
+            </select>
+          </label>
+          <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end sm:gap-3">
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={isBulkMutating}
+              onClick={() => setIsBulkGroupOpen(false)}
+            >
+              Отмена
+            </Button>
+            <Button type="submit" disabled={!bulkTargetGroupId || isBulkMutating}>
+              {isBulkMutating ? "Переводим..." : "Перевести"}
+            </Button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 };

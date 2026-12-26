@@ -161,4 +161,42 @@ describe("TestConstructorModal", () => {
     expect(screen.getByText(/TEXT · Свободный ответ/i)).toBeInTheDocument();
     expect(screen.getByText(/Укажите ключевые этапы handshake/i)).toBeInTheDocument();
   });
+
+  it("triggers onCloneQuestion and onPreviewTest when clicked", async () => {
+    const onCloneQuestion = vi.fn();
+    const onPreviewTest = vi.fn();
+    const question = {
+      id: "q-clone",
+      testId: "t1",
+      text: "Клонируемый вопрос",
+      type: "RADIO" as const,
+      points: 5,
+      ordering: 1,
+      options: [],
+    };
+
+    render(
+      <TestConstructorModal
+        open
+        title="Конструктор вопросов: Клон"
+        onClose={vi.fn()}
+        questions={[question]}
+        selectedQuestionId="q-clone"
+        isQuestionsLoading={false}
+        onSelectQuestion={vi.fn()}
+        onStartEditQuestion={vi.fn()}
+        onDeleteQuestion={vi.fn()}
+        onCloneQuestion={onCloneQuestion}
+        onPreviewTest={onPreviewTest}
+        questionPanelFooter={<div>Форма вопроса</div>}
+        optionsPanel={<div>Панель вариантов</div>}
+      />,
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "Предпросмотр" }));
+    expect(onPreviewTest).toHaveBeenCalledTimes(1);
+
+    await userEvent.click(screen.getByRole("button", { name: "Дублировать вопрос" }));
+    expect(onCloneQuestion).toHaveBeenCalledWith(question);
+  });
 });

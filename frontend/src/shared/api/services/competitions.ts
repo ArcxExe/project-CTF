@@ -195,6 +195,16 @@ export const adminCompetitionsApi = {
     });
   },
 
+  async clone(id: string): Promise<Competition> {
+    const response = await apiRequest<BackendCompetitionResponse>(
+      `/api/admin/competitions/${id}/clone`,
+      {
+        method: "POST",
+      },
+    );
+    return toCompetition(response);
+  },
+
   async linkTasks(competitionId: string, taskIds: string[]): Promise<void> {
     await apiRequest<void>(`/api/admin/competitions/${competitionId}/tasks`, {
       method: "POST",

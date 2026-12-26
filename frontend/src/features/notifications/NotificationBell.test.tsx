@@ -1,0 +1,245 @@
+import { act, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router-dom";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { notificationsApi, type NotificationItem } from "@/shared/api/services/notifications";
+import { NotificationBell } from "./NotificationBell";
+
+const mockNavigate = vi.fn();
+
+vi.mock("react-router-dom", async () => {
+  const actual = await vi.importActual<typeof import("react-router-dom")>("react-router-dom");
+  return {
+    ...actual,
+    useNavigate: () => mockNavigate,
+  };
+});
+
+vi.mock("@/shared/api/services/notifications", () => ({
+  notificationsApi: {
+    list: vi.fn(),
+    getUnreadCount: vi.fn(),
+    markAsRead: vi.fn(),
+    markAllAsRead: vi.fn(),
+  },
+}));
+
+const sampleUnread: NotificationItem = {
+  id: "n-1",
+  type: "SCORE_ADJUSTMENT",
+  title: "Изменение баллов: +10",
+  body: "Бонус за активность",
+  link: "/participant/profile",
+  read: false,
+  createdAt: new Date(Date.now() - 5 * 60_000).toISOString(),
+};
+
+const sampleRead: NotificationItem = {
+  id: "n-2",
+  type: "MATERIAL_PUBLISHED",
+  title: "Новый материал: Лекция 1",
+  body: "PDF добавлен",
+  link: "/participant/materials",
+  read: true,
+  createdAt: new Date(Date.now() - 2 * 60 * 60_000).toISOString(),
+};
+
+describe("NotificationBell", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockNavigate.mockReset();
+    Object.defineProperty(document, "visibilityState", {
+      value: "visible",
+      configurable: true,
+    });
+  });
+
+  it("caps unread badge at 99+ and hides badge when 0", async () => {
+    vi.mocked(notificationsApi.getUnreadCount).mockResolvedValueOnce({ unreadCount: 120 });
+    const { rerender } = render(
+      <MemoryRouter>
+        <NotificationBell />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Уведомления (120 непрочитанных)" })).toBeInTheDocument();
+      expect(screen.getByText("99+")).toBeInTheDocument();
+    });
+
+    vi.mocked(notificationsApi.getUnreadCount).mockResolvedValueOnce({ unreadCount: 0 });
+    act(() => {
+      window.dispatchEvent(new Event("focus"));
+    });
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Уведомления" })).toBeInTheDocument();
+      expect(screen.queryByText("99+")).not.toBeInTheDocument();
+    });
+
+    rerender(
+      <MemoryRouter>
+        <NotificationBell />
+      </MemoryRouter>,
+    );
+  });
+
+  it("opens dropdown, filters unread, marks item read and navigates", async () => {
+    const user = userEvent.setup();
+    vi.mocked(notificationsApi.getUnreadCount).mockResolvedValue({ unreadCount: 1 });
+    vi.mocked(notificationsApi.list)
+      .mockResolvedValueOnce({
+        items: [sampleUnread, sampleRead],
+        unreadCount: 1,
+        totalElements: 2,
+        totalPages: 1,
+        page: 0,
+      })
+      .mockResolvedValueOnce({
+        items: [sampleUnread],
+        unreadCount: 1,
+        totalElements: 1,
+        totalPages: 1,
+        page: 0,
+      });
+    vi.mocked(notificationsApi.markAsRead).mockResolvedValue({ ...sampleUnread, read: true });
+
+    render(
+      <MemoryRouter>
+        <NotificationBell />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Уведомления (1 непрочитанных)" })).toBeInTheDocument();
+    });
+
+    await user.click(screen.getByRole("button", { name: "Уведомления (1 непрочитанных)" }));
+
+    expect(await screen.findByText("Изменение баллов: +10")).toBeInTheDocument();
+    expect(screen.getByText("Новый материал: Лекция 1")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("tab", { name: /Непрочитанные/ }));
+    await waitFor(() => {
+      expect(notificationsApi.list).toHaveBeenLastCalledWith({
+        unreadOnly: true,
+        page: 0,
+        size: 20,
+      });
+    });
+
+    await user.click(screen.getByText("Изменение баллов: +10"));
+    await waitFor(() => {
+      expect(notificationsApi.markAsRead).toHaveBeenCalledWith("n-1");
+      expect(mockNavigate).toHaveBeenCalledWith("/participant/profile");
+    });
+  });
+
+  it("marks all as read and disables button when unread is 0", async () => {
+    const user = userEvent.setup();
+    vi.mocked(notificationsApi.getUnreadCount).mockResolvedValue({ unreadCount: 1 });
+    vi.mocked(notificationsApi.list).mockResolvedValue({
+      items: [sampleUnread],
+      unreadCount: 1,
+      totalElements: 1,
+      totalPages: 1,
+      page: 0,
+    });
+    vi.mocked(notificationsApi.markAllAsRead).mockResolvedValue({ updated: 1, unreadCount: 0 });
+
+    render(
+      <MemoryRouter>
+        <NotificationBell />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: /Уведомления/ })).toBeInTheDocument();
+    });
+
+    await user.click(screen.getByRole("button", { name: /Уведомления/ }));
+    const markAllBtn = await screen.findByRole("button", { name: "Прочитать всё" });
+    await waitFor(() => expect(markAllBtn).toBeEnabled());
+
+    await user.click(markAllBtn);
+    await waitFor(() => {
+      expect(notificationsApi.markAllAsRead).toHaveBeenCalledTimes(1);
+      expect(markAllBtn).toBeDisabled();
+    });
+  });
+
+  it("shows error with retry and supports load more pagination", async () => {
+    const user = userEvent.setup();
+    vi.mocked(notificationsApi.getUnreadCount).mockResolvedValue({ unreadCount: 1 });
+    vi.mocked(notificationsApi.list)
+      .mockRejectedValueOnce(new Error("Ошибка сети"))
+      .mockResolvedValueOnce({
+        items: [sampleUnread],
+        unreadCount: 1,
+        totalElements: 2,
+        totalPages: 2,
+        page: 0,
+      })
+      .mockResolvedValueOnce({
+        items: [sampleRead],
+        unreadCount: 1,
+        totalElements: 2,
+        totalPages: 2,
+        page: 1,
+      });
+
+    render(
+      <MemoryRouter>
+        <NotificationBell />
+      </MemoryRouter>,
+    );
+
+    await user.click(await screen.findByRole("button", { name: /Уведомления/ }));
+    expect(await screen.findByText("Ошибка сети")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Повторить" }));
+    expect(await screen.findByText("Изменение баллов: +10")).toBeInTheDocument();
+
+    const loadMoreBtn = screen.getByRole("button", { name: "Загрузить ещё" });
+    await user.click(loadMoreBtn);
+
+    expect(await screen.findByText("Новый материал: Лекция 1")).toBeInTheDocument();
+    expect(notificationsApi.list).toHaveBeenLastCalledWith({
+      unreadOnly: false,
+      page: 1,
+      size: 20,
+    });
+    expect(screen.queryByRole("button", { name: "Загрузить ещё" })).not.toBeInTheDocument();
+  });
+
+  it("polls unread count every 30s only when document is visible", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.mocked(notificationsApi.getUnreadCount).mockResolvedValue({ unreadCount: 2 });
+
+      render(
+        <MemoryRouter>
+          <NotificationBell />
+        </MemoryRouter>,
+      );
+
+      expect(notificationsApi.getUnreadCount).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        vi.advanceTimersByTime(30_000);
+      });
+      expect(notificationsApi.getUnreadCount).toHaveBeenCalledTimes(2);
+
+      Object.defineProperty(document, "visibilityState", {
+        value: "hidden",
+        configurable: true,
+      });
+      await act(async () => {
+        vi.advanceTimersByTime(60_000);
+      });
+      expect(notificationsApi.getUnreadCount).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

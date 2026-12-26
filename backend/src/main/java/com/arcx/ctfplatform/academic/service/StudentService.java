@@ -6,15 +6,18 @@ import java.util.UUID;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.arcx.ctfplatform.academic.dto.StudentBulkActionRequest;
 import com.arcx.ctfplatform.academic.dto.StudentCreateRequest;
 import com.arcx.ctfplatform.academic.dto.StudentResponse;
 import com.arcx.ctfplatform.academic.dto.StudentUpdateRequest;
+import com.arcx.ctfplatform.common.response.BulkActionResponse;
 import com.arcx.ctfplatform.academic.entity.AcademicGroup;
 import com.arcx.ctfplatform.academic.entity.Student;
 import com.arcx.ctfplatform.academic.entity.StudentBindingRequest;
@@ -28,6 +31,8 @@ import com.arcx.ctfplatform.common.config.IMapping;
 import com.arcx.ctfplatform.leaderboard.service.LeaderboardService;
 import com.arcx.ctfplatform.modifiers.repository.PromoCodeClaimRepository;
 import com.arcx.ctfplatform.modifiers.repository.PromoCodeRepository;
+import com.arcx.ctfplatform.notifications.entity.NotificationType;
+import com.arcx.ctfplatform.notifications.event.NotificationEvent;
 import com.arcx.ctfplatform.users.entity.Role;
 import com.arcx.ctfplatform.users.entity.User;
 import com.arcx.ctfplatform.users.entity.UserStatus;
@@ -51,6 +56,13 @@ public class StudentService {
     private LeaderboardService leaderboardService;
     private StudentBindingRequestRepository bindingRequestRepository;
     private final boolean demoAccountsEnabled;
+
+    @Autowired(required = false)
+    private ApplicationEventPublisher eventPublisher;
+
+    public void setEventPublisher(ApplicationEventPublisher eventPublisher) {
+        this.eventPublisher = eventPublisher;
+    }
 
     public StudentService(
             StudentRepository studentRepository,
@@ -233,6 +245,11 @@ public class StudentService {
         }
         student.setStatus(StudentStatus.ACTIVE);
         studentRepository.save(student);
+        publishBindingNotification(
+                student.getUserId(),
+                "Привязка аккаунта подтверждена",
+                "Ваш профиль привязан к студенту " + student.getStudentCode()
+        );
         logAudit(currentUser, "STUDENT_BINDING_APPROVED", student.getId().toString(), null,
                 "Approved binding for student " + student.getStudentCode());
         broadcastLeaderboardUpdate();
@@ -283,6 +300,11 @@ public class StudentService {
 
         logAudit(currentUser, "STUDENT_BINDING_APPROVED", student.getId().toString(), null,
                 "Approved binding for student " + student.getStudentCode() + " -> user " + applicant.getUsername());
+        publishBindingNotification(
+                applicant.getId(),
+                "Привязка аккаунта подтверждена",
+                "Ваш профиль привязан к студенту " + student.getStudentCode()
+        );
         broadcastLeaderboardUpdate();
     }
 
@@ -315,6 +337,11 @@ public class StudentService {
         }
 
         deleteApplicantUserIfNotProtected(userId);
+        publishBindingNotification(
+                userId,
+                "Заявка на привязку отклонена",
+                "Заявка на привязку к студенту " + student.getStudentCode() + " отклонена"
+        );
         logAudit(currentUser, "STUDENT_BINDING_REJECTED", student.getId().toString(), null,
                 "Rejected binding for student " + student.getStudentCode());
         broadcastLeaderboardUpdate();
@@ -332,6 +359,11 @@ public class StudentService {
 
         String targetId = student != null ? student.getId().toString() : req.getStudentId().toString();
         String codeLabel = student != null ? student.getStudentCode() : req.getStudentId().toString();
+        publishBindingNotification(
+                applicantUserId,
+                "Заявка на привязку отклонена",
+                "Заявка на привязку к студенту " + codeLabel + " отклонена"
+        );
         logAudit(currentUser, "STUDENT_BINDING_REJECTED", targetId, null,
                 "Rejected binding request for student " + codeLabel);
         broadcastLeaderboardUpdate();
@@ -546,5 +578,112 @@ public class StudentService {
         if (leaderboardService != null) {
             leaderboardService.broadcastUpdate();
         }
+    }
+
+    private void publishBindingNotification(UUID userId, String title, String body) {
+        if (eventPublisher == null || userId == null) {
+            return;
+        }
+        try {
+            eventPublisher.publishEvent(NotificationEvent.forUser(
+                    userId,
+                    NotificationType.BINDING_STATUS,
+                    title,
+                    body,
+                    "/participant/profile"
+            ));
+        } catch (RuntimeException ignored) {
+            // Notification failures must not disrupt binding actions
+        }
+    }
+
+    @Transactional
+    public BulkActionResponse bulkAction(StudentBulkActionRequest request, User currentUser) {
+        if (request == null || request.ids() == null || request.ids().isEmpty()) {
+            throw new IllegalArgumentException("Список идентификаторов студентов не может быть пустым");
+        }
+        if (request.ids().size() > BulkActionResponse.MAX_BATCH_SIZE) {
+            throw new IllegalArgumentException("Максимум 200 студентов за одну операцию");
+        }
+        if (request.action() == null) {
+            throw new IllegalArgumentException("Действие обязательно");
+        }
+
+        AcademicGroup targetGroup = null;
+        if (request.action() == StudentBulkActionRequest.Action.CHANGE_GROUP) {
+            if (request.groupId() == null) {
+                throw new IllegalArgumentException("Для перевода студентов необходимо выбрать группу");
+            }
+            targetGroup = groupRepository.findById(request.groupId())
+                    .orElseThrow(() -> new IllegalArgumentException("Group not found"));
+        }
+
+        int updatedCount = 0;
+        int skippedCount = 0;
+        List<String> errors = new java.util.ArrayList<>();
+        java.util.Set<UUID> seen = new java.util.LinkedHashSet<>();
+
+        for (UUID id : request.ids()) {
+            if (id == null) {
+                skippedCount++;
+                errors.add("Пустой идентификатор студента пропущен");
+                continue;
+            }
+            if (!seen.add(id)) {
+                continue;
+            }
+            Optional<Student> studentOpt = studentRepository.findById(id);
+            if (studentOpt.isEmpty()) {
+                skippedCount++;
+                errors.add("Студент не найден: " + id);
+                continue;
+            }
+            Student student = studentOpt.get();
+            switch (request.action()) {
+                case CHANGE_GROUP -> {
+                    student.setAcademicGroup(targetGroup);
+                    studentRepository.save(student);
+                    updatedCount++;
+                }
+                case BLOCK -> {
+                    if (student.getStatus() == StudentStatus.PENDING_BINDING_VERIFICATION) {
+                        skippedCount++;
+                        errors.add("Нельзя заблокировать студента на этапе подтверждения привязки: " + student.getStudentCode());
+                        continue;
+                    }
+                    if (student.getStatus() == StudentStatus.BLOCKED) {
+                        skippedCount++;
+                        continue;
+                    }
+                    student.setStatus(StudentStatus.BLOCKED);
+                    Student saved = studentRepository.save(student);
+                    syncLinkedUserStatus(saved, StudentStatus.BLOCKED);
+                    updatedCount++;
+                }
+                case UNBLOCK -> {
+                    if (student.getStatus() == StudentStatus.PENDING_BINDING_VERIFICATION) {
+                        skippedCount++;
+                        errors.add("Нельзя разблокировать студента на этапе подтверждения привязки: " + student.getStudentCode());
+                        continue;
+                    }
+                    if (student.getStatus() != StudentStatus.BLOCKED) {
+                        skippedCount++;
+                        continue;
+                    }
+                    student.setStatus(StudentStatus.ACTIVE);
+                    Student saved = studentRepository.save(student);
+                    syncLinkedUserStatus(saved, StudentStatus.ACTIVE);
+                    updatedCount++;
+                }
+            }
+        }
+
+        if (updatedCount > 0) {
+            logAudit(currentUser, "STUDENT_BULK_" + request.action().name(), "BATCH:" + seen.size(),
+                    null, String.format("updated=%d, skipped=%d%s", updatedCount, skippedCount,
+                            targetGroup != null ? ", group=" + targetGroup.getName() : ""));
+            broadcastLeaderboardUpdate();
+        }
+        return new BulkActionResponse(updatedCount, skippedCount, errors);
     }
 }

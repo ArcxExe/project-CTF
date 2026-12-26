@@ -2,17 +2,23 @@ package com.arcx.ctfplatform.modifiers.controller;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.security.SecureRandom;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -26,6 +32,7 @@ import com.arcx.ctfplatform.academic.entity.Student;
 import com.arcx.ctfplatform.academic.repository.AcademicGroupRepository;
 import com.arcx.ctfplatform.academic.repository.StudentRepository;
 import com.arcx.ctfplatform.common.time.TimeProvider;
+import com.arcx.ctfplatform.modifiers.dto.PromoCodeBatchRequest;
 import com.arcx.ctfplatform.modifiers.dto.PromoCodeClaimDto;
 import com.arcx.ctfplatform.modifiers.dto.PromoCodeCreateRequest;
 import com.arcx.ctfplatform.modifiers.dto.PromoCodeResponse;
@@ -52,6 +59,11 @@ public class AdminPromoCodeController {
     private static final BigDecimal MAX_KT_VALUE = BigDecimal.valueOf(100);
     private static final BigDecimal MIN_EXAM_GRADE = BigDecimal.valueOf(2);
     private static final BigDecimal MAX_EXAM_GRADE = BigDecimal.valueOf(5);
+    private static final String BATCH_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    private static final int BATCH_SUFFIX_LENGTH = 8;
+    private static final int MAX_BATCH_COUNT = 100;
+    private static final int MAX_CODE_LENGTH = 50;
+    private static final SecureRandom BATCH_RANDOM = new SecureRandom();
 
     private final PromoCodeRepository promoCodeRepository;
     private final PromoCodeClaimRepository promoCodeClaimRepository;
@@ -180,6 +192,106 @@ public class AdminPromoCodeController {
                 List.of()
         );
         return ResponseEntity.ok(response);
+    }
+
+    @PostMapping("/batch")
+    @Transactional
+    public ResponseEntity<List<PromoCodeResponse>> createPromoCodeBatch(@Valid @RequestBody PromoCodeBatchRequest request) {
+        if (request == null || request.count() == null || request.count() < 1 || request.count() > MAX_BATCH_COUNT) {
+            throw new IllegalArgumentException("Количество промокодов должно быть от 1 до 100");
+        }
+
+        PromoModifierType type = request.modifierType();
+        if (type == null || type.isLegacy()) {
+            throw new IllegalArgumentException("Устаревший тип промокода недоступен для создания");
+        }
+
+        BigDecimal value = validateAndNormalizeValue(type, request.value());
+
+        int maxUses = request.maxUses() != null ? request.maxUses() : 1;
+        if (maxUses < 1) {
+            throw new IllegalArgumentException("Лимит использований должен быть не меньше 1");
+        }
+
+        Instant now = timeProvider.now();
+        Instant expiresAt = request.expiresAt();
+        if (expiresAt != null && !expiresAt.isAfter(now)) {
+            throw new IllegalArgumentException("Дата окончания действия должна быть в будущем");
+        }
+
+        String normalizedPrefix = normalizeBatchPrefix(request.prefix());
+        int count = request.count();
+        Set<String> generated = new HashSet<>(count);
+        List<PromoCode> entities = new ArrayList<>(count);
+        int maxAttempts = count * 20;
+        int attempts = 0;
+
+        while (entities.size() < count && attempts < maxAttempts) {
+            attempts++;
+            String code = buildBatchCode(normalizedPrefix);
+            if (generated.contains(code)) {
+                continue;
+            }
+            if (promoCodeRepository.findByCode(code).isPresent()) {
+                continue;
+            }
+            generated.add(code);
+            entities.add(PromoCode.builder()
+                    .code(code)
+                    .modifierType(type)
+                    .value(value)
+                    .maxUses(maxUses)
+                    .usedCount(0)
+                    .expiresAt(expiresAt)
+                    .build());
+        }
+
+        if (entities.size() < count) {
+            throw new IllegalStateException("Не удалось сгенерировать уникальные промокоды, попробуйте ещё раз");
+        }
+
+        List<PromoCode> saved = promoCodeRepository.saveAll(entities);
+        List<PromoCodeResponse> responses = saved.stream()
+                .map(s -> new PromoCodeResponse(
+                        s.getId(),
+                        s.getCode(),
+                        s.getModifierType(),
+                        s.getValue(),
+                        false,
+                        null,
+                        null,
+                        null,
+                        s.getMaxUses(),
+                        s.getUsedCount(),
+                        s.getExpiresAt(),
+                        s.resolveStatus(now),
+                        List.of()
+                ))
+                .toList();
+        return ResponseEntity.status(HttpStatus.CREATED).body(responses);
+    }
+
+    private String normalizeBatchPrefix(String rawPrefix) {
+        if (rawPrefix == null) {
+            return "";
+        }
+        String sanitized = rawPrefix.trim().toUpperCase(Locale.ROOT).replaceAll("[^A-Z0-9_-]", "");
+        int maxPrefixLength = MAX_CODE_LENGTH - BATCH_SUFFIX_LENGTH - 1;
+        if (sanitized.length() > maxPrefixLength) {
+            sanitized = sanitized.substring(0, maxPrefixLength);
+        }
+        return sanitized;
+    }
+
+    private String buildBatchCode(String normalizedPrefix) {
+        StringBuilder suffix = new StringBuilder(BATCH_SUFFIX_LENGTH);
+        for (int i = 0; i < BATCH_SUFFIX_LENGTH; i++) {
+            suffix.append(BATCH_CODE_ALPHABET.charAt(BATCH_RANDOM.nextInt(BATCH_CODE_ALPHABET.length())));
+        }
+        if (normalizedPrefix.isEmpty()) {
+            return suffix.toString();
+        }
+        return normalizedPrefix + "-" + suffix;
     }
 
     @DeleteMapping("/{id}")

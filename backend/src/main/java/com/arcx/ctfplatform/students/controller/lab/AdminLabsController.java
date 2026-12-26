@@ -1,7 +1,9 @@
 package com.arcx.ctfplatform.students.controller.lab;
 
+import com.arcx.ctfplatform.common.response.BulkActionResponse;
 import com.arcx.ctfplatform.students.dto.lab.AcceptAllScoredLabsRequest;
 import com.arcx.ctfplatform.students.dto.lab.AdminStudentLabSummaryDto;
+import com.arcx.ctfplatform.students.dto.lab.LabBulkCreditRequest;
 import com.arcx.ctfplatform.students.dto.lab.LabCreditUpdateRequest;
 import com.arcx.ctfplatform.students.dto.lab.StudentLabsOverviewDto;
 import com.arcx.ctfplatform.students.service.lab.StudentLabManagementService;
@@ -61,5 +63,12 @@ public class AdminLabsController {
     ) {
         String reason = request != null ? request.reason() : null;
         return ResponseEntity.ok(studentLabManagementService.acceptAllScoredLabs(studentId, reason));
+    }
+
+    @PostMapping("/bulk-credit")
+    public ResponseEntity<BulkActionResponse> bulkCredit(
+            @Valid @RequestBody LabBulkCreditRequest request
+    ) {
+        return ResponseEntity.ok(studentLabManagementService.bulkCreditLab(request));
     }
 }

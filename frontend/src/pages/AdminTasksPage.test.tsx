@@ -17,6 +17,7 @@ vi.mock("@/shared/api/services/challenges", () => ({
     create: vi.fn(),
     update: vi.fn(),
     getFlag: vi.fn(),
+    clone: vi.fn(),
   },
 }));
 
@@ -219,5 +220,28 @@ describe("AdminTasksPage", () => {
         }),
       );
     });
+  });
+
+  it("opens student preview modal and clones a task from row actions", async () => {
+    const user = userEvent.setup();
+    vi.mocked(adminChallengesApi.clone).mockResolvedValueOnce(
+      makeTask({ id: "task-copy", title: "Разведка (копия)", pool: "RESERVE" }),
+    );
+
+    render(<AdminTasksPage />);
+
+    const previewButtons = await screen.findAllByRole("button", { name: "Предпросмотр" });
+    await user.click(previewButtons[0]);
+    expect(
+      await screen.findByText("Режим предпросмотра — глазами студента (флаги не отправляются)"),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Закрыть предпросмотр" }));
+
+    const cloneButtons = screen.getAllByRole("button", { name: "Дублировать" });
+    await user.click(cloneButtons[0]);
+    await waitFor(() => {
+      expect(adminChallengesApi.clone).toHaveBeenCalledWith("task-1");
+    });
+    expect((await screen.findAllByText("Разведка (копия)")).length).toBeGreaterThan(0);
   });
 });

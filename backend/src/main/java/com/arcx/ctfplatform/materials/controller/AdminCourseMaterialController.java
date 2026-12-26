@@ -1,10 +1,13 @@
 package com.arcx.ctfplatform.materials.controller;
 
+import com.arcx.ctfplatform.common.response.BulkActionResponse;
 import com.arcx.ctfplatform.materials.dto.CourseMaterialResponse;
+import com.arcx.ctfplatform.materials.dto.MaterialBulkActionRequest;
 import com.arcx.ctfplatform.materials.entity.MaterialCategory;
 import com.arcx.ctfplatform.materials.entity.MaterialVisibilityScope;
 import com.arcx.ctfplatform.materials.service.CourseMaterialService;
 import com.arcx.ctfplatform.users.entity.User;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -15,6 +18,7 @@ import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RequestPart;
@@ -67,6 +71,14 @@ public class AdminCourseMaterialController {
                         currentUser, id, file, title, description, category, visibilityScope, streamId, groupId, published
                 )
         );
+    }
+
+    @PostMapping("/bulk")
+    public ResponseEntity<BulkActionResponse> bulkAction(
+            @AuthenticationPrincipal User currentUser,
+            @Valid @RequestBody MaterialBulkActionRequest request
+    ) {
+        return ResponseEntity.ok(materialService.bulkAction(currentUser, request));
     }
 
     @DeleteMapping("/{id}")

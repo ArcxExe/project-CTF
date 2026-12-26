@@ -139,6 +139,20 @@ export interface StudentImportResult {
   skippedRows: number;
 }
 
+export interface BulkActionResponse {
+  updatedCount: number;
+  skippedCount: number;
+  errors: string[];
+}
+
+export type StudentBulkAction = "CHANGE_GROUP" | "BLOCK" | "UNBLOCK";
+
+export interface StudentBulkActionPayload {
+  ids: string[];
+  action: StudentBulkAction;
+  groupId?: string;
+}
+
 export const studentsApi = {
   async createStudent(payload: CreateStudentPayload): Promise<void> {
     await apiRequest<void>("/api/admin/students", {
@@ -250,6 +264,13 @@ export const studentsApi = {
 
   async rejectBinding(id: string): Promise<void> {
     return this.rejectStudent(id);
+  },
+
+  async bulkAction(payload: StudentBulkActionPayload): Promise<BulkActionResponse> {
+    return apiRequest<BulkActionResponse>("/api/admin/students/bulk", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
   },
 };
 

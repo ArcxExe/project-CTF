@@ -14,6 +14,7 @@ import java.util.UUID;
 
 import org.hibernate.Hibernate;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -22,6 +23,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
+import com.arcx.ctfplatform.academic.entity.Student;
 import com.arcx.ctfplatform.academic.entity.StudentStatus;
 import com.arcx.ctfplatform.academic.repository.AcademicFlowRepository;
 import com.arcx.ctfplatform.academic.repository.AcademicGroupRepository;
@@ -41,6 +43,8 @@ import com.arcx.ctfplatform.competitions.entity.CompetitionStatus;
 import com.arcx.ctfplatform.competitions.repository.CompetitionRepository;
 import com.arcx.ctfplatform.leaderboard.service.LeaderboardService;
 import com.arcx.ctfplatform.modifiers.repository.ScoreAdjustmentRepository;
+import com.arcx.ctfplatform.notifications.entity.NotificationType;
+import com.arcx.ctfplatform.notifications.event.NotificationEvent;
 import com.arcx.ctfplatform.tests.entity.Test;
 import com.arcx.ctfplatform.tests.repository.TestRepository;
 import com.arcx.ctfplatform.users.entity.Role;
@@ -65,6 +69,12 @@ public class CompetitionService {
     private AcademicFlowRepository academicFlowRepository;
     @Autowired(required = false)
     private AcademicGroupRepository academicGroupRepository;
+    @Autowired(required = false)
+    private ApplicationEventPublisher eventPublisher;
+
+    public void setEventPublisher(ApplicationEventPublisher eventPublisher) {
+        this.eventPublisher = eventPublisher;
+    }
 
     public void setAcademicFlowRepository(AcademicFlowRepository academicFlowRepository) {
         this.academicFlowRepository = academicFlowRepository;
@@ -442,6 +452,9 @@ public class CompetitionService {
         }
 
         Competition saved = competitionRepository.save(competition);
+        if (saved.getStatus() == CompetitionStatus.ACTIVE) {
+            publishCompetitionOpenedNotification(saved);
+        }
         broadcastLeaderboard();
         return competitionMapper.mapping(saved);
     }
@@ -460,6 +473,7 @@ public class CompetitionService {
                 academicGroupRepository
         );
 
+        CompetitionStatus previousStatus = competition.getStatus();
         competition.setTitle(request.title());
         competition.setDescription(request.description());
         competition.setStartDate(request.startDate());
@@ -478,8 +492,55 @@ public class CompetitionService {
         }
 
         Competition updated = competitionRepository.save(competition);
+        if (previousStatus != CompetitionStatus.ACTIVE && updated.getStatus() == CompetitionStatus.ACTIVE) {
+            publishCompetitionOpenedNotification(updated);
+        }
         broadcastLeaderboard();
         return competitionMapper.mapping(updated);
+    }
+
+    @Transactional
+    public CompetitionResponse cloneCompetition(UUID id) {
+        Competition source = competitionRepository.findById(id)
+                .orElseThrow(() -> new IllegalArgumentException("Competition not found"));
+
+        String copyTitle = appendCopySuffix(source.getTitle(), 200);
+        Competition copy = Competition.builder()
+                .title(copyTitle)
+                .description(source.getDescription())
+                .startDate(source.getStartDate())
+                .endDate(source.getEndDate())
+                .status(CompetitionStatus.DRAFT)
+                .sumTestPoints(source.isSumTestPoints())
+                .leaderboardHidden(source.isLeaderboardHidden())
+                .testMode(source.isTestMode())
+                .hiddenStudentIds(source.getHiddenStudentIds() != null
+                        ? new ArrayList<>(source.getHiddenStudentIds())
+                        : new ArrayList<>())
+                .visibilityScope(source.getVisibilityScope() != null ? source.getVisibilityScope() : VisibilityScope.ALL)
+                .targetFlows(source.getTargetFlows() != null
+                        ? new LinkedHashSet<>(source.getTargetFlows())
+                        : new LinkedHashSet<>())
+                .targetGroups(source.getTargetGroups() != null
+                        ? new LinkedHashSet<>(source.getTargetGroups())
+                        : new LinkedHashSet<>())
+                .tasks(source.getTasks() != null
+                        ? new LinkedHashSet<>(source.getTasks())
+                        : new LinkedHashSet<>())
+                .build();
+
+        Competition saved = competitionRepository.save(copy);
+        broadcastLeaderboard();
+        return competitionMapper.mapping(saved);
+    }
+
+    private static String appendCopySuffix(String title, int maxLength) {
+        String suffix = " (копия)";
+        String base = title != null ? title.trim() : "";
+        if (base.length() + suffix.length() <= maxLength) {
+            return base + suffix;
+        }
+        return base.substring(0, Math.max(0, maxLength - suffix.length())).trim() + suffix;
     }
 
     @Transactional
@@ -702,6 +763,41 @@ public class CompetitionService {
     private void validateDates(Instant startDate, Instant endDate) {
         if (startDate != null && endDate != null && startDate.isAfter(endDate)) {
             throw new IllegalArgumentException("startDate cannot be after endDate");
+        }
+    }
+
+    private void publishCompetitionOpenedNotification(Competition competition) {
+        if (eventPublisher == null || studentRepository == null || competition == null) {
+            return;
+        }
+        try {
+            List<Student> students = studentRepository.findAllWithAcademicGroup();
+            if (students == null || students.isEmpty()) {
+                return;
+            }
+            List<UUID> recipientIds = students.stream()
+                    .filter(s -> s != null && s.getUserId() != null)
+                    .filter(s -> s.getStatus() != StudentStatus.BLOCKED
+                            && s.getStatus() != StudentStatus.PENDING_BINDING_VERIFICATION)
+                    .filter(s -> AudienceScope.isCompetitionVisibleToStudent(
+                            competition,
+                            AudienceScope.resolveFromStudent(s, null)
+                    ))
+                    .map(Student::getUserId)
+                    .distinct()
+                    .toList();
+            if (recipientIds.isEmpty()) {
+                return;
+            }
+            eventPublisher.publishEvent(NotificationEvent.forUsers(
+                    recipientIds,
+                    NotificationType.COMPETITION_OPENED,
+                    "Открыто соревнование: " + competition.getTitle(),
+                    competition.getDescription(),
+                    "/participant/ctf"
+            ));
+        } catch (RuntimeException ignored) {
+            // Notification failures must not disrupt competition creation/update
         }
     }
 }

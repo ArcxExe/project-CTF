@@ -1,9 +1,12 @@
 package com.arcx.ctfplatform.common.exception;
 
+import com.arcx.ctfplatform.attempts.dto.FlagRateLimitStatusDto;
+import com.arcx.ctfplatform.attempts.exception.FlagRateLimitException;
 import com.arcx.ctfplatform.common.response.ApiErrorResponse;
 import com.arcx.ctfplatform.common.time.TimeProvider;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ResponseEntity;
@@ -103,6 +106,30 @@ public class GlobalExceptionHandler {
             HttpServletRequest request
     ) {
         return build(HttpStatus.PAYLOAD_TOO_LARGE, "Размер загружаемого файла превышает допустимый лимит", request, null);
+    }
+
+    @ExceptionHandler(FlagRateLimitException.class)
+    public ResponseEntity<ApiErrorResponse> handleFlagRateLimit(
+            FlagRateLimitException ex,
+            HttpServletRequest request
+    ) {
+        FlagRateLimitStatusDto status = ex.getRateLimitStatus();
+        long retryAfter = status != null ? Math.max(1L, status.retryAfterSeconds()) : 1L;
+        ApiErrorResponse response = ApiErrorResponse.builder()
+                .timestamp(timeProvider.now())
+                .status(HttpStatus.TOO_MANY_REQUESTS.value())
+                .error(HttpStatus.TOO_MANY_REQUESTS.getReasonPhrase())
+                .message(localizeMessage(ex.getMessage()))
+                .path(request.getRequestURI())
+                .retryAfterSeconds(retryAfter)
+                .remainingAttemptsMinute(status != null ? status.remainingAttemptsMinute() : null)
+                .maxAttemptsMinute(status != null ? status.maxAttemptsMinute() : null)
+                .remainingAttemptsHour(status != null ? status.remainingAttemptsHour() : null)
+                .maxAttemptsHour(status != null ? status.maxAttemptsHour() : null)
+                .build();
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                .header(HttpHeaders.RETRY_AFTER, String.valueOf(retryAfter))
+                .body(response);
     }
 
     @ExceptionHandler(ResponseStatusException.class)
@@ -344,6 +371,7 @@ public class GlobalExceptionHandler {
             case "Некорректный CSRF-токен" -> "Некорректный CSRF-токен";
             case "Invalid file path" -> "Некорректный путь к файлу";
             case "Material not found" -> "Материал не найден";
+            case "Notification not found" -> "Уведомление не найдено";
             case "Material file not found on disk" -> "Файл материала не найден на сервере";
             case "Unsupported material file extension" -> "Недопустимый формат файла материала";
             case "Material file exceeds maximum size of 50 MB" ->

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { Link, useInRouterContext, useSearchParams } from "react-router-dom";
-import { Download, Pencil, Plus, RotateCcw, Search, Trash2, Upload } from "lucide-react";
+import { Copy, Download, Eye, Pencil, Plus, RotateCcw, Search, Trash2, Upload } from "lucide-react";
 import { useToastStore } from "@/entities/notification/model/toastStore";
 import { cn } from "@/shared/lib/cn";
 import { getCompetitionWindowState } from "@/shared/lib/competitionWindow";
@@ -23,7 +23,8 @@ import { Badge } from "@/shared/ui/Badge/Badge";
 import { Button } from "@/shared/ui/Button/Button";
 import { Card } from "@/shared/ui/Card/Card";
 import { ConfirmModal } from "@/shared/ui/ConfirmModal/ConfirmModal";
-import { DataTable } from "@/shared/ui/DataTable/DataTable";
+import { DataTable, type RowKey } from "@/shared/ui/DataTable/DataTable";
+import { TasksBulkActionBar } from "@/features/challenges/ui/TasksBulkActionBar";
 import { Input } from "@/shared/ui/Input/Input";
 import { Loader } from "@/shared/ui/Loader/Loader";
 import { MarkdownEditor } from "@/shared/ui/MarkdownEditor/MarkdownEditor";
@@ -44,7 +45,10 @@ import { AudienceScopeFields, formatAudienceScopeLabel } from "@/features/academ
 import { GradebookView } from "@/features/gradebook/GradebookView";
 import { AdminLabsCreditsTab } from "@/features/labs/AdminLabsCreditsTab";
 import { TestConstructorModal } from "@/features/tests/ui/TestConstructorModal";
+import { TestStudentPreviewModal } from "@/features/tests/ui/TestStudentPreviewModal";
 import { QuizReviewModal } from "@/features/tests/ui/QuizReviewModal";
+import { TaskStudentPreviewModal } from "@/features/challenges/ui/TaskStudentPreviewModal";
+import type { TaskPreviewData } from "@/features/challenges/ui/TaskStudentPreviewModal";
 
 export const testStatusLabels: Record<CtfTest["status"], string> = {
   draft: "Черновик",
@@ -102,7 +106,9 @@ const AdminTasksManagerPage = () => {
   const [form, setForm] = useState(emptyTaskForm);
   const [initialTaskForm, setInitialTaskForm] = useState(emptyTaskForm);
   const [deleteTarget, setDeleteTarget] = useState<Challenge | null>(null);
+  const [previewTask, setPreviewTask] = useState<TaskPreviewData | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [selectedTaskKeys, setSelectedTaskKeys] = useState<Set<RowKey>>(new Set());
   const [isCustomCategory, setIsCustomCategory] = useState(false);
   const [isCustomBank, setIsCustomBank] = useState(false);
   const [isCustomWave, setIsCustomWave] = useState(false);
@@ -138,6 +144,10 @@ const AdminTasksManagerPage = () => {
       })
       .finally(() => setIsLoading(false));
   }, [push]);
+
+  useEffect(() => {
+    setSelectedTaskKeys(new Set());
+  }, [search, categoryFilter, poolFilter, bankFilter]);
 
   const categories = useMemo(
     () => Array.from(new Set(tasks.map((t) => t.category?.trim()).filter((c): c is string => Boolean(c)))).sort(),
@@ -215,6 +225,38 @@ const AdminTasksManagerPage = () => {
       }),
     [search, categoryFilter, poolFilter, bankFilter, tasks],
   );
+
+  const handleCloneTask = async (task: Challenge) => {
+    try {
+      const cloned = await adminChallengesApi.clone(task.id);
+      setTasks((current) => [cloned, ...current]);
+      push({ title: `Создана копия: «${cloned.title}»`, variant: "success" });
+    } catch (error) {
+      push({
+        title: error instanceof Error ? error.message : "Не удалось дублировать задание",
+        variant: "error",
+      });
+    }
+  };
+
+  const handleOpenTaskDraftPreview = () => {
+    const attachments = form.artifactUrl
+      .split(/[;\n]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    setPreviewTask({
+      taskCode: form.taskCode.trim() || undefined,
+      title: form.title,
+      description: form.description,
+      category: form.category.trim() || undefined,
+      difficulty: form.difficulty,
+      points: Number(form.baseScore) || 0,
+      baseScore: Number(form.baseScore) || 0,
+      attachments,
+      isFirstBloodOnly: form.isFirstBloodOnly,
+      pool: form.pool || "MAIN",
+    });
+  };
 
   const handleCreate = async (event: FormEvent) => {
     event.preventDefault();
@@ -567,7 +609,19 @@ const AdminTasksManagerPage = () => {
         </div>
       </Card>
 
+      <TasksBulkActionBar
+        selectedIds={Array.from(selectedTaskKeys).map(String)}
+        banks={banks}
+        categories={taskCategoryOptions}
+        onClearSelection={() => setSelectedTaskKeys(new Set())}
+        onCompleted={loadTasksData}
+      />
+
       <DataTable
+        getRowKey={(task) => task.id}
+        selectable
+        selectedKeys={selectedTaskKeys}
+        onSelectionChange={setSelectedTaskKeys}
         columns={[
           {
             key: "taskCode",
@@ -622,6 +676,24 @@ const AdminTasksManagerPage = () => {
             title: "Действия",
             render: (task) => (
               <div className="flex flex-wrap justify-end gap-2 md:justify-start">
+                <Button
+                  size="sm"
+                  className="min-h-[40px] md:min-h-[34px]"
+                  variant="secondary"
+                  onClick={() => setPreviewTask(task)}
+                >
+                  <Eye className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>Предпросмотр</span>
+                </Button>
+                <Button
+                  size="sm"
+                  className="min-h-[40px] md:min-h-[34px]"
+                  variant="secondary"
+                  onClick={() => void handleCloneTask(task)}
+                >
+                  <Copy className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>Дублировать</span>
+                </Button>
                 <Button
                   size="sm"
                   className="min-h-[40px] md:min-h-[34px]"
@@ -1032,6 +1104,15 @@ const AdminTasksManagerPage = () => {
             <Button
               type="button"
               variant="secondary"
+              className="w-full sm:mr-auto sm:w-auto"
+              onClick={handleOpenTaskDraftPreview}
+            >
+              <Eye className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>Предпросмотр</span>
+            </Button>
+            <Button
+              type="button"
+              variant="secondary"
               className="w-full sm:w-auto"
               onClick={() => {
                 secretsRequestRef.current += 1;
@@ -1074,6 +1155,12 @@ const AdminTasksManagerPage = () => {
         isLoading={isDeleting}
         onConfirm={handleConfirmDelete}
         onCancel={() => setDeleteTarget(null)}
+      />
+
+      <TaskStudentPreviewModal
+        open={Boolean(previewTask)}
+        task={previewTask}
+        onClose={() => setPreviewTask(null)}
       />
     </div>
   );
@@ -1139,6 +1226,9 @@ const AdminTestsManagerPage = () => {
   const [isDeletingQuestion, setIsDeletingQuestion] = useState(false);
   const [deleteOptionTarget, setDeleteOptionTarget] = useState<QuizOption | null>(null);
   const [isDeletingOption, setIsDeletingOption] = useState(false);
+  const [previewTest, setPreviewTest] = useState<CtfTest | null>(null);
+  const [previewQuestions, setPreviewQuestions] = useState<QuizQuestion[] | undefined>(undefined);
+  const [isCloningQuestion, setIsCloningQuestion] = useState(false);
 
   const isTestFormDirty = useMemo(
     () => JSON.stringify(form) !== JSON.stringify(initialTestForm),
@@ -1490,6 +1580,39 @@ const AdminTestsManagerPage = () => {
       });
     } finally {
       setIsSaving(false);
+    }
+  };
+
+  const handleCloneTest = async (test: CtfTest) => {
+    try {
+      const cloned = await adminTestsApi.clone(test.id);
+      setTests((current) => [cloned, ...current]);
+      push({ title: `Создана копия: «${cloned.title}»`, variant: "success" });
+    } catch (error) {
+      push({
+        title: error instanceof Error ? error.message : "Не удалось дублировать тест",
+        variant: "error",
+      });
+    }
+  };
+
+  const handleCloneQuestion = async (question: QuizQuestion) => {
+    if (!constructorTest || isCloningQuestion) return;
+    setIsCloningQuestion(true);
+    try {
+      const cloned = await adminTestsApi.cloneQuestion(constructorTest.id, question.id);
+      const nextQuestions = [...questions, cloned];
+      setQuestions(nextQuestions);
+      syncTestQuestionStats(constructorTest.id, nextQuestions);
+      setSelectedQuestionId(cloned.id);
+      push({ title: "Вопрос продублирован", variant: "success" });
+    } catch (error) {
+      push({
+        title: error instanceof Error ? error.message : "Не удалось дублировать вопрос",
+        variant: "error",
+      });
+    } finally {
+      setIsCloningQuestion(false);
     }
   };
 
@@ -1857,6 +1980,27 @@ const AdminTestsManagerPage = () => {
                   size="sm"
                   className="min-h-[40px] md:min-h-[34px]"
                   variant="secondary"
+                  onClick={() => {
+                    setPreviewQuestions(undefined);
+                    setPreviewTest(test);
+                  }}
+                >
+                  <Eye className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>Предпросмотр</span>
+                </Button>
+                <Button
+                  size="sm"
+                  className="min-h-[40px] md:min-h-[34px]"
+                  variant="secondary"
+                  onClick={() => void handleCloneTest(test)}
+                >
+                  <Copy className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>Дублировать</span>
+                </Button>
+                <Button
+                  size="sm"
+                  className="min-h-[40px] md:min-h-[34px]"
+                  variant="secondary"
                   onClick={() => handleEditTest(test)}
                 >
                   Редактировать
@@ -2054,6 +2198,16 @@ const AdminTestsManagerPage = () => {
         onSelectQuestion={handleSelectQuestion}
         onStartEditQuestion={handleStartEditQuestion}
         onDeleteQuestion={handleRequestDeleteQuestion}
+        onCloneQuestion={(q) => void handleCloneQuestion(q)}
+        isCloningQuestion={isCloningQuestion}
+        onPreviewTest={
+          constructorTest
+            ? () => {
+                setPreviewQuestions(questions);
+                setPreviewTest(constructorTest);
+              }
+            : undefined
+        }
         onMoveQuestion={(id, dir) => void handleMoveQuestion(id, dir)}
         isReordering={isReorderingQuestions}
         questionPanelFooter={
@@ -2370,6 +2524,16 @@ const AdminTestsManagerPage = () => {
         isLoading={isDeletingOption}
         onConfirm={handleConfirmDeleteOption}
         onCancel={() => setDeleteOptionTarget(null)}
+      />
+
+      <TestStudentPreviewModal
+        open={Boolean(previewTest)}
+        test={previewTest}
+        questions={previewQuestions}
+        onClose={() => {
+          setPreviewTest(null);
+          setPreviewQuestions(undefined);
+        }}
       />
     </div>
   );
