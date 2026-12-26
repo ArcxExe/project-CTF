@@ -19,6 +19,8 @@ import com.arcx.ctfplatform.common.visibility.AudienceScope;
 import com.arcx.ctfplatform.competitions.entity.Competition;
 import com.arcx.ctfplatform.competitions.entity.CompetitionStatus;
 import com.arcx.ctfplatform.competitions.repository.CompetitionRepository;
+import com.arcx.ctfplatform.competitions.service.CompetitionAccessService;
+import com.arcx.ctfplatform.competitions.service.CompetitionAccessService.CompetitionAccessStatus;
 import com.arcx.ctfplatform.materials.entity.CourseMaterial;
 import com.arcx.ctfplatform.materials.entity.MaterialCategory;
 import com.arcx.ctfplatform.materials.repository.CourseMaterialRepository;
@@ -151,13 +153,19 @@ public class StudentDashboardService {
             }
         }
 
+        List<Competition> activeStatusComps = safeList(competitionRepository.findAllByStatus(CompetitionStatus.ACTIVE));
+        List<Competition> visibleActiveComps = activeStatusComps.stream()
+                .filter(Objects::nonNull)
+                .filter(c -> AudienceScope.isCompetitionVisibleToStudent(c, studentAudience))
+                .toList();
+        List<Test> publishedTests = safeList(testRepository.findAllByStatus(TestStatus.PUBLISHED));
+        List<QuizAttempt> studentQuizAttempts = safeList(quizAttemptRepository.findAllByStudentId(student.getId()));
+        Map<UUID, CompetitionAccessStatus> accessByCompId = CompetitionAccessService.evaluateFromData(
+                visibleActiveComps, publishedTests, studentQuizAttempts, studentAudience);
+
         List<CompetitionSummary> activeCompetitions = new ArrayList<>();
         List<CompetitionSummary> upcomingCompetitions = new ArrayList<>();
-        List<Competition> activeStatusComps = safeList(competitionRepository.findAllByStatus(CompetitionStatus.ACTIVE));
-        for (Competition comp : activeStatusComps) {
-            if (comp == null || !AudienceScope.isCompetitionVisibleToStudent(comp, studentAudience)) {
-                continue;
-            }
+        for (Competition comp : visibleActiveComps) {
             Set<UUID> mainTaskIds = new HashSet<>();
             if (comp.getTasks() != null) {
                 for (CtfTask task : comp.getTasks()) {
@@ -175,6 +183,9 @@ public class StudentDashboardService {
                     }
                 }
             }
+            boolean accessLocked = accessByCompId
+                    .getOrDefault(comp.getId(), CompetitionAccessStatus.UNLOCKED)
+                    .accessLocked();
             CompetitionSummary summary = new CompetitionSummary(
                     comp.getId(),
                     comp.getTitle(),
@@ -183,7 +194,8 @@ public class StudentDashboardService {
                     comp.getStatus() != null ? comp.getStatus().name() : CompetitionStatus.ACTIVE.name(),
                     solvedCount,
                     mainTaskIds.size(),
-                    comp.isTestMode()
+                    comp.isTestMode(),
+                    accessLocked
             );
 
             if (comp.getStartDate() != null && now.isBefore(comp.getStartDate())) {
@@ -202,7 +214,7 @@ public class StudentDashboardService {
                 Comparator.nullsLast(Comparator.naturalOrder())
         ));
 
-        List<AvailableTestSummary> availableTests = loadAvailableTests(student.getId(), studentAudience);
+        List<AvailableTestSummary> availableTests = loadAvailableTests(publishedTests, studentQuizAttempts, studentAudience);
         LabsSummary labsSummary = loadLabsSummary(student.getId());
 
         return new StudentDashboardResponse(
@@ -225,9 +237,11 @@ public class StudentDashboardService {
         );
     }
 
-    private List<AvailableTestSummary> loadAvailableTests(UUID studentId, AudienceScope.StudentAudience audience) {
-        List<Test> publishedTests = safeList(testRepository.findAllByStatus(TestStatus.PUBLISHED));
-        List<QuizAttempt> studentQuizAttempts = safeList(quizAttemptRepository.findAllByStudentId(studentId));
+    private List<AvailableTestSummary> loadAvailableTests(
+            List<Test> publishedTests,
+            List<QuizAttempt> studentQuizAttempts,
+            AudienceScope.StudentAudience audience
+    ) {
         Map<UUID, List<QuizAttempt>> attemptsByTestId = new HashMap<>();
         for (QuizAttempt qa : studentQuizAttempts) {
             if (qa != null && qa.getQuizId() != null) {

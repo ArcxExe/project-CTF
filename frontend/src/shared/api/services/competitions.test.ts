@@ -154,4 +154,44 @@ describe("competitions API service", () => {
     });
     expect(payload.testMode).toBe(true);
   });
+
+  it("maps accessLocked and requiredTests from backend response", () => {
+    const mapped = toCompetition({
+      id: "c-gated",
+      title: "Gated CTF",
+      description: null,
+      startDate: null,
+      endDate: null,
+      status: "ACTIVE",
+      createdAt: null,
+      sumTestPoints: false,
+      leaderboardHidden: false,
+      accessLocked: true,
+      requiredTests: [
+        {
+          testId: "t-1",
+          title: "Entry Test",
+          passingScore: 50,
+          bestScore: 35.5,
+          attemptStatus: "COMPLETED",
+          passed: false,
+        },
+      ],
+      hiddenStudentIds: [],
+      tasks: [],
+      tasksCount: 4,
+    });
+    expect(mapped.accessLocked).toBe(true);
+    expect(mapped.tasksCount).toBe(4);
+    expect(mapped.requiredTests).toEqual([
+      {
+        testId: "t-1",
+        title: "Entry Test",
+        passingScore: 50,
+        bestScore: 35.5,
+        attemptStatus: "COMPLETED",
+        passed: false,
+      },
+    ]);
+  });
 });

@@ -2,6 +2,7 @@ package com.arcx.ctfplatform.challenges.service;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -38,6 +39,8 @@ import com.arcx.ctfplatform.common.visibility.AudienceScope;
 import com.arcx.ctfplatform.competitions.entity.Competition;
 import com.arcx.ctfplatform.competitions.entity.CompetitionStatus;
 import com.arcx.ctfplatform.competitions.repository.CompetitionRepository;
+import com.arcx.ctfplatform.competitions.service.CompetitionAccessService;
+import com.arcx.ctfplatform.competitions.service.CompetitionAccessService.CompetitionAccessStatus;
 import com.arcx.ctfplatform.tests.entity.QuizAttempt;
 import com.arcx.ctfplatform.tests.entity.QuizAttemptStatus;
 import com.arcx.ctfplatform.tests.entity.Test;
@@ -68,8 +71,15 @@ public class CtfTaskService {
     @Autowired(required = false)
     private FlagHashService flagHashService;
 
+    @Autowired(required = false)
+    private CompetitionAccessService competitionAccessService;
+
     public void setFlagHashService(FlagHashService flagHashService) {
         this.flagHashService = flagHashService;
+    }
+
+    public void setCompetitionAccessService(CompetitionAccessService competitionAccessService) {
+        this.competitionAccessService = competitionAccessService;
     }
 
     public void setAttemptRepository(AttemptRepository attemptRepository) {
@@ -306,11 +316,19 @@ public class CtfTaskService {
         if (matching.isEmpty()) {
             return null;
         }
+        Map<UUID, CompetitionAccessStatus> accessByCompId =
+                evaluateCompetitionAccess(matching, student, audience);
+        List<Competition> unlockedMatching = matching.stream()
+                .filter(c -> accessByCompId.getOrDefault(c.getId(), CompetitionAccessStatus.UNLOCKED).unlocked())
+                .toList();
+        if (unlockedMatching.isEmpty()) {
+            return null;
+        }
         Instant now = Instant.now();
         Competition rated = com.arcx.ctfplatform.academic.service.StudentScoreCalculator
-                .selectActiveRatedCompetition(matching, now);
+                .selectActiveRatedCompetition(unlockedMatching, now);
         return rated != null ? rated
-                : com.arcx.ctfplatform.academic.service.StudentScoreCalculator.selectActiveCompetition(matching, now);
+                : com.arcx.ctfplatform.academic.service.StudentScoreCalculator.selectActiveCompetition(unlockedMatching, now);
     }
 
     private List<CtfTaskResponse> enrichWithSolveStats(List<CtfTaskResponse> responses, boolean forStudent) {
@@ -569,8 +587,14 @@ public class CtfTaskService {
                         .filter(c -> c.getStatus() == CompetitionStatus.ACTIVE)
                         .toList();
             }
-            for (Competition comp : activeComps) {
-                if (!AudienceScope.isCompetitionVisibleToStudent(comp, audience)) {
+            List<Competition> visibleActiveComps = activeComps.stream()
+                    .filter(Objects::nonNull)
+                    .filter(c -> AudienceScope.isCompetitionVisibleToStudent(c, audience))
+                    .toList();
+            Map<UUID, CompetitionAccessStatus> accessByCompId =
+                    evaluateCompetitionAccess(visibleActiveComps, student, audience);
+            for (Competition comp : visibleActiveComps) {
+                if (!accessByCompId.getOrDefault(comp.getId(), CompetitionAccessStatus.UNLOCKED).unlocked()) {
                     continue;
                 }
                 boolean startsOk = comp.getStartDate() == null || !now.isBefore(comp.getStartDate());
@@ -622,6 +646,18 @@ public class CtfTaskService {
             }
         }
         return allowed;
+    }
+
+    private Map<UUID, CompetitionAccessStatus> evaluateCompetitionAccess(
+            Collection<Competition> competitions,
+            Student student,
+            AudienceScope.StudentAudience audience
+    ) {
+        if (competitionAccessService != null) {
+            return competitionAccessService.evaluateAll(competitions, student, audience);
+        }
+        return CompetitionAccessService.evaluateAll(
+                competitions, student, audience, testRepository, quizAttemptRepository);
     }
 
     private String normalizeOptional(String value) {

@@ -9,6 +9,7 @@ import {
   Flag,
   History,
   ListChecks,
+  Lock,
   Paperclip,
   RefreshCw,
   Shield,
@@ -297,7 +298,14 @@ export const ParticipantCompetitionPage = () => {
         <div className="space-y-5">
           {competitions.map((competition) => {
             const linkedTest = tests.find((t) => t.competitionId === competition.id);
-            const testUrl = linkedTest ? `/participant/test/${linkedTest.id}` : "/participant/test";
+            const requiredTests = competition.requiredTests ?? [];
+            const unpassedRequiredTests = requiredTests.filter((rt) => !rt.passed);
+            const firstUnpassedRequiredTest = unpassedRequiredTests[0];
+            const testUrl = firstUnpassedRequiredTest
+              ? `/participant/test/${firstUnpassedRequiredTest.testId}`
+              : linkedTest
+                ? `/participant/test/${linkedTest.id}`
+                : "/participant/test";
             const {
               isActiveStatus: isActive,
               startDate,
@@ -410,6 +418,21 @@ export const ParticipantCompetitionPage = () => {
                             : "Не привязан (доступен общий список тестов)"}
                         </dd>
                       </div>
+                      {requiredTests.length > 0 && (
+                        <div className="flex flex-col gap-1 py-2.5 first:pt-0 last:pb-0 sm:flex-row sm:items-baseline sm:justify-between sm:gap-4">
+                          <dt className="shrink-0 text-sm text-muted-foreground">Допуск к CTF</dt>
+                          <dd
+                            className={cn(
+                              "min-w-0 break-words text-sm font-semibold sm:text-right",
+                              competition.accessLocked ? "text-warning" : "text-success",
+                            )}
+                          >
+                            {competition.accessLocked
+                              ? `Требуется пройти: ${unpassedRequiredTests.map((t) => t.title).join(", ")}`
+                              : "Допуск получен"}
+                          </dd>
+                        </div>
+                      )}
                       <div className="flex flex-col gap-1 py-2.5 first:pt-0 last:pb-0 sm:flex-row sm:items-baseline sm:justify-between sm:gap-4">
                         <dt className="shrink-0 text-sm text-muted-foreground">Доступ</dt>
                         <dd className="min-w-0 break-words text-sm font-semibold text-foreground sm:text-right">
@@ -450,9 +473,17 @@ export const ParticipantCompetitionPage = () => {
                           className={actionLinkClass}
                           to={`/participant/ctf?ctf=${encodeURIComponent(competition.id)}`}
                         >
-                          <Flag className="h-4 w-4 shrink-0" aria-hidden="true" />
+                          {competition.accessLocked ? (
+                            <Lock className="h-4 w-4 shrink-0" aria-hidden="true" />
+                          ) : (
+                            <Flag className="h-4 w-4 shrink-0" aria-hidden="true" />
+                          )}
                           <span>
-                            {isWindowOpen ? "Открыть CTF" : "Открыть CTF (окно закрыто)"}
+                            {competition.accessLocked
+                              ? "Открыть CTF (требуется тест)"
+                              : isWindowOpen
+                                ? "Открыть CTF"
+                                : "Открыть CTF (окно закрыто)"}
                           </span>
                         </Link>
                       ) : (
@@ -545,6 +576,9 @@ export const ParticipantTestPage = () => {
                         {isCompleted && <Badge tone="success">Завершён</Badge>}
                         {isPendingReview && <Badge tone="warning">На проверке</Badge>}
                         {isInProgress && <Badge tone="info">Активная попытка</Badge>}
+                        {test.requiredForCtfAccess && test.competitionId && (
+                          <Badge tone="info">Допуск к CTF</Badge>
+                        )}
                         {test.visibilityScope === "TARGETED" && (
                           <Badge tone="neutral">{formatAudienceScopeLabel(test)}</Badge>
                         )}
@@ -588,6 +622,20 @@ export const ParticipantTestPage = () => {
                   </div>
 
                   <div className="flex flex-col-reverse gap-2 border-t border-border pt-4 sm:flex-row sm:justify-end">
+                    {isCompleted &&
+                      attempt &&
+                      test.requiredForCtfAccess &&
+                      test.competitionId &&
+                      attempt.score >= (test.passingScore ?? 0) && (
+                        <Button
+                          className="w-full sm:w-auto"
+                          onClick={() =>
+                            navigate(`/participant/ctf?ctf=${encodeURIComponent(test.competitionId!)}`)
+                          }
+                        >
+                          Перейти к CTF
+                        </Button>
+                      )}
                     {(isCompleted || isPendingReview) && (
                       <Button
                         variant="secondary"

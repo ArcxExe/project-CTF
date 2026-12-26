@@ -1,5 +1,5 @@
 import { apiRequest } from "@/shared/api/client";
-import type { Competition, VisibilityScope } from "@/shared/types/competition";
+import type { Competition, RequiredTestAccess, VisibilityScope } from "@/shared/types/competition";
 import { toChallenge } from "./challenges";
 import type { BackendChallengeResponse } from "./challenges";
 
@@ -18,6 +18,8 @@ interface BackendCompetitionResponse {
   sumTestPoints: boolean;
   leaderboardHidden: boolean;
   testMode?: boolean;
+  accessLocked?: boolean;
+  requiredTests?: RequiredTestAccess[];
   hiddenStudentIds: string[];
   tasks: BackendChallengeResponse[];
   taskIds?: string[];
@@ -41,6 +43,8 @@ export interface CompetitionPayload {
   sumTestPoints: boolean;
   leaderboardHidden: boolean;
   testMode?: boolean;
+  accessLocked?: boolean;
+  requiredTests?: RequiredTestAccess[];
   hiddenStudentIds: string[];
   visibilityScope?: VisibilityScope;
   targetFlowIds?: string[];
@@ -101,6 +105,8 @@ export const toCompetition = (response: BackendCompetitionResponse): Competition
     sumTestPoints: response.sumTestPoints,
     leaderboardHidden: response.leaderboardHidden,
     testMode: Boolean(response.testMode),
+    accessLocked: Boolean(response.accessLocked),
+    requiredTests: response.requiredTests ?? [],
     hiddenStudentIds: response.hiddenStudentIds || [],
     tasks,
     taskIds,

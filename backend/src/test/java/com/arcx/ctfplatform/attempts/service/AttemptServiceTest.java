@@ -755,6 +755,116 @@ class AttemptServiceTest {
         verify(attemptRepository, never()).save(any());
     }
 
+    @Test
+    @DisplayName("submitFlag denies access when competition requires unpassed prerequisite test")
+    void testSubmitFlagDeniedForLockedCompetition() {
+        Student student = activeStudent();
+        CtfTask task = flagTask("MAIN");
+        UUID compId = UUID.randomUUID();
+        UUID reqTestId = UUID.randomUUID();
+
+        Competition gatedComp = Competition.builder()
+                .id(compId)
+                .title("Gated CTF")
+                .status(CompetitionStatus.ACTIVE)
+                .startDate(Instant.now().minus(1, ChronoUnit.HOURS))
+                .endDate(Instant.now().plus(2, ChronoUnit.HOURS))
+                .tasks(new LinkedHashSet<>(Set.of(task)))
+                .build();
+        com.arcx.ctfplatform.tests.entity.Test reqTest = com.arcx.ctfplatform.tests.entity.Test.builder()
+                .id(reqTestId)
+                .competitionId(compId)
+                .title("Entry Test")
+                .status(TestStatus.PUBLISHED)
+                .requiredForCtfAccess(true)
+                .passingScore(50)
+                .build();
+
+        when(studentRepository.findByUserIdWithLock(userId)).thenReturn(Optional.of(student));
+        when(ctfTaskRepository.findByIdWithLock(taskId)).thenReturn(Optional.of(task));
+        when(competitionRepository.findAll()).thenReturn(List.of(gatedComp));
+        when(testRepository.findAllByStatus(TestStatus.PUBLISHED)).thenReturn(List.of(reqTest));
+        when(quizAttemptRepository.findAllByStudentId(studentId)).thenReturn(List.of());
+
+        org.springframework.security.access.AccessDeniedException exNull = assertThrows(
+                org.springframework.security.access.AccessDeniedException.class,
+                () -> attemptService.submitFlag(userId, taskId, "CTF{flag}")
+        );
+        assertEquals("Competition access requires passing prerequisite tests", exNull.getMessage());
+
+        org.springframework.security.access.AccessDeniedException exExplicit = assertThrows(
+                org.springframework.security.access.AccessDeniedException.class,
+                () -> attemptService.submitFlag(userId, taskId, "CTF{flag}", compId)
+        );
+        assertEquals("Competition access requires passing prerequisite tests", exExplicit.getMessage());
+        verify(attemptRepository, never()).save(any());
+
+        when(quizAttemptRepository.findAllByStudentId(studentId)).thenReturn(List.of(
+                QuizAttempt.builder().quizId(reqTestId).studentId(studentId).status(QuizAttemptStatus.COMPLETED).score(50.0).build()
+        ));
+        when(attemptRepository.existsByTaskIdAndStudentIdAndCompetitionIdAndIsCorrect(taskId, studentId, compId, true))
+                .thenReturn(false);
+        when(attemptRepository.countByTaskIdAndCompetitionIdAndIsCorrect(taskId, compId, true)).thenReturn(0L);
+        when(attemptRepository.existsByTaskIdAndCompetitionIdAndIsCorrectTrue(taskId, compId)).thenReturn(false);
+        when(attemptRepository.findAllByTaskIdAndStudentIdAndIsCorrectFalseAndSubmittedAtAfterOrderBySubmittedAtAsc(
+                eq(taskId), eq(studentId), any())).thenReturn(List.of());
+        when(attemptRepository.save(any(Attempt.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        ChallengeSubmitResponse res = attemptService.submitFlag(userId, taskId, "CTF{flag}", compId);
+        assertTrue(res.isCorrect());
+    }
+
+    @Test
+    @DisplayName("submitFlag still allows quiz-embedded task during active IN_PROGRESS attempt even if also in locked competition")
+    void testSubmitFlagAllowsActiveQuizTaskEvenWhenCompetitionLocked() {
+        Student student = activeStudent();
+        CtfTask task = flagTask("MAIN");
+        UUID compId = UUID.randomUUID();
+        UUID reqTestId = UUID.randomUUID();
+
+        Competition gatedComp = Competition.builder()
+                .id(compId)
+                .title("Gated CTF")
+                .status(CompetitionStatus.ACTIVE)
+                .startDate(Instant.now().minus(1, ChronoUnit.HOURS))
+                .endDate(Instant.now().plus(2, ChronoUnit.HOURS))
+                .tasks(new LinkedHashSet<>(Set.of(task)))
+                .build();
+        com.arcx.ctfplatform.tests.entity.Test reqTest = com.arcx.ctfplatform.tests.entity.Test.builder()
+                .id(reqTestId)
+                .competitionId(compId)
+                .title("Entry Test")
+                .status(TestStatus.PUBLISHED)
+                .requiredForCtfAccess(true)
+                .passingScore(50)
+                .timeLimitMinutes(60)
+                .tasks(List.of(task))
+                .build();
+        QuizAttempt inProgress = QuizAttempt.builder()
+                .quizId(reqTestId)
+                .studentId(studentId)
+                .status(QuizAttemptStatus.IN_PROGRESS)
+                .startedAt(Instant.now().minus(5, ChronoUnit.MINUTES))
+                .build();
+
+        when(studentRepository.findByUserIdWithLock(userId)).thenReturn(Optional.of(student));
+        when(ctfTaskRepository.findByIdWithLock(taskId)).thenReturn(Optional.of(task));
+        when(competitionRepository.findAll()).thenReturn(List.of(gatedComp));
+        when(testRepository.findAllByStatus(TestStatus.PUBLISHED)).thenReturn(List.of(reqTest));
+        when(quizAttemptRepository.findAllByStudentId(studentId)).thenReturn(List.of(inProgress));
+        when(quizAttemptRepository.findAllByQuizIdAndStudentId(reqTestId, studentId)).thenReturn(List.of(inProgress));
+        when(attemptRepository.existsByTaskIdAndStudentIdAndCompetitionIdIsNullAndIsCorrect(taskId, studentId, true))
+                .thenReturn(false);
+        when(attemptRepository.countByTaskIdAndCompetitionIdIsNullAndIsCorrect(taskId, true)).thenReturn(0L);
+        when(attemptRepository.existsByTaskIdAndCompetitionIdIsNullAndIsCorrectTrue(taskId)).thenReturn(false);
+        when(attemptRepository.findAllByTaskIdAndStudentIdAndIsCorrectFalseAndSubmittedAtAfterOrderBySubmittedAtAsc(
+                eq(taskId), eq(studentId), any())).thenReturn(List.of());
+        when(attemptRepository.save(any(Attempt.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        ChallengeSubmitResponse res = attemptService.submitFlag(userId, taskId, "CTF{flag}");
+        assertTrue(res.isCorrect());
+    }
+
     private Student activeStudent() {
         return Student.builder()
                 .id(studentId)

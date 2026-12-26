@@ -340,4 +340,51 @@ class StudentDashboardServiceTest {
         assertEquals(5, response.nextGrade());
         assertEquals(12.0, response.pointsToNextGrade(), 0.001);
     }
+
+    @Test
+    @DisplayName("Marks active competition accessLocked based on required published tests")
+    void marksActiveCompetitionAccessLocked() {
+        UUID userId = UUID.randomUUID();
+        UUID studentId = UUID.randomUUID();
+        UUID compId = UUID.randomUUID();
+        UUID reqTestId = UUID.randomUUID();
+        User user = User.builder().id(userId).username("gated").role(Role.STUDENT).build();
+        AcademicGroup group = AcademicGroup.builder().id(UUID.randomUUID()).name("G1").build();
+        Student student = Student.builder().id(studentId).userId(userId).academicGroup(group).status(StudentStatus.ACTIVE).build();
+        Competition comp = Competition.builder()
+                .id(compId)
+                .title("Gated CTF")
+                .status(CompetitionStatus.ACTIVE)
+                .startDate(Instant.now().minus(1, ChronoUnit.HOURS))
+                .endDate(Instant.now().plus(2, ChronoUnit.HOURS))
+                .build();
+        com.arcx.ctfplatform.tests.entity.Test reqTest = com.arcx.ctfplatform.tests.entity.Test.builder()
+                .id(reqTestId)
+                .competitionId(compId)
+                .title("Entry Test")
+                .status(TestStatus.PUBLISHED)
+                .requiredForCtfAccess(true)
+                .passingScore(50)
+                .build();
+
+        when(studentRepository.findByUserId(userId)).thenReturn(Optional.of(student));
+        when(gradebookService.getMyGradebookRow("gated")).thenReturn(Optional.empty());
+        when(gradingService.loadAllValidScales()).thenReturn(List.of());
+        when(attemptRepository.findAllByStudentId(studentId)).thenReturn(List.of());
+        when(competitionRepository.findAllByStatus(CompetitionStatus.ACTIVE)).thenReturn(List.of(comp));
+        when(testRepository.findAllByStatus(TestStatus.PUBLISHED)).thenReturn(List.of(reqTest));
+        when(studentLabManagementService.getStudentLabsOverviewForStudent(studentId)).thenReturn(null);
+        when(courseMaterialRepository.findVisibleForStudent(null, group.getId())).thenReturn(List.of());
+
+        when(quizAttemptRepository.findAllByStudentId(studentId)).thenReturn(List.of());
+        StudentDashboardResponse locked = service.getDashboard(user);
+        assertEquals(1, locked.activeCompetitions().size());
+        assertTrue(locked.activeCompetitions().get(0).accessLocked());
+
+        when(quizAttemptRepository.findAllByStudentId(studentId)).thenReturn(List.of(
+                QuizAttempt.builder().quizId(reqTestId).studentId(studentId).status(QuizAttemptStatus.COMPLETED).score(60.0).build()
+        ));
+        StudentDashboardResponse unlocked = service.getDashboard(user);
+        assertTrue(!unlocked.activeCompetitions().get(0).accessLocked());
+    }
 }

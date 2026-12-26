@@ -311,6 +311,8 @@ public class GlobalExceptionHandler {
             case "Competition not found" -> "Соревнование не найдено";
             case "Competition is not available" -> "Соревнование недоступно";
             case "Competition is not active" -> "Соревнование сейчас не активно";
+            case "Competition access requires passing prerequisite tests" ->
+                    "Для доступа к соревнованию необходимо пройти обязательный тест на проходной балл";
             case "startDate cannot be after endDate" ->
                     "Дата начала соревнования не может быть позже даты окончания";
             case "Quiz not found", "Test not found" -> "Тест не найден";

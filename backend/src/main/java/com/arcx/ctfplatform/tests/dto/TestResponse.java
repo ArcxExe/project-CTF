@@ -32,8 +32,37 @@ public record TestResponse(
         List<UUID> targetFlowIds,
         List<String> targetFlowNames,
         List<UUID> targetGroupIds,
-        List<String> targetGroupNames
+        List<String> targetGroupNames,
+        boolean requiredForCtfAccess
 ) {
+    public TestResponse(UUID id, String title, String description, TestStatus status,
+                        Integer timeLimitMinutes, Integer passingScore, Integer questionsCount,
+                        UUID competitionId, Instant createdAt, Instant updatedAt, TestType type,
+                        Integer ktNumber, Integer maxScore, VisibilityScope visibilityScope,
+                        List<UUID> targetFlowIds, List<String> targetFlowNames,
+                        List<UUID> targetGroupIds, List<String> targetGroupNames) {
+        this(
+                id,
+                title,
+                description,
+                status,
+                timeLimitMinutes,
+                passingScore,
+                questionsCount,
+                competitionId,
+                createdAt,
+                updatedAt,
+                type,
+                ktNumber,
+                maxScore,
+                visibilityScope,
+                targetFlowIds,
+                targetFlowNames,
+                targetGroupIds,
+                targetGroupNames,
+                false
+        );
+    }
     public TestResponse(UUID id, String title, String description, TestStatus status,
                         Integer timeLimitMinutes, Integer passingScore, Integer questionsCount,
                         UUID competitionId, Instant createdAt, Instant updatedAt, TestType type,
@@ -104,7 +133,8 @@ public record TestResponse(
                     AudienceScope.extractFlowIds(from.getTargetFlows()),
                     AudienceScope.extractFlowNames(from.getTargetFlows()),
                     AudienceScope.extractGroupIds(from.getTargetGroups()),
-                    AudienceScope.extractGroupNames(from.getTargetGroups())
+                    AudienceScope.extractGroupNames(from.getTargetGroups()),
+                    from.isRequiredForCtfAccess()
             );
         }
     }

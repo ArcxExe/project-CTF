@@ -894,4 +894,88 @@ class CompetitionServiceTest {
         assertEquals(List.of(taskId), copy.taskIds());
         assertFalse(sourceId.equals(copy.id()));
     }
+
+    @Test
+    @DisplayName("Hides tasks and sets accessLocked/requiredTests for student until prerequisite test is passed")
+    void testRequiredTestAccessGatingForStudentAndAdmin() {
+        UUID compId = UUID.randomUUID();
+        UUID userId = UUID.randomUUID();
+        UUID studentId = UUID.randomUUID();
+        UUID reqTestId = UUID.randomUUID();
+
+        TestRepository testRepo = mock(TestRepository.class);
+        com.arcx.ctfplatform.tests.repository.QuizAttemptRepository qaRepo =
+                mock(com.arcx.ctfplatform.tests.repository.QuizAttemptRepository.class);
+        competitionService.setTestRepository(testRepo);
+        competitionService.setQuizAttemptRepository(qaRepo);
+
+        CtfTask task = new CtfTask();
+        task.setId(UUID.randomUUID());
+        task.setTitle("Locked Task");
+        task.setPool("MAIN");
+
+        Competition comp = Competition.builder()
+                .id(compId)
+                .title("Gated CTF")
+                .status(CompetitionStatus.ACTIVE)
+                .startDate(Instant.now().minus(1, ChronoUnit.HOURS))
+                .endDate(Instant.now().plus(2, ChronoUnit.HOURS))
+                .tasks(new LinkedHashSet<>(Set.of(task)))
+                .build();
+
+        com.arcx.ctfplatform.tests.entity.Test reqTest = com.arcx.ctfplatform.tests.entity.Test.builder()
+                .id(reqTestId)
+                .competitionId(compId)
+                .title("Entry Test")
+                .status(com.arcx.ctfplatform.tests.entity.TestStatus.PUBLISHED)
+                .requiredForCtfAccess(true)
+                .passingScore(50)
+                .build();
+
+        User studentUser = User.builder().id(userId).role(Role.STUDENT).build();
+        User adminUser = User.builder().id(UUID.randomUUID()).role(Role.ADMIN).build();
+        Student profile = Student.builder().id(studentId).userId(userId).status(StudentStatus.ACTIVE).build();
+
+        when(studentRepository.findByUserId(userId)).thenReturn(Optional.of(profile));
+        when(competitionRepository.findAll()).thenReturn(List.of(comp));
+        when(competitionRepository.findById(compId)).thenReturn(Optional.of(comp));
+        when(testRepo.findAllByStatus(com.arcx.ctfplatform.tests.entity.TestStatus.PUBLISHED))
+                .thenReturn(List.of(reqTest));
+        when(qaRepo.findAllByStudentId(studentId)).thenReturn(List.of());
+
+        List<CompetitionResponse> lockedList = competitionService.getCompetitionsForUser(studentUser, true);
+        assertTrue(lockedList.get(0).accessLocked());
+        assertTrue(lockedList.get(0).tasks().isEmpty());
+        assertTrue(lockedList.get(0).taskIds().isEmpty());
+        assertEquals(1, lockedList.get(0).tasksCount());
+        assertEquals(1, lockedList.get(0).requiredTests().size());
+        assertEquals("NOT_STARTED", lockedList.get(0).requiredTests().get(0).attemptStatus());
+
+        List<CompetitionResponse> lockedSummary = competitionService.getCompetitionsForUser(studentUser, false);
+        assertTrue(lockedSummary.get(0).accessLocked());
+        assertEquals(1, lockedSummary.get(0).requiredTests().size());
+
+        CompetitionResponse lockedById = competitionService.getCompetitionByIdForUser(compId, studentUser);
+        assertTrue(lockedById.accessLocked());
+        assertTrue(lockedById.tasks().isEmpty());
+        assertEquals(1, lockedById.tasksCount());
+
+        CompetitionResponse adminView = competitionService.getCompetitionByIdForUser(compId, adminUser);
+        assertFalse(adminView.accessLocked());
+        assertEquals(1, adminView.tasks().size());
+
+        when(qaRepo.findAllByStudentId(studentId)).thenReturn(List.of(
+                com.arcx.ctfplatform.tests.entity.QuizAttempt.builder()
+                        .quizId(reqTestId)
+                        .studentId(studentId)
+                        .status(com.arcx.ctfplatform.tests.entity.QuizAttemptStatus.COMPLETED)
+                        .score(55.0)
+                        .build()
+        ));
+
+        CompetitionResponse unlockedView = competitionService.getCompetitionByIdForUser(compId, studentUser);
+        assertFalse(unlockedView.accessLocked());
+        assertEquals(1, unlockedView.tasks().size());
+        assertTrue(unlockedView.requiredTests().get(0).passed());
+    }
 }

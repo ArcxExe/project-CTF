@@ -1,0 +1,2 @@
+ALTER TABLE tests
+    ADD COLUMN IF NOT EXISTS required_for_ctf_access BOOLEAN NOT NULL DEFAULT FALSE;

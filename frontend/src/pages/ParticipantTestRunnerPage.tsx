@@ -712,6 +712,9 @@ export const ParticipantTestRunnerPage = () => {
                   Проходной балл: {test.passingScore}
                 </span>
               )}
+              {test.requiredForCtfAccess && test.competitionId && (
+                <Badge tone="info">Требуется для допуска к CTF</Badge>
+              )}
             </div>
 
             <div className="rounded-sm border border-border bg-muted/60 px-4 py-3 text-sm leading-relaxed text-muted-foreground">
@@ -780,6 +783,11 @@ export const ParticipantTestRunnerPage = () => {
                 Тест содержит вопросы со свободным ответом. Преподаватель проверит ваши ответы,
                 после чего итоговый балл появится здесь и в рейтинге.
               </p>
+              {test.requiredForCtfAccess && test.competitionId && (
+                <div className="rounded-sm border border-border bg-muted px-3.5 py-2.5 text-sm text-muted-foreground">
+                  Доступ к связанному CTF откроется после завершения проверки преподавателем с баллом не ниже проходного ({test.passingScore ?? 0}).
+                </div>
+              )}
               <div>
                 <Button className="w-full sm:w-auto" onClick={() => navigate("/participant/test")}>
                   Вернуться к списку тестов
@@ -867,8 +875,50 @@ export const ParticipantTestRunnerPage = () => {
                   {studentReview?.reviewComment ?? attempt.reviewComment}
                 </div>
               )}
-              <div>
-                <Button className="w-full sm:w-auto" onClick={() => navigate("/participant/test")}>
+              {test.requiredForCtfAccess && test.competitionId && (() => {
+                const passing = test.passingScore ?? 0;
+                const score = attempt?.score ?? 0;
+                const passedForCtf = score >= passing;
+                return passedForCtf ? (
+                  <div
+                    role="status"
+                    className="rounded-sm border border-success/30 bg-success/10 px-3.5 py-2.5 text-sm font-medium text-success tabular-nums"
+                  >
+                    Допуск к CTF получен (набрано {score} из проходных {passing} б.).
+                  </div>
+                ) : (
+                  <div
+                    role="alert"
+                    className="rounded-sm border border-danger/30 bg-danger/10 px-3.5 py-2.5 text-sm font-medium text-danger tabular-nums"
+                  >
+                    Проходной балл для допуска к CTF не набран ({score} из {passing} б.).
+                  </div>
+                );
+              })()}
+              <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+                {test.requiredForCtfAccess &&
+                  test.competitionId &&
+                  (attempt?.score ?? 0) >= (test.passingScore ?? 0) && (
+                    <Button
+                      className="w-full sm:w-auto"
+                      onClick={() =>
+                        navigate(`/participant/ctf?ctf=${encodeURIComponent(test.competitionId!)}`)
+                      }
+                    >
+                      Перейти к CTF
+                    </Button>
+                  )}
+                <Button
+                  variant={
+                    test.requiredForCtfAccess &&
+                    test.competitionId &&
+                    (attempt?.score ?? 0) >= (test.passingScore ?? 0)
+                      ? "secondary"
+                      : "primary"
+                  }
+                  className="w-full sm:w-auto"
+                  onClick={() => navigate("/participant/test")}
+                >
                   Вернуться к списку тестов
                 </Button>
               </div>

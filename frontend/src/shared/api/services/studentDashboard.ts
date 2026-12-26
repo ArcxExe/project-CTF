@@ -9,6 +9,7 @@ export interface StudentDashboardCompetition {
   solvedCount: number;
   totalTasks: number;
   testMode: boolean;
+  accessLocked?: boolean;
 }
 
 export interface StudentDashboardTest {

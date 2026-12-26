@@ -300,4 +300,142 @@ describe("ParticipantCtfPage", () => {
     expect(tabs[2]).toHaveTextContent("Боевой");
     expect(tabs[2]).toHaveTextContent("1/1");
   });
+
+  it("renders blurred locked gate with required test link for a single locked competition", async () => {
+    vi.mocked(competitionsApi.getAll).mockResolvedValue([
+      {
+        ...makeCompetition("c-locked", "CTF Допуск", []),
+        tasksCount: 5,
+        accessLocked: true,
+        requiredTests: [
+          {
+            testId: "t-req-1",
+            title: "Входной тест",
+            passingScore: 50,
+            bestScore: null,
+            attemptStatus: "NOT_STARTED",
+            passed: false,
+          },
+        ],
+      },
+    ]);
+
+    render(
+      <MemoryRouter>
+        <ParticipantCtfPage />
+      </MemoryRouter>,
+    );
+
+    const gate = await screen.findByTestId("locked-ctf-gate-c-locked");
+    expect(gate).toBeInTheDocument();
+    expect(within(gate).getByText("Доступ к «CTF Допуск» ограничен")).toBeInTheDocument();
+    expect(within(gate).getByText("Пройдите тест на проходной балл, чтобы открыть задания CTF.")).toBeInTheDocument();
+    expect(within(gate).getByText("Входной тест")).toBeInTheDocument();
+    expect(within(gate).getByText("Проходной балл: 50 · Не пройден")).toBeInTheDocument();
+    expect(within(gate).getByRole("link", { name: "Пройти тест" })).toHaveAttribute(
+      "href",
+      "/participant/test/t-req-1",
+    );
+    expect(screen.queryByText("По выбранным фильтрам задания не найдены.")).not.toBeInTheDocument();
+    expect(screen.getByText("Требуется допуск")).toBeInTheDocument();
+  });
+
+  it("shows statuses for multiple required tests on a locked competition", async () => {
+    vi.mocked(competitionsApi.getAll).mockResolvedValue([
+      {
+        ...makeCompetition("c-multi", "CTF Мульти", []),
+        tasksCount: 4,
+        accessLocked: true,
+        requiredTests: [
+          {
+            testId: "t-ok",
+            title: "Тест 1",
+            passingScore: 40,
+            bestScore: 55,
+            attemptStatus: "COMPLETED",
+            passed: true,
+          },
+          {
+            testId: "t-pending",
+            title: "Тест 2",
+            passingScore: 50,
+            bestScore: null,
+            attemptStatus: "PENDING_REVIEW",
+            passed: false,
+          },
+          {
+            testId: "t-fail",
+            title: "Тест 3",
+            passingScore: 60,
+            bestScore: 49.5,
+            attemptStatus: "COMPLETED",
+            passed: false,
+          },
+        ],
+      },
+    ]);
+
+    render(
+      <MemoryRouter>
+        <ParticipantCtfPage />
+      </MemoryRouter>,
+    );
+
+    const gate = await screen.findByTestId("locked-ctf-gate-c-multi");
+    expect(
+      within(gate).getByText("Пройдите все обязательные тесты на проходной балл, чтобы открыть задания CTF."),
+    ).toBeInTheDocument();
+    expect(within(gate).getByText("Пройден · 55 / 40 б.")).toBeInTheDocument();
+    expect(
+      within(gate).getByText("Проходной балл: 50 · Ожидает проверки преподавателем"),
+    ).toBeInTheDocument();
+    expect(
+      within(gate).getByText("Проходной балл: 60 · Набрано 49.5 б. (недостаточно)"),
+    ).toBeInTheDocument();
+    expect(within(gate).getByRole("link", { name: "Статус проверки" })).toHaveAttribute(
+      "href",
+      "/participant/test/t-pending",
+    );
+    expect(within(gate).getByRole("link", { name: "Результат" })).toHaveAttribute(
+      "href",
+      "/participant/test/t-fail",
+    );
+  });
+
+  it("renders both unlocked competition tasks and locked competition gate in selector ribbon", async () => {
+    vi.mocked(competitionsApi.getAll).mockResolvedValue([
+      makeCompetition("c-open", "Открытый CTF", [makeTask("t1", "Open Web Task", "Web")]),
+      {
+        ...makeCompetition("c-closed", "Закрытый CTF", []),
+        tasksCount: 3,
+        accessLocked: true,
+        requiredTests: [
+          {
+            testId: "t-gate",
+            title: "Допуск",
+            passingScore: 50,
+            bestScore: null,
+            attemptStatus: "NOT_STARTED",
+            passed: false,
+          },
+        ],
+      },
+    ]);
+
+    render(
+      <MemoryRouter>
+        <ParticipantCtfPage />
+      </MemoryRouter>,
+    );
+
+    const ctfTablist = await screen.findByRole("tablist", { name: "Выбор соревнования CTF" });
+    const tabs = within(ctfTablist).getAllByRole("tab");
+    expect(tabs[1]).toHaveTextContent("Открытый CTF");
+    expect(tabs[1]).toHaveTextContent("0/1");
+    expect(tabs[2]).toHaveTextContent("Закрытый CTF");
+    expect(tabs[2]).toHaveTextContent("Закрыто");
+
+    expect(screen.getByText("Open Web Task")).toBeInTheDocument();
+    expect(screen.getByTestId("locked-ctf-gate-c-closed")).toBeInTheDocument();
+  });
 });

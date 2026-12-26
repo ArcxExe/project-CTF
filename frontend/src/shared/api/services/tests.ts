@@ -6,6 +6,7 @@ import type { VisibilityScope } from "@/shared/types/competition";
 export interface CtfTest {
   id: string;
   competitionId?: string;
+  requiredForCtfAccess?: boolean;
   title: string;
   description: string;
   status: "draft" | "published" | "archived";
@@ -191,6 +192,7 @@ export function computeInitialRemainingMs(
 
 export interface CtfTestPayload {
   competitionId?: string;
+  requiredForCtfAccess?: boolean;
   title: string;
   description?: string;
   status?: CtfTest["status"];
@@ -207,6 +209,7 @@ export interface CtfTestPayload {
 interface BackendTestResponse {
   id: string;
   competitionId?: string;
+  requiredForCtfAccess?: boolean;
   title: string;
   description?: string;
   status: "DRAFT" | "PUBLISHED" | "ARCHIVED";
@@ -240,6 +243,7 @@ const backendStatusMap: Record<CtfTest["status"], BackendTestResponse["status"]>
 const toTest = (response: BackendTestResponse): CtfTest => ({
   id: response.id,
   competitionId: response.competitionId,
+  requiredForCtfAccess: Boolean(response.requiredForCtfAccess),
   title: response.title,
   description: response.description ?? "",
   status: statusMap[response.status],
@@ -260,6 +264,7 @@ const toTest = (response: BackendTestResponse): CtfTest => ({
 
 const toBackendPayload = (payload: CtfTestPayload) => ({
   competitionId: payload.competitionId || undefined,
+  requiredForCtfAccess: Boolean(payload.competitionId && payload.requiredForCtfAccess),
   title: payload.title,
   description: payload.description,
   status: backendStatusMap[payload.status ?? "draft"],

@@ -26,8 +26,30 @@ public record TestRequest(
         @Min(1) @Max(4) Integer ktNumber,
         VisibilityScope visibilityScope,
         List<UUID> targetFlowIds,
-        List<UUID> targetGroupIds
+        List<UUID> targetGroupIds,
+        Boolean requiredForCtfAccess
 ) {
+    public TestRequest(String title, String description, TestStatus status,
+                       Integer timeLimitMinutes, Integer passingScore,
+                       Integer questionsCount, UUID competitionId, TestType type, Integer ktNumber,
+                       VisibilityScope visibilityScope, List<UUID> targetFlowIds, List<UUID> targetGroupIds) {
+        this(
+                title,
+                description,
+                status,
+                timeLimitMinutes,
+                passingScore,
+                questionsCount,
+                competitionId,
+                type,
+                ktNumber,
+                visibilityScope,
+                targetFlowIds,
+                targetGroupIds,
+                Boolean.FALSE
+        );
+    }
+
     public TestRequest(String title, String description, TestStatus status,
                        Integer timeLimitMinutes, Integer passingScore,
                        Integer questionsCount, UUID competitionId, TestType type, Integer ktNumber) {
@@ -43,7 +65,8 @@ public record TestRequest(
                 ktNumber,
                 VisibilityScope.ALL,
                 Collections.emptyList(),
-                Collections.emptyList()
+                Collections.emptyList(),
+                Boolean.FALSE
         );
     }
 

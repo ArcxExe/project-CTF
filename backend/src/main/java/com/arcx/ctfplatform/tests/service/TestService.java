@@ -376,6 +376,7 @@ public class TestService {
                 academicGroupRepository
         );
         TestType type = determineTestType(request.type(), request.title());
+        boolean requiredForCtfAccess = request.competitionId() != null && Boolean.TRUE.equals(request.requiredForCtfAccess());
         Test test = Test.builder()
                 .title(request.title().trim())
                 .description(request.description())
@@ -384,6 +385,7 @@ public class TestService {
                 .passingScore(request.passingScore() != null ? request.passingScore() : 50)
                 .questionsCount(0)
                 .competitionId(request.competitionId())
+                .requiredForCtfAccess(requiredForCtfAccess)
                 .type(type)
                 .ktNumber(type != null && type.isControlPoint() ? request.ktNumber() : null)
                 .visibilityScope(targets.scope())
@@ -398,6 +400,7 @@ public class TestService {
                 null,
                 "status=" + saved.getStatus() + ", type=" + saved.getType()
                         + ", ktNumber=" + saved.getKtNumber() + ", scope=" + saved.getVisibilityScope()
+                        + ", requiredForCtfAccess=" + saved.isRequiredForCtfAccess()
         );
         return mapTest(saved);
     }
@@ -422,7 +425,10 @@ public class TestService {
 
         String oldSummary = "status=" + test.getStatus() + ", type=" + test.getType()
                 + ", ktNumber=" + test.getKtNumber() + ", passingScore=" + test.getPassingScore()
-                + ", scope=" + test.getVisibilityScope();
+                + ", scope=" + test.getVisibilityScope()
+                + ", requiredForCtfAccess=" + test.isRequiredForCtfAccess();
+
+        boolean requiredForCtfAccess = request.competitionId() != null && Boolean.TRUE.equals(request.requiredForCtfAccess());
 
         test.setTitle(request.title().trim());
         test.setDescription(request.description());
@@ -435,6 +441,7 @@ public class TestService {
             test.setQuestionsCount(quizQuestionRepository.findAllByTestIdOrderByOrderingAsc(id).size());
         }
         test.setCompetitionId(request.competitionId());
+        test.setRequiredForCtfAccess(requiredForCtfAccess);
         if (request.type() != null) {
             test.setType(request.type());
         } else if (test.getType() == null) {
@@ -458,6 +465,7 @@ public class TestService {
                 "status=" + saved.getStatus() + ", type=" + saved.getType()
                         + ", ktNumber=" + saved.getKtNumber() + ", passingScore=" + saved.getPassingScore()
                         + ", scope=" + saved.getVisibilityScope()
+                        + ", requiredForCtfAccess=" + saved.isRequiredForCtfAccess()
         );
         return mapTest(saved);
     }
@@ -586,7 +594,8 @@ public class TestService {
                 base.targetFlowIds() != null ? base.targetFlowIds() : Collections.emptyList(),
                 base.targetFlowNames() != null ? base.targetFlowNames() : Collections.emptyList(),
                 base.targetGroupIds() != null ? base.targetGroupIds() : Collections.emptyList(),
-                base.targetGroupNames() != null ? base.targetGroupNames() : Collections.emptyList()
+                base.targetGroupNames() != null ? base.targetGroupNames() : Collections.emptyList(),
+                base.requiredForCtfAccess()
         );
     }
 
@@ -729,6 +738,7 @@ public class TestService {
                 .passingScore(source.getPassingScore() != null ? source.getPassingScore() : 50)
                 .questionsCount(0)
                 .competitionId(source.getCompetitionId())
+                .requiredForCtfAccess(source.getCompetitionId() != null && source.isRequiredForCtfAccess())
                 .type(source.getType() != null ? source.getType() : TestType.LECTURE)
                 .ktNumber(source.getKtNumber())
                 .visibilityScope(source.getVisibilityScope() != null ? source.getVisibilityScope() : VisibilityScope.ALL)

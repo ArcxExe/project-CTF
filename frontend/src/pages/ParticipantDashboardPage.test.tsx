@@ -159,4 +159,27 @@ describe("ParticipantDashboardPage", () => {
     await user.click(screen.getByRole("button", { name: "Повторить" }));
     expect(await screen.findByText("Весенний CTF")).toBeInTheDocument();
   });
+
+  it("renders required test badge for locked active competition", async () => {
+    vi.mocked(studentDashboardApi.getDashboard).mockResolvedValue({
+      ...sampleDashboard,
+      activeCompetitions: [
+        {
+          ...sampleDashboard.activeCompetitions[0],
+          accessLocked: true,
+        },
+      ],
+    });
+
+    render(
+      <MemoryRouter>
+        <ParticipantDashboardPage />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText("Требуется тест")).toBeInTheDocument();
+    expect(
+      screen.getByText("Доступ к задачам откроется после прохождения теста"),
+    ).toBeInTheDocument();
+  });
 });

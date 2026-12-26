@@ -3,6 +3,21 @@ import type { Challenge } from "@/shared/api/services/challenges";
 
 export type VisibilityScope = "ALL" | "TARGETED";
 
+export type RequiredTestAttemptStatus =
+  | "NOT_STARTED"
+  | "IN_PROGRESS"
+  | "PENDING_REVIEW"
+  | "COMPLETED";
+
+export interface RequiredTestAccess {
+  testId: Identifier;
+  title: string;
+  passingScore: number;
+  bestScore: number | null;
+  attemptStatus: RequiredTestAttemptStatus;
+  passed: boolean;
+}
+
 export interface Competition {
   id: Identifier;
   title: string;
@@ -18,6 +33,8 @@ export interface Competition {
   sumTestPoints: boolean;
   leaderboardHidden: boolean;
   testMode?: boolean;
+  accessLocked?: boolean;
+  requiredTests?: RequiredTestAccess[];
   hiddenStudentIds: string[];
   tasks?: Challenge[];
   taskIds?: Identifier[];

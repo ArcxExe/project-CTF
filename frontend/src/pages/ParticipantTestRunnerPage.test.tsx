@@ -406,4 +406,96 @@ describe("ParticipantTestRunnerPage", () => {
       expect(screen.getByText("Отличная работа!")).toBeInTheDocument();
     });
   });
+
+  it("shows Go to CTF CTA when a required test is completed with passing score", async () => {
+    vi.mocked(testsApi.getPublished).mockResolvedValue([
+      {
+        id: "t1",
+        competitionId: "comp-42",
+        requiredForCtfAccess: true,
+        passingScore: 50,
+        title: "Входной тест",
+        description: "",
+        status: "published",
+        timeLimitMinutes: 20,
+        maxScore: 60,
+        questionsCount: 1,
+        createdAt: "2026-01-01T00:00:00Z",
+        updatedAt: "2026-01-01T00:00:00Z",
+      },
+    ]);
+    vi.mocked(testsApi.getAttempts).mockResolvedValue([
+      {
+        id: "att-pass",
+        quizId: "t1",
+        studentId: "u1",
+        startedAt: "2026-01-01T00:00:00Z",
+        completedAt: "2026-01-01T00:10:00Z",
+        score: 55,
+        status: "COMPLETED",
+      },
+    ]);
+    vi.mocked(testsApi.getMyReview).mockResolvedValue({
+      attemptId: "att-pass",
+      quizId: "t1",
+      status: "COMPLETED",
+      autoClosedByTimeout: false,
+      score: 55,
+      maxScore: 60,
+      answers: [],
+    });
+
+    renderRunner();
+
+    expect(
+      await screen.findByText("Допуск к CTF получен (набрано 55 из проходных 50 б.)."),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Перейти к CTF" })).toBeInTheDocument();
+  });
+
+  it("shows insufficient score notice when a required test is completed below passing score", async () => {
+    vi.mocked(testsApi.getPublished).mockResolvedValue([
+      {
+        id: "t1",
+        competitionId: "comp-42",
+        requiredForCtfAccess: true,
+        passingScore: 50,
+        title: "Входной тест",
+        description: "",
+        status: "published",
+        timeLimitMinutes: 20,
+        maxScore: 60,
+        questionsCount: 1,
+        createdAt: "2026-01-01T00:00:00Z",
+        updatedAt: "2026-01-01T00:10:00Z",
+      },
+    ]);
+    vi.mocked(testsApi.getAttempts).mockResolvedValue([
+      {
+        id: "att-fail",
+        quizId: "t1",
+        studentId: "u1",
+        startedAt: "2026-01-01T00:00:00Z",
+        completedAt: "2026-01-01T00:10:00Z",
+        score: 49.5,
+        status: "COMPLETED",
+      },
+    ]);
+    vi.mocked(testsApi.getMyReview).mockResolvedValue({
+      attemptId: "att-fail",
+      quizId: "t1",
+      status: "COMPLETED",
+      autoClosedByTimeout: false,
+      score: 49.5,
+      maxScore: 60,
+      answers: [],
+    });
+
+    renderRunner();
+
+    expect(
+      await screen.findByText("Проходной балл для допуска к CTF не набран (49.5 из 50 б.)."),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Перейти к CTF" })).not.toBeInTheDocument();
+  });
 });

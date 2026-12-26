@@ -1175,6 +1175,7 @@ const emptyTestForm = {
   timeLimitMinutes: "30",
   passingScore: "50",
   competitionId: "",
+  requiredForCtfAccess: false,
   visibilityScope: "ALL" as VisibilityScope,
   targetFlowIds: [] as string[],
   targetGroupIds: [] as string[],
@@ -1325,6 +1326,7 @@ const AdminTestsManagerPage = () => {
       timeLimitMinutes: String(test.timeLimitMinutes),
       passingScore: String(test.passingScore ?? 50),
       competitionId: test.competitionId || "",
+      requiredForCtfAccess: Boolean(test.requiredForCtfAccess),
       visibilityScope: test.visibilityScope ?? "ALL",
       targetFlowIds: test.targetFlowIds ?? [],
       targetGroupIds: test.targetGroupIds ?? [],
@@ -1370,6 +1372,7 @@ const AdminTestsManagerPage = () => {
         timeLimitMinutes: test.timeLimitMinutes,
         passingScore: test.passingScore,
         competitionId: test.competitionId || undefined,
+        requiredForCtfAccess: Boolean(test.requiredForCtfAccess),
         visibilityScope: test.visibilityScope ?? "ALL",
         targetFlowIds: test.targetFlowIds ?? [],
         targetGroupIds: test.targetGroupIds ?? [],
@@ -1406,6 +1409,7 @@ const AdminTestsManagerPage = () => {
       timeLimitMinutes: Number(form.timeLimitMinutes),
       passingScore: parsedPassingScore !== undefined && Number.isFinite(parsedPassingScore) ? parsedPassingScore : undefined,
       competitionId: form.competitionId || undefined,
+      requiredForCtfAccess: Boolean(form.competitionId && form.requiredForCtfAccess),
       visibilityScope: form.visibilityScope,
       targetFlowIds: form.visibilityScope === "TARGETED" ? form.targetFlowIds : [],
       targetGroupIds: form.visibilityScope === "TARGETED" ? form.targetGroupIds : [],
@@ -1906,7 +1910,28 @@ const AdminTestsManagerPage = () => {
 
       <DataTable
         columns={[
-          { key: "title", title: "Название" },
+          {
+            key: "title",
+            title: "Название",
+            render: (test) => {
+              const linkedComp = test.competitionId
+                ? competitions.find((c) => c.id === test.competitionId)
+                : undefined;
+              return (
+                <div className="space-y-1">
+                  <div className="font-medium text-foreground">{test.title}</div>
+                  {test.requiredForCtfAccess && test.competitionId && (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Badge tone="info">Допуск к CTF</Badge>
+                      {linkedComp && (
+                        <span className="text-xs text-muted-foreground">{linkedComp.title}</span>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            },
+          },
           {
             key: "type",
             title: "Тип / КТ",
@@ -2109,7 +2134,14 @@ const AdminTestsManagerPage = () => {
             <select
               className="ui-input"
               value={form.competitionId}
-              onChange={(event) => setForm((current) => ({ ...current, competitionId: event.target.value }))}
+              onChange={(event) => {
+                const nextCompetitionId = event.target.value;
+                setForm((current) => ({
+                  ...current,
+                  competitionId: nextCompetitionId,
+                  requiredForCtfAccess: nextCompetitionId ? current.requiredForCtfAccess : false,
+                }));
+              }}
             >
               <option value="">Не связано</option>
               {competitions.map((comp) => (
@@ -2118,6 +2150,32 @@ const AdminTestsManagerPage = () => {
                 </option>
               ))}
             </select>
+          </label>
+
+          <label
+            className={cn(
+              "flex items-start gap-2.5 rounded-sm border border-border bg-muted/50 px-3 py-2.5 text-sm text-foreground",
+              form.competitionId ? "cursor-pointer" : "cursor-not-allowed opacity-60",
+            )}
+          >
+            <input
+              type="checkbox"
+              className="mt-0.5 h-4 w-4 shrink-0 accent-primary"
+              checked={Boolean(form.competitionId && form.requiredForCtfAccess)}
+              disabled={!form.competitionId}
+              onChange={(event) =>
+                setForm((current) => ({
+                  ...current,
+                  requiredForCtfAccess: event.target.checked,
+                }))
+              }
+            />
+            <span className="space-y-0.5">
+              <span className="block font-medium">Требуется для допуска к CTF</span>
+              <span className="block text-xs text-muted-foreground">
+                Студент сможет открыть задачи выбранного CTF только после завершения этого теста (статус COMPLETED) с баллом не ниже проходного.
+              </span>
+            </span>
           </label>
 
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">

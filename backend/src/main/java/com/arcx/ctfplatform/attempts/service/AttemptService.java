@@ -3,8 +3,10 @@ package com.arcx.ctfplatform.attempts.service;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -25,6 +27,8 @@ import com.arcx.ctfplatform.common.visibility.AudienceScope;
 import com.arcx.ctfplatform.competitions.entity.Competition;
 import com.arcx.ctfplatform.competitions.entity.CompetitionStatus;
 import com.arcx.ctfplatform.competitions.repository.CompetitionRepository;
+import com.arcx.ctfplatform.competitions.service.CompetitionAccessService;
+import com.arcx.ctfplatform.competitions.service.CompetitionAccessService.CompetitionAccessStatus;
 import com.arcx.ctfplatform.leaderboard.service.LeaderboardService;
 import com.arcx.ctfplatform.tests.entity.QuizAttempt;
 import com.arcx.ctfplatform.tests.entity.QuizAttemptStatus;
@@ -37,6 +41,7 @@ import com.arcx.ctfplatform.users.entity.User;
 import com.arcx.ctfplatform.users.repository.UserRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -61,8 +66,15 @@ public class AttemptService {
     @Autowired(required = false)
     private FlagHashService flagHashService;
 
+    @Autowired(required = false)
+    private CompetitionAccessService competitionAccessService;
+
     public void setFlagHashService(FlagHashService flagHashService) {
         this.flagHashService = flagHashService;
+    }
+
+    public void setCompetitionAccessService(CompetitionAccessService competitionAccessService) {
+        this.competitionAccessService = competitionAccessService;
     }
 
     public AttemptService(
@@ -313,6 +325,11 @@ public class AttemptService {
             if (!isActive) {
                 throw new IllegalArgumentException("Competition is not active");
             }
+            Map<UUID, CompetitionAccessStatus> accessMap =
+                    evaluateCompetitionAccess(List.of(requested), student, studentAudience);
+            if (!accessMap.getOrDefault(requested.getId(), CompetitionAccessStatus.UNLOCKED).unlocked()) {
+                throw new AccessDeniedException(CompetitionAccessService.ACCESS_DENIED_MESSAGE);
+            }
             return requested;
         }
 
@@ -326,9 +343,20 @@ public class AttemptService {
         List<Competition> activeMatchingComps = competitions.stream()
                 .filter(c -> c.getStatus() == CompetitionStatus.ACTIVE)
                 .toList();
-        Competition activeComp = StudentScoreCalculator.selectActiveRatedCompetition(activeMatchingComps, now);
+        Map<UUID, CompetitionAccessStatus> accessByCompId =
+                evaluateCompetitionAccess(activeMatchingComps, student, studentAudience);
+        List<Competition> unlockedActiveComps = new ArrayList<>();
+        List<Competition> lockedActiveComps = new ArrayList<>();
+        for (Competition comp : activeMatchingComps) {
+            if (accessByCompId.getOrDefault(comp.getId(), CompetitionAccessStatus.UNLOCKED).unlocked()) {
+                unlockedActiveComps.add(comp);
+            } else {
+                lockedActiveComps.add(comp);
+            }
+        }
+        Competition activeComp = StudentScoreCalculator.selectActiveRatedCompetition(unlockedActiveComps, now);
         if (activeComp == null) {
-            activeComp = StudentScoreCalculator.selectActiveCompetition(activeMatchingComps, now);
+            activeComp = StudentScoreCalculator.selectActiveCompetition(unlockedActiveComps, now);
         }
         if (activeComp != null) {
             return activeComp;
@@ -379,9 +407,24 @@ public class AttemptService {
             if (competitions.isEmpty()) {
                 throw new IllegalArgumentException("Task is not available");
             }
+            if (StudentScoreCalculator.selectActiveCompetition(lockedActiveComps, now) != null) {
+                throw new AccessDeniedException(CompetitionAccessService.ACCESS_DENIED_MESSAGE);
+            }
             throw new IllegalArgumentException("Competition is not active");
         }
         return null;
+    }
+
+    private Map<UUID, CompetitionAccessStatus> evaluateCompetitionAccess(
+            Collection<Competition> competitions,
+            Student student,
+            AudienceScope.StudentAudience audience
+    ) {
+        if (competitionAccessService != null) {
+            return competitionAccessService.evaluateAll(competitions, student, audience);
+        }
+        return CompetitionAccessService.evaluateAll(
+                competitions, student, audience, testRepository, quizAttemptRepository);
     }
 
     private boolean isQuizAttemptExpired(Test test, QuizAttempt attempt, Instant now) {

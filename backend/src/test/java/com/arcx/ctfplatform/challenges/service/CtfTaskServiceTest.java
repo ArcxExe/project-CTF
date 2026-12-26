@@ -589,4 +589,63 @@ class CtfTaskServiceTest {
                 .isInstanceOf(AccessDeniedException.class);
         verify(studentTaskOpenRepository, never()).recordFirstOpenIfAbsent(any(), any(), any(), any());
     }
+
+    @Test
+    @DisplayName("Excludes tasks from locked competitions until required test is COMPLETED with passing score")
+    void blocksTaskInLockedCompetitionUntilPrerequisitePassed() {
+        UUID userId = UUID.randomUUID();
+        UUID studentId = UUID.randomUUID();
+        UUID compId = UUID.randomUUID();
+        UUID taskId = UUID.randomUUID();
+        UUID reqTestId = UUID.randomUUID();
+
+        User studentUser = User.builder().id(userId).role(Role.STUDENT).build();
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken(studentUser, null, List.of())
+        );
+        Student student = Student.builder()
+                .id(studentId)
+                .userId(userId)
+                .status(StudentStatus.ACTIVE)
+                .build();
+        CtfTask task = new CtfTask();
+        task.setId(taskId);
+        task.setTitle("Gated Task");
+        task.setPool("MAIN");
+
+        Competition gatedComp = Competition.builder()
+                .id(compId)
+                .title("Gated CTF")
+                .status(CompetitionStatus.ACTIVE)
+                .startDate(Instant.now().minus(1, ChronoUnit.HOURS))
+                .endDate(Instant.now().plus(2, ChronoUnit.HOURS))
+                .tasks(new LinkedHashSet<>(Set.of(task)))
+                .build();
+        com.arcx.ctfplatform.tests.entity.Test reqTest = com.arcx.ctfplatform.tests.entity.Test.builder()
+                .id(reqTestId)
+                .competitionId(compId)
+                .title("Entry Test")
+                .status(TestStatus.PUBLISHED)
+                .requiredForCtfAccess(true)
+                .passingScore(50)
+                .build();
+
+        when(studentRepository.findByUserId(userId)).thenReturn(Optional.of(student));
+        when(competitionRepository.findAllByStatus(CompetitionStatus.ACTIVE)).thenReturn(List.of(gatedComp));
+        when(testRepository.findAllByStatus(TestStatus.PUBLISHED)).thenReturn(List.of(reqTest));
+        when(ctfTaskRepository.findById(taskId)).thenReturn(Optional.of(task));
+        when(quizAttemptRepository.findAllByStudentId(studentId)).thenReturn(List.of());
+
+        assertThat(ctfTaskService.getStudentVisibleTasks()).isEmpty();
+        assertThatThrownBy(() -> ctfTaskService.getTaskById(taskId))
+                .isInstanceOf(AccessDeniedException.class);
+
+        when(quizAttemptRepository.findAllByStudentId(studentId)).thenReturn(List.of(
+                QuizAttempt.builder().quizId(reqTestId).studentId(studentId).status(QuizAttemptStatus.COMPLETED).score(50.0).build()
+        ));
+        when(ctfTaskRepository.findAllById(Set.of(taskId))).thenReturn(List.of(task));
+
+        assertThat(ctfTaskService.getStudentVisibleTasks()).hasSize(1);
+        assertThat(ctfTaskService.getTaskById(taskId).id()).isEqualTo(taskId);
+    }
 }

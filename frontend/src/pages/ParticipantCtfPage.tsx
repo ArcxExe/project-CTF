@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, RotateCcw } from "lucide-react";
+import { ChevronLeft, ChevronRight, Lock, RotateCcw } from "lucide-react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useToastStore } from "@/entities/notification/model/toastStore";
+import { LockedCompetitionGate } from "@/features/ctf/ui/LockedCompetitionGate";
 import { attemptsApi } from "@/shared/api/services/attempts";
 import type { AttemptHistoryEntry } from "@/shared/api/services/attempts";
 import type { Challenge } from "@/shared/api/services/challenges";
@@ -356,7 +357,10 @@ export const ParticipantCtfPage = () => {
   }, [competitions]);
 
   const selectableCompetitions = useMemo(
-    () => activeCompetitions.filter((comp) => (comp.tasks?.length ?? 0) > 0),
+    () =>
+      activeCompetitions.filter(
+        (comp) => (comp.tasks?.length ?? 0) > 0 || Boolean(comp.accessLocked),
+      ),
     [activeCompetitions],
   );
 
@@ -379,6 +383,21 @@ export const ParticipantCtfPage = () => {
     [selectableCompetitions, selectedCompetitionId],
   );
 
+  const unlockedSelectableCompetitions = useMemo(
+    () => selectableCompetitions.filter((comp) => !comp.accessLocked),
+    [selectableCompetitions],
+  );
+
+  const unlockedScopedCompetitions = useMemo(
+    () => scopedCompetitions.filter((comp) => !comp.accessLocked),
+    [scopedCompetitions],
+  );
+
+  const lockedScopedCompetitions = useMemo(
+    () => scopedCompetitions.filter((comp) => Boolean(comp.accessLocked)),
+    [scopedCompetitions],
+  );
+
   const hasTimedActiveCompetitions = useMemo(
     () => scopedCompetitions.some((comp) => parseCompetitionDate(comp.endsAt) !== null),
     [scopedCompetitions],
@@ -386,27 +405,27 @@ export const ParticipantCtfPage = () => {
   const nowMs = useCurrentTime(hasTimedActiveCompetitions);
 
   const allActiveTasks = useMemo(
-    () => selectableCompetitions.flatMap((comp) => comp.tasks ?? []),
-    [selectableCompetitions],
+    () => unlockedSelectableCompetitions.flatMap((comp) => comp.tasks ?? []),
+    [unlockedSelectableCompetitions],
   );
 
   const allActiveSolvedCount = useMemo(
     () =>
-      selectableCompetitions.reduce((sum, comp) => {
+      unlockedSelectableCompetitions.reduce((sum, comp) => {
         const compSolved = getSolvedIdsForCompetition(comp.id, Boolean(comp.testMode));
         return sum + (comp.tasks ?? []).filter((task) => compSolved.has(task.id)).length;
       }, 0),
-    [selectableCompetitions, getSolvedIdsForCompetition],
+    [unlockedSelectableCompetitions, getSolvedIdsForCompetition],
   );
 
   const scopedTasks = useMemo(
-    () => scopedCompetitions.flatMap((comp) => comp.tasks ?? []),
-    [scopedCompetitions],
+    () => unlockedScopedCompetitions.flatMap((comp) => comp.tasks ?? []),
+    [unlockedScopedCompetitions],
   );
 
   const categorySummaries = useMemo<CategorySummary[]>(() => {
     const map = new Map<string, { total: number; solved: number }>();
-    for (const comp of scopedCompetitions) {
+    for (const comp of unlockedScopedCompetitions) {
       const compSolved = getSolvedIdsForCompetition(comp.id, Boolean(comp.testMode));
       for (const task of comp.tasks ?? []) {
         const key = getTaskCategoryKey(task);
@@ -431,7 +450,7 @@ export const ParticipantCtfPage = () => {
         total: counts.total,
         solved: counts.solved,
       }));
-  }, [scopedCompetitions, getSolvedIdsForCompetition]);
+  }, [unlockedScopedCompetitions, getSolvedIdsForCompetition]);
 
   const effectiveSelectedCategory = useMemo(() => {
     if (!selectedCategory) {
@@ -442,15 +461,15 @@ export const ParticipantCtfPage = () => {
 
   const totalSolvedCount = useMemo(
     () =>
-      scopedCompetitions.reduce((sum, comp) => {
+      unlockedScopedCompetitions.reduce((sum, comp) => {
         const compSolved = getSolvedIdsForCompetition(comp.id, Boolean(comp.testMode));
         return sum + (comp.tasks ?? []).filter((task) => compSolved.has(task.id)).length;
       }, 0),
-    [scopedCompetitions, getSolvedIdsForCompetition],
+    [unlockedScopedCompetitions, getSolvedIdsForCompetition],
   );
 
   const competitionViews = useMemo(() => {
-    return scopedCompetitions
+    return unlockedScopedCompetitions
       .map((comp) => {
         const compTasks = comp.tasks ?? [];
         const compSolvedIds = getSolvedIdsForCompetition(comp.id, Boolean(comp.testMode));
@@ -475,7 +494,7 @@ export const ParticipantCtfPage = () => {
         };
       })
       .filter((view) => view.filteredTasks.length > 0);
-  }, [scopedCompetitions, getSolvedIdsForCompetition, effectiveSelectedCategory, searchQuery, statusFilter, sortBy]);
+  }, [unlockedScopedCompetitions, getSolvedIdsForCompetition, effectiveSelectedCategory, searchQuery, statusFilter, sortBy]);
 
   const hasActiveFilters =
     Boolean(selectedCompetitionId) ||
@@ -503,7 +522,7 @@ export const ParticipantCtfPage = () => {
     return <Loader label="Загружаем задания..." />;
   }
 
-  const hasAnyActiveTasks = allActiveTasks.length > 0;
+  const hasAnyActiveContent = selectableCompetitions.length > 0;
   const totalMatchingTasks = competitionViews.reduce(
     (sum, view) => sum + view.filteredTasks.length,
     0,
@@ -512,120 +531,200 @@ export const ParticipantCtfPage = () => {
     (c) => c.key === effectiveSelectedCategory,
   );
 
+  const renderCompetitionSelector = () => (
+    <div
+      className="ctf-topic-ribbon"
+      role="tablist"
+      aria-label="Выбор соревнования CTF"
+    >
+      <button
+        type="button"
+        role="tab"
+        aria-selected={selectedCompetitionId === ""}
+        className={cn(
+          "ctf-topic-chip",
+          selectedCompetitionId === "" && "ctf-topic-chip--active",
+        )}
+        onClick={() => setSelectedCompetitionId("")}
+      >
+        <span>Все CTF</span>
+        <span className="ctf-topic-chip__count tabular-nums">
+          {allActiveSolvedCount}/{allActiveTasks.length}
+        </span>
+      </button>
+
+      {selectableCompetitions.map((comp) => {
+        const isLocked = Boolean(comp.accessLocked);
+        const compTasks = comp.tasks ?? [];
+        const compSolvedIds = getSolvedIdsForCompetition(comp.id, Boolean(comp.testMode));
+        const compSolved = isLocked
+          ? 0
+          : compTasks.filter((task) => compSolvedIds.has(task.id)).length;
+        const isActive = selectedCompetitionId === comp.id;
+        const isCompleted = !isLocked && compTasks.length > 0 && compSolved >= compTasks.length;
+
+        return (
+          <button
+            key={comp.id}
+            type="button"
+            role="tab"
+            aria-selected={isActive}
+            className={cn(
+              "ctf-topic-chip",
+              isActive && "ctf-topic-chip--active",
+              isCompleted && !isActive && "ctf-topic-chip--completed",
+            )}
+            onClick={() => setSelectedCompetitionId(isActive ? "" : comp.id)}
+          >
+            {isLocked && <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
+            <span>
+              {isCompleted ? "✓ " : ""}
+              {comp.title}
+              {comp.testMode ? " (тестовое)" : ""}
+            </span>
+            <span className="ctf-topic-chip__count tabular-nums">
+              {isLocked ? "Закрыто" : `${compSolved}/${compTasks.length}`}
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
+
   return (
     <div className="min-w-0 space-y-5">
       <PageHeader
         title="Страница CTF"
         subtitle="Выбирайте нужную тему или просматривайте ленты заданий по категориям."
         actions={
-          hasAnyActiveTasks ? (
+          scopedTasks.length > 0 ? (
             <Badge tone="info" className="tabular-nums">
               Решено {totalSolvedCount} из {scopedTasks.length}
             </Badge>
+          ) : lockedScopedCompetitions.length > 0 ? (
+            <Badge tone="warning">Требуется допуск</Badge>
           ) : undefined
         }
       />
 
-      {hasAnyActiveTasks ? (
+      {hasAnyActiveContent ? (
         <>
-          <Card className="grid gap-4">
-            <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-[minmax(220px,1.4fr)_auto_minmax(190px,0.8fr)] lg:items-end">
-              <div className="min-w-0">
-                <Input
-                  label="Поиск заданий"
-                  placeholder="Название, код или тема..."
-                  value={searchQuery}
-                  onChange={(event) => setSearchQuery(event.target.value)}
-                />
-              </div>
-
-              <div className="ui-field min-w-0">
-                <span className="ui-field__label">Статус</span>
-                <div
-                  className="grid w-full grid-cols-3 gap-1 rounded-sm border border-border bg-muted p-1 lg:inline-flex lg:w-auto lg:items-center"
-                  role="group"
-                  aria-label="Фильтр по статусу"
-                >
-                  {(
-                    [
-                      { value: "all", label: "Все" },
-                      { value: "unsolved", label: "Нерешённые" },
-                      { value: "solved", label: "Решённые" },
-                    ] as const
-                  ).map((item) => (
-                    <button
-                      key={item.value}
-                      type="button"
-                      aria-pressed={statusFilter === item.value}
-                      className={cn(
-                        "min-h-[40px] rounded-[8px] px-2.5 text-center text-xs font-semibold transition-colors sm:min-h-[38px] sm:px-3 sm:text-sm",
-                        statusFilter === item.value
-                          ? "bg-surface text-foreground shadow-soft"
-                          : "text-muted-foreground hover:text-foreground",
-                      )}
-                      onClick={() => setStatusFilter(item.value)}
-                    >
-                      {item.label}
-                    </button>
-                  ))}
+          {unlockedScopedCompetitions.length > 0 ? (
+            <Card className="grid gap-4">
+              <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-[minmax(220px,1.4fr)_auto_minmax(190px,0.8fr)] lg:items-end">
+                <div className="min-w-0">
+                  <Input
+                    label="Поиск заданий"
+                    placeholder="Название, код или тема..."
+                    value={searchQuery}
+                    onChange={(event) => setSearchQuery(event.target.value)}
+                  />
                 </div>
+
+                <div className="ui-field min-w-0">
+                  <span className="ui-field__label">Статус</span>
+                  <div
+                    className="grid w-full grid-cols-3 gap-1 rounded-sm border border-border bg-muted p-1 lg:inline-flex lg:w-auto lg:items-center"
+                    role="group"
+                    aria-label="Фильтр по статусу"
+                  >
+                    {(
+                      [
+                        { value: "all", label: "Все" },
+                        { value: "unsolved", label: "Нерешённые" },
+                        { value: "solved", label: "Решённые" },
+                      ] as const
+                    ).map((item) => (
+                      <button
+                        key={item.value}
+                        type="button"
+                        aria-pressed={statusFilter === item.value}
+                        className={cn(
+                          "min-h-[40px] rounded-[8px] px-2.5 text-center text-xs font-semibold transition-colors sm:min-h-[38px] sm:px-3 sm:text-sm",
+                          statusFilter === item.value
+                            ? "bg-surface text-foreground shadow-soft"
+                            : "text-muted-foreground hover:text-foreground",
+                        )}
+                        onClick={() => setStatusFilter(item.value)}
+                      >
+                        {item.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <label className="ui-field min-w-0">
+                  <span className="ui-field__label">Сортировка</span>
+                  <select
+                    className="ui-input"
+                    value={sortBy}
+                    onChange={(event) => setSortBy(event.target.value as TaskSortOption)}
+                  >
+                    <option value="default">По умолчанию</option>
+                    <option value="difficulty-asc">Сначала легче</option>
+                    <option value="difficulty-desc">Сначала сложнее</option>
+                    <option value="points-asc">Баллы: по возрастанию</option>
+                    <option value="points-desc">Баллы: по убыванию</option>
+                  </select>
+                </label>
               </div>
 
-              <label className="ui-field min-w-0">
-                <span className="ui-field__label">Сортировка</span>
-                <select
-                  className="ui-input"
-                  value={sortBy}
-                  onChange={(event) => setSortBy(event.target.value as TaskSortOption)}
-                >
-                  <option value="default">По умолчанию</option>
-                  <option value="difficulty-asc">Сначала легче</option>
-                  <option value="difficulty-desc">Сначала сложнее</option>
-                  <option value="points-asc">Баллы: по возрастанию</option>
-                  <option value="points-desc">Баллы: по убыванию</option>
-                </select>
-              </label>
-            </div>
+              {selectableCompetitions.length > 1 && (
+                <div className="grid min-w-0 gap-2.5 border-t border-border pt-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="ui-field__label tabular-nums">
+                      Соревнования ({selectableCompetitions.length})
+                    </span>
+                  </div>
+                  {renderCompetitionSelector()}
+                </div>
+              )}
 
-            {selectableCompetitions.length > 1 && (
               <div className="grid min-w-0 gap-2.5 border-t border-border pt-3.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="ui-field__label tabular-nums">
-                    Соревнования ({selectableCompetitions.length})
+                    Темы ({categorySummaries.length})
                   </span>
+                  {hasActiveFilters && (
+                    <button
+                      type="button"
+                      className="inline-flex min-h-[32px] items-center gap-1 text-xs font-semibold text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      onClick={resetAllFilters}
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Сбросить фильтры</span>
+                    </button>
+                  )}
                 </div>
 
                 <div
                   className="ctf-topic-ribbon"
                   role="tablist"
-                  aria-label="Выбор соревнования CTF"
+                  aria-label="Выбор темы заданий"
                 >
                   <button
                     type="button"
                     role="tab"
-                    aria-selected={selectedCompetitionId === ""}
+                    aria-selected={effectiveSelectedCategory === ""}
                     className={cn(
                       "ctf-topic-chip",
-                      selectedCompetitionId === "" && "ctf-topic-chip--active",
+                      effectiveSelectedCategory === "" && "ctf-topic-chip--active",
                     )}
-                    onClick={() => setSelectedCompetitionId("")}
+                    onClick={() => setSelectedCategory("")}
                   >
-                    <span>Все CTF</span>
+                    <span>Все темы</span>
                     <span className="ctf-topic-chip__count tabular-nums">
-                      {allActiveSolvedCount}/{allActiveTasks.length}
+                      {totalSolvedCount}/{scopedTasks.length}
                     </span>
                   </button>
 
-                  {selectableCompetitions.map((comp) => {
-                    const compTasks = comp.tasks ?? [];
-                    const compSolvedIds = getSolvedIdsForCompetition(comp.id, Boolean(comp.testMode));
-                    const compSolved = compTasks.filter((task) => compSolvedIds.has(task.id)).length;
-                    const isActive = selectedCompetitionId === comp.id;
-                    const isCompleted = compTasks.length > 0 && compSolved >= compTasks.length;
+                  {categorySummaries.map((cat) => {
+                    const isActive = effectiveSelectedCategory === cat.key;
+                    const isCompleted = cat.total > 0 && cat.solved >= cat.total;
 
                     return (
                       <button
-                        key={comp.id}
+                        key={cat.key}
                         type="button"
                         role="tab"
                         aria-selected={isActive}
@@ -634,91 +733,31 @@ export const ParticipantCtfPage = () => {
                           isActive && "ctf-topic-chip--active",
                           isCompleted && !isActive && "ctf-topic-chip--completed",
                         )}
-                        onClick={() => setSelectedCompetitionId(isActive ? "" : comp.id)}
+                        onClick={() => setSelectedCategory(isActive ? "" : cat.key)}
                       >
                         <span>
                           {isCompleted ? "✓ " : ""}
-                          {comp.title}
-                          {comp.testMode ? " (тестовое)" : ""}
+                          {cat.label}
                         </span>
                         <span className="ctf-topic-chip__count tabular-nums">
-                          {compSolved}/{compTasks.length}
+                          {cat.solved}/{cat.total}
                         </span>
                       </button>
                     );
                   })}
                 </div>
               </div>
-            )}
-
-            <div className="grid min-w-0 gap-2.5 border-t border-border pt-3.5">
+            </Card>
+          ) : selectableCompetitions.length > 1 ? (
+            <Card className="grid min-w-0 gap-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="ui-field__label tabular-nums">
-                  Темы ({categorySummaries.length})
+                  Соревнования ({selectableCompetitions.length})
                 </span>
-                {hasActiveFilters && (
-                  <button
-                    type="button"
-                    className="inline-flex min-h-[32px] items-center gap-1 text-xs font-semibold text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                    onClick={resetAllFilters}
-                  >
-                    <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Сбросить фильтры</span>
-                  </button>
-                )}
               </div>
-
-              <div
-                className="ctf-topic-ribbon"
-                role="tablist"
-                aria-label="Выбор темы заданий"
-              >
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={effectiveSelectedCategory === ""}
-                  className={cn(
-                    "ctf-topic-chip",
-                    effectiveSelectedCategory === "" && "ctf-topic-chip--active",
-                  )}
-                  onClick={() => setSelectedCategory("")}
-                >
-                  <span>Все темы</span>
-                  <span className="ctf-topic-chip__count tabular-nums">
-                    {totalSolvedCount}/{scopedTasks.length}
-                  </span>
-                </button>
-
-                {categorySummaries.map((cat) => {
-                  const isActive = effectiveSelectedCategory === cat.key;
-                  const isCompleted = cat.total > 0 && cat.solved >= cat.total;
-
-                  return (
-                    <button
-                      key={cat.key}
-                      type="button"
-                      role="tab"
-                      aria-selected={isActive}
-                      className={cn(
-                        "ctf-topic-chip",
-                        isActive && "ctf-topic-chip--active",
-                        isCompleted && !isActive && "ctf-topic-chip--completed",
-                      )}
-                      onClick={() => setSelectedCategory(isActive ? "" : cat.key)}
-                    >
-                      <span>
-                        {isCompleted ? "✓ " : ""}
-                        {cat.label}
-                      </span>
-                      <span className="ctf-topic-chip__count tabular-nums">
-                        {cat.solved}/{cat.total}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          </Card>
+              {renderCompetitionSelector()}
+            </Card>
+          ) : null}
 
           {effectiveSelectedCategory && (
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -834,7 +873,7 @@ export const ParticipantCtfPage = () => {
                 );
               })}
             </div>
-          ) : (
+          ) : unlockedScopedCompetitions.length > 0 ? (
             <Card>
               <div className="flex flex-col items-center gap-3 py-5 text-center">
                 <p className="text-sm text-muted-foreground">
@@ -845,6 +884,18 @@ export const ParticipantCtfPage = () => {
                 </Button>
               </div>
             </Card>
+          ) : null}
+
+          {lockedScopedCompetitions.length > 0 && (
+            <div className="space-y-6">
+              {lockedScopedCompetitions.map((competition) => (
+                <LockedCompetitionGate
+                  key={competition.id}
+                  competition={competition}
+                  nowMs={nowMs}
+                />
+              ))}
+            </div>
           )}
         </>
       ) : (

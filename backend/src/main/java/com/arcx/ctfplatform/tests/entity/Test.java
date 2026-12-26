@@ -48,6 +48,10 @@ public class Test {
     @Column(name = "competition_id")
     private UUID competitionId;
 
+    @Column(name = "required_for_ctf_access", nullable = false)
+    @Builder.Default
+    private boolean requiredForCtfAccess = false;
+
     @Column(nullable = false, length = 200)
     private String title;
 

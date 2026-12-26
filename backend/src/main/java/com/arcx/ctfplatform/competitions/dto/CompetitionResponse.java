@@ -35,8 +35,55 @@ public record CompetitionResponse(
         List<String> targetFlowNames,
         List<UUID> targetGroupIds,
         List<String> targetGroupNames,
-        boolean testMode
+        boolean testMode,
+        boolean accessLocked,
+        List<RequiredTestAccessDto> requiredTests
 ) {
+    public CompetitionResponse(
+            UUID id,
+            String title,
+            String description,
+            Instant startDate,
+            Instant endDate,
+            CompetitionStatus status,
+            Instant createdAt,
+            boolean sumTestPoints,
+            boolean leaderboardHidden,
+            List<UUID> hiddenStudentIds,
+            List<CtfTaskResponse> tasks,
+            List<UUID> taskIds,
+            int tasksCount,
+            VisibilityScope visibilityScope,
+            List<UUID> targetFlowIds,
+            List<String> targetFlowNames,
+            List<UUID> targetGroupIds,
+            List<String> targetGroupNames,
+            boolean testMode
+    ) {
+        this(
+                id,
+                title,
+                description,
+                startDate,
+                endDate,
+                status,
+                createdAt,
+                sumTestPoints,
+                leaderboardHidden,
+                hiddenStudentIds,
+                tasks,
+                taskIds,
+                tasksCount,
+                visibilityScope,
+                targetFlowIds,
+                targetFlowNames,
+                targetGroupIds,
+                targetGroupNames,
+                testMode,
+                false,
+                Collections.emptyList()
+        );
+    }
     public CompetitionResponse(
             UUID id,
             String title,
@@ -201,7 +248,9 @@ public record CompetitionResponse(
                     targetFlowNames,
                     targetGroupIds,
                     targetGroupNames,
-                    from.isTestMode()
+                    from.isTestMode(),
+                    false,
+                    Collections.emptyList()
             );
         }
     }

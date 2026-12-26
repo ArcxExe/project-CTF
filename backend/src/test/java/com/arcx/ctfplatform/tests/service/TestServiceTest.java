@@ -522,4 +522,67 @@ class TestServiceTest {
         assertTrue(result.options().get(0).isCorrect());
         assertEquals(3, test.getQuestionsCount());
     }
+
+    @Test
+    @DisplayName("updateTest coerces requiredForCtfAccess to false when competitionId is null")
+    void updateTestClearsRequiredFlagWithoutCompetition() {
+        UUID testId = UUID.randomUUID();
+        UUID compId = UUID.randomUUID();
+        var existing = com.arcx.ctfplatform.tests.entity.Test.builder()
+                .id(testId)
+                .title("Gate Test")
+                .status(TestStatus.DRAFT)
+                .timeLimitMinutes(30)
+                .passingScore(50)
+                .competitionId(compId)
+                .requiredForCtfAccess(true)
+                .build();
+
+        when(testRepository.findById(testId)).thenReturn(Optional.of(existing));
+        when(testRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(testMapper.mapping(any())).thenAnswer(inv -> new TestResponse.Mapper().mapping(inv.getArgument(0)));
+
+        TestResponse kept = testService.updateTest(
+                testId,
+                new TestRequest("Gate Test", null, TestStatus.DRAFT, 30, 50, 0, compId, TestType.LECTURE, null,
+                        VisibilityScope.ALL, List.of(), List.of(), Boolean.TRUE)
+        );
+        assertTrue(kept.requiredForCtfAccess());
+
+        TestResponse cleared = testService.updateTest(
+                testId,
+                new TestRequest("Gate Test", null, TestStatus.DRAFT, 30, 50, 0, null, TestType.LECTURE, null,
+                        VisibilityScope.ALL, List.of(), List.of(), Boolean.TRUE)
+        );
+        assertTrue(!cleared.requiredForCtfAccess());
+    }
+
+    @Test
+    @DisplayName("cloneTest copies requiredForCtfAccess into DRAFT copy")
+    void cloneTestCopiesRequiredFlag() {
+        UUID sourceId = UUID.randomUUID();
+        UUID compId = UUID.randomUUID();
+        var source = com.arcx.ctfplatform.tests.entity.Test.builder()
+                .id(sourceId)
+                .title("Entry Test")
+                .status(TestStatus.PUBLISHED)
+                .timeLimitMinutes(30)
+                .passingScore(50)
+                .competitionId(compId)
+                .requiredForCtfAccess(true)
+                .build();
+
+        when(testRepository.findById(sourceId)).thenReturn(Optional.of(source));
+        when(testRepository.save(any())).thenAnswer(inv -> {
+            com.arcx.ctfplatform.tests.entity.Test t = inv.getArgument(0);
+            if (t.getId() == null) t.setId(UUID.randomUUID());
+            return t;
+        });
+        when(testMapper.mapping(any())).thenAnswer(inv -> new TestResponse.Mapper().mapping(inv.getArgument(0)));
+
+        TestResponse cloned = testService.cloneTest(sourceId);
+        assertEquals(TestStatus.DRAFT, cloned.status());
+        assertEquals(compId, cloned.competitionId());
+        assertTrue(cloned.requiredForCtfAccess());
+    }
 }

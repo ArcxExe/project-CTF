@@ -304,12 +304,17 @@ export const ParticipantDashboardPage = () => {
                         <span className="truncate font-semibold text-foreground">{comp.title}</span>
                         <Badge tone="success">Активно</Badge>
                         {comp.testMode && <Badge tone="neutral">Тестовое</Badge>}
+                        {comp.accessLocked && <Badge tone="warning">Требуется тест</Badge>}
                       </div>
                       <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground tabular-nums">
-                        <span className="inline-flex items-center gap-1">
-                          <Flag className="h-3.5 w-3.5" aria-hidden="true" />
-                          Решено {comp.solvedCount} из {comp.totalTasks}
-                        </span>
+                        {comp.accessLocked ? (
+                          <span>Доступ к задачам откроется после прохождения теста</span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1">
+                            <Flag className="h-3.5 w-3.5" aria-hidden="true" />
+                            Решено {comp.solvedCount} из {comp.totalTasks}
+                          </span>
+                        )}
                         {comp.endsAt && (
                           <span className="inline-flex items-center gap-1">
                             <CalendarClock className="h-3.5 w-3.5" aria-hidden="true" />

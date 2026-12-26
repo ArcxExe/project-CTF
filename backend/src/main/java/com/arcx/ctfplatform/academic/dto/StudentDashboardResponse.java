@@ -30,8 +30,21 @@ public record StudentDashboardResponse(
             String status,
             int solvedCount,
             int totalTasks,
-            boolean testMode
+            boolean testMode,
+            boolean accessLocked
     ) {
+        public CompetitionSummary(
+                UUID id,
+                String title,
+                Instant startsAt,
+                Instant endsAt,
+                String status,
+                int solvedCount,
+                int totalTasks,
+                boolean testMode
+        ) {
+            this(id, title, startsAt, endsAt, status, solvedCount, totalTasks, testMode, false);
+        }
     }
 
     public record AvailableTestSummary(
