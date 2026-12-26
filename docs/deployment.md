@@ -15,7 +15,7 @@
 2. **На VPS отправляются уже готовые артефакты**, которые упаковываются в легкие рантайм-образы за пару секунд:
    * [docker-compose.prod.yml](file:///home/arcx/code/project-CTF/docker-compose.prod.yml) — оптимизированный стек с лимитами памяти.
    * [backend/Dockerfile.runtime](file:///home/arcx/code/project-CTF/backend/Dockerfile.runtime) — только `eclipse-temurin:21-jre-alpine` + готовый `.jar`.
-   * [frontend/Dockerfile.runtime](file:///home/arcx/code/project-CTF/frontend/Dockerfile.runtime) — только `nginx:1.27-alpine` + готовая папка `dist/` и [frontend/nginx.conf](file:///home/arcx/code/project-CTF/frontend/nginx.conf).
+   * [frontend/Dockerfile.runtime](file:///home/arcx/code/project-CTF/frontend/Dockerfile.runtime) — только `nginx:1.30-alpine` + готовая папка `dist/` и [frontend/nginx.conf](file:///home/arcx/code/project-CTF/frontend/nginx.conf).
 
 ---
 
@@ -33,7 +33,7 @@
   * `SPRING_PROFILES_ACTIVE: prod` (отключает подробный вывод каждого SQL-запроса в консоль).
 * **PostgreSQL 16 (`postgres:16-alpine`) — ~40 МБ в рантайме (лимит 160 МБ):**
   * Параметры запуска: `shared_buffers=64MB`, `work_mem=4MB`, `maintenance_work_mem=32MB`, `max_connections=25`.
-* **Frontend (`nginx:1.27-alpine`) — ~2.5 МБ в рантайме (лимит 64 МБ):**
+* **Frontend (`nginx:1.30-alpine`) — ~2.5 МБ в рантайме (лимит 64 МБ):**
   * Раздает статику и проксирует `/api/` и `/actuator/` на `backend:8080`.
   * Проброшены порты `80` (основной HTTP) и `3000`.
   * В [frontend/nginx.conf](file:///home/arcx/code/project-CTF/frontend/nginx.conf) и [frontend/40-enable-tls.sh](file:///home/arcx/code/project-CTF/frontend/40-enable-tls.sh) отключена буферизация для SSE (без query в access log). Лимиты: API 60 r/s (burst 120), auth 10 r/m, upload 12 r/m; CTF `submit-file` до 10 МБ, импорты (задания/студенты/лабы) до 15 МБ, материалы до 50 МБ.
@@ -163,7 +163,7 @@ ssh root@<VPS_IP> "cd /opt/project-ctf && tar -xzf deploy.tar.gz && rm -f deploy
 ### 6.1. CI (`.github/workflows/ci.yml`)
 Запускается на каждый `push` и `pull_request` в ветку `master`, а также вручную (`workflow_dispatch`):
 * **Backend:** прогон unit-тестов (`./gradlew test --no-daemon`) и сборка `bootJar` на Java 21 (с кэшированием Gradle и сохранением отчета тестов при падении).
-* **Frontend:** установка зависимостей (`npm ci`), проверка типов TypeScript и сборка Vite (`npm run build`) на Node.js 20.
+* **Frontend:** установка зависимостей (`npm ci`), проверка типов TypeScript и сборка Vite (`npm run build`) на Node.js 26.
 * **Docker & Compose:** валидация `docker-compose.yml` и `docker-compose.prod.yml` (`docker compose config --quiet`) и тестовая сборка как полных образов (`backend/Dockerfile`, `frontend/Dockerfile`), так и прод-рантайм образов (`backend/Dockerfile.runtime`, `frontend/Dockerfile.runtime`) (без публикации).
 
 ### 6.2. CD (`.github/workflows/cd.yml`)
