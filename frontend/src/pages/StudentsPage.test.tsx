@@ -30,6 +30,7 @@ vi.mock("@/shared/api/services/students", () => ({
     approveStudent: vi.fn(),
     rejectStudent: vi.fn(),
     importStudents: vi.fn(),
+    bulkAction: vi.fn(),
   },
 }));
 
@@ -77,6 +78,7 @@ describe("StudentsPage", () => {
     vi.mocked(streamsApi.getAll).mockResolvedValue([{ id: "st-1", name: "Поток 1" }]);
     vi.mocked(studentsApi.deleteStudent).mockResolvedValue(undefined);
     vi.mocked(studentsApi.createStudent).mockResolvedValue(undefined);
+    vi.mocked(studentsApi.bulkAction).mockResolvedValue({ updatedCount: 1, skippedCount: 0, errors: [] });
   });
 
   it("renders translated Russian status badges and only one course reset button", async () => {
@@ -160,6 +162,30 @@ describe("StudentsPage", () => {
           studentCode: "ISU-999",
         }),
       );
+    });
+  });
+
+  it("performs bulk block and change group actions", async () => {
+    const user = userEvent.setup();
+    render(<StudentsPage />);
+    expect(await screen.findAllByText("Иванов Иван")).not.toHaveLength(0);
+
+    await user.click(screen.getByLabelText("Выбрать строку s-1"));
+    expect(screen.getByText("Выбрано: 1")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Заблокировать" }));
+    const confirmDialog = await screen.findByRole("dialog", { name: "Заблокировать выбранных студентов?" });
+    await user.click(within(confirmDialog).getByRole("button", { name: "Заблокировать" }));
+
+    await waitFor(() => {
+      expect(studentsApi.bulkAction).toHaveBeenCalledWith({
+        ids: ["s-1"],
+        action: "BLOCK",
+      });
+    });
+
+    await waitFor(() => {
+      expect(screen.queryByText("Выбрано: 1")).not.toBeInTheDocument();
     });
   });
 });

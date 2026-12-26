@@ -3,7 +3,9 @@ package com.arcx.ctfplatform.students.service.lab;
 import com.arcx.ctfplatform.academic.entity.Student;
 import com.arcx.ctfplatform.academic.repository.StudentRepository;
 import com.arcx.ctfplatform.audit.service.AuditService;
+import com.arcx.ctfplatform.common.response.BulkActionResponse;
 import com.arcx.ctfplatform.students.dto.lab.AdminStudentLabSummaryDto;
+import com.arcx.ctfplatform.students.dto.lab.LabBulkCreditRequest;
 import com.arcx.ctfplatform.students.dto.lab.LabDetailItemDto;
 import com.arcx.ctfplatform.students.dto.lab.LabHistoryEntryDto;
 import com.arcx.ctfplatform.students.dto.lab.StudentLabsOverviewDto;
@@ -470,5 +472,117 @@ public class StudentLabManagementService {
 
     private String resolveStudentStatus(Student s) {
         return s.getStatus() != null ? s.getStatus().name().toLowerCase() : "";
+    }
+
+    @Transactional
+    public BulkActionResponse bulkCreditLab(LabBulkCreditRequest request) {
+        if (request == null || request.studentIds() == null || request.studentIds().isEmpty()) {
+            throw new IllegalArgumentException("Список студентов не может быть пустым");
+        }
+        if (request.studentIds().size() > BulkActionResponse.MAX_BATCH_SIZE) {
+            throw new IllegalArgumentException("Максимум 200 студентов за одну операцию");
+        }
+        LabScoreService.LabSpec spec = LabScoreService.getLabSpec(request.labNumber());
+        Double score = request.score();
+        if (score != null) {
+            if (Double.isNaN(score) || Double.isInfinite(score) || score < 0.0 || score > spec.maxTotal()) {
+                throw new IllegalArgumentException(
+                        String.format(Locale.US, "Балл за ЛР №%d должен быть от 0 до %.2f", request.labNumber(), spec.maxTotal())
+                );
+            }
+        }
+
+        LabScoreService.ActorInfo actor = labScoreService.resolveCurrentActor();
+        String entryReason = (request.comment() != null && !request.comment().isBlank())
+                ? request.comment().trim()
+                : "Массовый зачёт ЛР преподавателем";
+
+        int updatedCount = 0;
+        int skippedCount = 0;
+        List<String> errors = new ArrayList<>();
+        Set<UUID> seen = new java.util.LinkedHashSet<>();
+
+        labScoreService.setSuppressBroadcast(true);
+        try {
+            for (UUID studentId : request.studentIds()) {
+                if (studentId == null) {
+                    skippedCount++;
+                    errors.add("Пустой идентификатор студента пропущен");
+                    continue;
+                }
+                if (!seen.add(studentId)) {
+                    continue;
+                }
+                java.util.Optional<Student> studentOpt = studentRepository.findByIdWithAcademicGroup(studentId)
+                        .or(() -> studentRepository.findById(studentId));
+                if (studentOpt.isEmpty()) {
+                    skippedCount++;
+                    errors.add("Студент не найден: " + studentId);
+                    continue;
+                }
+                Student student = studentOpt.get();
+                if (score != null) {
+                    labScoreService.recordLab(
+                            studentId,
+                            request.labNumber(),
+                            score,
+                            true,
+                            LabHistorySource.ADMIN_CREDIT,
+                            entryReason
+                    );
+                    updatedCount++;
+                } else {
+                    StudentLab lab = studentLabRepository.findByStudentIdAndLabNumber(studentId, request.labNumber())
+                            .orElseGet(() -> StudentLab.builder()
+                                    .student(student)
+                                    .labNumber(request.labNumber())
+                                    .maxRawScore(spec.maxRawScore())
+                                    .maxDefenseScore(spec.maxDefenseScore())
+                                    .penaltyCoefficient(1.0)
+                                    .score(0.0)
+                                    .rawScore(0.0)
+                                    .defenseScore(0.0)
+                                    .isAccepted(false)
+                                    .build());
+                    if (lab.isAccepted()) {
+                        skippedCount++;
+                        continue;
+                    }
+                    double currentScore = LabScoreService.roundToTwoDecimals(lab.getScore());
+                    lab.setAccepted(true);
+                    studentLabRepository.save(lab);
+
+                    List<StudentLab> allLabs = new ArrayList<>(safeList(studentLabRepository.findAllByStudentId(studentId)));
+                    if (allLabs.stream().noneMatch(l -> l.getLabNumber() == request.labNumber())) {
+                        allLabs.add(lab);
+                    }
+                    recalculateEligibilityAndSave(student, allLabs);
+
+                    labScoreService.recordLabHistory(
+                            student,
+                            request.labNumber(),
+                            LabHistorySource.ADMIN_CREDIT,
+                            currentScore,
+                            currentScore,
+                            0.0,
+                            false,
+                            true,
+                            entryReason,
+                            actor.userId(),
+                            actor.displayName()
+                    );
+                    updatedCount++;
+                }
+            }
+        } finally {
+            labScoreService.setSuppressBroadcast(false);
+            if (updatedCount > 0) {
+                logAudit(actor, "LAB_BULK_CREDIT", "LAB:" + request.labNumber() + ":BATCH:" + seen.size(),
+                        null, String.format(Locale.US, "updated=%d, skipped=%d, score=%s",
+                                updatedCount, skippedCount, score != null ? String.valueOf(score) : "keep"));
+                labScoreService.broadcastAfterBulkUpdate();
+            }
+        }
+        return new BulkActionResponse(updatedCount, skippedCount, errors);
     }
 }

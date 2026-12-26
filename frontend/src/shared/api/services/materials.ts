@@ -13,6 +13,19 @@ import type {
 
 const API_BASE_URL = import.meta.env.VITE_API_URL ?? "";
 
+export interface BulkActionResponse {
+  updatedCount: number;
+  skippedCount: number;
+  errors: string[];
+}
+
+export type MaterialBulkAction = "PUBLISH" | "UNPUBLISH" | "DELETE";
+
+export interface MaterialBulkActionPayload {
+  ids: string[];
+  action: MaterialBulkAction;
+}
+
 function buildMaterialFormData(payload: MaterialSavePayload): FormData {
   const formData = new FormData();
   if (payload.file) {
@@ -76,6 +89,13 @@ export const materialsApi = {
   async remove(id: string): Promise<void> {
     await apiRequest<void>(`/api/admin/materials/${id}`, {
       method: "DELETE",
+    });
+  },
+
+  async bulkAction(payload: MaterialBulkActionPayload): Promise<BulkActionResponse> {
+    return apiRequest<BulkActionResponse>("/api/admin/materials/bulk", {
+      method: "POST",
+      body: JSON.stringify(payload),
     });
   },
 

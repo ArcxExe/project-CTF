@@ -27,6 +27,8 @@ import com.arcx.ctfplatform.attempts.repository.AttemptRepository;
 import com.arcx.ctfplatform.attempts.repository.StudentTaskOpenRepository;
 import com.arcx.ctfplatform.challenges.dto.CtfTaskRequest;
 import com.arcx.ctfplatform.challenges.dto.CtfTaskResponse;
+import com.arcx.ctfplatform.challenges.dto.TaskBulkActionRequest;
+import com.arcx.ctfplatform.common.response.BulkActionResponse;
 import com.arcx.ctfplatform.challenges.entity.CtfTask;
 import com.arcx.ctfplatform.challenges.entity.TaskType;
 import com.arcx.ctfplatform.challenges.repository.CtfTaskRepository;
@@ -566,5 +568,90 @@ public class CtfTaskService {
             return "MAIN";
         }
         return normalized.toUpperCase(Locale.ROOT);
+    }
+
+    @Transactional
+    public BulkActionResponse bulkAction(TaskBulkActionRequest request) {
+        if (request == null || request.ids() == null || request.ids().isEmpty()) {
+            throw new IllegalArgumentException("Список идентификаторов заданий не может быть пустым");
+        }
+        if (request.ids().size() > BulkActionResponse.MAX_BATCH_SIZE) {
+            throw new IllegalArgumentException("Максимум 200 заданий за одну операцию");
+        }
+        if (request.action() == null) {
+            throw new IllegalArgumentException("Действие обязательно");
+        }
+        if (request.action() == TaskBulkActionRequest.Action.UPDATE_META) {
+            boolean hasPool = normalizeOptional(request.pool()) != null;
+            boolean hasBank = normalizeOptional(request.bank()) != null;
+            boolean hasWave = request.wave() != null;
+            boolean hasCategory = normalizeOptional(request.category()) != null;
+            if (!hasPool && !hasBank && !hasWave && !hasCategory) {
+                throw new IllegalArgumentException("Укажите хотя бы одно поле для обновления");
+            }
+            if (hasWave && request.wave() < 1) {
+                throw new IllegalArgumentException("Волна должна быть не меньше 1");
+            }
+        }
+
+        int updatedCount = 0;
+        int skippedCount = 0;
+        List<String> errors = new ArrayList<>();
+        Set<UUID> seen = new java.util.LinkedHashSet<>();
+
+        for (UUID id : request.ids()) {
+            if (id == null) {
+                skippedCount++;
+                errors.add("Пустой идентификатор задания пропущен");
+                continue;
+            }
+            if (!seen.add(id)) {
+                continue;
+            }
+            java.util.Optional<CtfTask> taskOpt = ctfTaskRepository.findById(id);
+            if (taskOpt.isEmpty()) {
+                skippedCount++;
+                errors.add("Задание не найдено: " + id);
+                continue;
+            }
+            CtfTask task = taskOpt.get();
+            switch (request.action()) {
+                case PUBLISH -> {
+                    task.setPool("MAIN");
+                    ctfTaskRepository.save(task);
+                    updatedCount++;
+                }
+                case UNPUBLISH -> {
+                    task.setPool("RESERVE");
+                    ctfTaskRepository.save(task);
+                    updatedCount++;
+                }
+                case DELETE -> {
+                    ctfTaskRepository.delete(task);
+                    updatedCount++;
+                }
+                case UPDATE_META -> {
+                    String pool = normalizeOptional(request.pool());
+                    String bank = normalizeOptional(request.bank());
+                    String category = normalizeOptional(request.category());
+                    if (pool != null) {
+                        task.setPool(normalizePool(pool));
+                    }
+                    if (bank != null) {
+                        task.setBankId(normalizeBankId(bank));
+                    }
+                    if (request.wave() != null) {
+                        task.setWave(request.wave());
+                    }
+                    if (category != null) {
+                        task.setCategory(category);
+                    }
+                    ctfTaskRepository.save(task);
+                    updatedCount++;
+                }
+            }
+        }
+
+        return new BulkActionResponse(updatedCount, skippedCount, errors);
     }
 }

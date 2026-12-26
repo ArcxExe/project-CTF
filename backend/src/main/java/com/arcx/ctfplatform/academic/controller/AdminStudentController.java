@@ -20,7 +20,9 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
+import com.arcx.ctfplatform.academic.dto.StudentBulkActionRequest;
 import com.arcx.ctfplatform.academic.dto.StudentResponse;
+import com.arcx.ctfplatform.common.response.BulkActionResponse;
 import com.arcx.ctfplatform.academic.dto.StudentStatusUpdateRequest;
 import com.arcx.ctfplatform.academic.dto.StudentCreateRequest;
 import com.arcx.ctfplatform.academic.dto.StudentUpdateRequest;
@@ -111,6 +113,13 @@ public class AdminStudentController {
             @AuthenticationPrincipal User user) {
         studentService.rejectBinding(id, user);
         return ResponseEntity.ok().build();
+    }
+
+    @PostMapping("/bulk")
+    public ResponseEntity<BulkActionResponse> bulkAction(
+            @Valid @RequestBody StudentBulkActionRequest request,
+            @AuthenticationPrincipal User user) {
+        return ResponseEntity.ok(studentService.bulkAction(request, user));
     }
 
     @DeleteMapping("/{id}")

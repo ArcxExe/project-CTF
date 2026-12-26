@@ -72,6 +72,19 @@ export interface AdminStudentLabSummaryDto {
   labs: AdminLabCellSummary[];
 }
 
+export interface BulkActionResponse {
+  updatedCount: number;
+  skippedCount: number;
+  errors: string[];
+}
+
+export interface LabBulkCreditPayload {
+  studentIds: string[];
+  labNumber: number;
+  score?: number;
+  comment?: string;
+}
+
 export const labsApi = {
   async getMyLabs(): Promise<StudentLabsOverviewDto | null> {
     try {
@@ -124,5 +137,12 @@ export const labsApi = {
         body: JSON.stringify(reason?.trim() ? { reason: reason.trim() } : {}),
       },
     );
+  },
+
+  async bulkCredit(payload: LabBulkCreditPayload): Promise<BulkActionResponse> {
+    return apiRequest<BulkActionResponse>("/api/admin/labs/bulk-credit", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
   },
 };

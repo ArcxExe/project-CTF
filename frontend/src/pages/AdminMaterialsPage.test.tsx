@@ -13,6 +13,7 @@ vi.mock("@/shared/api/services/materials", () => ({
     create: vi.fn(),
     update: vi.fn(),
     remove: vi.fn(),
+    bulkAction: vi.fn(),
     download: vi.fn(),
     fetchViewBlob: vi.fn(),
   },
@@ -167,5 +168,33 @@ describe("AdminMaterialsPage", () => {
     });
     expect(screen.queryByRole("heading", { name: "Описание курса" })).not.toBeInTheDocument();
     expect(screen.queryByText("syllabus.pdf")).not.toBeInTheDocument();
+  });
+
+  it("supports bulk publish/unpublish/delete with ConfirmModal", async () => {
+    const user = userEvent.setup();
+    vi.mocked(materialsApi.bulkAction).mockResolvedValue({
+      updatedCount: 1,
+      skippedCount: 0,
+      errors: [],
+    });
+
+    render(<AdminMaterialsPage />);
+    await screen.findByText("Описание курса");
+
+    await user.click(screen.getByLabelText("Выбрать материал Черновик лекции"));
+    expect(screen.getByText("Выбрано: 1")).toBeInTheDocument();
+
+    const bulkBar = screen.getByRole("region", { name: "Массовые действия" });
+    await user.click(within(bulkBar).getByRole("button", { name: "Опубликовать" }));
+
+    const confirmDialog = await screen.findByRole("dialog", { name: "Опубликовать выбранные материалы?" });
+    await user.click(within(confirmDialog).getByRole("button", { name: "Опубликовать" }));
+
+    await waitFor(() => {
+      expect(materialsApi.bulkAction).toHaveBeenCalledWith({
+        ids: ["m2"],
+        action: "PUBLISH",
+      });
+    });
   });
 });
