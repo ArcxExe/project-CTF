@@ -16,7 +16,7 @@ export interface CtfTask {
   firstBloodTaken?: boolean;
   points: number;
   createdAt: string;
-  taskType?: "FLAG" | "FILE_UPLOAD" | string;
+  taskType?: "FLAG" | string;
   attachments?: string[];
   taskCode?: string;
   bankId?: string;
@@ -38,7 +38,7 @@ export interface ChallengePayload {
   maxScore?: number;
   isFirstBloodOnly?: boolean;
   flag?: string;
-  taskType?: "FLAG" | "FILE_UPLOAD" | string;
+  taskType?: "FLAG" | string;
   attachments?: string[];
   taskCode?: string;
   bankId?: string;
@@ -60,7 +60,7 @@ export interface BackendChallengeResponse {
   solvedCount?: number;
   firstBloodTaken?: boolean;
   createdAt: string;
-  taskType?: "FLAG" | "FILE_UPLOAD" | string;
+  taskType?: "FLAG" | string;
   attachments?: string[];
   taskCode?: string | null;
   bankId?: string | null;
@@ -167,16 +167,6 @@ export const challengesApi = {
       body: JSON.stringify({ flag }),
     });
     return normalizeSubmitFlagResponse(res, id);
-  },
-
-  async submitFile(challengeId: string, file: File): Promise<SubmitFlagResponse> {
-    const formData = new FormData();
-    formData.append("file", file);
-    const res = await apiRequest<Record<string, unknown>>(`/api/challenges/${challengeId}/submit-file`, {
-      method: "POST",
-      body: formData,
-    });
-    return normalizeSubmitFlagResponse(res, challengeId);
   },
 };
 

@@ -15,7 +15,6 @@ import {
   Snowflake,
   Target,
   Ticket,
-  Upload,
 } from "lucide-react";
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { cn } from "@/shared/lib/cn";
@@ -620,13 +619,10 @@ export const ParticipantTaskPage = () => {
   const [task, setTask] = useState<Challenge | null>(null);
   const [history, setHistory] = useState<AttemptHistoryEntry[]>([]);
   const [flag, setFlag] = useState("");
-  const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [isUploadingFile, setIsUploadingFile] = useState(false);
   const [reloadVersion, setReloadVersion] = useState(0);
-  const fileInputRef = useRef<HTMLInputElement>(null);
   const currentTaskRef = useRef<Challenge | null>(null);
   currentTaskRef.current = task;
 
@@ -657,10 +653,6 @@ export const ParticipantTaskPage = () => {
     setTask(null);
     setHistory([]);
     setFlag("");
-    setSelectedFile(null);
-    if (fileInputRef.current) {
-      fileInputRef.current.value = "";
-    }
 
     void Promise.all([challengesApi.getById(taskId), attemptsApi.getHistory(taskId)])
       .then(([challenge, attemptHistory]) => {
@@ -776,43 +768,6 @@ export const ParticipantTaskPage = () => {
     }
   };
 
-  const handleFileUpload = async (event: FormEvent) => {
-    event.preventDefault();
-
-    if (!task || !selectedFile) {
-      push({ title: "Выберите файл для отправки (.pdf, .zip, .txt)", variant: "error" });
-      return;
-    }
-
-    const lowerName = selectedFile.name.toLowerCase();
-    if (!lowerName.endsWith(".pdf") && !lowerName.endsWith(".zip") && !lowerName.endsWith(".txt")) {
-      push({ title: "Допустимые форматы файлов: .pdf, .zip, .txt", variant: "error" });
-      return;
-    }
-
-    setIsUploadingFile(true);
-    try {
-      const response = await challengesApi.submitFile(task.id, selectedFile);
-      push({
-        title: response.message || "Файл успешно отправлен на проверку",
-        variant: "success",
-      });
-      setSelectedFile(null);
-      if (fileInputRef.current) {
-        fileInputRef.current.value = "";
-      }
-      const attemptHistory = await attemptsApi.getHistory(task.id);
-      setHistory(attemptHistory);
-    } catch (error) {
-      push({
-        title: error instanceof Error ? error.message : "Не удалось загрузить файл",
-        variant: "error",
-      });
-    } finally {
-      setIsUploadingFile(false);
-    }
-  };
-
   if (isLoading) {
     return <Loader label="Загружаем задание..." />;
   }
@@ -857,7 +812,6 @@ export const ParticipantTaskPage = () => {
     );
   }
 
-  const isFileUploadTask = task.taskType === "FILE_UPLOAD";
   const isSolvedByMe = history.some((item) => Boolean(item.correct ?? item.isCorrect));
   const isFirstBloodLocked = Boolean(task.isFirstBloodOnly && task.firstBloodTaken && !isSolvedByMe);
   const difficultyLabel = formatDifficultyLabel(task.difficulty);
@@ -960,60 +914,30 @@ export const ParticipantTaskPage = () => {
 
         <Card className="lg:sticky lg:top-6">
           <div className="space-y-4">
-            {!isFileUploadTask && (
-              <form
-                className="space-y-3 rounded-sm border border-border bg-muted p-3.5 sm:p-4"
-                onSubmit={handleSubmit}
+            <form
+              className="space-y-3 rounded-sm border border-border bg-muted p-3.5 sm:p-4"
+              onSubmit={handleSubmit}
+            >
+              <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
+                <Flag className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
+                <span>Отправка флага</span>
+              </div>
+              <Input
+                label="Флаг"
+                placeholder="CTF{...}"
+                className="font-mono"
+                value={flag}
+                disabled={isFirstBloodLocked}
+                onChange={(event) => setFlag(event.target.value)}
+              />
+              <Button
+                type="submit"
+                className="w-full sm:w-auto"
+                disabled={isSubmitting || isFirstBloodLocked || flag.trim().length === 0}
               >
-                <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
-                  <Flag className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
-                  <span>Отправка флага</span>
-                </div>
-                <Input
-                  label="Флаг"
-                  placeholder="CTF{...}"
-                  className="font-mono"
-                  value={flag}
-                  disabled={isFirstBloodLocked}
-                  onChange={(event) => setFlag(event.target.value)}
-                />
-                <Button
-                  type="submit"
-                  className="w-full sm:w-auto"
-                  disabled={isSubmitting || isFirstBloodLocked || flag.trim().length === 0}
-                >
-                  {isSubmitting ? "Отправляем..." : "Отправить флаг"}
-                </Button>
-              </form>
-            )}
-
-            {isFileUploadTask && (
-              <form className="space-y-3" onSubmit={handleFileUpload}>
-                <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
-                  <Upload className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-                  <span>Загрузка файла решения</span>
-                </div>
-                <label className="ui-field">
-                  <span className="ui-field__label">Выберите файл (.pdf, .zip, .txt)</span>
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    accept=".pdf,.zip,.txt"
-                    className="ui-input"
-                    disabled={isFirstBloodLocked}
-                    onChange={(event) => setSelectedFile(event.target.files?.[0] ?? null)}
-                  />
-                </label>
-                <Button
-                  type="submit"
-                  className="w-full sm:w-auto"
-                  variant="primary"
-                  disabled={isUploadingFile || !selectedFile || isFirstBloodLocked}
-                >
-                  {isUploadingFile ? "Загружаем..." : "Отправить файл"}
-                </Button>
-              </form>
-            )}
+                {isSubmitting ? "Отправляем..." : "Отправить флаг"}
+              </Button>
+            </form>
 
             <div className="grid gap-2.5 rounded-sm border border-dashed border-border bg-muted p-3.5 sm:p-4">
               <div className="flex items-center gap-2 text-sm font-semibold text-foreground">

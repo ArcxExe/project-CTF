@@ -15,7 +15,6 @@ import com.arcx.ctfplatform.challenges.entity.CtfTask;
 import com.arcx.ctfplatform.challenges.entity.TaskType;
 import com.arcx.ctfplatform.challenges.repository.CtfTaskRepository;
 import com.arcx.ctfplatform.common.security.FlagHashService;
-import com.arcx.ctfplatform.common.storage.FileStorageService;
 import com.arcx.ctfplatform.common.visibility.AudienceScope;
 import com.arcx.ctfplatform.competitions.entity.Competition;
 import com.arcx.ctfplatform.competitions.entity.CompetitionStatus;
@@ -35,7 +34,6 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 
 @Service
@@ -51,7 +49,6 @@ public class AttemptService {
     private final CtfTaskRepository ctfTaskRepository;
     private final AttemptRepository attemptRepository;
     private final CompetitionRepository competitionRepository;
-    private final FileStorageService fileStorageService;
     private final UserRepository userRepository;
     private final LeaderboardService leaderboardService;
     private final TestRepository testRepository;
@@ -69,12 +66,11 @@ public class AttemptService {
             CtfTaskRepository ctfTaskRepository,
             AttemptRepository attemptRepository,
             CompetitionRepository competitionRepository,
-            FileStorageService fileStorageService,
             UserRepository userRepository,
             LeaderboardService leaderboardService
     ) {
         this(studentRepository, ctfTaskRepository, attemptRepository, competitionRepository,
-                fileStorageService, userRepository, leaderboardService, null, null);
+                userRepository, leaderboardService, null, null);
     }
 
     public AttemptService(
@@ -82,13 +78,12 @@ public class AttemptService {
             CtfTaskRepository ctfTaskRepository,
             AttemptRepository attemptRepository,
             CompetitionRepository competitionRepository,
-            FileStorageService fileStorageService,
             UserRepository userRepository,
             LeaderboardService leaderboardService,
             TestRepository testRepository
     ) {
         this(studentRepository, ctfTaskRepository, attemptRepository, competitionRepository,
-                fileStorageService, userRepository, leaderboardService, testRepository, null);
+                userRepository, leaderboardService, testRepository, null);
     }
 
     public AttemptService(
@@ -96,7 +91,6 @@ public class AttemptService {
             CtfTaskRepository ctfTaskRepository,
             AttemptRepository attemptRepository,
             CompetitionRepository competitionRepository,
-            FileStorageService fileStorageService,
             UserRepository userRepository,
             LeaderboardService leaderboardService,
             TestRepository testRepository,
@@ -107,7 +101,6 @@ public class AttemptService {
                 ctfTaskRepository,
                 attemptRepository,
                 competitionRepository,
-                fileStorageService,
                 userRepository,
                 leaderboardService,
                 testRepository,
@@ -123,7 +116,6 @@ public class AttemptService {
             CtfTaskRepository ctfTaskRepository,
             AttemptRepository attemptRepository,
             CompetitionRepository competitionRepository,
-            FileStorageService fileStorageService,
             UserRepository userRepository,
             LeaderboardService leaderboardService,
             @Autowired(required = false) TestRepository testRepository,
@@ -137,7 +129,6 @@ public class AttemptService {
         this.ctfTaskRepository = ctfTaskRepository;
         this.attemptRepository = attemptRepository;
         this.competitionRepository = competitionRepository;
-        this.fileStorageService = fileStorageService;
         this.userRepository = userRepository;
         this.leaderboardService = leaderboardService;
         this.testRepository = testRepository;
@@ -202,92 +193,6 @@ public class AttemptService {
                 ? "Флаг принят! Начислено баллов: " + awardedPoints
                 : "Неверный флаг. Попробуйте ещё раз.";
         return new ChallengeSubmitResponse(task.getId(), isCorrect, message, awardedPoints);
-    }
-
-    @Transactional
-    public ChallengeSubmitResponse submitFile(UUID userId, UUID taskId, MultipartFile file) {
-        Student student = getStudentOrThrow(userId);
-        validateStudentCanSubmit(student);
-
-        CtfTask task = getTaskOrThrow(taskId);
-        validateTaskAccessibleForSubmission(task);
-
-        if (task.getTaskType() != TaskType.FILE_UPLOAD) {
-            throw new IllegalArgumentException("Invalid task type for file upload");
-        }
-
-        UUID competitionId = resolveCompetitionForTaskSubmission(task, student);
-        checkIfAlreadySolved(taskId, student.getId());
-
-        if (task.isFirstBloodOnly() && (attemptRepository.existsByTaskIdAndIsCorrectTrue(task.getId())
-                || attemptRepository.countByTaskIdAndIsCorrect(task.getId(), true) > 0)) {
-            throw new IllegalArgumentException("First Blood Only challenge has already been solved");
-        }
-
-        String filePath = fileStorageService.storeFile(file);
-
-        Attempt attempt = Attempt.builder()
-                .taskId(task.getId())
-                .competitionId(competitionId)
-                .studentId(student.getId())
-                .submittedFlag("[FILE] " + filePath)
-                .filePath(filePath)
-                .isCorrect(false)
-                .scoreAwarded(0)
-                .build();
-
-        attemptRepository.save(attempt);
-
-        return new ChallengeSubmitResponse(task.getId(), true, "Файл успешно отправлен на проверку преподавателю.", 0);
-    }
-
-    @Transactional
-    public Attempt gradeAttempt(UUID attemptId, int score, double manualPercentMultiplier) {
-        return gradeAttempt(attemptId, score, Double.valueOf(manualPercentMultiplier), true);
-    }
-
-    @Transactional
-    public Attempt gradeAttempt(UUID attemptId, int score, Double manualPercentMultiplier) {
-        return gradeAttempt(attemptId, score, manualPercentMultiplier, true);
-    }
-
-    @Transactional
-    public Attempt gradeAttempt(UUID attemptId, int score, Double manualPercentMultiplier, Boolean approved) {
-        Attempt attempt = attemptRepository.findById(attemptId)
-                .orElseThrow(() -> new IllegalArgumentException("Attempt not found"));
-        
-        CtfTask task = getTaskOrThrow(attempt.getTaskId());
-
-        if (Boolean.FALSE.equals(approved)) {
-            attempt.setCorrect(false);
-            attempt.setScoreAwarded(0);
-            Attempt saved = attemptRepository.save(attempt);
-            leaderboardService.broadcastUpdate();
-            return saved;
-        }
-        
-        Instant submittedAt = attempt.getSubmittedAt() != null ? attempt.getSubmittedAt() : Instant.now();
-        long prevCorrectSubmissions = attemptRepository.countByTaskIdAndIsCorrectTrueAndSubmittedAtBefore(
-                task.getId(), submittedAt);
-
-        double multiplier = 0.1;
-        if (prevCorrectSubmissions == 0) {
-            multiplier = 1.0;
-        } else if (prevCorrectSubmissions == 1) {
-            multiplier = 0.5;
-        }
-
-        if (manualPercentMultiplier != null) {
-            multiplier = manualPercentMultiplier;
-        }
-        int calculatedScore = (int) Math.round(score * multiplier);
-
-        attempt.setCorrect(true);
-        attempt.setScoreAwarded(calculatedScore);
-        
-        Attempt saved = attemptRepository.save(attempt);
-        leaderboardService.broadcastUpdate();
-        return saved;
     }
 
     private void validateStudentCanSubmit(Student student) {

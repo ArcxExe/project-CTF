@@ -371,4 +371,29 @@ class CtfTaskServiceTest {
         assertThat(savedTask.getFlag()).isNotEqualTo(originalHash);
         assertThat(flagHashService.matches("CTF{rotated}", savedTask.getFlag())).isTrue();
     }
+
+    @Test
+    @DisplayName("createTask and updateTask reject FILE_UPLOAD task type")
+    @SuppressWarnings("deprecation")
+    void rejectsFileUploadTaskType() {
+        CtfTaskRequest fileUploadReq = new CtfTaskRequest(
+                "Legacy Upload", "Desc", "Forensics", "medium", 100, "",
+                false, 100, TaskType.FILE_UPLOAD, List.of(), "FOR-1", "GLOBAL", "MAIN", 1, null
+        );
+
+        assertThatThrownBy(() -> ctfTaskService.createTask(fileUploadReq))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("FILE_UPLOAD task type is not supported");
+
+        UUID existingId = UUID.randomUUID();
+        CtfTask existing = new CtfTask();
+        existing.setId(existingId);
+        existing.setTaskType(TaskType.FLAG);
+        existing.setFlag("CTF{existing}");
+        when(ctfTaskRepository.findById(existingId)).thenReturn(Optional.of(existing));
+
+        assertThatThrownBy(() -> ctfTaskService.updateTask(existingId, fileUploadReq))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("FILE_UPLOAD task type is not supported");
+    }
 }

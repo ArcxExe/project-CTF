@@ -244,6 +244,9 @@ public class CtfTaskService {
     @Transactional
     public CtfTaskResponse createTask(CtfTaskRequest request) {
         TaskType effectiveType = request.taskType() != null ? request.taskType() : TaskType.FLAG;
+        if (effectiveType == TaskType.FILE_UPLOAD) {
+            throw new IllegalArgumentException("FILE_UPLOAD task type is not supported");
+        }
         if (effectiveType == TaskType.FLAG && (request.flag() == null || request.flag().isBlank())) {
             throw new IllegalArgumentException("Flag is required for FLAG tasks");
         }
@@ -285,6 +288,9 @@ public class CtfTaskService {
         TaskType effectiveType = request.taskType() != null
                 ? request.taskType()
                 : (task.getTaskType() != null ? task.getTaskType() : TaskType.FLAG);
+        if (effectiveType == TaskType.FILE_UPLOAD) {
+            throw new IllegalArgumentException("FILE_UPLOAD task type is not supported");
+        }
         boolean hasNewFlag = request.flag() != null && !request.flag().isBlank();
         boolean hasExistingFlag = task.getFlag() != null && !task.getFlag().isBlank();
         if (effectiveType == TaskType.FLAG && !hasNewFlag && !hasExistingFlag) {
@@ -314,8 +320,6 @@ public class CtfTaskService {
             task.setFlag(hashFlagForStorage(request.flag()));
         } else if (effectiveType == TaskType.FLAG) {
             task.setFlag(hashFlagForStorage(task.getFlag()));
-        } else {
-            task.setFlag("");
         }
         if (request.attachments() != null) {
             Map<String, Object> att = new HashMap<>();

@@ -31,7 +31,6 @@ vi.mock("@/shared/api/services/challenges", async (importOriginal) => {
       ...actual.challengesApi,
       getById: vi.fn(),
       submitFlag: vi.fn(),
-      submitFile: vi.fn(),
     },
   };
 });
@@ -39,7 +38,6 @@ vi.mock("@/shared/api/services/challenges", async (importOriginal) => {
 vi.mock("@/shared/api/services/attempts", () => ({
   attemptsApi: {
     getHistory: vi.fn(),
-    submitFile: vi.fn(),
   },
 }));
 
@@ -163,11 +161,11 @@ describe("Student UX Stage 1 improvements", () => {
       expect(submitBtn).toBeEnabled();
     });
 
-    it("shows file upload section for FILE_UPLOAD tasks and hides flag input", async () => {
+    it("does not render file upload UI and shows flag submission even for legacy FILE_UPLOAD tasks", async () => {
       vi.mocked(challengesApi.getById).mockResolvedValue({
         id: "task-file",
         title: "Отчёт по анализу",
-        description: "Загрузите PDF",
+        description: "Старая задача",
         category: "Forensics",
         difficulty: "hard",
         baseScore: 200,
@@ -187,8 +185,10 @@ describe("Student UX Stage 1 improvements", () => {
 
       expect(await screen.findByText("Отчёт по анализу")).toBeInTheDocument();
       expect(screen.getByText("Сложная")).toBeInTheDocument();
-      expect(screen.getByText("Загрузка файла решения")).toBeInTheDocument();
-      expect(screen.queryByText("Отправка флага")).not.toBeInTheDocument();
+      expect(screen.queryByText("Загрузка файла решения")).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Отправить файл" })).not.toBeInTheDocument();
+      expect(screen.getByText("Отправка флага")).toBeInTheDocument();
+      expect(screen.getByPlaceholderText("CTF{...}")).toBeInTheDocument();
     });
 
     it("renders inline error state with retry and back button on task load failure", async () => {

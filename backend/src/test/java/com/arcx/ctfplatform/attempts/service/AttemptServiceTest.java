@@ -9,7 +9,6 @@ import com.arcx.ctfplatform.attempts.repository.AttemptRepository;
 import com.arcx.ctfplatform.challenges.entity.CtfTask;
 import com.arcx.ctfplatform.challenges.entity.TaskType;
 import com.arcx.ctfplatform.challenges.repository.CtfTaskRepository;
-import com.arcx.ctfplatform.common.storage.FileStorageService;
 import com.arcx.ctfplatform.competitions.entity.Competition;
 import com.arcx.ctfplatform.competitions.entity.CompetitionStatus;
 import com.arcx.ctfplatform.competitions.repository.CompetitionRepository;
@@ -28,7 +27,6 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpStatus;
-import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Instant;
@@ -45,7 +43,6 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -61,8 +58,6 @@ class AttemptServiceTest {
     private AttemptRepository attemptRepository;
     @Mock
     private CompetitionRepository competitionRepository;
-    @Mock
-    private FileStorageService fileStorageService;
     @Mock
     private UserRepository userRepository;
     @Mock
@@ -85,7 +80,6 @@ class AttemptServiceTest {
                 ctfTaskRepository,
                 attemptRepository,
                 competitionRepository,
-                fileStorageService,
                 userRepository,
                 leaderboardService,
                 testRepository,
@@ -108,30 +102,6 @@ class AttemptServiceTest {
         );
 
         assertEquals("Task is not available", ex.getMessage());
-        verify(attemptRepository, never()).save(any());
-    }
-
-    @Test
-    @DisplayName("submitFile rejects RESERVE pool task")
-    void testSubmitFileRejectsReserveTask() {
-        Student student = activeStudent();
-        CtfTask reserveTask = new CtfTask();
-        reserveTask.setId(taskId);
-        reserveTask.setTitle("Reserve Upload");
-        reserveTask.setTaskType(TaskType.FILE_UPLOAD);
-        reserveTask.setPool("RESERVE");
-
-        when(studentRepository.findByUserIdWithLock(userId)).thenReturn(Optional.of(student));
-        when(ctfTaskRepository.findByIdWithLock(taskId)).thenReturn(Optional.of(reserveTask));
-
-        MultipartFile file = mock(MultipartFile.class);
-        IllegalArgumentException ex = assertThrows(
-                IllegalArgumentException.class,
-                () -> attemptService.submitFile(userId, taskId, file)
-        );
-
-        assertEquals("Task is not available", ex.getMessage());
-        verify(fileStorageService, never()).storeFile(any());
         verify(attemptRepository, never()).save(any());
     }
 
@@ -277,40 +247,6 @@ class AttemptServiceTest {
     }
 
     @Test
-    @DisplayName("submitFile in active competition stores competitionId on saved Attempt")
-    void testSubmitFileRecordsCompetitionId() {
-        Student student = activeStudent();
-        CtfTask fileTask = new CtfTask();
-        fileTask.setId(taskId);
-        fileTask.setTitle("Upload Task");
-        fileTask.setTaskType(TaskType.FILE_UPLOAD);
-        fileTask.setPool("MAIN");
-
-        UUID compId = UUID.randomUUID();
-        Competition activeComp = Competition.builder()
-                .id(compId)
-                .title("Active CTF")
-                .status(CompetitionStatus.ACTIVE)
-                .startDate(Instant.now().minus(1, ChronoUnit.HOURS))
-                .endDate(Instant.now().plus(2, ChronoUnit.HOURS))
-                .tasks(new LinkedHashSet<>(Set.of(fileTask)))
-                .build();
-
-        MultipartFile file = mock(MultipartFile.class);
-        when(studentRepository.findByUserIdWithLock(userId)).thenReturn(Optional.of(student));
-        when(ctfTaskRepository.findByIdWithLock(taskId)).thenReturn(Optional.of(fileTask));
-        when(competitionRepository.findAll()).thenReturn(List.of(activeComp));
-        when(attemptRepository.existsByTaskIdAndStudentIdAndIsCorrect(taskId, studentId, true)).thenReturn(false);
-        when(fileStorageService.storeFile(file)).thenReturn("uploads/solution.txt");
-
-        attemptService.submitFile(userId, taskId, file);
-
-        ArgumentCaptor<Attempt> captor = ArgumentCaptor.forClass(Attempt.class);
-        verify(attemptRepository).save(captor.capture());
-        assertEquals(compId, captor.getValue().getCompetitionId());
-    }
-
-    @Test
     @DisplayName("submitFlag for task linked only to PUBLISHED test stores null competitionId")
     void testSubmitFlagForTestTaskStoresNullCompetitionId() {
         Student student = activeStudent();
@@ -392,7 +328,6 @@ class AttemptServiceTest {
                 ctfTaskRepository,
                 attemptRepository,
                 competitionRepository,
-                fileStorageService,
                 userRepository,
                 leaderboardService,
                 testRepository,

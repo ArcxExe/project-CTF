@@ -24,13 +24,9 @@ import java.util.zip.ZipInputStream;
 @Service
 public class FileStorageService {
 
-    private static final Set<String> ALLOWED_EXTENSIONS = Set.of(".pdf", ".zip", ".txt");
-
-    public static final long MAX_CTF_FILE_BYTES = 10L * 1024L * 1024L;
     public static final long MAX_MATERIAL_FILE_SIZE_BYTES = 50L * 1024L * 1024L;
     public static final String MATERIALS_SUBDIR = "materials";
 
-    private static final int MAX_CTF_ZIP_ENTRIES = 100;
     private static final int MAX_MATERIAL_ZIP_ENTRIES = 2000;
     private static final long MAX_ZIP_UNCOMPRESSED_BYTES = 100L * 1024L * 1024L;
     private static final int IO_BUFFER_SIZE = 8192;
@@ -106,55 +102,6 @@ public class FileStorageService {
 
     @Value("${app.storage.upload-dir:/app/uploads}")
     private String uploadDir;
-
-    public String storeFile(MultipartFile file) {
-        if (file == null || file.isEmpty()) {
-            throw new IllegalArgumentException("Uploaded file cannot be empty");
-        }
-        if (file.getSize() > MAX_CTF_FILE_BYTES) {
-            throw new IllegalArgumentException("Uploaded file exceeds maximum size of 10 MB");
-        }
-        String originalFilename = file.getOriginalFilename();
-        if (originalFilename == null || originalFilename.isBlank()) {
-            throw new IllegalArgumentException("Invalid file name");
-        }
-
-        String sanitizedBaseName = Paths.get(originalFilename).getFileName().toString()
-                .replaceAll("[^a-zA-Z0-9._-]", "_");
-
-        String lowerName = sanitizedBaseName.toLowerCase(Locale.ROOT);
-        boolean validExt = ALLOWED_EXTENSIONS.stream().anyMatch(lowerName::endsWith);
-        if (!validExt) {
-            throw new IllegalArgumentException("Unsupported file extension. Allowed extensions: .pdf, .zip, .txt");
-        }
-
-        try {
-            Path dir = Paths.get(uploadDir).toAbsolutePath().normalize();
-            if (!Files.exists(dir)) {
-                Files.createDirectories(dir);
-            }
-
-            String filename = UUID.randomUUID().toString() + "_" + sanitizedBaseName;
-            Path targetLocation = dir.resolve(filename).normalize();
-            if (!targetLocation.startsWith(dir)) {
-                throw new IllegalArgumentException("Invalid file path");
-            }
-
-            stageValidateAndMove(
-                    file,
-                    dir,
-                    "ctf-upload-",
-                    MAX_CTF_FILE_BYTES,
-                    "Uploaded file exceeds maximum size of 10 MB",
-                    targetLocation,
-                    tempFile -> validateCtfFileContent(tempFile, lowerName)
-            );
-
-            return targetLocation.toString();
-        } catch (IOException ex) {
-            throw new RuntimeException("Could not store file", ex);
-        }
-    }
 
     public Path resolveFile(String storedFileName) {
         if (storedFileName == null || storedFileName.isBlank() || storedFileName.contains("..")) {
@@ -343,19 +290,6 @@ public class FileStorageService {
             Files.move(source, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
         } catch (AtomicMoveNotSupportedException ex) {
             Files.move(source, target, StandardCopyOption.REPLACE_EXISTING);
-        }
-    }
-
-    private static void validateCtfFileContent(Path file, String lowerName) throws IOException {
-        if (lowerName.endsWith(".pdf")) {
-            requireMagic(file, PDF_MAGIC, "Invalid PDF file content");
-        } else if (lowerName.endsWith(".zip")) {
-            requireZipMagic(file);
-            validateZipArchiveSafety(file, MAX_CTF_ZIP_ENTRIES);
-        } else if (lowerName.endsWith(".txt")) {
-            validateTextFileContent(file, "Invalid text file content");
-        } else {
-            throw new IllegalArgumentException("Unsupported file extension. Allowed extensions: .pdf, .zip, .txt");
         }
     }
 

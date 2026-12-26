@@ -25,8 +25,6 @@ public interface AttemptRepository extends JpaRepository<Attempt, UUID> {
         @org.springframework.data.repository.query.Param("taskIds") java.util.Collection<UUID> taskIds
     );
 
-    java.util.List<Attempt> findAllByFilePathIsNotNullAndIsCorrectFalse();
-
     @org.springframework.data.jpa.repository.Query(
         "SELECT new com.arcx.ctfplatform.attempts.dto.AttemptHistoryResponse(" +
         "a.id, a.taskId, c.title, a.isCorrect, a.scoreAwarded, a.submittedAt) " +

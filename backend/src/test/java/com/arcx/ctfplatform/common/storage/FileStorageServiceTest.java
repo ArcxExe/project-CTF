@@ -143,52 +143,6 @@ class FileStorageServiceTest {
         fileStorageService.deleteMaterialQuietly("../bad.md");
     }
 
-    @Test
-    @DisplayName("storeFile accepts valid PDF and rejects disguised, traversal, or oversized uploads")
-    void storeFileCtfValidation() throws Exception {
-        MockMultipartFile pdf = new MockMultipartFile(
-                "file",
-                "writeup.pdf",
-                "application/pdf",
-                "%PDF-1.4 flag{test}".getBytes(StandardCharsets.UTF_8)
-        );
-        String storedPath = fileStorageService.storeFile(pdf);
-        assertThat(Files.exists(Path.of(storedPath))).isTrue();
-
-        byte[] exePayload = new byte[]{'M', 'Z', (byte) 0x90, 0x00, 0x03};
-        MockMultipartFile fakePdf = new MockMultipartFile(
-                "file", "report.pdf", "application/pdf", exePayload
-        );
-        assertThatThrownBy(() -> fileStorageService.storeFile(fakePdf))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessage("Invalid PDF file content");
-
-        byte[] zipWithExe = zipWithEntry("run.exe", exePayload);
-        MockMultipartFile badZip = new MockMultipartFile(
-                "file", "bundle.zip", "application/zip", zipWithExe
-        );
-        assertThatThrownBy(() -> fileStorageService.storeFile(badZip))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessage("ZIP archive contains a disallowed file type: .exe");
-
-        byte[] traversalZip = zipWithEntry("../evil.txt", "hi".getBytes(StandardCharsets.UTF_8));
-        MockMultipartFile traversalFile = new MockMultipartFile(
-                "file", "traversal.zip", "application/zip", traversalZip
-        );
-        assertThatThrownBy(() -> fileStorageService.storeFile(traversalFile))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessage("ZIP archive contains an unsafe entry path");
-
-        byte[] oversized = new byte[(int) FileStorageService.MAX_CTF_FILE_BYTES + 1];
-        Arrays.fill(oversized, (byte) 'a');
-        MockMultipartFile tooLarge = new MockMultipartFile(
-                "file", "big.txt", "text/plain", oversized
-        );
-        assertThatThrownBy(() -> fileStorageService.storeFile(tooLarge))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessage("Uploaded file exceeds maximum size of 10 MB");
-    }
-
     private static byte[] minimalZipBytes(String entryName) {
         return zipWithEntry(entryName, "hello".getBytes(StandardCharsets.UTF_8));
     }
