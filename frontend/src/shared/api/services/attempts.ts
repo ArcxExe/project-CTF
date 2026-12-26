@@ -13,7 +13,54 @@ export interface AttemptHistoryEntry {
   testCompetition?: boolean;
 }
 
+export interface FlagRateLimitStatus {
+  remainingAttemptsMinute: number;
+  maxAttemptsMinute: number;
+  remainingAttemptsHour: number;
+  maxAttemptsHour: number;
+  retryAfterSeconds: number;
+}
+
+export const normalizeFlagRateLimitStatus = (
+  raw: unknown,
+): FlagRateLimitStatus | null => {
+  if (!raw || typeof raw !== "object") {
+    return null;
+  }
+  const obj = raw as Record<string, unknown>;
+  const maxMin = Number(obj.maxAttemptsMinute);
+  const remMin = Number(obj.remainingAttemptsMinute);
+  const maxHour = Number(obj.maxAttemptsHour);
+  const remHour = Number(obj.remainingAttemptsHour);
+  const retry = Number(obj.retryAfterSeconds ?? 0);
+  if (!Number.isFinite(maxMin) || !Number.isFinite(remMin) || !Number.isFinite(maxHour) || !Number.isFinite(remHour)) {
+    return null;
+  }
+  return {
+    remainingAttemptsMinute: Math.max(0, Math.floor(remMin)),
+    maxAttemptsMinute: Math.max(1, Math.floor(maxMin)),
+    remainingAttemptsHour: Math.max(0, Math.floor(remHour)),
+    maxAttemptsHour: Math.max(1, Math.floor(maxHour)),
+    retryAfterSeconds: Number.isFinite(retry) ? Math.max(0, Math.ceil(retry)) : 0,
+  };
+};
+
 export const attemptsApi = {
+  async getSubmitStatus(taskId: string): Promise<FlagRateLimitStatus> {
+    const response = await apiRequest<unknown>(
+      `/api/challenges/${encodeURIComponent(taskId)}/submit-status`,
+    );
+    return (
+      normalizeFlagRateLimitStatus(response) ?? {
+        remainingAttemptsMinute: 5,
+        maxAttemptsMinute: 5,
+        remainingAttemptsHour: 25,
+        maxAttemptsHour: 25,
+        retryAfterSeconds: 0,
+      }
+    );
+  },
+
   async getHistory(challengeId?: string): Promise<AttemptHistoryEntry[]> {
     const query = challengeId
       ? `?taskId=${encodeURIComponent(challengeId)}&challengeId=${encodeURIComponent(challengeId)}`

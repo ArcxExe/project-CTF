@@ -389,4 +389,54 @@ describe("api client transparent token refresh", () => {
 
     await expect(apiRequest("/api/tasks")).rejects.toBe(abortError);
   });
+
+  it("attaches Retry-After and rate-limit fields onto ApiError on HTTP 429", async () => {
+    fetchMock.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          message: "Too many wrong attempts. Please wait before trying again.",
+          retryAfterSeconds: 37,
+          remainingAttemptsMinute: 0,
+          maxAttemptsMinute: 5,
+          remainingAttemptsHour: 18,
+          maxAttemptsHour: 25,
+        }),
+        {
+          status: 429,
+          headers: {
+            "Content-Type": "application/json",
+            "Retry-After": "37",
+          },
+        },
+      ),
+    );
+
+    await expect(apiRequest("/api/challenges/t1/submit", { method: "POST" })).rejects.toMatchObject({
+      name: "ApiError",
+      status: 429,
+      retryAfterSeconds: 37,
+      remainingAttemptsMinute: 0,
+      maxAttemptsMinute: 5,
+      remainingAttemptsHour: 18,
+      maxAttemptsHour: 25,
+    });
+  });
+
+  it("falls back to Retry-After header when 429 body omits retryAfterSeconds", async () => {
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ message: "Too many requests" }), {
+        status: 429,
+        headers: {
+          "Content-Type": "application/json",
+          "Retry-After": "15",
+        },
+      }),
+    );
+
+    await expect(apiRequest("/api/challenges/t1/submit", { method: "POST" })).rejects.toMatchObject({
+      name: "ApiError",
+      status: 429,
+      retryAfterSeconds: 15,
+    });
+  });
 });

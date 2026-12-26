@@ -1,4 +1,8 @@
 import { apiRequest, downloadApiFile } from "@/shared/api/client";
+import {
+  normalizeFlagRateLimitStatus,
+  type FlagRateLimitStatus,
+} from "@/shared/api/services/attempts";
 
 /**
  * Frontend CTF Task model (formerly Challenge).
@@ -87,6 +91,7 @@ export interface SubmitFlagResponse {
   isCorrect?: boolean;
   message: string;
   pointsAdded: number;
+  rateLimit?: FlagRateLimitStatus | null;
 }
 
 export const toChallenge = (response: BackendChallengeResponse): Challenge => {
@@ -144,6 +149,7 @@ export const normalizeSubmitFlagResponse = (
     isCorrect: correct,
     message: String(res.message ?? ""),
     pointsAdded: Number.isFinite(pointsAdded) ? pointsAdded : 0,
+    rateLimit: normalizeFlagRateLimitStatus(res.rateLimit),
   };
 };
 
