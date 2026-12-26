@@ -19,9 +19,11 @@ import com.arcx.ctfplatform.modifiers.dto.StudentCtfBalanceResponse;
 import com.arcx.ctfplatform.modifiers.entity.ScoreAdjustment;
 import com.arcx.ctfplatform.modifiers.service.AdminScoreAdjustmentService;
 import com.arcx.ctfplatform.modifiers.service.ScoreAdjustmentService;
+import com.arcx.ctfplatform.users.entity.User;
 
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 
 import java.util.UUID;
 
@@ -50,12 +52,14 @@ public class AdminScoreAdjustmentController {
 
     @PostMapping
     public ResponseEntity<ScoreAdjustmentResponse> createAdjustment(
-            @Valid @RequestBody ScoreAdjustmentRequest request) {
+            @Valid @RequestBody ScoreAdjustmentRequest request,
+            @AuthenticationPrincipal User actor) {
         ScoreAdjustment adjustment = scoreAdjustmentService.createAdjustment(
                 request.studentId(),
                 request.competitionId(),
                 request.points(),
-                request.reason()
+                request.reason(),
+                actor != null ? actor.getId() : null
         );
         return ResponseEntity.ok(scoreAdjustmentMapper.mapping(adjustment));
     }

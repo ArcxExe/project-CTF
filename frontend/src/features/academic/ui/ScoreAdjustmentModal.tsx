@@ -18,6 +18,7 @@ interface ScoreAdjustmentModalProps {
   students: Student[];
   competitions: Competition[];
   defaultCompetitionId?: string;
+  defaultStudentId?: string | null;
   onClose: () => void;
   onSuccess: () => void;
 }
@@ -31,6 +32,7 @@ export function ScoreAdjustmentModal({
   students,
   competitions,
   defaultCompetitionId = "",
+  defaultStudentId = null,
   onClose,
   onSuccess,
 }: ScoreAdjustmentModalProps) {
@@ -100,10 +102,19 @@ export function ScoreAdjustmentModal({
     setCompetitionId(defaultCompetitionId || "");
     setPoints("");
     setReason("");
-    setStudentId(sortedStudents[0]?.id || "");
+    const preferredStudent =
+      defaultStudentId && sortedStudents.some((s) => s.id === defaultStudentId)
+        ? defaultStudentId
+        : (sortedStudents[0]?.id || "");
+    setStudentId(preferredStudent);
     setBalance(null);
     setBalanceError("");
-  }, [open, defaultCompetitionId, sortedStudents.length > 0 ? sortedStudents[0]?.id : ""]);
+  }, [
+    open,
+    defaultCompetitionId,
+    defaultStudentId,
+    sortedStudents.length > 0 ? sortedStudents[0]?.id : "",
+  ]);
 
   useEffect(() => {
     if (!open) {

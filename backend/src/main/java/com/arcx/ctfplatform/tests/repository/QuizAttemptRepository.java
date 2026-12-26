@@ -21,6 +21,7 @@ public interface QuizAttemptRepository extends JpaRepository<QuizAttempt, UUID> 
     List<QuizAttempt> findAllByQuizIdAndStudentId(UUID quizId, UUID studentId);
     List<QuizAttempt> findAllByStudentId(UUID studentId);
     List<QuizAttempt> findAllByStatus(QuizAttemptStatus status);
+    long countByStatus(QuizAttemptStatus status);
 
     @org.springframework.data.jpa.repository.Query("SELECT qa.quizId, COUNT(qa) FROM QuizAttempt qa WHERE qa.status = :status GROUP BY qa.quizId")
     List<Object[]> countGroupedByQuizIdForStatus(@org.springframework.data.repository.query.Param("status") QuizAttemptStatus status);

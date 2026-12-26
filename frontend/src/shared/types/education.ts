@@ -14,6 +14,7 @@ export interface Group {
 export interface Stream {
   id: Identifier;
   name: string;
+  academicYear?: string;
   groupsCount?: number;
   studentsCount?: number;
   createdAt?: ISODateTime;

@@ -42,6 +42,9 @@ public class ScoreAdjustment {
     @Column(columnDefinition = "TEXT")
     private String reason;
 
+    @Column(name = "created_by_user_id")
+    private UUID createdByUserId;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 

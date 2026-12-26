@@ -1,6 +1,7 @@
 import { apiRequest } from "@/shared/api/client";
 
 export interface AdminProgressRow {
+  studentId?: string;
   participant: string;
   group: string;
   score: number;
@@ -21,6 +22,7 @@ export const adminProgressApi = {
   async getAll(): Promise<AdminProgressRow[]> {
     const response = await apiRequest<BackendAdminProgressRow[]>("/api/admin/progress");
     return response.map((item) => ({
+      studentId: item.studentId,
       participant: item.username,
       group: item.groupName ?? "Без группы",
       score: item.totalScore,

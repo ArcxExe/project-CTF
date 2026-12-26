@@ -17,6 +17,10 @@ import {
   LAB_MAX_SCORES,
 } from "@/features/gradebook/GradebookMobileCards";
 import {
+  computeGradebookRowPreview,
+  parseGradebookNumber,
+} from "@/features/gradebook/gradebookPreview";
+import {
   gradebookApi,
   type GradebookRowDto,
   type LabCellDto,
@@ -118,6 +122,7 @@ export const GradebookView = ({
   const [loadError, setLoadError] = useState<string | null>(null);
   const [filtersError, setFiltersError] = useState<string | null>(null);
   const [savingStudentId, setSavingStudentId] = useState<string | null>(null);
+  const [isSavingAll, setIsSavingAll] = useState<boolean>(false);
 
   const [viewMode, setViewMode] = useState<ViewMode>(() =>
     getIsMobileViewport() ? "cards" : "table",
@@ -128,10 +133,14 @@ export const GradebookView = ({
   const [dirtyRows, setDirtyRows] = useState<Record<string, boolean>>({});
   const [pendingDiscardAction, setPendingDiscardAction] = useState<(() => void) | null>(null);
 
-  const hasDirtyRows = useMemo(
-    () => Object.values(dirtyRows).some(Boolean),
+  const dirtyStudentIds = useMemo(
+    () =>
+      Object.entries(dirtyRows)
+        .filter(([, dirty]) => Boolean(dirty))
+        .map(([id]) => id),
     [dirtyRows],
   );
+  const hasDirtyRows = dirtyStudentIds.length > 0;
 
   // Mobile/detail modal target student
   const [detailStudentId, setDetailStudentId] = useState<string | null>(null);
@@ -306,11 +315,7 @@ export const GradebookView = ({
     setDirtyRows((curr) => ({ ...curr, [studentId]: true }));
   };
 
-  const parseNum = (str: string): number => {
-    if (!str || !str.trim()) return 0;
-    const n = Number(str.trim().replace(",", "."));
-    return Number.isFinite(n) ? n : 0;
-  };
+  const parseNum = parseGradebookNumber;
 
   const parsePenaltyCoefficient = (str: string): number => {
     const trimmed = str.trim();
@@ -320,27 +325,18 @@ export const GradebookView = ({
     return Math.max(0, Math.min(1, parsed));
   };
 
-  const handleSaveRow = async (studentId: string): Promise<boolean> => {
-    const d = drafts[studentId];
-    if (!d) return false;
-
+  const validateRowDraft = (
+    d: RowDraft,
+  ): { error: string } | { examScorePayload: number | null; clearExamScore: boolean } => {
     if (d.token.trim().length > 64) {
-      push({
-        title: "Токен не должен превышать 64 символа",
-        variant: "error",
-      });
-      return false;
+      return { error: "Токен не должен превышать 64 символа" };
     }
 
     for (const ktNum of [1, 2, 3, 4] as const) {
       const rawVal = d[`kt${ktNum}`].trim().replace(",", ".");
       const parsedKt = rawVal === "" ? 0 : Number(rawVal);
       if (!Number.isFinite(parsedKt) || parsedKt < 0 || parsedKt > 100) {
-        push({
-          title: `Балл за КТ ${ktNum} должен быть в диапазоне от 0 до 100`,
-          variant: "error",
-        });
-        return false;
+        return { error: `Балл за КТ ${ktNum} должен быть в диапазоне от 0 до 100` };
       }
     }
 
@@ -350,16 +346,29 @@ export const GradebookView = ({
     if (!clearExamScore) {
       const parsedExam = Number(trimmedExam);
       if (!Number.isInteger(parsedExam) || parsedExam < 2 || parsedExam > 5) {
-        push({
-          title: "Оценка за экзамен должна быть целым числом от 2 до 5",
-          variant: "error",
-        });
-        return false;
+        return { error: "Оценка за экзамен должна быть целым числом от 2 до 5" };
       }
       examScorePayload = parsedExam;
     }
 
-    setSavingStudentId(studentId);
+    return { examScorePayload, clearExamScore };
+  };
+
+  const saveSingleRowInternal = async (
+    studentId: string,
+    options?: { silentSuccess?: boolean; silentError?: boolean },
+  ): Promise<{ ok: true } | { ok: false; error: string }> => {
+    const d = drafts[studentId];
+    if (!d) return { ok: false, error: "Черновик строки не найден" };
+
+    const validation = validateRowDraft(d);
+    if ("error" in validation) {
+      if (!options?.silentError) {
+        push({ title: validation.error, variant: "error" });
+      }
+      return { ok: false, error: validation.error };
+    }
+
     try {
       const labScores: Record<number, number> = {};
       for (let i = 1; i <= 8; i++) {
@@ -375,8 +384,8 @@ export const GradebookView = ({
         kt3: parseNum(d.kt3),
         kt4: parseNum(d.kt4),
         token: d.token,
-        examScore: examScorePayload,
-        clearExamScore,
+        examScore: validation.examScorePayload,
+        clearExamScore: validation.clearExamScore,
       });
 
       setRows((curr) =>
@@ -387,19 +396,57 @@ export const GradebookView = ({
         [studentId]: buildRowDraft(updated),
       }));
       setDirtyRows((curr) => ({ ...curr, [studentId]: false }));
-      push({
-        title: `Строка ведомости сохранена (${updated.fullName})`,
-        variant: "success",
-      });
-      return true;
+      if (!options?.silentSuccess) {
+        push({
+          title: `Строка ведомости сохранена (${updated.fullName})`,
+          variant: "success",
+        });
+      }
+      return { ok: true };
     } catch (error) {
-      push({
-        title: error instanceof Error ? error.message : "Ошибка сохранения",
-        variant: "error",
-      });
-      return false;
+      const message = error instanceof Error ? error.message : "Ошибка сохранения";
+      if (!options?.silentError) {
+        push({ title: message, variant: "error" });
+      }
+      return { ok: false, error: message };
+    }
+  };
+
+  const handleSaveRow = async (studentId: string): Promise<boolean> => {
+    setSavingStudentId(studentId);
+    try {
+      const result = await saveSingleRowInternal(studentId);
+      return result.ok;
     } finally {
       setSavingStudentId(null);
+    }
+  };
+
+  const handleSaveAllDirty = async () => {
+    if (dirtyStudentIds.length === 0 || isSavingAll) return;
+    setIsSavingAll(true);
+    let savedCount = 0;
+    const errors: string[] = [];
+    try {
+      for (const id of dirtyStudentIds) {
+        const res = await saveSingleRowInternal(id, { silentSuccess: true, silentError: true });
+        if (res.ok) {
+          savedCount += 1;
+        } else {
+          const studentName = rows.find((r) => r.studentId === id)?.fullName ?? id;
+          errors.push(`${studentName}: ${res.error}`);
+        }
+      }
+      if (errors.length === 0) {
+        push({ title: `Сохранено строк: ${savedCount}`, variant: "success" });
+      } else {
+        push({
+          title: `Сохранено: ${savedCount}, с ошибками: ${errors.length}. ${errors[0]}`,
+          variant: "error",
+        });
+      }
+    } finally {
+      setIsSavingAll(false);
     }
   };
 
@@ -632,6 +679,7 @@ export const GradebookView = ({
               <span className="ui-field__label">Поток</span>
               <select
                 className="ui-input"
+                disabled={isSavingAll}
                 value={selectedStreamId}
                 onChange={(e) => {
                   const nextStreamId = e.target.value;
@@ -656,6 +704,7 @@ export const GradebookView = ({
               <span className="ui-field__label">Учебная группа</span>
               <select
                 className="ui-input"
+                disabled={isSavingAll}
                 value={selectedGroupId}
                 onChange={(e) => {
                   const nextGroupId = e.target.value;
@@ -694,6 +743,7 @@ export const GradebookView = ({
             <Button
               variant="ghost"
               className="w-full sm:w-auto"
+              disabled={isSavingAll}
               onClick={() => runOrConfirmDiscard(() => void loadGradebook())}
             >
               <RefreshCw className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -737,6 +787,39 @@ export const GradebookView = ({
           </div>
         </div>
       </Card>
+
+      {editable && hasDirtyRows && (
+        <div
+          role="status"
+          className="flex flex-col items-start justify-between gap-3 rounded-md border border-primary/30 bg-primary/10 px-4 py-3 sm:flex-row sm:items-center"
+        >
+          <p className="m-0 text-sm font-medium text-foreground">
+            Есть несохранённые изменения:{" "}
+            <strong className="tabular-nums">{dirtyStudentIds.length}</strong>{" "}
+            {dirtyStudentIds.length === 1 ? "строка" : dirtyStudentIds.length < 5 ? "строки" : "строк"}.
+            Пересчитанные показатели помечены звёздочкой (*).
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={isSavingAll}
+              onClick={() => runOrConfirmDiscard(() => initDrafts(rows))}
+            >
+              Отменить правки
+            </Button>
+            <Button
+              type="button"
+              disabled={isSavingAll || savingStudentId !== null}
+              onClick={() => void handleSaveAllDirty()}
+            >
+              {isSavingAll
+                ? "Сохранение..."
+                : `Сохранить все изменения (${dirtyStudentIds.length})`}
+            </Button>
+          </div>
+        </div>
+      )}
 
       {isLoading ? (
         <Loader label="Загружаем ведомость..." />
@@ -890,7 +973,28 @@ export const GradebookView = ({
                   filteredRows.map((row, idx) => {
                     const draft = drafts[row.studentId];
                     const isDirty = Boolean(dirtyRows[row.studentId]);
-                    const rowBgClass = idx % 2 === 0 ? "bg-surface" : "bg-muted";
+                    const hasScoreEdits = (() => {
+                      if (!editable || !isDirty || !draft) return false;
+                      for (let i = 1; i <= 8; i++) {
+                        const serverScore = row.labs?.[i] ? String(row.labs[i].score) : "0";
+                        if ((draft.labs[i] ?? "0") !== serverScore) return true;
+                      }
+                      return (
+                        draft.kt1 !== String(row.kt1 ?? 0) ||
+                        draft.kt2 !== String(row.kt2 ?? 0) ||
+                        draft.kt3 !== String(row.kt3 ?? 0) ||
+                        draft.kt4 !== String(row.kt4 ?? 0)
+                      );
+                    })();
+                    const preview =
+                      hasScoreEdits && draft
+                        ? computeGradebookRowPreview(row, draft)
+                        : null;
+                    const rowBgClass = isDirty
+                      ? "bg-primary/[0.06]"
+                      : idx % 2 === 0
+                        ? "bg-surface"
+                        : "bg-muted";
                     return (
                       <tr
                         key={row.studentId}
@@ -1009,11 +1113,18 @@ export const GradebookView = ({
                             TABLE_CELL_CLASS,
                             "bg-blue-500/[0.08] font-bold tabular-nums",
                           )}
-                          title={`L = ${formatCommaDecimal(row.lPercent)}%`}
+                          title={
+                            preview
+                              ? `Предварительный расчёт: L = ${formatCommaDecimal(preview.lPercent)}%`
+                              : `L = ${formatCommaDecimal(row.lPercent)}%`
+                          }
                         >
-                          <div>{formatCommaDecimal(row.totalLab)}</div>
+                          <div>
+                            {formatCommaDecimal(preview ? preview.totalLab : row.totalLab)}
+                            {preview ? "*" : ""}
+                          </div>
                           <div className="text-[11px] font-normal text-muted-foreground">
-                            {formatCommaDecimal(row.lPercent)}%
+                            {formatCommaDecimal(preview ? preview.lPercent : row.lPercent)}%
                           </div>
                         </td>
 
@@ -1049,11 +1160,18 @@ export const GradebookView = ({
                             TABLE_CELL_CLASS,
                             "bg-purple-500/[0.08] font-bold tabular-nums",
                           )}
-                          title={`K = ${formatCommaDecimal(row.kPercent)}%`}
+                          title={
+                            preview
+                              ? `Предварительный расчёт: K = ${formatCommaDecimal(preview.kPercent)}%`
+                              : `K = ${formatCommaDecimal(row.kPercent)}%`
+                          }
                         >
-                          <div>{formatCommaDecimal(row.totalKt)}</div>
+                          <div>
+                            {formatCommaDecimal(preview ? preview.totalKt : row.totalKt)}
+                            {preview ? "*" : ""}
+                          </div>
                           <div className="text-[11px] font-normal text-muted-foreground">
-                            {formatCommaDecimal(row.kPercent)}%
+                            {formatCommaDecimal(preview ? preview.kPercent : row.kPercent)}%
                           </div>
                         </td>
 
@@ -1062,8 +1180,10 @@ export const GradebookView = ({
                             TABLE_CELL_CLASS,
                             "bg-amber-500/[0.09] font-bold tabular-nums",
                           )}
+                          title={preview ? "Предварительный расчёт до сохранения" : undefined}
                         >
-                          {formatCommaDecimal(row.totalPoints)}
+                          {formatCommaDecimal(preview ? preview.totalPoints : row.totalPoints)}
+                          {preview ? "*" : ""}
                         </td>
 
                         <td
@@ -1102,13 +1222,18 @@ export const GradebookView = ({
                             TABLE_CELL_CLASS,
                             "bg-emerald-500/[0.08] font-bold tabular-nums",
                           )}
+                          title={preview ? "Предварительный расчёт до сохранения" : undefined}
                         >
-                          {formatCommaDecimal(row.sScore)}
+                          {formatCommaDecimal(preview ? preview.sScore : row.sScore)}
+                          {preview ? "*" : ""}
                         </td>
 
-                        <td className={TABLE_CELL_CLASS}>
+                        <td
+                          className={TABLE_CELL_CLASS}
+                          title={preview ? "Предварительный расчёт до сохранения" : undefined}
+                        >
                           <GradeBadge
-                            grade={row.cumulativeGrade ?? row.grade}
+                            grade={preview ? preview.cumulativeGrade : (row.cumulativeGrade ?? row.grade)}
                             isEligible={row.isEligible}
                             label="Оценка по накопительной системе"
                           />
@@ -1143,7 +1268,7 @@ export const GradebookView = ({
 
                         <td className={TABLE_CELL_CLASS}>
                           <GradeBadge
-                            grade={resolveFinalGrade(row, draft, editable)}
+                            grade={preview ? preview.finalGrade : resolveFinalGrade(row, draft, editable)}
                             isEligible={row.isEligible}
                             label="Итоговая оценка"
                           />
@@ -1155,7 +1280,7 @@ export const GradebookView = ({
                               size="sm"
                               className="min-h-[40px] md:min-h-[34px]"
                               variant={isDirty ? "primary" : "ghost"}
-                              disabled={savingStudentId === row.studentId}
+                              disabled={isSavingAll || savingStudentId === row.studentId}
                               onClick={() => void handleSaveRow(row.studentId)}
                             >
                               {savingStudentId === row.studentId

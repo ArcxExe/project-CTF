@@ -406,6 +406,10 @@ public class CompetitionService {
                 .targetGroups(targets.groups())
                 .build();
 
+        if (request.taskIds() != null) {
+            applyTaskLinks(competition, request.taskIds());
+        }
+
         Competition saved = competitionRepository.save(competition);
         broadcastLeaderboard();
         return competitionMapper.mapping(saved);
@@ -436,6 +440,10 @@ public class CompetitionService {
         competition.setVisibilityScope(targets.scope());
         competition.setTargetFlows(targets.flows());
         competition.setTargetGroups(targets.groups());
+
+        if (request.taskIds() != null) {
+            applyTaskLinks(competition, request.taskIds());
+        }
 
         Competition updated = competitionRepository.save(competition);
         broadcastLeaderboard();
@@ -477,10 +485,18 @@ public class CompetitionService {
         Competition competition = competitionRepository.findById(competitionId)
                 .orElseThrow(() -> new IllegalArgumentException("Competition not found"));
 
-        List<CtfTask> tasks = ctfTaskRepository.findAllById(taskIds);
-        competition.setTasks(new LinkedHashSet<>(tasks));
+        applyTaskLinks(competition, taskIds);
         competitionRepository.save(competition);
         broadcastLeaderboard();
+    }
+
+    private void applyTaskLinks(Competition competition, List<UUID> taskIds) {
+        if (taskIds == null || taskIds.isEmpty()) {
+            competition.setTasks(new LinkedHashSet<>());
+            return;
+        }
+        List<CtfTask> tasks = ctfTaskRepository.findAllById(taskIds);
+        competition.setTasks(new LinkedHashSet<>(tasks));
     }
 
     private Set<UUID> resolveExclusiveTaskIds(Competition competition, UUID competitionId) {

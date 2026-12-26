@@ -633,4 +633,101 @@ class CompetitionServiceTest {
         assertThrows(AccessDeniedException.class,
                 () -> competitionService.getCompetitionByIdForUser(compFlow1AndGroup2.getId(), student1User));
     }
+
+    @Test
+    @DisplayName("createCompetition atomically links tasks when taskIds are provided")
+    void createCompetitionLinksTasksAtomically() {
+        UUID taskId = UUID.randomUUID();
+        CtfTask task = new CtfTask();
+        task.setId(taskId);
+        task.setTitle("Task 1");
+
+        when(ctfTaskRepository.findAllById(List.of(taskId))).thenReturn(List.of(task));
+        when(competitionRepository.save(any(Competition.class))).thenAnswer(inv -> {
+            Competition c = inv.getArgument(0);
+            c.setId(UUID.randomUUID());
+            return c;
+        });
+
+        CompetitionRequest request = new CompetitionRequest(
+                "Atomic CTF",
+                "desc",
+                null,
+                null,
+                CompetitionStatus.DRAFT,
+                false,
+                false,
+                List.of(),
+                VisibilityScope.ALL,
+                List.of(),
+                List.of(),
+                List.of(taskId)
+        );
+
+        CompetitionResponse response = competitionService.createCompetition(request);
+        assertEquals(1, response.tasks().size());
+        assertEquals(taskId, response.tasks().get(0).id());
+        verify(ctfTaskRepository).findAllById(List.of(taskId));
+    }
+
+    @Test
+    @DisplayName("updateCompetition preserves existing tasks when taskIds is null and replaces when provided")
+    void updateCompetitionHandlesTaskIds() {
+        UUID compId = UUID.randomUUID();
+        UUID oldTaskId = UUID.randomUUID();
+        UUID newTaskId = UUID.randomUUID();
+        CtfTask oldTask = new CtfTask();
+        oldTask.setId(oldTaskId);
+        oldTask.setTitle("Old Task");
+        CtfTask newTask = new CtfTask();
+        newTask.setId(newTaskId);
+        newTask.setTitle("New Task");
+
+        Competition existing = Competition.builder()
+                .id(compId)
+                .title("Initial")
+                .status(CompetitionStatus.DRAFT)
+                .tasks(new LinkedHashSet<>(List.of(oldTask)))
+                .build();
+
+        when(competitionRepository.findById(compId)).thenReturn(Optional.of(existing));
+        when(competitionRepository.save(any(Competition.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(ctfTaskRepository.findAllById(List.of(newTaskId))).thenReturn(List.of(newTask));
+
+        CompetitionRequest preserveRequest = new CompetitionRequest(
+                "Renamed",
+                "desc",
+                null,
+                null,
+                CompetitionStatus.DRAFT,
+                false,
+                false,
+                List.of(),
+                VisibilityScope.ALL,
+                List.of(),
+                List.of(),
+                null
+        );
+        CompetitionResponse preserved = competitionService.updateCompetition(compId, preserveRequest);
+        assertEquals(1, preserved.tasks().size());
+        assertEquals(oldTaskId, preserved.tasks().get(0).id());
+
+        CompetitionRequest replaceRequest = new CompetitionRequest(
+                "Replaced",
+                "desc",
+                null,
+                null,
+                CompetitionStatus.DRAFT,
+                false,
+                false,
+                List.of(),
+                VisibilityScope.ALL,
+                List.of(),
+                List.of(),
+                List.of(newTaskId)
+        );
+        CompetitionResponse replaced = competitionService.updateCompetition(compId, replaceRequest);
+        assertEquals(1, replaced.tasks().size());
+        assertEquals(newTaskId, replaced.tasks().get(0).id());
+    }
 }

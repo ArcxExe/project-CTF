@@ -359,6 +359,9 @@ public class ReportController {
             Student st = studentMap.get(sa.getStudentId());
             String studentName = st != null ? st.getFullName() : "";
             String groupName = (st != null && st.getAcademicGroup() != null) ? st.getAcademicGroup().getName() : "Без группы";
+            String author = sa.getCreatedByUserId() != null
+                    ? userMap.getOrDefault(sa.getCreatedByUserId(), sa.getCreatedByUserId().toString())
+                    : "ADMIN";
             rows.add(new AdminAdjustmentReportRow(
                     sa.getId(),
                     "CTF_SCORE_ADJUSTMENT",
@@ -367,7 +370,7 @@ public class ReportController {
                     groupName,
                     sa.getPoints() != null ? sa.getPoints() : 0,
                     sa.getReason(),
-                    "ADMIN",
+                    author,
                     sa.getCreatedAt()
             ));
         }

@@ -306,6 +306,7 @@ export function ScoreAdjustmentHistorySection({
                 <th className="py-2.5 pr-3 font-semibold">Студент</th>
                 <th className="py-2.5 pr-3 font-semibold">Соревнование</th>
                 <th className="py-2.5 pr-3 font-semibold">За что</th>
+                <th className="py-2.5 pr-3 font-semibold">Автор</th>
                 <th className="py-2.5 font-semibold">Сколько</th>
               </tr>
             </thead>
@@ -329,6 +330,9 @@ export function ScoreAdjustmentHistorySection({
                       {adj.competitionTitle ?? "Без соревнования"}
                     </td>
                     <td className="py-2.5 pr-3">{adj.reason}</td>
+                    <td className="py-2.5 pr-3 whitespace-nowrap text-xs text-muted-foreground">
+                      {adj.createdBy || "—"}
+                    </td>
                     <td className="py-2.5 whitespace-nowrap">
                       <span
                         className={

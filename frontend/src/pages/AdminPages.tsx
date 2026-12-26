@@ -1372,10 +1372,11 @@ const AdminTestsManagerPage = () => {
     void adminTestsApi.getAdminQuestions(test.id)
       .then((data) => {
         if (constructorRequestIdRef.current !== requestId) return;
-        setQuestions(data);
-        if (data.length > 0) {
-          setSelectedQuestionId(data[0].id);
-          resetOptionForm(computeNextSequenceOrder(data[0].options));
+        const sorted = [...data].sort((a, b) => (a.ordering ?? 0) - (b.ordering ?? 0));
+        setQuestions(sorted);
+        if (sorted.length > 0) {
+          setSelectedQuestionId(sorted[0].id);
+          resetOptionForm(computeNextSequenceOrder(sorted[0].options));
         }
       })
       .catch((error: unknown) => {
@@ -1489,6 +1490,56 @@ const AdminTestsManagerPage = () => {
       });
     } finally {
       setIsSaving(false);
+    }
+  };
+
+  const [isReorderingQuestions, setIsReorderingQuestions] = useState(false);
+
+  const handleMoveQuestion = async (questionId: string, direction: "up" | "down") => {
+    if (isReorderingQuestions) return;
+    const currentIndex = questions.findIndex((q) => q.id === questionId);
+    if (currentIndex === -1) return;
+    const targetIndex = direction === "up" ? currentIndex - 1 : currentIndex + 1;
+    if (targetIndex < 0 || targetIndex >= questions.length) return;
+
+    const reordered = [...questions];
+    const [moved] = reordered.splice(currentIndex, 1);
+    reordered.splice(targetIndex, 0, moved);
+
+    const updates: Array<{ question: QuizQuestion; newOrdering: number }> = [];
+    const normalized = reordered.map((q, idx) => {
+      const nextOrdering = idx + 1;
+      if (q.ordering !== nextOrdering) {
+        updates.push({ question: q, newOrdering: nextOrdering });
+      }
+      return { ...q, ordering: nextOrdering };
+    });
+
+    if (updates.length === 0) return;
+
+    const previousQuestions = questions;
+    setQuestions(normalized);
+    setIsReorderingQuestions(true);
+    try {
+      await Promise.all(
+        updates.map(({ question, newOrdering }) =>
+          adminTestsApi.updateQuestion(question.id, {
+            text: question.text,
+            description: question.description ?? "",
+            type: question.type,
+            points: Number(question.points),
+            ordering: newOrdering,
+          }),
+        ),
+      );
+    } catch (error) {
+      setQuestions(previousQuestions);
+      push({
+        title: error instanceof Error ? error.message : "Не удалось изменить порядок вопросов",
+        variant: "error",
+      });
+    } finally {
+      setIsReorderingQuestions(false);
     }
   };
 
@@ -2003,6 +2054,8 @@ const AdminTestsManagerPage = () => {
         onSelectQuestion={handleSelectQuestion}
         onStartEditQuestion={handleStartEditQuestion}
         onDeleteQuestion={handleRequestDeleteQuestion}
+        onMoveQuestion={(id, dir) => void handleMoveQuestion(id, dir)}
+        isReordering={isReorderingQuestions}
         questionPanelFooter={
           <form
             onSubmit={handleSaveQuestion}
@@ -2616,10 +2669,32 @@ export const AdminStreamsPage = () => {
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [editingStream, setEditingStream] = useState<Stream | null>(null);
   const [isResetModalOpen, setIsResetModalOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<Stream | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
-  const [form, setForm] = useState({ name: "" });
+  const [form, setForm] = useState({ name: "", academicYear: "" });
+  const [initialForm, setInitialForm] = useState({ name: "", academicYear: "" });
+
+  const isFormDirty =
+    form.name.trim() !== initialForm.name.trim() ||
+    form.academicYear.trim() !== initialForm.academicYear.trim();
+
+  const openCreateModal = () => {
+    setEditingStream(null);
+    const next = { name: "", academicYear: "" };
+    setForm(next);
+    setInitialForm(next);
+    setIsModalOpen(true);
+  };
+
+  const openEditModal = (stream: Stream) => {
+    setEditingStream(stream);
+    const next = { name: stream.name, academicYear: stream.academicYear ?? "" };
+    setForm(next);
+    setInitialForm(next);
+    setIsModalOpen(true);
+  };
 
   const loadData = async () => {
     try {
@@ -2640,18 +2715,37 @@ export const AdminStreamsPage = () => {
     loadData();
   }, [push]);
 
-  const handleCreate = async (e: React.FormEvent) => {
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    const trimmedName = form.name.trim();
+    const trimmedYear = form.academicYear.trim();
+    if (!trimmedName) {
+      push({ title: "Укажите название потока", variant: "error" });
+      return;
+    }
     setIsSaving(true);
     try {
-
-      await streamsApi.create(form);
+      const payload = {
+        name: trimmedName,
+        ...(trimmedYear ? { academicYear: trimmedYear } : {}),
+      };
+      if (editingStream) {
+        await streamsApi.update(editingStream.id, payload);
+        push({ title: "Поток обновлён", variant: "success" });
+      } else {
+        await streamsApi.create(payload);
+        push({ title: "Поток создан", variant: "success" });
+      }
       await loadData();
       setIsModalOpen(false);
-      setForm({ name: "" });
-      push({ title: "Поток создан", variant: "success" });
+      setEditingStream(null);
+      setForm({ name: "", academicYear: "" });
+      setInitialForm({ name: "", academicYear: "" });
     } catch (error) {
-      push({ title: "Ошибка", variant: "error" });
+      push({
+        title: error instanceof Error && error.message ? error.message : "Не удалось сохранить поток",
+        variant: "error",
+      });
     } finally {
       setIsSaving(false);
     }
@@ -2686,7 +2780,7 @@ export const AdminStreamsPage = () => {
         subtitle="Потоки обучения"
         actions={
           <div className="flex flex-wrap gap-2">
-            <Button onClick={() => setIsModalOpen(true)}>
+            <Button onClick={openCreateModal}>
               <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span>Создать поток</span>
             </Button>
@@ -2739,6 +2833,14 @@ export const AdminStreamsPage = () => {
                 <Button
                   size="sm"
                   className="min-h-[40px] md:min-h-[34px]"
+                  variant="ghost"
+                  onClick={() => openEditModal(s)}
+                >
+                  Редактировать
+                </Button>
+                <Button
+                  size="sm"
+                  className="min-h-[40px] md:min-h-[34px]"
                   variant="danger"
                   onClick={() => setDeleteTarget(s)}
                 >
@@ -2752,23 +2854,40 @@ export const AdminStreamsPage = () => {
       />
       <Modal
         open={isModalOpen}
-        title="Новый поток"
-        onClose={() => setIsModalOpen(false)}
-        isDirty={form.name.trim().length > 0}
+        title={editingStream ? "Редактировать поток" : "Новый поток"}
+        onClose={() => {
+          setIsModalOpen(false);
+          setEditingStream(null);
+        }}
+        isDirty={isFormDirty}
       >
-        <form className="space-y-4" onSubmit={handleCreate}>
-          <Input label="Название" value={form.name} onChange={(e) => setForm({name: e.target.value})} required />
+        <form className="space-y-4" onSubmit={handleSave}>
+          <Input
+            label="Название"
+            value={form.name}
+            onChange={(e) => setForm((curr) => ({ ...curr, name: e.target.value }))}
+            required
+          />
+          <Input
+            label="Учебный год (необязательно, например 2026/2027)"
+            value={form.academicYear}
+            placeholder="2026/2027"
+            onChange={(e) => setForm((curr) => ({ ...curr, academicYear: e.target.value }))}
+          />
           <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end sm:gap-3">
             <Button
               type="button"
               variant="secondary"
               className="w-full sm:w-auto"
-              onClick={() => setIsModalOpen(false)}
+              onClick={() => {
+                setIsModalOpen(false);
+                setEditingStream(null);
+              }}
             >
               Отмена
             </Button>
             <Button type="submit" className="w-full sm:w-auto" disabled={isSaving}>
-              {isSaving ? "Сохранение..." : "Добавить"}
+              {isSaving ? "Сохранение..." : editingStream ? "Сохранить" : "Добавить"}
             </Button>
           </div>
         </form>
@@ -2837,6 +2956,7 @@ const AdminRatingPageContent = ({
   const [historyRefreshKey, setHistoryRefreshKey] = useState(0);
   const [isLoading, setIsLoading] = useState(false);
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [preselectedStudentId, setPreselectedStudentId] = useState<string | null>(null);
 
   const loadData = async () => {
     try {
@@ -3013,7 +3133,12 @@ const AdminRatingPageContent = ({
             title="Рейтинг CTF и корректировки"
             subtitle="Административный вид рейтинга с возможностью ручной корректировки баллов участников."
             actions={
-              <Button onClick={() => setIsModalOpen(true)}>
+              <Button
+                onClick={() => {
+                  setPreselectedStudentId(null);
+                  setIsModalOpen(true);
+                }}
+              >
                 <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
                 <span>Корректировка баллов</span>
               </Button>
@@ -3132,8 +3257,28 @@ const AdminRatingPageContent = ({
                   </span>
                 ),
               },
+              {
+                key: "actions",
+                title: "Действия",
+                render: (row: LeaderboardRow) => (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="min-h-[40px] md:min-h-[34px]"
+                    disabled={!row.studentId}
+                    onClick={() => {
+                      if (!row.studentId) return;
+                      setPreselectedStudentId(row.studentId);
+                      setIsModalOpen(true);
+                    }}
+                  >
+                    Корректировать
+                  </Button>
+                ),
+              },
             ]}
             rows={rows}
+            getRowKey={(row, idx) => row.studentId ?? `${row.participant}-${idx}`}
           />
 
           <div className="pt-4">
@@ -3148,7 +3293,11 @@ const AdminRatingPageContent = ({
             students={students}
             competitions={competitions}
             defaultCompetitionId={selectedCompetitionId}
-            onClose={() => setIsModalOpen(false)}
+            defaultStudentId={preselectedStudentId}
+            onClose={() => {
+              setIsModalOpen(false);
+              setPreselectedStudentId(null);
+            }}
             onSuccess={handleAdjustmentSuccess}
           />
         </>

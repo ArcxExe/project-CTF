@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
-import { Pencil, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, Pencil, Trash2 } from "lucide-react";
 import type { QuizQuestion } from "@/shared/api/services/tests";
 import { cn } from "@/shared/lib/cn";
 import { stripMarkdown } from "@/shared/lib/markdown";
@@ -17,6 +17,8 @@ export interface TestConstructorModalProps {
   onSelectQuestion: (question: QuizQuestion) => void;
   onStartEditQuestion: (question: QuizQuestion) => void;
   onDeleteQuestion: (questionId: string) => void;
+  onMoveQuestion?: (questionId: string, direction: "up" | "down") => void;
+  isReordering?: boolean;
   questionPanelFooter: ReactNode;
   optionsPanel: ReactNode;
 }
@@ -31,6 +33,8 @@ export const TestConstructorModal = ({
   onSelectQuestion,
   onStartEditQuestion,
   onDeleteQuestion,
+  onMoveQuestion,
+  isReordering = false,
   questionPanelFooter,
   optionsPanel,
 }: TestConstructorModalProps) => {
@@ -102,7 +106,7 @@ export const TestConstructorModal = ({
             {isQuestionsLoading ? (
               <Loader label="Загрузка вопросов..." />
             ) : questions.length > 0 ? (
-              questions.map((q) => {
+              questions.map((q, index) => {
                 const isSelected = q.id === selectedQuestionId;
                 return (
                   <div
@@ -133,6 +137,30 @@ export const TestConstructorModal = ({
                       )}
                     </button>
                     <div className="flex shrink-0 items-center gap-1 pr-2 pt-2">
+                      {onMoveQuestion && (
+                        <>
+                          <button
+                            type="button"
+                            aria-label="Переместить вопрос выше"
+                            title="Выше"
+                            disabled={isReordering || index === 0}
+                            onClick={() => onMoveQuestion(q.id, "up")}
+                            className="inline-flex h-10 w-10 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring lg:h-8 lg:w-8"
+                          >
+                            <ArrowUp className="h-4 w-4" aria-hidden="true" />
+                          </button>
+                          <button
+                            type="button"
+                            aria-label="Переместить вопрос ниже"
+                            title="Ниже"
+                            disabled={isReordering || index === questions.length - 1}
+                            onClick={() => onMoveQuestion(q.id, "down")}
+                            className="inline-flex h-10 w-10 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring lg:h-8 lg:w-8"
+                          >
+                            <ArrowDown className="h-4 w-4" aria-hidden="true" />
+                          </button>
+                        </>
+                      )}
                       <button
                         type="button"
                         aria-label="Редактировать вопрос"

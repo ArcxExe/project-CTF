@@ -267,7 +267,7 @@ describe("GradebookView", () => {
     expect(examSelect.value).toBe("4");
 
     await userEvent.selectOptions(examSelect, "5");
-    await userEvent.click(screen.getByRole("button", { name: /Сохранить/i }));
+    await userEvent.click(screen.getByRole("button", { name: "Сохранить*" }));
 
     await waitFor(() => {
       expect(gradebookApi.updateStudentRow).toHaveBeenCalledWith(
@@ -280,7 +280,7 @@ describe("GradebookView", () => {
     });
 
     await userEvent.selectOptions(examSelect, "");
-    await userEvent.click(screen.getByRole("button", { name: /Сохранить/i }));
+    await userEvent.click(screen.getByRole("button", { name: "Сохранить*" }));
 
     await waitFor(() => {
       expect(gradebookApi.updateStudentRow).toHaveBeenLastCalledWith(

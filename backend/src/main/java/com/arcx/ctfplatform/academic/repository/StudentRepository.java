@@ -67,6 +67,7 @@ public interface StudentRepository extends JpaRepository<Student, UUID> {
     );
 
     Page<Student> findByStatus(com.arcx.ctfplatform.academic.entity.StudentStatus status, Pageable pageable);
+    long countByStatus(com.arcx.ctfplatform.academic.entity.StudentStatus status);
     long countByAcademicGroupAcademicFlowId(UUID flowId);
 
     @Query("SELECT s FROM Student s LEFT JOIN FETCH s.academicGroup WHERE s.academicGroup.id = :groupId")

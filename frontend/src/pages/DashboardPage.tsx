@@ -1,5 +1,17 @@
 import { useCallback, useEffect, useState } from "react";
-import { AlertTriangle, ArrowRight, Compass, Flag, RefreshCw, ShieldCheck, Target, Users } from "lucide-react";
+import {
+  AlertTriangle,
+  ArrowRight,
+  ClipboardCheck,
+  Compass,
+  Flag,
+  FlaskConical,
+  RefreshCw,
+  ShieldCheck,
+  Target,
+  UserCheck,
+  Users,
+} from "lucide-react";
 import { Link } from "react-router-dom";
 import { useToastStore } from "@/entities/notification/model/toastStore";
 import {
@@ -149,6 +161,76 @@ export const DashboardPage = () => {
           </div>
         </Card>
       </div>
+
+      {(() => {
+        const pendingBindings = stats.pendingBindingsCount ?? 0;
+        const pendingQuizReviews = stats.pendingQuizReviewsCount ?? 0;
+        const pendingLabs = stats.pendingLabsCount ?? 0;
+        const attentionItems = [
+          {
+            to: "/admin/students",
+            label: "Заявки на привязку",
+            count: pendingBindings,
+            emptyText: "Нет заявок",
+            icon: UserCheck,
+          },
+          {
+            to: "/admin/tests",
+            label: "Тесты на проверке",
+            count: pendingQuizReviews,
+            emptyText: "Очередь пуста",
+            icon: ClipboardCheck,
+          },
+          {
+            to: "/admin/rating?tab=labs",
+            label: "Лабораторные ждут зачёта",
+            count: pendingLabs,
+            emptyText: "Всё проверено",
+            icon: FlaskConical,
+          },
+        ];
+
+        return (
+          <section aria-label="Требует внимания" className="space-y-2.5">
+            <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+              Требует внимания
+            </h2>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              {attentionItems.map((item) => {
+                const Icon = item.icon;
+                const hasPending = item.count > 0;
+                return (
+                  <Link
+                    key={item.to}
+                    to={item.to}
+                    className="group block rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <Card className="h-full transition-colors group-hover:border-primary/50 group-hover:bg-surface-hover">
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          <Icon
+                            className="h-4 w-4 shrink-0 text-muted-foreground group-hover:text-primary"
+                            aria-hidden="true"
+                          />
+                          <span className="truncate text-sm font-medium text-foreground">
+                            {item.label}
+                          </span>
+                        </div>
+                        <Badge
+                          tone={hasPending ? "warning" : "success"}
+                          className="shrink-0 tabular-nums"
+                        >
+                          {hasPending ? item.count : item.emptyText}
+                        </Badge>
+                      </div>
+                    </Card>
+                  </Link>
+                );
+              })}
+            </div>
+          </section>
+        );
+      })()}
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <Card>

@@ -22,7 +22,8 @@ public record CompetitionRequest(
         List<UUID> hiddenStudentIds,
         VisibilityScope visibilityScope,
         List<UUID> targetFlowIds,
-        List<UUID> targetGroupIds
+        List<UUID> targetGroupIds,
+        List<UUID> taskIds
 ) {
     public CompetitionRequest(
             String title,
@@ -45,7 +46,37 @@ public record CompetitionRequest(
                 hiddenStudentIds,
                 VisibilityScope.ALL,
                 Collections.emptyList(),
-                Collections.emptyList()
+                Collections.emptyList(),
+                null
+        );
+    }
+
+    public CompetitionRequest(
+            String title,
+            String description,
+            Instant startDate,
+            Instant endDate,
+            CompetitionStatus status,
+            boolean sumTestPoints,
+            boolean leaderboardHidden,
+            List<UUID> hiddenStudentIds,
+            VisibilityScope visibilityScope,
+            List<UUID> targetFlowIds,
+            List<UUID> targetGroupIds
+    ) {
+        this(
+                title,
+                description,
+                startDate,
+                endDate,
+                status,
+                sumTestPoints,
+                leaderboardHidden,
+                hiddenStudentIds,
+                visibilityScope,
+                targetFlowIds,
+                targetGroupIds,
+                null
         );
     }
 }

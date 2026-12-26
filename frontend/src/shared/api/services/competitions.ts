@@ -43,6 +43,7 @@ export interface CompetitionPayload {
   visibilityScope?: VisibilityScope;
   targetFlowIds?: string[];
   targetGroupIds?: string[];
+  taskIds?: string[];
 }
 
 export const parseCompetitionDate = (value: string | null | undefined): Date | null => {
@@ -121,6 +122,7 @@ export const toBackendPayload = (payload: CompetitionPayload) => ({
   visibilityScope: payload.visibilityScope ?? "ALL",
   targetFlowIds: payload.visibilityScope === "TARGETED" ? (payload.targetFlowIds ?? []) : [],
   targetGroupIds: payload.visibilityScope === "TARGETED" ? (payload.targetGroupIds ?? []) : [],
+  ...(payload.taskIds !== undefined ? { taskIds: payload.taskIds } : {}),
 });
 
 const inFlightAdminCompetitions = new Map<string, Promise<Competition[]>>();

@@ -34,7 +34,8 @@ public record ScoreAdjustmentResponse(
         Instant createdAt,
         UUID groupId,
         String groupName,
-        String competitionTitle
+        String competitionTitle,
+        String createdBy
 ) {
     public ScoreAdjustmentResponse(
             UUID id,
@@ -46,7 +47,23 @@ public record ScoreAdjustmentResponse(
             String reason,
             Instant createdAt
     ) {
-        this(id, studentId, studentName, username, competitionId, points, reason, createdAt, null, null, null);
+        this(id, studentId, studentName, username, competitionId, points, reason, createdAt, null, null, null, null);
+    }
+
+    public ScoreAdjustmentResponse(
+            UUID id,
+            UUID studentId,
+            String studentName,
+            String username,
+            UUID competitionId,
+            Integer points,
+            String reason,
+            Instant createdAt,
+            UUID groupId,
+            String groupName,
+            String competitionTitle
+    ) {
+        this(id, studentId, studentName, username, competitionId, points, reason, createdAt, groupId, groupName, competitionTitle, null);
     }
 
     @Component
@@ -89,7 +106,10 @@ public record ScoreAdjustmentResponse(
                         .map(Competition::getTitle)
                         .orElse(null);
             }
-            return toResponse(from, student, user, competitionTitle);
+            User author = from.getCreatedByUserId() != null
+                    ? userRepository.findById(from.getCreatedByUserId()).orElse(null)
+                    : null;
+            return toResponse(from, student, user, competitionTitle, author);
         }
 
         @Override
@@ -117,6 +137,11 @@ public record ScoreAdjustmentResponse(
                     .map(Student::getUserId)
                     .filter(Objects::nonNull)
                     .collect(Collectors.toSet());
+            for (ScoreAdjustment adj : from) {
+                if (adj != null && adj.getCreatedByUserId() != null) {
+                    userIds.add(adj.getCreatedByUserId());
+                }
+            }
             Map<UUID, User> userMap = userIds.isEmpty()
                     ? Collections.emptyMap()
                     : userRepository.findAllById(userIds).stream()
@@ -139,7 +164,8 @@ public record ScoreAdjustmentResponse(
                         Student student = adj.getStudentId() != null ? studentMap.get(adj.getStudentId()) : null;
                         User user = (student != null && student.getUserId() != null) ? userMap.get(student.getUserId()) : null;
                         String competitionTitle = adj.getCompetitionId() != null ? competitionTitleMap.get(adj.getCompetitionId()) : null;
-                        return toResponse(adj, student, user, competitionTitle);
+                        User author = adj.getCreatedByUserId() != null ? userMap.get(adj.getCreatedByUserId()) : null;
+                        return toResponse(adj, student, user, competitionTitle, author);
                     })
                     .collect(Collectors.toList());
         }
@@ -148,7 +174,8 @@ public record ScoreAdjustmentResponse(
                 ScoreAdjustment from,
                 Student student,
                 User user,
-                String competitionTitle
+                String competitionTitle,
+                User author
         ) {
             String studentName = "Неизвестно";
             String username = "Неизвестно";
@@ -166,6 +193,12 @@ public record ScoreAdjustmentResponse(
                     groupName = group.getName();
                 }
             }
+            String createdBy = null;
+            if (author != null) {
+                createdBy = (author.getUsername() != null && !author.getUsername().isBlank())
+                        ? author.getUsername()
+                        : author.getEmail();
+            }
             return new ScoreAdjustmentResponse(
                     from.getId(),
                     from.getStudentId(),
@@ -177,7 +210,8 @@ public record ScoreAdjustmentResponse(
                     from.getCreatedAt(),
                     groupId,
                     groupName,
-                    competitionTitle
+                    competitionTitle,
+                    createdBy
             );
         }
     }

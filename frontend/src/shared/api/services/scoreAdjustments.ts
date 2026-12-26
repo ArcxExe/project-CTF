@@ -20,6 +20,7 @@ export interface ScoreAdjustmentResponse {
   groupId?: string | null;
   groupName?: string | null;
   competitionTitle?: string | null;
+  createdBy?: string | null;
 }
 
 export interface StudentCtfBalanceResponse {

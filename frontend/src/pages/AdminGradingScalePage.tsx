@@ -1,7 +1,8 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
-import { Plus } from "lucide-react";
+import { AlertTriangle, Plus } from "lucide-react";
 import { useToastStore } from "@/entities/notification/model/toastStore";
+import { analyzeGradingScaleCoverage } from "@/features/grading/gradingScaleCoverage";
 import {
   gradingScalesApi,
   type GradingScale,
@@ -212,6 +213,8 @@ export const AdminGradingScalePage = () => {
     return scale.flowId === selectedFlowId;
   });
 
+  const coverageIssues = analyzeGradingScaleCoverage(visibleScales);
+
   const tableRows = visibleScales.map((scale) => ({
     ...scale,
     flowName: scale.flowId
@@ -334,6 +337,43 @@ export const AdminGradingScalePage = () => {
           </div>
         </div>
       </Card>
+
+      {coverageIssues.length > 0 && (
+        <div
+          role="status"
+          className="flex items-start gap-3 rounded-md border border-amber-500/40 bg-amber-500/[0.12] px-4 py-3 text-sm text-foreground"
+        >
+          <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+          <div className="space-y-1">
+            <p className="m-0 font-semibold">
+              Обнаружены пробелы или пересечения в покрытии диапазона 0–100%
+            </p>
+            <ul className="m-0 list-disc space-y-0.5 pl-4 text-xs text-muted-foreground">
+              {coverageIssues.map((issue) => {
+                const label = issue.flowId
+                  ? `Поток «${flows.find((f) => f.id === issue.flowId)?.name || issue.flowId}»`
+                  : "Глобальная шкала";
+                const parts: string[] = [];
+                if (issue.gaps.length > 0) {
+                  parts.push(
+                    `не покрыто: ${issue.gaps.map((g) => `${g.min}–${g.max}`).join(", ")}`,
+                  );
+                }
+                if (issue.overlaps.length > 0) {
+                  parts.push(
+                    `пересечение: ${issue.overlaps.map((o) => `${o.min}–${o.max}`).join(", ")}`,
+                  );
+                }
+                return (
+                  <li key={issue.flowId || "global"}>
+                    <strong className="text-foreground">{label}:</strong> {parts.join("; ")}
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        </div>
+      )}
 
       <DataTable
         columns={[

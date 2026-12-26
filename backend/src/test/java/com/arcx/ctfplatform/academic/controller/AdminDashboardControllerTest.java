@@ -1,5 +1,6 @@
 package com.arcx.ctfplatform.academic.controller;
 
+import com.arcx.ctfplatform.academic.entity.StudentStatus;
 import com.arcx.ctfplatform.academic.repository.StudentRepository;
 import com.arcx.ctfplatform.attempts.repository.AttemptRepository;
 import com.arcx.ctfplatform.audit.service.AuditLogQueryService;
@@ -9,7 +10,10 @@ import com.arcx.ctfplatform.competitions.entity.Competition;
 import com.arcx.ctfplatform.competitions.entity.CompetitionStatus;
 import com.arcx.ctfplatform.competitions.repository.CompetitionRepository;
 import com.arcx.ctfplatform.modifiers.repository.PromoCodeRepository;
+import com.arcx.ctfplatform.students.repository.lab.StudentLabRepository;
+import com.arcx.ctfplatform.tests.entity.QuizAttemptStatus;
 import com.arcx.ctfplatform.tests.entity.TestStatus;
+import com.arcx.ctfplatform.tests.repository.QuizAttemptRepository;
 import com.arcx.ctfplatform.tests.repository.TestRepository;
 import com.arcx.ctfplatform.users.repository.UserRepository;
 import org.junit.jupiter.api.DisplayName;
@@ -38,13 +42,16 @@ class AdminDashboardControllerTest {
     @Mock private PromoCodeRepository promoCodeRepository;
     @Mock private UserRepository userRepository;
     @Mock private AuditLogQueryService auditLogQueryService;
+    @Mock private QuizAttemptRepository quizAttemptRepository;
+    @Mock private StudentLabRepository studentLabRepository;
 
     @Test
     @DisplayName("Issue #34: publishedChallenges counts only unique non-RESERVE tasks in ACTIVE competitions or PUBLISHED tests")
     void countsOnlyPublishedNonReserveLinkedTasks() {
         AdminDashboardController controller = new AdminDashboardController(
                 studentRepository, ctfTaskRepository, attemptRepository, competitionRepository,
-                testRepository, promoCodeRepository, userRepository, auditLogQueryService
+                testRepository, promoCodeRepository, userRepository, auditLogQueryService,
+                quizAttemptRepository, studentLabRepository
         );
 
         CtfTask mainInBoth = new CtfTask();
@@ -78,12 +85,18 @@ class AdminDashboardControllerTest {
         when(promoCodeRepository.findAll()).thenReturn(List.of());
         when(userRepository.count()).thenReturn(12L);
         when(auditLogQueryService.getRecent(5)).thenReturn(List.of());
+        when(studentRepository.countByStatus(StudentStatus.PENDING_BINDING_VERIFICATION)).thenReturn(3L);
+        when(quizAttemptRepository.countByStatus(QuizAttemptStatus.PENDING_REVIEW)).thenReturn(4L);
+        when(studentLabRepository.countPendingConfirmation()).thenReturn(7L);
 
         ResponseEntity<AdminDashboardController.DashboardResponse> resp = controller.getDashboard();
 
         assertThat(resp.getBody()).isNotNull();
         assertThat(resp.getBody().publishedChallenges()).isEqualTo(2L);
         assertThat(resp.getBody().publishedTasksCount()).isEqualTo(2L);
+        assertThat(resp.getBody().pendingBindingsCount()).isEqualTo(3L);
+        assertThat(resp.getBody().pendingQuizReviewsCount()).isEqualTo(4L);
+        assertThat(resp.getBody().pendingLabsCount()).isEqualTo(7L);
         org.mockito.Mockito.verify(auditLogQueryService).getRecent(5);
     }
 }

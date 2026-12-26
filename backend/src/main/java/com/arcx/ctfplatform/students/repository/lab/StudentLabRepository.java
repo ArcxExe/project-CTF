@@ -16,6 +16,9 @@ public interface StudentLabRepository extends JpaRepository<StudentLab, UUID> {
     Optional<StudentLab> findByStudentIdAndLabNumber(UUID studentId, int labNumber);
     void deleteAllByStudentId(UUID studentId);
 
+    @org.springframework.data.jpa.repository.Query("SELECT COUNT(sl) FROM StudentLab sl WHERE sl.isAccepted = false AND sl.score > 0")
+    long countPendingConfirmation();
+
     @org.springframework.data.jpa.repository.Modifying(clearAutomatically = true, flushAutomatically = true)
     @org.springframework.data.jpa.repository.Query("DELETE FROM StudentLab sl")
     int deleteAllStudentLabs();

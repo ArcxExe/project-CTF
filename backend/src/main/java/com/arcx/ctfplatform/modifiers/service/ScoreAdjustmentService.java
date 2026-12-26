@@ -49,11 +49,24 @@ public class ScoreAdjustmentService {
 
     @Transactional
     public ScoreAdjustment createAdjustment(UUID studentId, UUID competitionId, Integer points, String reason) {
+        return createAdjustment(studentId, competitionId, points, reason, resolveUserId(null));
+    }
+
+    @Transactional
+    public ScoreAdjustment createAdjustment(
+            UUID studentId,
+            UUID competitionId,
+            Integer points,
+            String reason,
+            UUID createdByUserId
+    ) {
+        UUID resolvedAuthorId = createdByUserId != null ? createdByUserId : resolveUserId(null);
         ScoreAdjustment adjustment = ScoreAdjustment.builder()
                 .studentId(studentId)
                 .competitionId(competitionId)
                 .points(points)
                 .reason(reason)
+                .createdByUserId(resolvedAuthorId)
                 .build();
         ScoreAdjustment saved = scoreAdjustmentRepository.save(adjustment);
         leaderboardService.broadcastUpdate();

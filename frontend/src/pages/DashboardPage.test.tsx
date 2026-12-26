@@ -71,4 +71,42 @@ describe("DashboardPage", () => {
     });
     expect(dashboardApi.getStats).toHaveBeenCalledTimes(2);
   });
+
+  it("renders attention queue counters and links", async () => {
+    vi.mocked(dashboardApi.getStats).mockResolvedValue({
+      registeredStudents: 10,
+      publishedChallenges: 4,
+      solvedChallenges: 2,
+      attemptsCount: 5,
+      pendingBindingsCount: 3,
+      pendingQuizReviewsCount: 0,
+      pendingLabsCount: 8,
+      recentAuditLogs: [],
+    });
+
+    render(
+      <MemoryRouter>
+        <DashboardPage />
+      </MemoryRouter>,
+    );
+
+    const section = await screen.findByRole("region", { name: "Требует внимания" });
+    expect(section).toHaveTextContent("Заявки на привязку");
+    expect(section).toHaveTextContent("3");
+    expect(section).toHaveTextContent("Очередь пуста");
+    expect(section).toHaveTextContent("8");
+
+    expect(screen.getByRole("link", { name: /Заявки на привязку/i })).toHaveAttribute(
+      "href",
+      "/admin/students",
+    );
+    expect(screen.getByRole("link", { name: /Тесты на проверке/i })).toHaveAttribute(
+      "href",
+      "/admin/tests",
+    );
+    expect(screen.getByRole("link", { name: /Лабораторные ждут зачёта/i })).toHaveAttribute(
+      "href",
+      "/admin/rating?tab=labs",
+    );
+  });
 });

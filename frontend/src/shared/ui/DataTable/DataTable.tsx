@@ -13,6 +13,7 @@ export interface DataTableProps<T> {
   rows: T[];
   emptyLabel?: string;
   rowClassName?: (row: T) => string;
+  getRowKey?: (row: T, index: number) => string | number;
   mobileLayout?: "cards" | "scroll";
 }
 
@@ -26,6 +27,7 @@ export const DataTable = <T,>({
   rows,
   emptyLabel = "Нет данных",
   rowClassName,
+  getRowKey,
   mobileLayout = "cards",
 }: DataTableProps<T>) => (
   <>
@@ -52,7 +54,7 @@ export const DataTable = <T,>({
           {rows.length > 0 ? (
             rows.map((row, rowIndex) => (
               <tr
-                key={rowIndex}
+                key={getRowKey ? getRowKey(row, rowIndex) : rowIndex}
                 className={cn(
                   "transition-colors hover:bg-surface-hover",
                   rowClassName ? rowClassName(row) : undefined,
@@ -87,7 +89,7 @@ export const DataTable = <T,>({
         {rows.length > 0 ? (
           rows.map((row, rowIndex) => (
             <div
-              key={rowIndex}
+              key={getRowKey ? getRowKey(row, rowIndex) : rowIndex}
               className={cn(
                 "ui-datatable-card space-y-2.5 rounded-md border border-border bg-surface p-4 shadow-soft",
                 rowClassName ? rowClassName(row) : undefined,

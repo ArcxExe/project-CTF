@@ -65,6 +65,33 @@ public class AcademicFlowService {
     }
 
     @Transactional
+    public AcademicFlowResponseDTO updateFlow(UUID id, AcademicFlowRequestDTO request) {
+        AcademicFlow flow = flowRepository.findById(id)
+                .orElseThrow(() -> new IllegalArgumentException("Academic flow not found"));
+        String trimmedName = request.name().trim();
+        flowRepository.findByName(trimmedName)
+                .filter(existing -> !existing.getId().equals(id))
+                .ifPresent(existing -> {
+                    throw new IllegalArgumentException("Flow with this name already exists");
+                });
+        flowRepository.findByNameIgnoreCase(trimmedName)
+                .filter(existing -> !existing.getId().equals(id))
+                .ifPresent(existing -> {
+                    throw new IllegalArgumentException("Flow with this name already exists");
+                });
+        flow.setName(trimmedName);
+        if (request.academicYear() != null && !request.academicYear().isBlank()) {
+            String academicYear = request.academicYear().trim();
+            if (!AcademicYearUtil.isValid(academicYear)) {
+                throw new IllegalArgumentException("academicYear must have format YYYY/YYYY with consecutive years");
+            }
+            flow.setAcademicYear(academicYear);
+        }
+        AcademicFlow saved = flowRepository.save(flow);
+        return toResponseDTO(saved);
+    }
+
+    @Transactional
     public void deleteFlow(UUID id) {
         if (!flowRepository.existsById(id)) {
             throw new IllegalArgumentException("Academic flow not found");

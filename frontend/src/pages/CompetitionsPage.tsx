@@ -296,16 +296,15 @@ export const CompetitionsPage = () => {
       visibilityScope: form.visibilityScope,
       targetFlowIds: form.visibilityScope === "TARGETED" ? form.targetFlowIds : [],
       targetGroupIds: form.visibilityScope === "TARGETED" ? form.targetGroupIds : [],
+      taskIds: selectedTaskIds,
     };
 
     try {
       if (editingId) {
         await adminCompetitionsApi.update(editingId, payload);
-        await adminCompetitionsApi.linkTasks(editingId, selectedTaskIds);
         push({ title: "Соревнование обновлено", variant: "success" });
       } else {
-        const created = await adminCompetitionsApi.create(payload);
-        await adminCompetitionsApi.linkTasks(created.id, selectedTaskIds);
+        await adminCompetitionsApi.create(payload);
         push({ title: "Соревнование создано", variant: "success" });
       }
       await loadData();

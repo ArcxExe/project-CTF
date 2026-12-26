@@ -107,4 +107,51 @@ class AcademicFlowServiceTest {
         assertThatThrownBy(() -> flowService.createFlow(new AcademicFlowRequestDTO("Поток W", "2030/2035")))
                 .isInstanceOf(IllegalArgumentException.class);
     }
+
+    @Test
+    @DisplayName("updateFlow renames flow and allows keeping its own name")
+    void updateFlowRenamesAndAllowsSameName() {
+        UUID flowId = UUID.randomUUID();
+        AcademicFlow existing = AcademicFlow.builder()
+                .id(flowId)
+                .name("Старый поток")
+                .academicYear("2025/2026")
+                .build();
+
+        when(flowRepository.findById(flowId)).thenReturn(Optional.of(existing));
+        when(flowRepository.findByName("Старый поток")).thenReturn(Optional.of(existing));
+        when(flowRepository.findByNameIgnoreCase("Старый поток")).thenReturn(Optional.of(existing));
+        when(flowRepository.save(any(AcademicFlow.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        AcademicFlowResponseDTO sameName = flowService.updateFlow(flowId, new AcademicFlowRequestDTO("  Старый поток  ", "2026/2027"));
+        assertThat(sameName.name()).isEqualTo("Старый поток");
+        assertThat(sameName.academicYear()).isEqualTo("2026/2027");
+    }
+
+    @Test
+    @DisplayName("updateFlow rejects duplicate name belonging to another flow")
+    void updateFlowRejectsDuplicateOtherFlowName() {
+        UUID flowId = UUID.randomUUID();
+        AcademicFlow current = AcademicFlow.builder().id(flowId).name("Поток 1").academicYear("2025/2026").build();
+        AcademicFlow other = AcademicFlow.builder().id(UUID.randomUUID()).name("Поток 2").academicYear("2025/2026").build();
+
+        when(flowRepository.findById(flowId)).thenReturn(Optional.of(current));
+        when(flowRepository.findByName("Поток 2")).thenReturn(Optional.of(other));
+
+        assertThatThrownBy(() -> flowService.updateFlow(flowId, new AcademicFlowRequestDTO("Поток 2")))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Flow with this name already exists");
+        verify(flowRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("updateFlow throws when flow does not exist")
+    void updateFlowThrowsWhenNotFound() {
+        UUID missingId = UUID.randomUUID();
+        when(flowRepository.findById(missingId)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> flowService.updateFlow(missingId, new AcademicFlowRequestDTO("Любое")))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Academic flow not found");
+    }
 }

@@ -1,5 +1,6 @@
 package com.arcx.ctfplatform.academic.controller;
 
+import com.arcx.ctfplatform.academic.entity.StudentStatus;
 import com.arcx.ctfplatform.academic.repository.StudentRepository;
 import com.arcx.ctfplatform.attempts.entity.Attempt;
 import com.arcx.ctfplatform.attempts.repository.AttemptRepository;
@@ -11,15 +12,18 @@ import com.arcx.ctfplatform.competitions.entity.Competition;
 import com.arcx.ctfplatform.competitions.entity.CompetitionStatus;
 import com.arcx.ctfplatform.competitions.repository.CompetitionRepository;
 import com.arcx.ctfplatform.modifiers.repository.PromoCodeRepository;
+import com.arcx.ctfplatform.students.repository.lab.StudentLabRepository;
+import com.arcx.ctfplatform.tests.entity.QuizAttemptStatus;
 import com.arcx.ctfplatform.tests.entity.Test;
 import com.arcx.ctfplatform.tests.entity.TestStatus;
+import com.arcx.ctfplatform.tests.repository.QuizAttemptRepository;
 import com.arcx.ctfplatform.tests.repository.TestRepository;
 import com.arcx.ctfplatform.users.repository.UserRepository;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
-import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.transaction.annotation.Transactional;
@@ -30,7 +34,6 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api/admin/dashboard")
 @PreAuthorize("hasAnyRole('ADMIN', 'INSTRUCTOR')")
-@RequiredArgsConstructor
 public class AdminDashboardController {
 
     private final StudentRepository studentRepository;
@@ -41,6 +44,47 @@ public class AdminDashboardController {
     private final PromoCodeRepository promoCodeRepository;
     private final UserRepository userRepository;
     private final AuditLogQueryService auditLogQueryService;
+    private final QuizAttemptRepository quizAttemptRepository;
+    private final StudentLabRepository studentLabRepository;
+
+    public AdminDashboardController(
+            StudentRepository studentRepository,
+            CtfTaskRepository ctfTaskRepository,
+            AttemptRepository attemptRepository,
+            CompetitionRepository competitionRepository,
+            TestRepository testRepository,
+            PromoCodeRepository promoCodeRepository,
+            UserRepository userRepository,
+            AuditLogQueryService auditLogQueryService
+    ) {
+        this(studentRepository, ctfTaskRepository, attemptRepository, competitionRepository,
+                testRepository, promoCodeRepository, userRepository, auditLogQueryService, null, null);
+    }
+
+    @Autowired
+    public AdminDashboardController(
+            StudentRepository studentRepository,
+            CtfTaskRepository ctfTaskRepository,
+            AttemptRepository attemptRepository,
+            CompetitionRepository competitionRepository,
+            TestRepository testRepository,
+            PromoCodeRepository promoCodeRepository,
+            UserRepository userRepository,
+            AuditLogQueryService auditLogQueryService,
+            @Autowired(required = false) QuizAttemptRepository quizAttemptRepository,
+            @Autowired(required = false) StudentLabRepository studentLabRepository
+    ) {
+        this.studentRepository = studentRepository;
+        this.ctfTaskRepository = ctfTaskRepository;
+        this.attemptRepository = attemptRepository;
+        this.competitionRepository = competitionRepository;
+        this.testRepository = testRepository;
+        this.promoCodeRepository = promoCodeRepository;
+        this.userRepository = userRepository;
+        this.auditLogQueryService = auditLogQueryService;
+        this.quizAttemptRepository = quizAttemptRepository;
+        this.studentLabRepository = studentLabRepository;
+    }
 
     public record DashboardResponse(
             long registeredStudents,
@@ -52,7 +96,10 @@ public class AdminDashboardController {
             long publishedTestsCount,
             long activePromoCodesCount,
             long totalUsersCount,
-            List<AuditLogDto> recentAuditLogs
+            List<AuditLogDto> recentAuditLogs,
+            long pendingBindingsCount,
+            long pendingQuizReviewsCount,
+            long pendingLabsCount
     ) {}
 
     @GetMapping
@@ -96,6 +143,13 @@ public class AdminDashboardController {
                 .count();
         long totalUsersCount = userRepository.count();
         List<AuditLogDto> recentAuditLogs = auditLogQueryService.getRecent(5);
+        long pendingBindingsCount = studentRepository.countByStatus(StudentStatus.PENDING_BINDING_VERIFICATION);
+        long pendingQuizReviewsCount = quizAttemptRepository != null
+                ? quizAttemptRepository.countByStatus(QuizAttemptStatus.PENDING_REVIEW)
+                : 0L;
+        long pendingLabsCount = studentLabRepository != null
+                ? studentLabRepository.countPendingConfirmation()
+                : 0L;
 
         return ResponseEntity.ok(new DashboardResponse(
                 registeredStudents,
@@ -107,7 +161,10 @@ public class AdminDashboardController {
                 publishedTestsCount,
                 activePromoCodesCount,
                 totalUsersCount,
-                recentAuditLogs
+                recentAuditLogs,
+                pendingBindingsCount,
+                pendingQuizReviewsCount,
+                pendingLabsCount
         ));
     }
 }

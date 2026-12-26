@@ -11,6 +11,9 @@ export interface DashboardStats {
   activePromoCodesCount?: number;
   totalUsersCount?: number;
   recentAuditLogs?: any[];
+  pendingBindingsCount?: number;
+  pendingQuizReviewsCount?: number;
+  pendingLabsCount?: number;
 }
 
 export const dashboardApi = {
@@ -27,6 +30,9 @@ export const dashboardApi = {
       activePromoCodesCount: raw.activePromoCodesCount,
       totalUsersCount: raw.totalUsersCount,
       recentAuditLogs: raw.recentAuditLogs,
+      pendingBindingsCount: Number(raw.pendingBindingsCount ?? 0),
+      pendingQuizReviewsCount: Number(raw.pendingQuizReviewsCount ?? 0),
+      pendingLabsCount: Number(raw.pendingLabsCount ?? 0),
     };
   },
 };
