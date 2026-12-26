@@ -14,6 +14,7 @@ vi.mock("@/shared/api/services/tests", async (importOriginal) => {
       getAttemptSummaries: vi.fn(),
       getAttemptReview: vi.fn(),
       saveAttemptReview: vi.fn(),
+      grantExtraAttempt: vi.fn(),
     },
   };
 });
@@ -236,5 +237,29 @@ describe("QuizReviewModal", () => {
     expect(screen.getByLabelText("Баллы за ответ на вопрос 1")).toHaveValue(0);
 
     expect(screen.getByText("Итого: 10 / 15")).toBeInTheDocument();
+  });
+
+  it("allows granting +1 extra attempt from selected attempt review", async () => {
+    const user = userEvent.setup();
+    vi.mocked(adminTestsApi.grantExtraAttempt).mockResolvedValue({
+      studentId: "stu-1",
+      studentName: "Иванов Иван",
+      studentCode: "IB-01",
+      groupName: "ИБ-21",
+      extraAttempts: 1,
+      usedAttempts: 1,
+      allowedAttempts: 2,
+    });
+
+    render(<QuizReviewModal open test={mockTest} onClose={vi.fn()} />);
+
+    await waitFor(() => expect(screen.getByText("Иванов Иван")).toBeInTheDocument());
+    await user.click(screen.getByText("Иванов Иван"));
+    const grantBtn = await screen.findByRole("button", { name: "+1 попытка" });
+    await user.click(grantBtn);
+
+    await waitFor(() => {
+      expect(adminTestsApi.grantExtraAttempt).toHaveBeenCalledWith("test-1", "stu-1", { delta: 1 });
+    });
   });
 });

@@ -10,21 +10,25 @@ import com.arcx.ctfplatform.notifications.event.NotificationEvent;
 import com.arcx.ctfplatform.tests.dto.AdminQuizAnswerReviewItem;
 import com.arcx.ctfplatform.tests.dto.AdminQuizAttemptReviewResponse;
 import com.arcx.ctfplatform.tests.dto.AdminQuizAttemptSummaryResponse;
+import com.arcx.ctfplatform.tests.dto.GrantAttemptRequest;
 import com.arcx.ctfplatform.tests.dto.QuizOptionAdminResponse;
 import com.arcx.ctfplatform.tests.dto.QuizReviewUpdateRequest;
 import com.arcx.ctfplatform.tests.dto.StudentQuizAnswerReviewItem;
 import com.arcx.ctfplatform.tests.dto.StudentQuizReviewResponse;
+import com.arcx.ctfplatform.tests.dto.TestStudentAttemptGrantResponse;
 import com.arcx.ctfplatform.tests.entity.QuizAttempt;
 import com.arcx.ctfplatform.tests.entity.QuizAttemptAnswer;
 import com.arcx.ctfplatform.tests.entity.QuizAttemptStatus;
 import com.arcx.ctfplatform.tests.entity.QuizOption;
 import com.arcx.ctfplatform.tests.entity.QuizQuestion;
 import com.arcx.ctfplatform.tests.entity.Test;
+import com.arcx.ctfplatform.tests.entity.TestStudentAttemptGrant;
 import com.arcx.ctfplatform.tests.repository.QuizAttemptAnswerRepository;
 import com.arcx.ctfplatform.tests.repository.QuizAttemptRepository;
 import com.arcx.ctfplatform.tests.repository.QuizOptionRepository;
 import com.arcx.ctfplatform.tests.repository.QuizQuestionRepository;
 import com.arcx.ctfplatform.tests.repository.TestRepository;
+import com.arcx.ctfplatform.tests.repository.TestStudentAttemptGrantRepository;
 import com.arcx.ctfplatform.users.entity.User;
 import com.arcx.ctfplatform.users.repository.UserRepository;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -62,8 +66,26 @@ public class QuizReviewService {
     @Autowired(required = false)
     private ApplicationEventPublisher eventPublisher;
 
+    @Autowired(required = false)
+    private TestStudentAttemptGrantRepository attemptGrantRepository;
+
     public void setEventPublisher(ApplicationEventPublisher eventPublisher) {
         this.eventPublisher = eventPublisher;
+    }
+
+    public void setAttemptGrantRepository(TestStudentAttemptGrantRepository attemptGrantRepository) {
+        this.attemptGrantRepository = attemptGrantRepository;
+    }
+
+    public static boolean areAnswersVisible(Test test, Instant now) {
+        if (test == null) {
+            return true;
+        }
+        if (!test.isShowAnswersAfterSubmit()) {
+            return false;
+        }
+        Instant effectiveNow = now != null ? now : Instant.now();
+        return test.getAnswersVisibleUntil() == null || !effectiveNow.isAfter(test.getAnswersVisibleUntil());
     }
 
     @Autowired
@@ -156,6 +178,24 @@ public class QuizReviewService {
             }
         }
 
+        List<QuizAttempt> allSubmittedAttempts = attemptRepository.findAllByQuizIdAndStatusIn(
+                testId,
+                List.of(QuizAttemptStatus.COMPLETED, QuizAttemptStatus.PENDING_REVIEW)
+        );
+        Map<UUID, Long> usedAttemptsByStudent = allSubmittedAttempts.stream()
+                .filter(a -> a != null && a.getStudentId() != null)
+                .collect(Collectors.groupingBy(QuizAttempt::getStudentId, Collectors.counting()));
+        Map<UUID, Integer> extraByStudent = attemptGrantRepository != null
+                ? attemptGrantRepository.findAllByTestId(testId).stream()
+                        .filter(g -> g != null && g.getStudentId() != null)
+                        .collect(Collectors.toMap(
+                                TestStudentAttemptGrant::getStudentId,
+                                g -> Math.max(0, g.getExtraAttempts()),
+                                Integer::max
+                        ))
+                : Collections.emptyMap();
+        int baseMaxAttempts = (test.getMaxAttempts() != null && test.getMaxAttempts() >= 1) ? test.getMaxAttempts() : 1;
+
         String normalizedSearch = search != null && !search.isBlank()
                 ? search.trim().toLowerCase(Locale.ROOT)
                 : null;
@@ -195,6 +235,13 @@ public class QuizReviewService {
                     ? null
                     : KtScoreCalculator.roundToTwoDecimals(attempt.getScore() != null ? attempt.getScore() : 0.0);
 
+            int extraAttempts = extraByStudent.getOrDefault(attempt.getStudentId(), 0);
+            int allowedAttempts = baseMaxAttempts + extraAttempts;
+            int usedAttempts = usedAttemptsByStudent.getOrDefault(attempt.getStudentId(), 0L).intValue();
+            int attemptNum = attempt.getAttemptNumber() != null && attempt.getAttemptNumber() >= 1
+                    ? attempt.getAttemptNumber()
+                    : 1;
+
             result.add(new AdminQuizAttemptSummaryResponse(
                     attempt.getId(),
                     attempt.getQuizId(),
@@ -213,7 +260,11 @@ public class QuizReviewService {
                     ungradedTextCount,
                     formatUserName(reviewer),
                     attempt.getReviewedAt(),
-                    hasManualKtOverride(test, student)
+                    hasManualKtOverride(test, student),
+                    attemptNum,
+                    usedAttempts,
+                    allowedAttempts,
+                    extraAttempts
             ));
         }
 
@@ -223,10 +274,13 @@ public class QuizReviewService {
             if (aPending != bPending) {
                 return aPending ? -1 : 1;
             }
-            if (aPending) {
-                return compareInstants(a.completedAt(), b.completedAt(), true);
+            int timeCmp = aPending
+                    ? compareInstants(a.completedAt(), b.completedAt(), true)
+                    : compareInstants(a.completedAt(), b.completedAt(), false);
+            if (timeCmp != 0) {
+                return timeCmp;
             }
-            return compareInstants(a.completedAt(), b.completedAt(), false);
+            return Integer.compare(b.attemptNumber(), a.attemptNumber());
         });
 
         return result;
@@ -311,6 +365,23 @@ public class QuizReviewService {
                 ? null
                 : KtScoreCalculator.roundToTwoDecimals(attempt.getScore() != null ? attempt.getScore() : 0.0);
 
+        int baseMaxAttempts = (test.getMaxAttempts() != null && test.getMaxAttempts() >= 1) ? test.getMaxAttempts() : 1;
+        int extraAttempts = attemptGrantRepository != null && attempt.getStudentId() != null
+                ? attemptGrantRepository.findByTestIdAndStudentId(test.getId(), attempt.getStudentId())
+                        .map(g -> Math.max(0, g.getExtraAttempts()))
+                        .orElse(0)
+                : 0;
+        int allowedAttempts = baseMaxAttempts + extraAttempts;
+        int usedAttempts = attempt.getStudentId() != null
+                ? (int) attemptRepository.findAllByQuizIdAndStudentId(test.getId(), attempt.getStudentId()).stream()
+                        .filter(a -> a != null && (a.getStatus() == QuizAttemptStatus.COMPLETED
+                                || a.getStatus() == QuizAttemptStatus.PENDING_REVIEW))
+                        .count()
+                : 1;
+        int attemptNum = attempt.getAttemptNumber() != null && attempt.getAttemptNumber() >= 1
+                ? attempt.getAttemptNumber()
+                : 1;
+
         return new AdminQuizAttemptReviewResponse(
                 attempt.getId(),
                 attempt.getQuizId(),
@@ -331,7 +402,11 @@ public class QuizReviewService {
                 attempt.getReviewComment(),
                 hasManualKtOverride(test, student),
                 ungradedTextCount,
-                items
+                items,
+                attemptNum,
+                Math.max(1, usedAttempts),
+                allowedAttempts,
+                extraAttempts
         );
     }
 
@@ -474,19 +549,39 @@ public class QuizReviewService {
 
     @Transactional(readOnly = true)
     public StudentQuizReviewResponse getStudentReview(UUID quizId, UUID userId) {
+        return getStudentReview(quizId, userId, null);
+    }
+
+    @Transactional(readOnly = true)
+    public StudentQuizReviewResponse getStudentReview(UUID quizId, UUID userId, UUID attemptId) {
         Student student = studentRepository.findByUserId(userId)
                 .orElseThrow(() -> new IllegalArgumentException("Профиль студента не найден"));
 
-        QuizAttempt attempt = attemptRepository.findAllByQuizIdAndStudentId(quizId, student.getId()).stream()
+        List<QuizAttempt> submitted = attemptRepository.findAllByQuizIdAndStudentId(quizId, student.getId()).stream()
                 .filter(a -> a != null && (a.getStatus() == QuizAttemptStatus.COMPLETED || a.getStatus() == QuizAttemptStatus.PENDING_REVIEW))
-                .sorted(Comparator.comparingInt((QuizAttempt a) -> a.getStatus() == QuizAttemptStatus.COMPLETED ? 0 : 1))
-                .findFirst()
-                .orElseThrow(() -> new IllegalStateException("Сданная попытка для этого теста не найдена"));
+                .toList();
+        QuizAttempt attempt;
+        if (attemptId != null) {
+            attempt = submitted.stream()
+                    .filter(a -> attemptId.equals(a.getId()))
+                    .findFirst()
+                    .orElseThrow(() -> new IllegalStateException("Сданная попытка для этого теста не найдена"));
+        } else {
+            attempt = QuizAttemptSelector.latestSubmitted(submitted);
+            if (attempt == null) {
+                throw new IllegalStateException("Сданная попытка для этого теста не найдена");
+            }
+        }
+
+        Test test = testRepository.findById(quizId).orElse(null);
+        Instant now = Instant.now();
+        boolean answersVisible = areAnswersVisible(test, now);
+        Instant visibleUntil = (test != null && test.isShowAnswersAfterSubmit()) ? test.getAnswersVisibleUntil() : null;
 
         boolean pendingReview = attempt.getStatus() == QuizAttemptStatus.PENDING_REVIEW;
         List<QuizQuestion> questions = questionRepository.findAllByTestIdOrderByOrderingAsc(quizId);
         List<UUID> qIds = questions.stream().map(QuizQuestion::getId).filter(Objects::nonNull).toList();
-        Map<UUID, List<QuizOption>> optionsByQuestion = loadOptionsByQuestion(qIds);
+        Map<UUID, List<QuizOption>> optionsByQuestion = answersVisible ? loadOptionsByQuestion(qIds) : Collections.emptyMap();
 
         Map<UUID, QuizAttemptAnswer> existingAnswers = answerRepository.findAllByAttemptId(attempt.getId()).stream()
                 .filter(a -> a != null && a.getQuestionId() != null)
@@ -494,10 +589,37 @@ public class QuizReviewService {
 
         double maxScore = 0.0;
         List<StudentQuizAnswerReviewItem> items = new ArrayList<>();
+        int questionNumber = 0;
 
         for (QuizQuestion q : questions) {
+            questionNumber++;
             double qPoints = q.getPoints() != null ? Math.max(0, q.getPoints()) : 0.0;
             maxScore += qPoints;
+
+            if (!answersVisible) {
+                if (!pendingReview) {
+                    QuizAttemptAnswer ans = existingAnswers.get(q.getId());
+                    String comment = ans != null ? ans.getManualComment() : null;
+                    if (comment != null && !comment.isBlank()) {
+                        items.add(new StudentQuizAnswerReviewItem(
+                                q.getId(),
+                                null,
+                                null,
+                                null,
+                                0.0,
+                                q.getOrdering() != null ? q.getOrdering() : 0,
+                                Collections.emptyList(),
+                                null,
+                                null,
+                                null,
+                                null,
+                                comment.trim(),
+                                questionNumber
+                        ));
+                    }
+                }
+                continue;
+            }
 
             List<QuizOption> qOptions = optionsByQuestion.getOrDefault(q.getId(), Collections.emptyList());
             QuizAttemptAnswer ans = existingAnswers.getOrDefault(
@@ -520,7 +642,8 @@ public class QuizReviewService {
                         null,
                         null,
                         null,
-                        null
+                        null,
+                        questionNumber
                 ));
             } else {
                 double awarded = KtScoreCalculator.roundToTwoDecimals(ans.getAwardedPoints() != null ? ans.getAwardedPoints() : 0.0);
@@ -538,10 +661,15 @@ public class QuizReviewService {
                         effectiveCorrect,
                         verdict,
                         awarded,
-                        ans.getManualComment()
+                        ans.getManualComment(),
+                        questionNumber
                 ));
             }
         }
+
+        int attemptNum = attempt.getAttemptNumber() != null && attempt.getAttemptNumber() >= 1
+                ? attempt.getAttemptNumber()
+                : 1;
 
         return new StudentQuizReviewResponse(
                 attempt.getId(),
@@ -553,7 +681,126 @@ public class QuizReviewService {
                 pendingReview ? null : KtScoreCalculator.roundToTwoDecimals(maxScore),
                 pendingReview ? null : attempt.getReviewedAt(),
                 pendingReview ? null : attempt.getReviewComment(),
-                items
+                items,
+                attemptNum,
+                answersVisible,
+                visibleUntil
+        );
+    }
+
+    @Transactional(readOnly = true)
+    public List<TestStudentAttemptGrantResponse> listAttemptGrants(UUID testId) {
+        Test test = testRepository.findById(testId)
+                .orElseThrow(() -> new IllegalArgumentException("Тест не найден"));
+        if (attemptGrantRepository == null) {
+            return Collections.emptyList();
+        }
+        List<TestStudentAttemptGrant> grants = attemptGrantRepository.findAllByTestId(testId).stream()
+                .filter(g -> g != null && g.getExtraAttempts() > 0)
+                .toList();
+        if (grants.isEmpty()) {
+            return Collections.emptyList();
+        }
+
+        Set<UUID> studentIds = grants.stream().map(TestStudentAttemptGrant::getStudentId).collect(Collectors.toSet());
+        Map<UUID, Student> studentsById = studentRepository.findAllById(studentIds).stream()
+                .collect(Collectors.toMap(Student::getId, s -> s, (a, b) -> a));
+        Map<UUID, Long> usedByStudent = attemptRepository.findAllByQuizIdAndStatusIn(
+                        testId,
+                        List.of(QuizAttemptStatus.COMPLETED, QuizAttemptStatus.PENDING_REVIEW)
+                ).stream()
+                .filter(a -> a != null && a.getStudentId() != null && studentIds.contains(a.getStudentId()))
+                .collect(Collectors.groupingBy(QuizAttempt::getStudentId, Collectors.counting()));
+        int baseMax = (test.getMaxAttempts() != null && test.getMaxAttempts() >= 1) ? test.getMaxAttempts() : 1;
+
+        List<TestStudentAttemptGrantResponse> result = new ArrayList<>();
+        for (TestStudentAttemptGrant grant : grants) {
+            Student s = studentsById.get(grant.getStudentId());
+            AcademicGroup group = s != null ? s.getAcademicGroup() : null;
+            int used = usedByStudent.getOrDefault(grant.getStudentId(), 0L).intValue();
+            int extra = Math.max(0, grant.getExtraAttempts());
+            result.add(new TestStudentAttemptGrantResponse(
+                    grant.getStudentId(),
+                    s != null ? s.getFullName() : "Студент",
+                    s != null && s.getStudentCode() != null ? s.getStudentCode() : "",
+                    group != null && group.getName() != null ? group.getName() : "",
+                    extra,
+                    used,
+                    baseMax + extra,
+                    grant.getUpdatedAt()
+            ));
+        }
+        result.sort(Comparator.comparing(TestStudentAttemptGrantResponse::studentName, String.CASE_INSENSITIVE_ORDER));
+        return result;
+    }
+
+    @Transactional
+    public TestStudentAttemptGrantResponse grantExtraAttempt(
+            UUID testId,
+            UUID studentId,
+            GrantAttemptRequest request,
+            User admin
+    ) {
+        if (attemptGrantRepository == null) {
+            throw new IllegalStateException("Хранилище дополнительных попыток недоступно");
+        }
+        Test test = testRepository.findById(testId)
+                .orElseThrow(() -> new IllegalArgumentException("Тест не найден"));
+        Student student = studentRepository.findById(studentId)
+                .orElseThrow(() -> new IllegalArgumentException("Студент не найден"));
+
+        TestStudentAttemptGrant grant = attemptGrantRepository.findByTestIdAndStudentId(testId, studentId)
+                .orElseGet(() -> TestStudentAttemptGrant.builder()
+                        .testId(testId)
+                        .studentId(studentId)
+                        .extraAttempts(0)
+                        .build());
+
+        int oldExtra = Math.max(0, grant.getExtraAttempts());
+        int newExtra;
+        if (request != null && request.extraAttempts() != null) {
+            if (request.extraAttempts() < 0 || request.extraAttempts() > 100) {
+                throw new IllegalArgumentException("extraAttempts must be between 0 and 100");
+            }
+            newExtra = request.extraAttempts();
+        } else {
+            int delta = (request != null && request.delta() != null) ? request.delta() : 1;
+            newExtra = Math.max(0, Math.min(100, oldExtra + delta));
+        }
+
+        grant.setExtraAttempts(newExtra);
+        grant.setGrantedBy(admin != null ? admin.getId() : null);
+        TestStudentAttemptGrant saved = attemptGrantRepository.save(grant);
+
+        int used = (int) attemptRepository.findAllByQuizIdAndStudentId(testId, studentId).stream()
+                .filter(a -> a != null && (a.getStatus() == QuizAttemptStatus.COMPLETED
+                        || a.getStatus() == QuizAttemptStatus.PENDING_REVIEW))
+                .count();
+        int baseMax = (test.getMaxAttempts() != null && test.getMaxAttempts() >= 1) ? test.getMaxAttempts() : 1;
+
+        if (auditService != null) {
+            auditService.logEvent(
+                    admin != null ? admin.getId() : null,
+                    admin != null ? admin.getUsername() : "SYSTEM",
+                    admin != null && admin.getRole() != null ? admin.getRole().name() : "ADMIN",
+                    "TEST_ATTEMPT_GRANT",
+                    testId + ":" + studentId,
+                    "extraAttempts=" + oldExtra,
+                    "extraAttempts=" + newExtra,
+                    null
+            );
+        }
+
+        AcademicGroup group = student.getAcademicGroup();
+        return new TestStudentAttemptGrantResponse(
+                student.getId(),
+                student.getFullName(),
+                student.getStudentCode() != null ? student.getStudentCode() : "",
+                group != null && group.getName() != null ? group.getName() : "",
+                newExtra,
+                used,
+                baseMax + newExtra,
+                saved.getUpdatedAt()
         );
     }
 

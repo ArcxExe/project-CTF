@@ -404,4 +404,34 @@ class StudentDashboardServiceTest {
         StudentDashboardResponse unlocked = service.getDashboard(user);
         assertTrue(!unlocked.activeCompetitions().get(0).accessLocked());
     }
+
+    @Test
+    @DisplayName("Includes completed test in availableTests when student still has remaining attempts")
+    void includesRetakableTestInAvailableTests() {
+        UUID userId = UUID.randomUUID();
+        UUID studentId = UUID.randomUUID();
+        UUID testId = UUID.randomUUID();
+        User user = User.builder().id(userId).username("retake").role(Role.STUDENT).build();
+        AcademicGroup group = AcademicGroup.builder().id(UUID.randomUUID()).name("G1").build();
+        Student student = Student.builder().id(studentId).userId(userId).academicGroup(group).status(StudentStatus.ACTIVE).build();
+        com.arcx.ctfplatform.tests.entity.Test retakableTest = com.arcx.ctfplatform.tests.entity.Test.builder()
+                .id(testId).title("Retake Test").status(TestStatus.PUBLISHED).maxAttempts(2).timeLimitMinutes(30).build();
+
+        when(studentRepository.findByUserId(userId)).thenReturn(Optional.of(student));
+        when(gradebookService.getMyGradebookRow("retake")).thenReturn(Optional.empty());
+        when(gradingService.loadAllValidScales()).thenReturn(List.of());
+        when(attemptRepository.findAllByStudentId(studentId)).thenReturn(List.of());
+        when(competitionRepository.findAllByStatus(CompetitionStatus.ACTIVE)).thenReturn(List.of());
+        when(testRepository.findAllByStatus(TestStatus.PUBLISHED)).thenReturn(List.of(retakableTest));
+        when(quizAttemptRepository.findAllByStudentId(studentId)).thenReturn(List.of(
+                QuizAttempt.builder().quizId(testId).studentId(studentId).attemptNumber(1)
+                        .status(QuizAttemptStatus.COMPLETED).score(40.0).build()
+        ));
+        when(studentLabManagementService.getStudentLabsOverviewForStudent(studentId)).thenReturn(null);
+        when(courseMaterialRepository.findVisibleForStudent(null, group.getId())).thenReturn(List.of());
+
+        StudentDashboardResponse resp = service.getDashboard(user);
+        assertEquals(1, resp.availableTests().size());
+        assertEquals(1, resp.availableTests().get(0).remainingAttempts());
+    }
 }

@@ -232,6 +232,33 @@ class CompetitionAccessServiceTest {
         verifyNoInteractions(quizAttemptRepository);
     }
 
+    @Test
+    @DisplayName("Latest completed attempt overwrites previous passing score for CTF access")
+    void latestCompletedAttemptControlsCtfAccess() {
+        UUID compId = UUID.randomUUID();
+        UUID studentId = UUID.randomUUID();
+        UUID testId = UUID.randomUUID();
+        Competition comp = Competition.builder().id(compId).title("Gated CTF").status(CompetitionStatus.ACTIVE).build();
+        com.arcx.ctfplatform.tests.entity.Test reqTest = com.arcx.ctfplatform.tests.entity.Test.builder()
+                .id(testId).competitionId(compId).title("Entry Test").status(TestStatus.PUBLISHED)
+                .requiredForCtfAccess(true).passingScore(50).maxAttempts(2).build();
+        Student student = student(studentId, null);
+
+        when(testRepository.findAllByStatus(TestStatus.PUBLISHED)).thenReturn(List.of(reqTest));
+        when(quizAttemptRepository.findAllByStudentId(studentId)).thenReturn(List.of(
+                QuizAttempt.builder().quizId(testId).studentId(studentId).attemptNumber(1)
+                        .status(QuizAttemptStatus.COMPLETED).score(70.0).build(),
+                QuizAttempt.builder().quizId(testId).studentId(studentId).attemptNumber(2)
+                        .status(QuizAttemptStatus.COMPLETED).score(30.0).build()
+        ));
+
+        CompetitionAccessService service = new CompetitionAccessService(testRepository, quizAttemptRepository);
+        CompetitionAccessStatus status = service.evaluate(comp, student, AudienceScope.StudentAudience.NONE);
+        assertTrue(status.accessLocked());
+        assertEquals(30.0, status.requiredTests().get(0).bestScore());
+        assertFalse(status.requiredTests().get(0).passed());
+    }
+
     private static Student student(UUID id, AcademicGroup group) {
         return Student.builder()
                 .id(id)

@@ -21,11 +21,13 @@ import com.arcx.ctfplatform.tests.entity.QuizOption;
 import com.arcx.ctfplatform.tests.entity.QuizQuestion;
 import com.arcx.ctfplatform.tests.entity.Test;
 import com.arcx.ctfplatform.tests.entity.TestStatus;
+import com.arcx.ctfplatform.tests.entity.TestStudentAttemptGrant;
 import com.arcx.ctfplatform.tests.repository.QuizAttemptAnswerRepository;
 import com.arcx.ctfplatform.tests.repository.QuizAttemptRepository;
 import com.arcx.ctfplatform.tests.repository.QuizOptionRepository;
 import com.arcx.ctfplatform.tests.repository.QuizQuestionRepository;
 import com.arcx.ctfplatform.tests.repository.TestRepository;
+import com.arcx.ctfplatform.tests.repository.TestStudentAttemptGrantRepository;
 import com.arcx.ctfplatform.users.entity.Role;
 import com.arcx.ctfplatform.users.entity.User;
 import com.arcx.ctfplatform.users.repository.UserRepository;
@@ -84,9 +86,15 @@ public class QuizService {
     private final PlatformTransactionManager transactionManager;
     @Autowired(required = false)
     private QuizAttemptAnswerRepository answerRepository;
+    @Autowired(required = false)
+    private TestStudentAttemptGrantRepository attemptGrantRepository;
 
     public void setAnswerRepository(QuizAttemptAnswerRepository answerRepository) {
         this.answerRepository = answerRepository;
+    }
+
+    public void setAttemptGrantRepository(TestStudentAttemptGrantRepository attemptGrantRepository) {
+        this.attemptGrantRepository = attemptGrantRepository;
     }
 
     public QuizService(
@@ -161,10 +169,22 @@ public class QuizService {
             throw new IllegalStateException("Вы уже сдали этот тест, работа ожидает проверки");
         }
 
-        boolean hasCompleted = attempts.stream()
-                .anyMatch(a -> a.getStatus() == QuizAttemptStatus.COMPLETED);
-        if (hasCompleted) {
-            throw new IllegalStateException("Вы уже прошли этот тест");
+        long completedCount = attempts.stream()
+                .filter(a -> a != null && a.getStatus() == QuizAttemptStatus.COMPLETED)
+                .count();
+        int baseMax = (test.getMaxAttempts() != null && test.getMaxAttempts() >= 1) ? test.getMaxAttempts() : 1;
+        int extra = attemptGrantRepository != null
+                ? attemptGrantRepository.findByTestIdAndStudentId(quizId, student.getId())
+                        .map(TestStudentAttemptGrant::getExtraAttempts)
+                        .orElse(0)
+                : 0;
+        int totalAllowed = baseMax + Math.max(0, extra);
+        if (completedCount >= totalAllowed) {
+            throw new IllegalStateException(
+                    totalAllowed <= 1
+                            ? "Вы уже прошли этот тест"
+                            : "Лимит попыток прохождения теста исчерпан"
+            );
         }
 
         List<QuizAttempt> activeAttempts = attempts.stream()
@@ -182,9 +202,16 @@ public class QuizService {
             return enrichTimingMetadata(existing, test, now);
         }
 
+        int nextAttemptNumber = attempts.stream()
+                .filter(Objects::nonNull)
+                .mapToInt(a -> a.getAttemptNumber() != null ? a.getAttemptNumber() : 1)
+                .max()
+                .orElse(0) + 1;
+
         QuizAttempt attempt = QuizAttempt.builder()
                 .quizId(quizId)
                 .studentId(student.getId())
+                .attemptNumber(nextAttemptNumber)
                 .startedAt(now)
                 .status(QuizAttemptStatus.IN_PROGRESS)
                 .score(0)

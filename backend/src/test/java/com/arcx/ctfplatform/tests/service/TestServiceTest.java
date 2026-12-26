@@ -585,4 +585,32 @@ class TestServiceTest {
         assertEquals(compId, cloned.competitionId());
         assertTrue(cloned.requiredForCtfAccess());
     }
+
+    @Test
+    @DisplayName("updateTest persists maxAttempts, showAnswersAfterSubmit, and clears answersVisibleUntil when hidden")
+    void updateTestPersistsReviewVisibilityAndMaxAttempts() {
+        UUID testId = UUID.randomUUID();
+        Instant deadline = Instant.parse("2026-12-31T23:59:00Z");
+        var existing = com.arcx.ctfplatform.tests.entity.Test.builder()
+                .id(testId).title("T").status(TestStatus.DRAFT).timeLimitMinutes(30).passingScore(50).build();
+        when(testRepository.findById(testId)).thenReturn(Optional.of(existing));
+        when(testRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(testMapper.mapping(any())).thenAnswer(inv -> new TestResponse.Mapper().mapping(inv.getArgument(0)));
+
+        TestResponse withDeadline = testService.updateTest(testId, new TestRequest(
+                "T", null, TestStatus.DRAFT, 30, 50, 0, null, TestType.LECTURE, null,
+                VisibilityScope.ALL, List.of(), List.of(), false, true, deadline, 3
+        ));
+        assertTrue(withDeadline.showAnswersAfterSubmit());
+        assertEquals(deadline, withDeadline.answersVisibleUntil());
+        assertEquals(3, withDeadline.maxAttempts());
+
+        TestResponse hidden = testService.updateTest(testId, new TestRequest(
+                "T", null, TestStatus.DRAFT, 30, 50, 0, null, TestType.LECTURE, null,
+                VisibilityScope.ALL, List.of(), List.of(), false, false, deadline, 2
+        ));
+        assertTrue(!hidden.showAnswersAfterSubmit());
+        assertNull(hidden.answersVisibleUntil());
+        assertEquals(2, hidden.maxAttempts());
+    }
 }

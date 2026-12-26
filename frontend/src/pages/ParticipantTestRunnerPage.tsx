@@ -95,6 +95,9 @@ export const ParticipantTestRunnerPage = () => {
 
   const [test, setTest] = useState<CtfTest | null>(null);
   const [attempt, setAttempt] = useState<QuizAttempt | null>(null);
+  const [submittedAttempts, setSubmittedAttempts] = useState<QuizAttempt[]>([]);
+  const [selectedReviewAttemptId, setSelectedReviewAttemptId] = useState<string | null>(null);
+  const [isRetakeConfirmOpen, setIsRetakeConfirmOpen] = useState(false);
   const [studentReview, setStudentReview] = useState<StudentQuizReview | null>(null);
   const [questions, setQuestions] = useState<QuizQuestion[]>([]);
   const [answers, setAnswers] = useState<Record<string, string[]>>({});
@@ -147,6 +150,8 @@ export const ParticipantTestRunnerPage = () => {
   const activateQuizAttempt = useCallback(
     async (currentTest: CtfTest, isCancelled?: () => boolean) => {
       const targetTestId = currentTest.id;
+      setStudentReview(null);
+      setSelectedReviewAttemptId(null);
       const newAttempt = await testsApi.startQuiz(targetTestId);
       const attemptReceivedAtPerfMs = performance.now();
       if (isCancelled?.() || !isMountedRef.current) return;
@@ -233,6 +238,9 @@ export const ParticipantTestRunnerPage = () => {
     autoSubmitRetriesRef.current = 0;
     clearAutoSubmitRetryTimer();
     setAttempt(null);
+    setSubmittedAttempts([]);
+    setSelectedReviewAttemptId(null);
+    setIsRetakeConfirmOpen(false);
     setStudentReview(null);
     setQuestions([]);
     setAnswers({});
@@ -265,19 +273,27 @@ export const ParticipantTestRunnerPage = () => {
         if (!currentTest) throw new Error("Тест не найден или ещё не опубликован");
         setTest(currentTest);
 
-        const submittedAttempt = existingAttempts.find(
-          (a) => a.quizId === testId && isAttemptSubmitted(a.status),
-        );
-        if (submittedAttempt) {
-          setAttempt(submittedAttempt);
-          return;
-        }
+        const submitted = existingAttempts
+          .filter((a) => a.quizId === testId && isAttemptSubmitted(a.status))
+          .sort((a, b) => {
+            const numDiff = (a.attemptNumber ?? 1) - (b.attemptNumber ?? 1);
+            if (numDiff !== 0) return numDiff;
+            const aTime = new Date(a.completedAt || a.startedAt || 0).getTime();
+            const bTime = new Date(b.completedAt || b.startedAt || 0).getTime();
+            return aTime - bTime;
+          });
+        setSubmittedAttempts(submitted);
 
         const inProgressAttempt = existingAttempts.find(
           (a) => a.quizId === testId && a.status === "IN_PROGRESS",
         );
         if (inProgressAttempt) {
           await activateQuizAttempt(currentTest, () => cancelled);
+          return;
+        }
+
+        if (submitted.length > 0) {
+          setAttempt(submitted[submitted.length - 1]);
         }
       } catch (error) {
         if (cancelled) return;
@@ -342,6 +358,11 @@ export const ParticipantTestRunnerPage = () => {
         const payloadAnswers = overrideAnswers ?? answersRef.current;
         const result = await testsApi.submitAnswers(testId, payloadAnswers);
         clearAutoSubmitRetryTimer();
+        setSelectedReviewAttemptId(null);
+        setSubmittedAttempts((prev) => {
+          const filtered = prev.filter((item) => item.id !== result.id);
+          return [...filtered, result].sort((a, b) => (a.attemptNumber ?? 1) - (b.attemptNumber ?? 1));
+        });
         setAttempt(result);
         const scopedKey = buildDraftStorageKey(currentUserId, currentAttempt.id);
         if (scopedKey) {
@@ -419,7 +440,7 @@ export const ParticipantTestRunnerPage = () => {
     }
     let cancelled = false;
     void testsApi
-      .getMyReview(testId)
+      .getMyReview(testId, selectedReviewAttemptId ?? undefined)
       .then((review) => {
         if (!cancelled) {
           setStudentReview(review);
@@ -431,7 +452,7 @@ export const ParticipantTestRunnerPage = () => {
     return () => {
       cancelled = true;
     };
-  }, [testId, attempt?.id, attempt?.status]);
+  }, [testId, attempt?.id, attempt?.status, selectedReviewAttemptId]);
 
   // Monotonic server-synced timer effect (decoupled from submit callbacks to prevent retry loops)
   useEffect(() => {
@@ -796,7 +817,13 @@ export const ParticipantTestRunnerPage = () => {
             </div>
           </Card>
 
-          {studentReview && studentReview.answers.length > 0 && (
+          {studentReview && studentReview.answersVisible === false ? (
+            <Card>
+              <p className="text-sm text-muted-foreground">
+                Просмотр вопросов и ответов скрыт настройками теста.
+              </p>
+            </Card>
+          ) : studentReview && studentReview.answers.length > 0 ? (
             <Card>
               <div className="space-y-4">
                 <h3 className="text-base font-semibold text-foreground">Ваши отправленные ответы</h3>
@@ -834,17 +861,74 @@ export const ParticipantTestRunnerPage = () => {
                 </div>
               </div>
             </Card>
-          )}
+          ) : null}
         </div>
-      ) : attempt?.status === "COMPLETED" ? (
+      ) : attempt?.status === "COMPLETED" ? (() => {
+        const completedCount = submittedAttempts.filter((a) => a.status === "COMPLETED").length || 1;
+        const hasPendingAttempt = submittedAttempts.some((a) => a.status === "PENDING_REVIEW");
+        const allowedAttempts = (test.maxAttempts ?? 1) + (test.studentExtraAttempts ?? 0);
+        const canRetake = !hasPendingAttempt && completedCount < allowedAttempts;
+        const displayedAttempt =
+          (selectedReviewAttemptId
+            ? submittedAttempts.find((a) => a.id === selectedReviewAttemptId)
+            : null) ?? attempt;
+        const displayedScore = studentReview?.score ?? displayedAttempt?.score ?? 0;
+        const finalScore = attempt?.score ?? 0;
+        const maxScore =
+          test.maxScore > 0
+            ? test.maxScore
+            : studentReview?.maxScore ?? questions.reduce((acc, q) => acc + (q.points || 0), 0);
+        const visibleUntilFormatted = studentReview?.answersVisibleUntil
+          ? new Date(studentReview.answersVisibleUntil).toLocaleString("ru-RU", {
+              day: "2-digit",
+              month: "2-digit",
+              year: "numeric",
+              hour: "2-digit",
+              minute: "2-digit",
+            })
+          : null;
+
+        return (
         <div className="space-y-5">
           <Card>
             <div className="space-y-4">
-              <div className="flex items-center gap-2.5">
-                <CheckCircle2 className="h-6 w-6 shrink-0 text-success" aria-hidden="true" />
-                <h2 className="text-xl font-bold text-foreground">Тест завершен</h2>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5">
+                  <CheckCircle2 className="h-6 w-6 shrink-0 text-success" aria-hidden="true" />
+                  <h2 className="text-xl font-bold text-foreground">Тест завершен</h2>
+                </div>
+                {(allowedAttempts > 1 || submittedAttempts.length > 1) && (
+                  <Badge tone="neutral" className="tabular-nums">
+                    Попытка #{displayedAttempt?.attemptNumber ?? 1} из {allowedAttempts}
+                  </Badge>
+                )}
               </div>
-              {attempt.autoClosedByTimeout && (
+              {submittedAttempts.length > 1 && (
+                <div className="flex flex-wrap gap-2">
+                  {[...submittedAttempts].reverse().map((sa) => {
+                    const isSelected = (selectedReviewAttemptId ?? attempt.id) === sa.id;
+                    const isLatest = sa.id === attempt.id;
+                    return (
+                      <button
+                        key={sa.id}
+                        type="button"
+                        aria-pressed={isSelected}
+                        onClick={() => setSelectedReviewAttemptId(sa.id)}
+                        className={cn(
+                          "rounded-sm border px-2.5 py-1 text-xs font-semibold tabular-nums transition-colors",
+                          isSelected
+                            ? "border-primary bg-primary/10 text-primary"
+                            : "border-border bg-muted text-muted-foreground hover:text-foreground",
+                        )}
+                      >
+                        Попытка #{sa.attemptNumber ?? 1}
+                        {isLatest ? " (итоговая)" : ""} · {sa.score} б.
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+              {displayedAttempt?.autoClosedByTimeout && (
                 <div
                   role="alert"
                   className="rounded-sm border border-amber-500/30 bg-amber-500/[0.12] px-3.5 py-2.5 text-sm font-semibold text-warning"
@@ -855,50 +939,41 @@ export const ParticipantTestRunnerPage = () => {
               <p className="text-base text-foreground">
                 Ваш результат:{" "}
                 <strong className="tabular-nums">
-                  {attempt?.score}
-                  {(() => {
-                    const maxScore =
-                      test.maxScore > 0
-                        ? test.maxScore
-                        : studentReview?.maxScore ?? questions.reduce((acc, q) => acc + (q.points || 0), 0);
-                    if (maxScore > 0) {
-                      const pct = Math.min(100, Math.round(((attempt?.score ?? 0) / maxScore) * 1000) / 10);
-                      return ` из ${maxScore} баллов (${pct}%)`;
-                    }
-                    return " баллов";
-                  })()}
+                  {displayedScore}
+                  {maxScore > 0
+                    ? ` из ${maxScore} баллов (${Math.min(100, Math.round((displayedScore / maxScore) * 1000) / 10)}%)`
+                    : " баллов"}
                 </strong>
               </p>
-              {(studentReview?.reviewComment || attempt.reviewComment) && (
+              {(studentReview?.reviewComment || displayedAttempt?.reviewComment) && (
                 <div className="rounded-sm border border-border bg-muted px-3.5 py-2.5 text-sm text-foreground">
                   <span className="font-semibold">Комментарий преподавателя: </span>
-                  {studentReview?.reviewComment ?? attempt.reviewComment}
+                  {studentReview?.reviewComment ?? displayedAttempt?.reviewComment}
                 </div>
               )}
               {test.requiredForCtfAccess && test.competitionId && (() => {
                 const passing = test.passingScore ?? 0;
-                const score = attempt?.score ?? 0;
-                const passedForCtf = score >= passing;
+                const passedForCtf = finalScore >= passing;
                 return passedForCtf ? (
                   <div
                     role="status"
                     className="rounded-sm border border-success/30 bg-success/10 px-3.5 py-2.5 text-sm font-medium text-success tabular-nums"
                   >
-                    Допуск к CTF получен (набрано {score} из проходных {passing} б.).
+                    Допуск к CTF получен (набрано {finalScore} из проходных {passing} б.).
                   </div>
                 ) : (
                   <div
                     role="alert"
                     className="rounded-sm border border-danger/30 bg-danger/10 px-3.5 py-2.5 text-sm font-medium text-danger tabular-nums"
                   >
-                    Проходной балл для допуска к CTF не набран ({score} из {passing} б.).
+                    Проходной балл для допуска к CTF не набран ({finalScore} из {passing} б.).
                   </div>
                 );
               })()}
               <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
                 {test.requiredForCtfAccess &&
                   test.competitionId &&
-                  (attempt?.score ?? 0) >= (test.passingScore ?? 0) && (
+                  finalScore >= (test.passingScore ?? 0) && (
                     <Button
                       className="w-full sm:w-auto"
                       onClick={() =>
@@ -908,11 +983,28 @@ export const ParticipantTestRunnerPage = () => {
                       Перейти к CTF
                     </Button>
                   )}
+                {canRetake && (
+                  <Button
+                    variant={
+                      test.requiredForCtfAccess &&
+                      test.competitionId &&
+                      finalScore >= (test.passingScore ?? 0)
+                        ? "secondary"
+                        : "primary"
+                    }
+                    className="w-full sm:w-auto"
+                    disabled={isStarting}
+                    onClick={() => setIsRetakeConfirmOpen(true)}
+                  >
+                    Пройти повторно (попытка {completedCount + 1} из {allowedAttempts})
+                  </Button>
+                )}
                 <Button
                   variant={
-                    test.requiredForCtfAccess &&
-                    test.competitionId &&
-                    (attempt?.score ?? 0) >= (test.passingScore ?? 0)
+                    canRetake ||
+                    (test.requiredForCtfAccess &&
+                      test.competitionId &&
+                      finalScore >= (test.passingScore ?? 0))
                       ? "secondary"
                       : "primary"
                   }
@@ -925,10 +1017,49 @@ export const ParticipantTestRunnerPage = () => {
             </div>
           </Card>
 
-          {studentReview && studentReview.answers.length > 0 && (
+          {studentReview && studentReview.answersVisible === false ? (
             <Card>
               <div className="space-y-4">
-                <h3 className="text-base font-semibold text-foreground">Разбор ответов</h3>
+                <p className="text-sm text-muted-foreground">
+                  {visibleUntilFormatted
+                    ? `Срок просмотра вопросов и ответов истёк (${visibleUntilFormatted}). Доступны итоговый балл и комментарии преподавателя.`
+                    : "Просмотр вопросов и ответов скрыт настройками теста. Доступны итоговый балл и комментарии преподавателя."}
+                </p>
+                {studentReview.answers.length > 0 && (
+                  <div className="space-y-3">
+                    <h3 className="text-base font-semibold text-foreground">
+                      Комментарии к заданиям
+                    </h3>
+                    <div className="space-y-2">
+                      {studentReview.answers.map((item, idx) => (
+                        <div
+                          key={item.questionId}
+                          className="rounded-sm border border-border bg-bg px-3.5 py-2.5 text-sm text-foreground"
+                        >
+                          <span className="font-semibold text-primary tabular-nums">
+                            Задание {item.questionNumber ?? idx + 1}.
+                          </span>{" "}
+                          <span className="whitespace-pre-wrap break-words">
+                            {item.manualComment}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </Card>
+          ) : studentReview && studentReview.answers.length > 0 ? (
+            <Card>
+              <div className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-base font-semibold text-foreground">Разбор ответов</h3>
+                  {visibleUntilFormatted && (
+                    <Badge tone="neutral" className="tabular-nums">
+                      Ответы доступны до {visibleUntilFormatted}
+                    </Badge>
+                  )}
+                </div>
                 <div className="space-y-3">
                   {studentReview.answers.map((item, idx) => {
                     const verdictTone =
@@ -988,9 +1119,34 @@ export const ParticipantTestRunnerPage = () => {
                 </div>
               </div>
             </Card>
-          )}
+          ) : null}
+
+          <ConfirmModal
+            isOpen={isRetakeConfirmOpen}
+            title="Начать повторную попытку?"
+            variant="warning"
+            confirmLabel="Начать попытку"
+            cancelLabel="Отмена"
+            isLoading={isStarting}
+            description={
+              <p>
+                Результат новой попытки перезапишет предыдущий балл в ведомости, рейтинге и допуске
+                к CTF — даже если он окажется ниже.
+              </p>
+            }
+            onCancel={() => {
+              if (!isStarting) {
+                setIsRetakeConfirmOpen(false);
+              }
+            }}
+            onConfirm={async () => {
+              setIsRetakeConfirmOpen(false);
+              await handleStartQuiz();
+            }}
+          />
         </div>
-      ) : (
+        );
+      })() : (
         <div className="space-y-5">
           <div
             data-testid="test-runner-sticky-bar"

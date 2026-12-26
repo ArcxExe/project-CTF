@@ -25,6 +25,7 @@ import com.arcx.ctfplatform.tests.entity.Test;
 import com.arcx.ctfplatform.tests.entity.TestStatus;
 import com.arcx.ctfplatform.tests.repository.QuizAttemptRepository;
 import com.arcx.ctfplatform.tests.repository.TestRepository;
+import com.arcx.ctfplatform.tests.service.QuizAttemptSelector;
 
 @Service
 public class CompetitionAccessService {
@@ -182,37 +183,33 @@ public class CompetitionAccessService {
 
     private static RequiredTestAccessDto evaluateSingleTest(Test test, List<QuizAttempt> attempts) {
         int passingScore = test.getPassingScore() != null ? Math.max(0, test.getPassingScore()) : 0;
-        boolean hasCompleted = false;
-        Double bestCompletedScore = null;
-        boolean hasPendingReview = false;
+        QuizAttempt latestCompleted = QuizAttemptSelector.latestCompleted(attempts);
+        Double effectiveCompletedScore = latestCompleted != null
+                ? (latestCompleted.getScore() != null ? latestCompleted.getScore() : 0.0)
+                : null;
+        boolean hasNewerPendingReview = false;
         boolean hasInProgress = false;
 
         for (QuizAttempt attempt : attempts) {
             if (attempt == null || attempt.getStatus() == null) {
                 continue;
             }
-            if (attempt.getStatus() == QuizAttemptStatus.COMPLETED) {
-                hasCompleted = true;
-                double score = attempt.getScore() != null ? attempt.getScore() : 0.0;
-                if (bestCompletedScore == null || score > bestCompletedScore) {
-                    bestCompletedScore = score;
+            if (attempt.getStatus() == QuizAttemptStatus.PENDING_REVIEW) {
+                if (latestCompleted == null || QuizAttemptSelector.isNewer(attempt, latestCompleted)) {
+                    hasNewerPendingReview = true;
                 }
-            } else if (attempt.getStatus() == QuizAttemptStatus.PENDING_REVIEW) {
-                hasPendingReview = true;
             } else if (attempt.getStatus() == QuizAttemptStatus.IN_PROGRESS) {
                 hasInProgress = true;
             }
         }
 
-        boolean passed = hasCompleted && bestCompletedScore != null && bestCompletedScore >= passingScore;
+        boolean passed = effectiveCompletedScore != null && effectiveCompletedScore >= passingScore;
         String attemptStatus;
-        if (passed) {
-            attemptStatus = QuizAttemptStatus.COMPLETED.name();
-        } else if (hasPendingReview) {
+        if (hasNewerPendingReview) {
             attemptStatus = QuizAttemptStatus.PENDING_REVIEW.name();
-        } else if (hasInProgress) {
+        } else if (hasInProgress && !passed) {
             attemptStatus = QuizAttemptStatus.IN_PROGRESS.name();
-        } else if (hasCompleted) {
+        } else if (latestCompleted != null) {
             attemptStatus = QuizAttemptStatus.COMPLETED.name();
         } else {
             attemptStatus = "NOT_STARTED";
@@ -222,7 +219,7 @@ public class CompetitionAccessService {
                 test.getId(),
                 test.getTitle(),
                 passingScore,
-                hasCompleted ? bestCompletedScore : null,
+                effectiveCompletedScore,
                 attemptStatus,
                 passed
         );

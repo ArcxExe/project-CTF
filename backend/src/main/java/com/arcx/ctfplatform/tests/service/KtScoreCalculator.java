@@ -200,7 +200,7 @@ public final class KtScoreCalculator {
 
         Set<UUID> testsWithCompletedAttempts = new HashSet<>();
         Map<UUID, Double> maxAttemptScoreByTest = new HashMap<>();
-        for (QuizAttempt qa : safeAttempts) {
+        for (QuizAttempt qa : QuizAttemptSelector.latestCompletedPerStudentAndQuiz(safeAttempts)) {
             if (qa != null && qa.getStatus() == QuizAttemptStatus.COMPLETED && qa.getQuizId() != null) {
                 testsWithCompletedAttempts.add(qa.getQuizId());
                 double sc = qa.getScore() != null ? clampNonNegative(qa.getScore()) : 0.0;
@@ -308,7 +308,7 @@ public final class KtScoreCalculator {
     ) {
         double[] onlineSlots = new double[4];
         if (studentQuizzes != null && testMap != null) {
-            for (QuizAttempt qa : studentQuizzes) {
+            for (QuizAttempt qa : QuizAttemptSelector.latestCompletedByQuizId(studentQuizzes).values()) {
                 if (qa != null && qa.getStatus() == QuizAttemptStatus.COMPLETED) {
                     Test t = testMap.get(qa.getQuizId());
                     if (t != null && t.isControlPoint()) {
@@ -347,7 +347,7 @@ public final class KtScoreCalculator {
         Map<UUID, Double> unslottedKt = new HashMap<>();
 
         if (studentQuizzes != null && testMap != null) {
-            for (QuizAttempt qa : studentQuizzes) {
+            for (QuizAttempt qa : QuizAttemptSelector.latestCompletedByQuizId(studentQuizzes).values()) {
                 if (qa != null && qa.getStatus() == QuizAttemptStatus.COMPLETED) {
                     Test t = testMap.get(qa.getQuizId());
                     if (t != null && t.isControlPoint()) {

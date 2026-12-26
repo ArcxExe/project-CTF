@@ -1,5 +1,6 @@
 package com.arcx.ctfplatform.tests.dto;
 
+import java.time.Instant;
 import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
@@ -27,8 +28,35 @@ public record TestRequest(
         VisibilityScope visibilityScope,
         List<UUID> targetFlowIds,
         List<UUID> targetGroupIds,
-        Boolean requiredForCtfAccess
+        Boolean requiredForCtfAccess,
+        Boolean showAnswersAfterSubmit,
+        Instant answersVisibleUntil,
+        @Min(1) @Max(100) Integer maxAttempts
 ) {
+    public TestRequest(String title, String description, TestStatus status,
+                       Integer timeLimitMinutes, Integer passingScore,
+                       Integer questionsCount, UUID competitionId, TestType type, Integer ktNumber,
+                       VisibilityScope visibilityScope, List<UUID> targetFlowIds, List<UUID> targetGroupIds,
+                       Boolean requiredForCtfAccess) {
+        this(
+                title,
+                description,
+                status,
+                timeLimitMinutes,
+                passingScore,
+                questionsCount,
+                competitionId,
+                type,
+                ktNumber,
+                visibilityScope,
+                targetFlowIds,
+                targetGroupIds,
+                requiredForCtfAccess,
+                Boolean.TRUE,
+                null,
+                1
+        );
+    }
     public TestRequest(String title, String description, TestStatus status,
                        Integer timeLimitMinutes, Integer passingScore,
                        Integer questionsCount, UUID competitionId, TestType type, Integer ktNumber,

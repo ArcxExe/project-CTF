@@ -33,8 +33,45 @@ public record TestResponse(
         List<String> targetFlowNames,
         List<UUID> targetGroupIds,
         List<String> targetGroupNames,
-        boolean requiredForCtfAccess
+        boolean requiredForCtfAccess,
+        boolean showAnswersAfterSubmit,
+        Instant answersVisibleUntil,
+        int maxAttempts,
+        int studentExtraAttempts
 ) {
+    public TestResponse(UUID id, String title, String description, TestStatus status,
+                        Integer timeLimitMinutes, Integer passingScore, Integer questionsCount,
+                        UUID competitionId, Instant createdAt, Instant updatedAt, TestType type,
+                        Integer ktNumber, Integer maxScore, VisibilityScope visibilityScope,
+                        List<UUID> targetFlowIds, List<String> targetFlowNames,
+                        List<UUID> targetGroupIds, List<String> targetGroupNames,
+                        boolean requiredForCtfAccess) {
+        this(
+                id,
+                title,
+                description,
+                status,
+                timeLimitMinutes,
+                passingScore,
+                questionsCount,
+                competitionId,
+                createdAt,
+                updatedAt,
+                type,
+                ktNumber,
+                maxScore,
+                visibilityScope,
+                targetFlowIds,
+                targetFlowNames,
+                targetGroupIds,
+                targetGroupNames,
+                requiredForCtfAccess,
+                true,
+                null,
+                1,
+                0
+        );
+    }
     public TestResponse(UUID id, String title, String description, TestStatus status,
                         Integer timeLimitMinutes, Integer passingScore, Integer questionsCount,
                         UUID competitionId, Instant createdAt, Instant updatedAt, TestType type,
@@ -134,7 +171,11 @@ public record TestResponse(
                     AudienceScope.extractFlowNames(from.getTargetFlows()),
                     AudienceScope.extractGroupIds(from.getTargetGroups()),
                     AudienceScope.extractGroupNames(from.getTargetGroups()),
-                    from.isRequiredForCtfAccess()
+                    from.isRequiredForCtfAccess(),
+                    from.isShowAnswersAfterSubmit(),
+                    from.getAnswersVisibleUntil(),
+                    from.getMaxAttempts() != null && from.getMaxAttempts() >= 1 ? from.getMaxAttempts() : 1,
+                    0
             );
         }
     }

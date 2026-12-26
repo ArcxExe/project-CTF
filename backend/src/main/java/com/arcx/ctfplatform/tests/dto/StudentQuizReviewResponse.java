@@ -16,6 +16,37 @@ public record StudentQuizReviewResponse(
         Double maxScore,
         Instant reviewedAt,
         String reviewComment,
-        List<StudentQuizAnswerReviewItem> answers
+        List<StudentQuizAnswerReviewItem> answers,
+        int attemptNumber,
+        boolean answersVisible,
+        Instant answersVisibleUntil
 ) {
+    public StudentQuizReviewResponse(
+            UUID attemptId,
+            UUID quizId,
+            QuizAttemptStatus status,
+            Instant completedAt,
+            boolean autoClosedByTimeout,
+            Double score,
+            Double maxScore,
+            Instant reviewedAt,
+            String reviewComment,
+            List<StudentQuizAnswerReviewItem> answers
+    ) {
+        this(
+                attemptId,
+                quizId,
+                status,
+                completedAt,
+                autoClosedByTimeout,
+                score,
+                maxScore,
+                reviewedAt,
+                reviewComment,
+                answers,
+                1,
+                true,
+                null
+        );
+    }
 }

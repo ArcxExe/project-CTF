@@ -30,6 +30,7 @@ import com.arcx.ctfplatform.tests.repository.QuizAttemptRepository;
 import com.arcx.ctfplatform.tests.repository.QuizQuestionRepository;
 import com.arcx.ctfplatform.tests.repository.TestRepository;
 import com.arcx.ctfplatform.tests.service.KtScoreCalculator;
+import com.arcx.ctfplatform.tests.service.QuizAttemptSelector;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Duration;
@@ -1539,27 +1540,7 @@ public class AdminAnalyticsService {
         if (firstRank != secondRank) {
             return firstRank > secondRank ? first : second;
         }
-        double firstScore = first.getScore() != null ? first.getScore() : -1.0;
-        double secondScore = second.getScore() != null ? second.getScore() : -1.0;
-        int scoreCmp = Double.compare(firstScore, secondScore);
-        if (scoreCmp != 0) {
-            return scoreCmp > 0 ? first : second;
-        }
-        Instant firstTime = first.getCompletedAt() != null ? first.getCompletedAt() : first.getStartedAt();
-        Instant secondTime = second.getCompletedAt() != null ? second.getCompletedAt() : second.getStartedAt();
-        if (firstTime == null && secondTime != null) {
-            return second;
-        }
-        if (firstTime != null && secondTime == null) {
-            return first;
-        }
-        if (firstTime != null) {
-            int timeCmp = firstTime.compareTo(secondTime);
-            if (timeCmp != 0) {
-                return timeCmp > 0 ? first : second;
-            }
-        }
-        return first;
+        return QuizAttemptSelector.LATEST_ATTEMPT_COMPARATOR.compare(first, second) >= 0 ? first : second;
     }
 
     private static int attemptStatusRank(com.arcx.ctfplatform.tests.entity.QuizAttemptStatus status) {

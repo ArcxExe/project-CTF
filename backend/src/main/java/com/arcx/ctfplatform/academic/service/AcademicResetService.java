@@ -87,6 +87,9 @@ public class AcademicResetService {
     private StudentTaskOpenRepository studentTaskOpenRepository;
 
     @Autowired(required = false)
+    private com.arcx.ctfplatform.tests.repository.TestStudentAttemptGrantRepository testStudentAttemptGrantRepository;
+
+    @Autowired(required = false)
     private LotterySpinRepository lotterySpinRepository;
 
     @Autowired(required = false)
@@ -280,6 +283,9 @@ public class AcademicResetService {
                 studentTaskOpenRepository.deleteAllTaskOpens();
             }
             deletedQuizAttempts = quizAttemptRepository.deleteAllQuizAttempts();
+            if (testStudentAttemptGrantRepository != null) {
+                testStudentAttemptGrantRepository.deleteAllGrants();
+            }
             promoCodeClaimRepository.deleteAllClaims();
             promoCodeRepository.resetAllUsedCounts();
             scoreAdjustmentRepository.deleteAllAdjustments();
@@ -310,6 +316,9 @@ public class AcademicResetService {
                     studentTaskOpenRepository.deleteByStudentIdIn(batch);
                 }
                 deletedQuizAttempts += quizAttemptRepository.deleteByStudentIdIn(batch);
+                if (testStudentAttemptGrantRepository != null) {
+                    testStudentAttemptGrantRepository.deleteByStudentIdIn(batch);
+                }
                 promoCodeClaimRepository.deleteByStudentIdIn(batch);
                 scoreAdjustmentRepository.deleteByStudentIdIn(batch);
                 if (blackjackRounds != null) blackjackRounds.deleteForStudents(batch);

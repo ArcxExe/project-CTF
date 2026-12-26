@@ -14,7 +14,6 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import jakarta.persistence.Transient;
-import jakarta.persistence.UniqueConstraint;
 import jakarta.persistence.Version;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -26,13 +25,7 @@ import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
 @Entity
-@Table(
-        name = "quiz_attempts",
-        uniqueConstraints = @UniqueConstraint(
-                name = "uq_quiz_attempts_quiz_student",
-                columnNames = {"quiz_id", "student_id"}
-        )
-)
+@Table(name = "quiz_attempts")
 @Getter
 @Setter
 @NoArgsConstructor
@@ -55,6 +48,10 @@ public class QuizAttempt {
 
     @Column(name = "student_id", nullable = false)
     private UUID studentId;
+
+    @Column(name = "attempt_number", nullable = false)
+    @Builder.Default
+    private Integer attemptNumber = 1;
 
     @Column(name = "started_at", nullable = false)
     private Instant startedAt;

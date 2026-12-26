@@ -14,6 +14,7 @@ import com.arcx.ctfplatform.tests.entity.QuizAttempt;
 import com.arcx.ctfplatform.tests.entity.QuizAttemptStatus;
 import com.arcx.ctfplatform.tests.entity.Test;
 import com.arcx.ctfplatform.tests.service.KtScoreCalculator;
+import com.arcx.ctfplatform.tests.service.QuizAttemptSelector;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -686,28 +687,28 @@ public final class StudentScoreCalculator {
         solvedCount += bestScoreByTaskId.size();
 
         if (activeComp != null && activeComp.isSumTestPoints() && quizzes != null) {
-            Map<UUID, Integer> bestQuizScoreById = new HashMap<>();
-            int nullIdQuizSum = 0;
+            Map<UUID, QuizAttempt> latestByQuizId = QuizAttemptSelector.latestCompletedByQuizId(quizzes);
+            for (QuizAttempt qa : latestByQuizId.values()) {
+                Test t = testMap != null ? testMap.get(qa.getQuizId()) : null;
+                boolean includeQuiz = t != null
+                        && !t.isControlPoint()
+                        && ((activeComp.getId() != null && activeComp.getId().equals(t.getCompetitionId()))
+                                || t.getCompetitionId() == null);
+                if (includeQuiz) {
+                    rawCtfScore += Math.max(0, (int) Math.round(qa.getScore() != null ? qa.getScore() : 0.0));
+                }
+            }
             for (QuizAttempt qa : quizzes) {
-                if (qa != null && qa.getStatus() == QuizAttemptStatus.COMPLETED && qa.getScore() != null) {
-                    Test t = testMap != null ? testMap.get(qa.getQuizId()) : null;
+                if (qa != null && qa.getQuizId() == null && qa.getStatus() == QuizAttemptStatus.COMPLETED && qa.getScore() != null) {
+                    Test t = testMap != null ? testMap.get(null) : null;
                     boolean includeQuiz = t != null
                             && !t.isControlPoint()
                             && ((activeComp.getId() != null && activeComp.getId().equals(t.getCompetitionId()))
                                     || t.getCompetitionId() == null);
                     if (includeQuiz) {
-                        int qPts = Math.max(0, (int) Math.round(qa.getScore()));
-                        if (qa.getQuizId() != null) {
-                            bestQuizScoreById.merge(qa.getQuizId(), qPts, Math::max);
-                        } else {
-                            nullIdQuizSum += qPts;
-                        }
+                        rawCtfScore += Math.max(0, (int) Math.round(qa.getScore()));
                     }
                 }
-            }
-            rawCtfScore += nullIdQuizSum;
-            for (int qPts : bestQuizScoreById.values()) {
-                rawCtfScore += qPts;
             }
         }
 
@@ -806,29 +807,30 @@ public final class StudentScoreCalculator {
         }
 
         if (anySumTestEnabled && quizzes != null) {
-            Map<UUID, Integer> bestQuizScoreById = new HashMap<>();
-            int nullIdQuizSum = 0;
+            Map<UUID, QuizAttempt> latestByQuizId = QuizAttemptSelector.latestCompletedByQuizId(quizzes);
+            for (QuizAttempt qa : latestByQuizId.values()) {
+                Test t = testMap != null ? testMap.get(qa.getQuizId()) : null;
+                boolean includeQuiz = t != null
+                        && !t.isControlPoint()
+                        && AudienceScope.isTestVisibleToStudent(t, studentAudience)
+                        && ((t.getCompetitionId() != null && sumTestCompIds.contains(t.getCompetitionId()))
+                                || t.getCompetitionId() == null);
+                if (includeQuiz) {
+                    rawCtfScore += Math.max(0, (int) Math.round(qa.getScore() != null ? qa.getScore() : 0.0));
+                }
+            }
             for (QuizAttempt qa : quizzes) {
-                if (qa != null && qa.getStatus() == QuizAttemptStatus.COMPLETED && qa.getScore() != null) {
-                    Test t = testMap != null ? testMap.get(qa.getQuizId()) : null;
+                if (qa != null && qa.getQuizId() == null && qa.getStatus() == QuizAttemptStatus.COMPLETED && qa.getScore() != null) {
+                    Test t = testMap != null ? testMap.get(null) : null;
                     boolean includeQuiz = t != null
                             && !t.isControlPoint()
                             && AudienceScope.isTestVisibleToStudent(t, studentAudience)
                             && ((t.getCompetitionId() != null && sumTestCompIds.contains(t.getCompetitionId()))
                                     || t.getCompetitionId() == null);
                     if (includeQuiz) {
-                        int qPts = Math.max(0, (int) Math.round(qa.getScore()));
-                        if (qa.getQuizId() != null) {
-                            bestQuizScoreById.merge(qa.getQuizId(), qPts, Math::max);
-                        } else {
-                            nullIdQuizSum += qPts;
-                        }
+                        rawCtfScore += Math.max(0, (int) Math.round(qa.getScore()));
                     }
                 }
-            }
-            rawCtfScore += nullIdQuizSum;
-            for (int qPts : bestQuizScoreById.values()) {
-                rawCtfScore += qPts;
             }
         }
 

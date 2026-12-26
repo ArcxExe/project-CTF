@@ -22,8 +22,41 @@ public record QuizAttemptResponse(
         Map<String, List<String>> draftAnswers,
         boolean autoClosedByTimeout,
         Instant reviewedAt,
-        String reviewComment
+        String reviewComment,
+        int attemptNumber
 ) {
+    public QuizAttemptResponse(
+            UUID id,
+            UUID quizId,
+            UUID studentId,
+            Instant startedAt,
+            Instant completedAt,
+            Double score,
+            QuizAttemptStatus status,
+            Instant serverNow,
+            Long remainingSeconds,
+            Map<String, List<String>> draftAnswers,
+            boolean autoClosedByTimeout,
+            Instant reviewedAt,
+            String reviewComment
+    ) {
+        this(
+                id,
+                quizId,
+                studentId,
+                startedAt,
+                completedAt,
+                score,
+                status,
+                serverNow,
+                remainingSeconds,
+                draftAnswers,
+                autoClosedByTimeout,
+                reviewedAt,
+                reviewComment,
+                1
+        );
+    }
     public QuizAttemptResponse(
             UUID id,
             UUID quizId,
@@ -72,7 +105,8 @@ public record QuizAttemptResponse(
                 attempt.getDraftAnswers() != null ? attempt.getDraftAnswers() : Collections.emptyMap(),
                 attempt.isAutoClosedByTimeout(),
                 pendingReview ? null : attempt.getReviewedAt(),
-                pendingReview ? null : attempt.getReviewComment()
+                pendingReview ? null : attempt.getReviewComment(),
+                attempt.getAttemptNumber() != null && attempt.getAttemptNumber() >= 1 ? attempt.getAttemptNumber() : 1
         );
     }
 }

@@ -103,6 +103,17 @@ public class Test {
     @Builder.Default
     private java.lang.Integer passingScore = 50;
 
+    @Column(name = "show_answers_after_submit", nullable = false)
+    @Builder.Default
+    private boolean showAnswersAfterSubmit = true;
+
+    @Column(name = "answers_visible_until")
+    private Instant answersVisibleUntil;
+
+    @Column(name = "max_attempts", nullable = false)
+    @Builder.Default
+    private Integer maxAttempts = 1;
+
     @Column(name = "questions_count", nullable = false)
     @Builder.Default
     private java.lang.Integer questionsCount = 0;
@@ -158,11 +169,17 @@ public class Test {
         if (this.visibilityScope == null) {
             this.visibilityScope = VisibilityScope.ALL;
         }
+        if (this.maxAttempts == null || this.maxAttempts < 1) {
+            this.maxAttempts = 1;
+        }
     }
 
     @PreUpdate
     protected void onUpdate() {
         this.updatedAt = Instant.now();
+        if (this.maxAttempts == null || this.maxAttempts < 1) {
+            this.maxAttempts = 1;
+        }
     }
 
     public static class TestBuilder {

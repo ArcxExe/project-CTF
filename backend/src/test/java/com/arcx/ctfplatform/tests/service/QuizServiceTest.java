@@ -1101,4 +1101,110 @@ class QuizServiceTest {
         );
         assertThat(cleared.getDescription()).isNull();
     }
+
+    @org.junit.jupiter.api.Test
+    @DisplayName("startQuiz allows retake up to maxAttempts, increments attemptNumber, and rejects beyond limit")
+    void startQuizSupportsMaxAttemptsAndRejectsBeyondLimit() {
+        publishedTest.setMaxAttempts(2);
+        QuizAttempt first = QuizAttempt.builder()
+                .id(UUID.randomUUID())
+                .quizId(quizId)
+                .studentId(studentId)
+                .attemptNumber(1)
+                .status(QuizAttemptStatus.COMPLETED)
+                .score(20.0)
+                .completedAt(Instant.now().minus(10, ChronoUnit.MINUTES))
+                .build();
+
+        when(studentRepository.findByUserIdWithLock(userId)).thenReturn(Optional.of(student));
+        when(testRepository.findById(quizId)).thenReturn(Optional.of(publishedTest));
+        when(attemptRepository.findAllByQuizIdAndStudentId(quizId, studentId)).thenReturn(List.of(first));
+        when(attemptRepository.save(any(QuizAttempt.class))).thenAnswer(inv -> {
+            QuizAttempt a = inv.getArgument(0);
+            if (a.getId() == null) a.setId(UUID.randomUUID());
+            return a;
+        });
+
+        QuizAttempt second = quizService.startQuiz(quizId, userId);
+        assertThat(second.getAttemptNumber()).isEqualTo(2);
+        assertThat(second.getStatus()).isEqualTo(QuizAttemptStatus.IN_PROGRESS);
+
+        QuizAttempt secondDone = QuizAttempt.builder()
+                .id(second.getId())
+                .quizId(quizId)
+                .studentId(studentId)
+                .attemptNumber(2)
+                .status(QuizAttemptStatus.COMPLETED)
+                .score(10.0)
+                .completedAt(Instant.now())
+                .build();
+        when(attemptRepository.findAllByQuizIdAndStudentId(quizId, studentId)).thenReturn(List.of(first, secondDone));
+
+        assertThatThrownBy(() -> quizService.startQuiz(quizId, userId))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("Лимит попыток прохождения теста исчерпан");
+    }
+
+    @org.junit.jupiter.api.Test
+    @DisplayName("startQuiz allows extra attempt granted specifically to student")
+    void startQuizSupportsPerStudentExtraAttemptGrant() {
+        var grantRepo = org.mockito.Mockito.mock(
+                com.arcx.ctfplatform.tests.repository.TestStudentAttemptGrantRepository.class);
+        quizService.setAttemptGrantRepository(grantRepo);
+        publishedTest.setMaxAttempts(1);
+
+        QuizAttempt first = QuizAttempt.builder()
+                .id(UUID.randomUUID())
+                .quizId(quizId)
+                .studentId(studentId)
+                .attemptNumber(1)
+                .status(QuizAttemptStatus.COMPLETED)
+                .score(10.0)
+                .build();
+
+        when(studentRepository.findByUserIdWithLock(userId)).thenReturn(Optional.of(student));
+        when(testRepository.findById(quizId)).thenReturn(Optional.of(publishedTest));
+        when(attemptRepository.findAllByQuizIdAndStudentId(quizId, studentId)).thenReturn(List.of(first));
+        when(grantRepo.findByTestIdAndStudentId(quizId, studentId)).thenReturn(Optional.of(
+                com.arcx.ctfplatform.tests.entity.TestStudentAttemptGrant.builder()
+                        .testId(quizId).studentId(studentId).extraAttempts(1).build()
+        ));
+        when(attemptRepository.save(any(QuizAttempt.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        QuizAttempt retake = quizService.startQuiz(quizId, userId);
+        assertThat(retake.getAttemptNumber()).isEqualTo(2);
+    }
+
+    @org.junit.jupiter.api.Test
+    @DisplayName("startQuiz resumes IN_PROGRESS retake attempt #2 when completedCount < maxAttempts")
+    void startQuizResumesActiveRetakeAttemptWhenWithinLimit() {
+        publishedTest.setMaxAttempts(2);
+        QuizAttempt first = QuizAttempt.builder()
+                .id(UUID.randomUUID())
+                .quizId(quizId)
+                .studentId(studentId)
+                .attemptNumber(1)
+                .status(QuizAttemptStatus.COMPLETED)
+                .score(20.0)
+                .completedAt(Instant.now().minus(10, ChronoUnit.MINUTES))
+                .build();
+        QuizAttempt activeRetake = QuizAttempt.builder()
+                .id(UUID.randomUUID())
+                .quizId(quizId)
+                .studentId(studentId)
+                .attemptNumber(2)
+                .status(QuizAttemptStatus.IN_PROGRESS)
+                .startedAt(Instant.now().minus(2, ChronoUnit.MINUTES))
+                .score(0.0)
+                .build();
+
+        when(studentRepository.findByUserIdWithLock(userId)).thenReturn(Optional.of(student));
+        when(testRepository.findById(quizId)).thenReturn(Optional.of(publishedTest));
+        when(attemptRepository.findAllByQuizIdAndStudentId(quizId, studentId)).thenReturn(List.of(first, activeRetake));
+
+        QuizAttempt resumed = quizService.startQuiz(quizId, userId);
+        assertThat(resumed.getId()).isEqualTo(activeRetake.getId());
+        assertThat(resumed.getAttemptNumber()).isEqualTo(2);
+        verify(attemptRepository, never()).save(any());
+    }
 }

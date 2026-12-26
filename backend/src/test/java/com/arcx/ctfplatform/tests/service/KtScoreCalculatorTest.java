@@ -179,4 +179,52 @@ class KtScoreCalculatorTest {
         assertThat(result.totalKt()).isEqualTo(22.75);
         assertThat(result.kPercent()).isEqualTo(91.0);
     }
+
+    @org.junit.jupiter.api.Test
+    @DisplayName("Latest COMPLETED attempt overwrites previous score even when lower")
+    void latestCompletedAttemptWinsOverHigherEarlierAttempt() {
+        UUID kt1Id = UUID.randomUUID();
+        Test kt1 = Test.builder()
+                .id(kt1Id)
+                .title("КТ1")
+                .type(TestType.CONTROL_POINT)
+                .ktNumber(1)
+                .status(TestStatus.PUBLISHED)
+                .build();
+        Student student = Student.builder()
+                .id(UUID.randomUUID())
+                .studentCode("S-retake")
+                .status(StudentStatus.ACTIVE)
+                .build();
+
+        QuizAttempt attempt1 = QuizAttempt.builder()
+                .id(UUID.randomUUID())
+                .quizId(kt1Id)
+                .studentId(student.getId())
+                .attemptNumber(1)
+                .score(80.0)
+                .status(QuizAttemptStatus.COMPLETED)
+                .completedAt(java.time.Instant.parse("2026-12-26T10:00:00Z"))
+                .build();
+        QuizAttempt attempt2 = QuizAttempt.builder()
+                .id(UUID.randomUUID())
+                .quizId(kt1Id)
+                .studentId(student.getId())
+                .attemptNumber(2)
+                .score(30.0)
+                .status(QuizAttemptStatus.COMPLETED)
+                .completedAt(java.time.Instant.parse("2026-12-26T11:00:00Z"))
+                .build();
+
+        KtScoreCalculator.KtMaxProfile profile = KtScoreCalculator.computeMaxProfile(
+                List.of(student), List.of(kt1), List.of(attempt1, attempt2), Map.of(kt1Id, 100));
+        KtScoreCalculator.StudentKtResult result = KtScoreCalculator.computeStudentKt(
+                student, List.of(attempt1, attempt2), Map.of(kt1Id, kt1), profile);
+        assertThat(result.kt1()).isEqualTo(30.0);
+        assertThat(result.totalKt()).isEqualTo(30.0);
+
+        double[] slots = KtScoreCalculator.computeOnlineSlotScores(
+                List.of(attempt1, attempt2), Map.of(kt1Id, kt1));
+        assertThat(slots[0]).isEqualTo(30.0);
+    }
 }

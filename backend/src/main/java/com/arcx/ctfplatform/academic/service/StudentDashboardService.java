@@ -31,10 +31,13 @@ import com.arcx.ctfplatform.tests.entity.QuizAttempt;
 import com.arcx.ctfplatform.tests.entity.QuizAttemptStatus;
 import com.arcx.ctfplatform.tests.entity.Test;
 import com.arcx.ctfplatform.tests.entity.TestStatus;
+import com.arcx.ctfplatform.tests.entity.TestStudentAttemptGrant;
 import com.arcx.ctfplatform.tests.repository.QuizAttemptRepository;
 import com.arcx.ctfplatform.tests.repository.TestRepository;
+import com.arcx.ctfplatform.tests.repository.TestStudentAttemptGrantRepository;
 import com.arcx.ctfplatform.users.entity.User;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -66,6 +69,13 @@ public class StudentDashboardService {
     private final QuizAttemptRepository quizAttemptRepository;
     private final StudentLabManagementService studentLabManagementService;
     private final CourseMaterialRepository courseMaterialRepository;
+
+    @Autowired(required = false)
+    private TestStudentAttemptGrantRepository attemptGrantRepository;
+
+    public void setAttemptGrantRepository(TestStudentAttemptGrantRepository attemptGrantRepository) {
+        this.attemptGrantRepository = attemptGrantRepository;
+    }
 
     @Transactional(readOnly = true)
     public StudentDashboardResponse getDashboard(User user) {
@@ -221,7 +231,8 @@ public class StudentDashboardService {
                 Comparator.nullsLast(Comparator.naturalOrder())
         ));
 
-        List<AvailableTestSummary> availableTests = loadAvailableTests(publishedTests, studentQuizAttempts, studentAudience);
+        List<AvailableTestSummary> availableTests = loadAvailableTests(
+                student.getId(), publishedTests, studentQuizAttempts, studentAudience);
         LabsSummary labsSummary = loadLabsSummary(student.getId());
 
         return new StudentDashboardResponse(
@@ -246,6 +257,7 @@ public class StudentDashboardService {
     }
 
     private List<AvailableTestSummary> loadAvailableTests(
+            UUID studentId,
             List<Test> publishedTests,
             List<QuizAttempt> studentQuizAttempts,
             AudienceScope.StudentAudience audience
@@ -256,6 +268,15 @@ public class StudentDashboardService {
                 attemptsByTestId.computeIfAbsent(qa.getQuizId(), ignored -> new ArrayList<>()).add(qa);
             }
         }
+        Map<UUID, Integer> extraByTestId = (attemptGrantRepository != null && studentId != null)
+                ? safeList(attemptGrantRepository.findAllByStudentId(studentId)).stream()
+                        .filter(g -> g != null && g.getTestId() != null)
+                        .collect(java.util.stream.Collectors.toMap(
+                                TestStudentAttemptGrant::getTestId,
+                                g -> Math.max(0, g.getExtraAttempts()),
+                                Integer::max
+                        ))
+                : Map.of();
 
         List<AvailableTestSummary> available = new ArrayList<>();
         for (Test test : publishedTests) {
@@ -263,18 +284,26 @@ public class StudentDashboardService {
                 continue;
             }
             List<QuizAttempt> attempts = attemptsByTestId.getOrDefault(test.getId(), List.of());
-            boolean closed = attempts.stream().anyMatch(qa ->
-                    qa.getStatus() == QuizAttemptStatus.COMPLETED
-                            || qa.getStatus() == QuizAttemptStatus.PENDING_REVIEW);
-            if (closed) {
+            boolean hasPendingReview = attempts.stream()
+                    .anyMatch(qa -> qa.getStatus() == QuizAttemptStatus.PENDING_REVIEW);
+            if (hasPendingReview) {
                 continue;
             }
             boolean inProgress = attempts.stream().anyMatch(qa -> qa.getStatus() == QuizAttemptStatus.IN_PROGRESS);
+            long completedCount = attempts.stream()
+                    .filter(qa -> qa.getStatus() == QuizAttemptStatus.COMPLETED)
+                    .count();
+            int baseMax = (test.getMaxAttempts() != null && test.getMaxAttempts() >= 1) ? test.getMaxAttempts() : 1;
+            int extra = extraByTestId.getOrDefault(test.getId(), 0);
+            int remaining = Math.max(0, baseMax + extra - (int) completedCount);
+            if (!inProgress && remaining <= 0) {
+                continue;
+            }
             available.add(new AvailableTestSummary(
                     test.getId(),
                     test.getTitle(),
                     null,
-                    1,
+                    remaining,
                     inProgress,
                     test.getTimeLimitMinutes()
             ));

@@ -15,6 +15,37 @@ public record StudentQuizAnswerReviewItem(
         Boolean isCorrect,
         String verdict,
         Double awardedPoints,
-        String manualComment
+        String manualComment,
+        int questionNumber
 ) {
+    public StudentQuizAnswerReviewItem(
+            UUID questionId,
+            String type,
+            String text,
+            String description,
+            double maxPoints,
+            int ordering,
+            List<String> selectedOptionTexts,
+            String textAnswer,
+            Boolean isCorrect,
+            String verdict,
+            Double awardedPoints,
+            String manualComment
+    ) {
+        this(
+                questionId,
+                type,
+                text,
+                description,
+                maxPoints,
+                ordering,
+                selectedOptionTexts,
+                textAnswer,
+                isCorrect,
+                verdict,
+                awardedPoints,
+                manualComment,
+                ordering
+        );
+    }
 }

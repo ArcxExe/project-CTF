@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.access.AccessDeniedException;
@@ -48,11 +49,13 @@ import com.arcx.ctfplatform.tests.entity.QuizOption;
 import com.arcx.ctfplatform.tests.entity.QuizQuestion;
 import com.arcx.ctfplatform.tests.entity.Test;
 import com.arcx.ctfplatform.tests.entity.TestStatus;
+import com.arcx.ctfplatform.tests.entity.TestStudentAttemptGrant;
 import com.arcx.ctfplatform.tests.entity.TestType;
 import com.arcx.ctfplatform.tests.repository.QuizAttemptRepository;
 import com.arcx.ctfplatform.tests.repository.QuizOptionRepository;
 import com.arcx.ctfplatform.tests.repository.QuizQuestionRepository;
 import com.arcx.ctfplatform.tests.repository.TestRepository;
+import com.arcx.ctfplatform.tests.repository.TestStudentAttemptGrantRepository;
 import com.arcx.ctfplatform.users.entity.Role;
 import com.arcx.ctfplatform.users.entity.User;
 import com.arcx.ctfplatform.users.repository.UserRepository;
@@ -75,6 +78,8 @@ public class TestService {
     private AttemptRepository attemptRepository;
     private AuditService auditService;
     private UserRepository userRepository;
+    @Autowired(required = false)
+    private TestStudentAttemptGrantRepository attemptGrantRepository;
     @Autowired(required = false)
     private AcademicFlowRepository academicFlowRepository;
     @Autowired(required = false)
@@ -179,6 +184,10 @@ public class TestService {
         this.userRepository = userRepository;
     }
 
+    public void setAttemptGrantRepository(TestStudentAttemptGrantRepository attemptGrantRepository) {
+        this.attemptGrantRepository = attemptGrantRepository;
+    }
+
     @Transactional(readOnly = true)
     public List<TestResponse> getPublishedTests() {
         return getPublishedTestsForCaller(null);
@@ -188,13 +197,26 @@ public class TestService {
     public List<TestResponse> getPublishedTestsForCaller(User user) {
         List<Test> published = testRepository.findAllByStatus(TestStatus.PUBLISHED);
         boolean isCallerAuthenticated = user != null || SecurityContextHolder.getContext().getAuthentication() != null;
+        Map<UUID, Integer> extraByTestId = Collections.emptyMap();
         if (isCallerAuthenticated && !isAdminOrInstructor(user)) {
-            AudienceScope.StudentAudience audience = resolveStudentAudience(user);
+            Student student = resolveCurrentStudent(user);
+            AudienceScope.StudentAudience audience = student != null
+                    ? AudienceScope.resolveFromStudent(student, null)
+                    : AudienceScope.StudentAudience.NONE;
             published = published.stream()
                     .filter(t -> AudienceScope.isTestVisibleToStudent(t, audience))
                     .toList();
+            if (student != null && student.getId() != null && attemptGrantRepository != null && !published.isEmpty()) {
+                extraByTestId = attemptGrantRepository.findAllByStudentId(student.getId()).stream()
+                        .filter(g -> g != null && g.getTestId() != null)
+                        .collect(Collectors.toMap(
+                                TestStudentAttemptGrant::getTestId,
+                                g -> Math.max(0, g.getExtraAttempts()),
+                                Integer::max
+                        ));
+            }
         }
-        return mapTests(published);
+        return mapTests(published, extraByTestId);
     }
 
     @Transactional(readOnly = true)
@@ -377,6 +399,9 @@ public class TestService {
         );
         TestType type = determineTestType(request.type(), request.title());
         boolean requiredForCtfAccess = request.competitionId() != null && Boolean.TRUE.equals(request.requiredForCtfAccess());
+        boolean showAnswers = request.showAnswersAfterSubmit() == null || Boolean.TRUE.equals(request.showAnswersAfterSubmit());
+        Instant visibleUntil = showAnswers ? request.answersVisibleUntil() : null;
+        int maxAttempts = request.maxAttempts() != null ? request.maxAttempts() : 1;
         Test test = Test.builder()
                 .title(request.title().trim())
                 .description(request.description())
@@ -386,6 +411,9 @@ public class TestService {
                 .questionsCount(0)
                 .competitionId(request.competitionId())
                 .requiredForCtfAccess(requiredForCtfAccess)
+                .showAnswersAfterSubmit(showAnswers)
+                .answersVisibleUntil(visibleUntil)
+                .maxAttempts(maxAttempts)
                 .type(type)
                 .ktNumber(type != null && type.isControlPoint() ? request.ktNumber() : null)
                 .visibilityScope(targets.scope())
@@ -401,6 +429,9 @@ public class TestService {
                 "status=" + saved.getStatus() + ", type=" + saved.getType()
                         + ", ktNumber=" + saved.getKtNumber() + ", scope=" + saved.getVisibilityScope()
                         + ", requiredForCtfAccess=" + saved.isRequiredForCtfAccess()
+                        + ", maxAttempts=" + saved.getMaxAttempts()
+                        + ", showAnswersAfterSubmit=" + saved.isShowAnswersAfterSubmit()
+                        + ", answersVisibleUntil=" + saved.getAnswersVisibleUntil()
         );
         return mapTest(saved);
     }
@@ -426,9 +457,15 @@ public class TestService {
         String oldSummary = "status=" + test.getStatus() + ", type=" + test.getType()
                 + ", ktNumber=" + test.getKtNumber() + ", passingScore=" + test.getPassingScore()
                 + ", scope=" + test.getVisibilityScope()
-                + ", requiredForCtfAccess=" + test.isRequiredForCtfAccess();
+                + ", requiredForCtfAccess=" + test.isRequiredForCtfAccess()
+                + ", maxAttempts=" + test.getMaxAttempts()
+                + ", showAnswersAfterSubmit=" + test.isShowAnswersAfterSubmit()
+                + ", answersVisibleUntil=" + test.getAnswersVisibleUntil();
 
         boolean requiredForCtfAccess = request.competitionId() != null && Boolean.TRUE.equals(request.requiredForCtfAccess());
+        boolean showAnswers = request.showAnswersAfterSubmit() == null || Boolean.TRUE.equals(request.showAnswersAfterSubmit());
+        Instant visibleUntil = showAnswers ? request.answersVisibleUntil() : null;
+        int maxAttempts = request.maxAttempts() != null ? request.maxAttempts() : 1;
 
         test.setTitle(request.title().trim());
         test.setDescription(request.description());
@@ -442,6 +479,9 @@ public class TestService {
         }
         test.setCompetitionId(request.competitionId());
         test.setRequiredForCtfAccess(requiredForCtfAccess);
+        test.setShowAnswersAfterSubmit(showAnswers);
+        test.setAnswersVisibleUntil(visibleUntil);
+        test.setMaxAttempts(maxAttempts);
         if (request.type() != null) {
             test.setType(request.type());
         } else if (test.getType() == null) {
@@ -466,6 +506,9 @@ public class TestService {
                         + ", ktNumber=" + saved.getKtNumber() + ", passingScore=" + saved.getPassingScore()
                         + ", scope=" + saved.getVisibilityScope()
                         + ", requiredForCtfAccess=" + saved.isRequiredForCtfAccess()
+                        + ", maxAttempts=" + saved.getMaxAttempts()
+                        + ", showAnswersAfterSubmit=" + saved.isShowAnswersAfterSubmit()
+                        + ", answersVisibleUntil=" + saved.getAnswersVisibleUntil()
         );
         return mapTest(saved);
     }
@@ -530,6 +573,9 @@ public class TestService {
         if (request.ktNumber() != null && (request.ktNumber() < 1 || request.ktNumber() > 4)) {
             throw new IllegalArgumentException("ktNumber must be between 1 and 4");
         }
+        if (request.maxAttempts() != null && (request.maxAttempts() < 1 || request.maxAttempts() > 100)) {
+            throw new IllegalArgumentException("maxAttempts must be between 1 and 100");
+        }
         if (request.competitionId() != null
                 && competitionRepository != null
                 && !competitionRepository.existsById(request.competitionId())) {
@@ -538,6 +584,10 @@ public class TestService {
     }
 
     private List<TestResponse> mapTests(List<Test> tests) {
+        return mapTests(tests, Collections.emptyMap());
+    }
+
+    private List<TestResponse> mapTests(List<Test> tests, Map<UUID, Integer> extraAttemptsByTestId) {
         if (tests == null || tests.isEmpty()) {
             return Collections.emptyList();
         }
@@ -553,7 +603,8 @@ public class TestService {
                     int resolvedCount = quizQuestionRepository != null
                             ? counts.getOrDefault(t.getId(), 0)
                             : fallbackCount;
-                    return toTestResponse(t, resolvedCount, maxScores.getOrDefault(t.getId(), 0));
+                    int extra = extraAttemptsByTestId != null ? extraAttemptsByTestId.getOrDefault(t.getId(), 0) : 0;
+                    return toTestResponse(t, resolvedCount, maxScores.getOrDefault(t.getId(), 0), extra);
                 })
                 .toList();
     }
@@ -568,13 +619,13 @@ public class TestService {
             int maxScore = questions.stream()
                     .mapToInt(q -> q.getPoints() != null ? Math.max(0, q.getPoints()) : 0)
                     .sum();
-            return toTestResponse(test, count, maxScore);
+            return toTestResponse(test, count, maxScore, 0);
         }
         int fallbackCount = test.getQuestionsCount() != null ? test.getQuestionsCount() : 0;
-        return toTestResponse(test, fallbackCount, 0);
+        return toTestResponse(test, fallbackCount, 0, 0);
     }
 
-    private TestResponse toTestResponse(Test from, int actualQuestionCount, int maxScore) {
+    private TestResponse toTestResponse(Test from, int actualQuestionCount, int maxScore, int studentExtraAttempts) {
         TestResponse base = testMapper.mapping(from);
         return new TestResponse(
                 base.id(),
@@ -595,8 +646,23 @@ public class TestService {
                 base.targetFlowNames() != null ? base.targetFlowNames() : Collections.emptyList(),
                 base.targetGroupIds() != null ? base.targetGroupIds() : Collections.emptyList(),
                 base.targetGroupNames() != null ? base.targetGroupNames() : Collections.emptyList(),
-                base.requiredForCtfAccess()
+                base.requiredForCtfAccess(),
+                base.showAnswersAfterSubmit(),
+                base.answersVisibleUntil(),
+                base.maxAttempts() >= 1 ? base.maxAttempts() : 1,
+                Math.max(0, studentExtraAttempts)
         );
+    }
+
+    private Student resolveCurrentStudent(User user) {
+        if (studentRepository == null) {
+            return null;
+        }
+        UUID userId = resolveUserId(user);
+        if (userId == null) {
+            return null;
+        }
+        return studentRepository.findByUserId(userId).orElse(null);
     }
 
     private AudienceScope.StudentAudience resolveStudentAudience(User user) {
@@ -739,6 +805,9 @@ public class TestService {
                 .questionsCount(0)
                 .competitionId(source.getCompetitionId())
                 .requiredForCtfAccess(source.getCompetitionId() != null && source.isRequiredForCtfAccess())
+                .showAnswersAfterSubmit(source.isShowAnswersAfterSubmit())
+                .answersVisibleUntil(source.getAnswersVisibleUntil())
+                .maxAttempts(source.getMaxAttempts() != null && source.getMaxAttempts() >= 1 ? source.getMaxAttempts() : 1)
                 .type(source.getType() != null ? source.getType() : TestType.LECTURE)
                 .ktNumber(source.getKtNumber())
                 .visibilityScope(source.getVisibilityScope() != null ? source.getVisibilityScope() : VisibilityScope.ALL)

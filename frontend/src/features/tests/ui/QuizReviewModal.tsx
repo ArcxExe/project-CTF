@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { AlertTriangle, CheckCircle2, Clock, XCircle } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Clock, PlusCircle, UserPlus, XCircle } from "lucide-react";
 import { useToastStore } from "@/entities/notification/model/toastStore";
+import { studentsApi } from "@/shared/api/services/students";
+import type { Student } from "@/shared/types/models";
 import { adminTestsApi } from "@/shared/api/services/tests";
 import type {
   AdminQuizAnswerReviewItem,
@@ -8,6 +10,7 @@ import type {
   AdminQuizAttemptSummary,
   CtfTest,
   QuizReviewAnswerInput,
+  TestStudentAttemptGrant,
 } from "@/shared/api/services/tests";
 import { cn } from "@/shared/lib/cn";
 import { Badge } from "@/shared/ui/Badge/Badge";
@@ -80,6 +83,14 @@ export const QuizReviewModal = ({ open, test, onClose, onReviewUpdated }: QuizRe
   const [reviewComment, setReviewComment] = useState("");
   const [isSaving, setIsSaving] = useState(false);
 
+  const [isGrantPanelOpen, setIsGrantPanelOpen] = useState(false);
+  const [isGrantsLoading, setIsGrantsLoading] = useState(false);
+  const [isGranting, setIsGranting] = useState(false);
+  const [grants, setGrants] = useState<TestStudentAttemptGrant[]>([]);
+  const [allStudents, setAllStudents] = useState<Student[]>([]);
+  const [grantStudentId, setGrantStudentId] = useState("");
+  const [grantStudentSearch, setGrantStudentSearch] = useState("");
+
   const loadAttempts = useCallback(async () => {
     if (!test) return;
     setIsAttemptsLoading(true);
@@ -127,9 +138,88 @@ export const QuizReviewModal = ({ open, test, onClose, onReviewUpdated }: QuizRe
       setDrafts({});
       setReviewComment("");
       setGroupFilter("");
+      setIsGrantPanelOpen(false);
+      setGrantStudentId("");
+      setGrantStudentSearch("");
       void loadAttempts();
     }
   }, [open, test?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const loadGrantsData = useCallback(async () => {
+    if (!test) return;
+    setIsGrantsLoading(true);
+    try {
+      const [grantRows, studentRows] = await Promise.all([
+        adminTestsApi.getAttemptGrants(test.id),
+        allStudents.length > 0 ? Promise.resolve(allStudents) : studentsApi.getAll(),
+      ]);
+      setGrants(grantRows);
+      if (allStudents.length === 0) {
+        setAllStudents(studentRows);
+      }
+    } catch (error) {
+      push({
+        title: error instanceof Error ? error.message : "Не удалось загрузить выданные попытки",
+        variant: "error",
+      });
+    } finally {
+      setIsGrantsLoading(false);
+    }
+  }, [test, allStudents, push]);
+
+  const handleToggleGrantPanel = () => {
+    const next = !isGrantPanelOpen;
+    setIsGrantPanelOpen(next);
+    if (next) {
+      void loadGrantsData();
+    }
+  };
+
+  const handleGrantAttempt = async (
+    studentId: string,
+    studentName: string,
+    payload: { delta?: number; extraAttempts?: number } = { delta: 1 },
+  ) => {
+    if (!test || isGranting) return;
+    setIsGranting(true);
+    try {
+      await adminTestsApi.grantExtraAttempt(test.id, studentId, payload);
+      push({
+        title:
+          payload.extraAttempts === 0
+            ? `Доп. попытки сброшены: ${studentName}`
+            : `Выдана дополнительная попытка студенту ${studentName}`,
+        variant: "success",
+      });
+      await loadAttempts();
+      if (review && review.studentId === studentId) {
+        await loadReview(review.attemptId);
+      }
+      if (isGrantPanelOpen) {
+        const grantRows = await adminTestsApi.getAttemptGrants(test.id);
+        setGrants(grantRows);
+      }
+    } catch (error) {
+      push({
+        title: error instanceof Error ? error.message : "Не удалось обновить попытки студента",
+        variant: "error",
+      });
+    } finally {
+      setIsGranting(false);
+    }
+  };
+
+  const filteredGrantStudents = useMemo(() => {
+    const q = grantStudentSearch.trim().toLowerCase();
+    if (!q) return allStudents.slice(0, 50);
+    return allStudents
+      .filter((s) => {
+        const name = (s.fullName || "").toLowerCase();
+        const code = (s.studentCode || "").toLowerCase();
+        return name.includes(q) || code.includes(q);
+      })
+      .slice(0, 50);
+  }, [allStudents, grantStudentSearch]);
 
   useEffect(() => {
     if (open && test) {
@@ -364,6 +454,107 @@ export const QuizReviewModal = ({ open, test, onClose, onReviewUpdated }: QuizRe
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
+            <div className="space-y-2 rounded-sm border border-border bg-muted/50 p-2.5">
+              <button
+                type="button"
+                className="flex w-full items-center justify-between gap-2 text-left text-xs font-semibold text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                aria-expanded={isGrantPanelOpen}
+                onClick={handleToggleGrantPanel}
+              >
+                <span className="inline-flex items-center gap-1.5">
+                  <UserPlus className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Выдать попытку студенту</span>
+                </span>
+                <span>{isGrantPanelOpen ? "Скрыть" : "Открыть"}</span>
+              </button>
+              {isGrantPanelOpen && (
+                <div className="space-y-2 border-t border-border pt-2">
+                  {isGrantsLoading ? (
+                    <Loader label="Загрузка..." />
+                  ) : (
+                    <>
+                      <input
+                        type="search"
+                        aria-label="Поиск студента для выдачи попытки"
+                        className="ui-input min-h-[34px] text-xs"
+                        placeholder="ФИО или шифр студента..."
+                        value={grantStudentSearch}
+                        onChange={(e) => setGrantStudentSearch(e.target.value)}
+                      />
+                      <div className="flex flex-col gap-1.5 sm:flex-row">
+                        <select
+                          aria-label="Выберите студента"
+                          className="ui-input min-h-[34px] flex-1 text-xs"
+                          value={grantStudentId}
+                          onChange={(e) => setGrantStudentId(e.target.value)}
+                        >
+                          <option value="">Выберите студента...</option>
+                          {filteredGrantStudents.map((s) => (
+                            <option key={s.id} value={s.id}>
+                              {s.fullName} {s.studentCode ? `(${s.studentCode})` : ""}
+                            </option>
+                          ))}
+                        </select>
+                        <Button
+                          type="button"
+                          size="sm"
+                          disabled={!grantStudentId || isGranting}
+                          onClick={() => {
+                            const selected = allStudents.find((s) => s.id === grantStudentId);
+                            if (selected) {
+                              void handleGrantAttempt(selected.id, selected.fullName, { delta: 1 });
+                            }
+                          }}
+                        >
+                          +1 попытка
+                        </Button>
+                      </div>
+                      {grants.length > 0 && (
+                        <ul className="max-h-36 space-y-1.5 overflow-y-auto pt-1">
+                          {grants.map((g) => (
+                            <li
+                              key={g.studentId}
+                              className="flex flex-wrap items-center justify-between gap-2 rounded-sm border border-border bg-surface px-2.5 py-1.5 text-xs"
+                            >
+                              <div className="min-w-0 flex-1">
+                                <span className="font-medium text-foreground">{g.studentName}</span>
+                                <span className="ml-1.5 text-muted-foreground tabular-nums">
+                                  (+{g.extraAttempts} · {g.usedAttempts}/{g.allowedAttempts})
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  disabled={isGranting}
+                                  className="rounded-sm border border-border px-1.5 py-0.5 font-semibold text-primary hover:bg-muted disabled:opacity-50"
+                                  onClick={() =>
+                                    void handleGrantAttempt(g.studentId, g.studentName, { delta: 1 })
+                                  }
+                                >
+                                  +1
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isGranting}
+                                  className="rounded-sm border border-border px-1.5 py-0.5 font-semibold text-danger hover:bg-muted disabled:opacity-50"
+                                  onClick={() =>
+                                    void handleGrantAttempt(g.studentId, g.studentName, {
+                                      extraAttempts: 0,
+                                    })
+                                  }
+                                >
+                                  Сбросить
+                                </button>
+                              </div>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
 
           <div className="min-h-0 flex-1 space-y-2 lg:overflow-y-auto lg:pr-1">
@@ -403,6 +594,13 @@ export const QuizReviewModal = ({ open, test, onClose, onReviewUpdated }: QuizRe
                     <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs tabular-nums">
                       <span className="font-medium text-foreground">
                         {isPending ? "Балл: —" : `Балл: ${item.score ?? 0} / ${item.maxScore}`}
+                      </span>
+                      <span className="text-muted-foreground">
+                        Попытка #{item.attemptNumber ?? 1}
+                        {(item.allowedAttempts ?? 1) > 1 || (item.usedAttempts ?? 1) > 1
+                          ? ` (${item.usedAttempts ?? 1}/${item.allowedAttempts ?? 1})`
+                          : ""}
+                        {(item.extraAttempts ?? 0) > 0 ? ` +${item.extraAttempts}` : ""}
                       </span>
                       {item.ungradedQuestionsCount > 0 && (
                         <span className="font-semibold text-warning">
@@ -448,12 +646,28 @@ export const QuizReviewModal = ({ open, test, onClose, onReviewUpdated }: QuizRe
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
+                    <Badge tone="neutral" className="tabular-nums">
+                      Попытка #{review.attemptNumber ?? 1} ({review.usedAttempts ?? 1}/
+                      {review.allowedAttempts ?? 1})
+                    </Badge>
                     <Badge tone={review.status === "PENDING_REVIEW" ? "warning" : "success"}>
                       {review.status === "PENDING_REVIEW" ? "На проверке" : "Проверено"}
                     </Badge>
                     <Badge tone="info" className="tabular-nums">
                       Итого: {liveTotalScore} / {review.maxScore}
                     </Badge>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      disabled={isGranting}
+                      onClick={() =>
+                        void handleGrantAttempt(review.studentId, review.studentName, { delta: 1 })
+                      }
+                    >
+                      <PlusCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      <span>+1 попытка</span>
+                    </Button>
                   </div>
                 </div>
 

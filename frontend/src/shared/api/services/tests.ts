@@ -7,6 +7,10 @@ export interface CtfTest {
   id: string;
   competitionId?: string;
   requiredForCtfAccess?: boolean;
+  showAnswersAfterSubmit?: boolean;
+  answersVisibleUntil?: string | null;
+  maxAttempts?: number;
+  studentExtraAttempts?: number;
   title: string;
   description: string;
   status: "draft" | "published" | "archived";
@@ -48,6 +52,7 @@ export interface QuizAttempt {
   id: string;
   quizId: string;
   studentId: string;
+  attemptNumber?: number;
   startedAt: string;
   completedAt?: string;
   score: number;
@@ -79,6 +84,10 @@ export interface AdminQuizAttemptSummary {
   reviewedByName?: string | null;
   reviewedAt?: string | null;
   hasManualKtOverride: boolean;
+  attemptNumber?: number;
+  usedAttempts?: number;
+  allowedAttempts?: number;
+  extraAttempts?: number;
 }
 
 export interface AdminQuizAnswerReviewItem {
@@ -122,6 +131,10 @@ export interface AdminQuizAttemptReview {
   hasManualKtOverride: boolean;
   ungradedTextQuestionsCount: number;
   answers: AdminQuizAnswerReviewItem[];
+  attemptNumber?: number;
+  usedAttempts?: number;
+  allowedAttempts?: number;
+  extraAttempts?: number;
 }
 
 export interface QuizReviewAnswerInput {
@@ -139,10 +152,11 @@ export interface QuizReviewUpdatePayload {
 
 export interface StudentQuizAnswerReviewItem {
   questionId: string;
-  type: "RADIO" | "CHECKBOX" | "SEQUENCE" | "TEXT";
-  text: string;
+  questionNumber?: number;
+  type?: "RADIO" | "CHECKBOX" | "SEQUENCE" | "TEXT" | null;
+  text?: string | null;
   description?: string | null;
-  maxPoints: number;
+  maxPoints?: number;
   ordering: number;
   selectedOptionTexts: string[];
   textAnswer?: string | null;
@@ -155,6 +169,9 @@ export interface StudentQuizAnswerReviewItem {
 export interface StudentQuizReview {
   attemptId: string;
   quizId: string;
+  attemptNumber?: number;
+  answersVisible?: boolean;
+  answersVisibleUntil?: string | null;
   status: "PENDING_REVIEW" | "COMPLETED";
   completedAt?: string | null;
   autoClosedByTimeout: boolean;
@@ -163,6 +180,17 @@ export interface StudentQuizReview {
   reviewedAt?: string | null;
   reviewComment?: string | null;
   answers: StudentQuizAnswerReviewItem[];
+}
+
+export interface TestStudentAttemptGrant {
+  studentId: string;
+  studentName: string;
+  studentCode: string;
+  groupName: string;
+  extraAttempts: number;
+  usedAttempts: number;
+  allowedAttempts: number;
+  updatedAt?: string | null;
 }
 
 export function computeInitialRemainingMs(
@@ -193,6 +221,9 @@ export function computeInitialRemainingMs(
 export interface CtfTestPayload {
   competitionId?: string;
   requiredForCtfAccess?: boolean;
+  showAnswersAfterSubmit?: boolean;
+  answersVisibleUntil?: string | null;
+  maxAttempts?: number;
   title: string;
   description?: string;
   status?: CtfTest["status"];
@@ -210,6 +241,10 @@ interface BackendTestResponse {
   id: string;
   competitionId?: string;
   requiredForCtfAccess?: boolean;
+  showAnswersAfterSubmit?: boolean;
+  answersVisibleUntil?: string | null;
+  maxAttempts?: number;
+  studentExtraAttempts?: number;
   title: string;
   description?: string;
   status: "DRAFT" | "PUBLISHED" | "ARCHIVED";
@@ -244,6 +279,10 @@ const toTest = (response: BackendTestResponse): CtfTest => ({
   id: response.id,
   competitionId: response.competitionId,
   requiredForCtfAccess: Boolean(response.requiredForCtfAccess),
+  showAnswersAfterSubmit: response.showAnswersAfterSubmit ?? true,
+  answersVisibleUntil: response.answersVisibleUntil ?? null,
+  maxAttempts: response.maxAttempts && response.maxAttempts >= 1 ? response.maxAttempts : 1,
+  studentExtraAttempts: response.studentExtraAttempts ?? 0,
   title: response.title,
   description: response.description ?? "",
   status: statusMap[response.status],
@@ -262,21 +301,27 @@ const toTest = (response: BackendTestResponse): CtfTest => ({
   targetGroupNames: response.targetGroupNames ?? [],
 });
 
-const toBackendPayload = (payload: CtfTestPayload) => ({
-  competitionId: payload.competitionId || undefined,
-  requiredForCtfAccess: Boolean(payload.competitionId && payload.requiredForCtfAccess),
-  title: payload.title,
-  description: payload.description,
-  status: backendStatusMap[payload.status ?? "draft"],
-  type: payload.type ?? "LECTURE",
-  ktNumber: payload.type === "CONTROL_POINT" ? (payload.ktNumber ?? null) : null,
-  timeLimitMinutes: payload.timeLimitMinutes,
-  visibilityScope: payload.visibilityScope ?? "ALL",
-  targetFlowIds: payload.visibilityScope === "TARGETED" ? (payload.targetFlowIds ?? []) : [],
-  targetGroupIds: payload.visibilityScope === "TARGETED" ? (payload.targetGroupIds ?? []) : [],
-  ...(payload.passingScore !== undefined ? { passingScore: payload.passingScore } : {}),
-  ...(payload.questionsCount !== undefined ? { questionsCount: payload.questionsCount } : {}),
-});
+const toBackendPayload = (payload: CtfTestPayload) => {
+  const showAnswersAfterSubmit = payload.showAnswersAfterSubmit ?? true;
+  return {
+    competitionId: payload.competitionId || undefined,
+    requiredForCtfAccess: Boolean(payload.competitionId && payload.requiredForCtfAccess),
+    showAnswersAfterSubmit,
+    answersVisibleUntil: showAnswersAfterSubmit ? (payload.answersVisibleUntil || null) : null,
+    maxAttempts: payload.maxAttempts && payload.maxAttempts >= 1 ? payload.maxAttempts : 1,
+    title: payload.title,
+    description: payload.description,
+    status: backendStatusMap[payload.status ?? "draft"],
+    type: payload.type ?? "LECTURE",
+    ktNumber: payload.type === "CONTROL_POINT" ? (payload.ktNumber ?? null) : null,
+    timeLimitMinutes: payload.timeLimitMinutes,
+    visibilityScope: payload.visibilityScope ?? "ALL",
+    targetFlowIds: payload.visibilityScope === "TARGETED" ? (payload.targetFlowIds ?? []) : [],
+    targetGroupIds: payload.visibilityScope === "TARGETED" ? (payload.targetGroupIds ?? []) : [],
+    ...(payload.passingScore !== undefined ? { passingScore: payload.passingScore } : {}),
+    ...(payload.questionsCount !== undefined ? { questionsCount: payload.questionsCount } : {}),
+  };
+};
 
 export const testsApi = {
   async getPublished(): Promise<CtfTest[]> {
@@ -351,8 +396,9 @@ export const testsApi = {
     });
   },
 
-  async getMyReview(quizId: string): Promise<StudentQuizReview> {
-    return apiRequest<StudentQuizReview>(`/api/quizzes/${quizId}/my-review`);
+  async getMyReview(quizId: string, attemptId?: string): Promise<StudentQuizReview> {
+    const query = attemptId ? `?attemptId=${encodeURIComponent(attemptId)}` : "";
+    return apiRequest<StudentQuizReview>(`/api/quizzes/${quizId}/my-review${query}`);
   }
 };
 
@@ -612,5 +658,23 @@ export const adminTestsApi = {
         })),
       })),
     };
+  },
+
+  async getAttemptGrants(testId: string): Promise<TestStudentAttemptGrant[]> {
+    return apiRequest<TestStudentAttemptGrant[]>(`/api/admin/quizzes/tests/${testId}/attempt-grants`);
+  },
+
+  async grantExtraAttempt(
+    testId: string,
+    studentId: string,
+    payload: { delta?: number; extraAttempts?: number } = { delta: 1 },
+  ): Promise<TestStudentAttemptGrant> {
+    return apiRequest<TestStudentAttemptGrant>(
+      `/api/admin/quizzes/tests/${testId}/students/${studentId}/grant-attempt`,
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+      },
+    );
   },
 };

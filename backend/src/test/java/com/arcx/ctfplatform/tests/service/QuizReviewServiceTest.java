@@ -333,4 +333,111 @@ class QuizReviewServiceTest {
         assertThat(completedView.answers().get(1).verdict()).isEqualTo("PARTIAL");
         assertThat(completedView.answers().get(1).manualComment()).isEqualTo("Почти полно");
     }
+
+    @org.junit.jupiter.api.Test
+    @DisplayName("getStudentReview hides questions and answers when showAnswersAfterSubmit=false, exposing only numbered comments")
+    void getStudentReviewHidesAnswersWhenDisabled() {
+        ktTest.setShowAnswersAfterSubmit(false);
+        when(studentRepository.findByUserId(userId)).thenReturn(Optional.of(student));
+        when(testRepository.findById(testId)).thenReturn(Optional.of(ktTest));
+        when(questionRepository.findAllByTestIdOrderByOrderingAsc(testId)).thenReturn(List.of(radioQ, textQ));
+
+        QuizAttempt pending = QuizAttempt.builder()
+                .id(attemptId).quizId(testId).studentId(studentId).attemptNumber(1)
+                .status(QuizAttemptStatus.PENDING_REVIEW).score(0.0).build();
+        when(attemptRepository.findAllByQuizIdAndStudentId(testId, studentId)).thenReturn(List.of(pending));
+        when(answerRepository.findAllByAttemptId(attemptId)).thenReturn(List.of());
+
+        StudentQuizReviewResponse pendingResp = reviewService.getStudentReview(testId, userId);
+        assertThat(pendingResp.answersVisible()).isFalse();
+        assertThat(pendingResp.answers()).isEmpty();
+
+        QuizAttempt completed = QuizAttempt.builder()
+                .id(attemptId).quizId(testId).studentId(studentId).attemptNumber(1)
+                .status(QuizAttemptStatus.COMPLETED).score(7.0).reviewComment("Общий комментарий").build();
+        QuizAttemptAnswer radioAns = QuizAttemptAnswer.builder()
+                .attemptId(attemptId).questionId(radioQId)
+                .selectedOptionIds(List.of(wrongOptId.toString()))
+                .awardedPoints(0.0).manualComment("Тут ты мыслишь неправильно").build();
+        QuizAttemptAnswer textAns = QuizAttemptAnswer.builder()
+                .attemptId(attemptId).questionId(textQId)
+                .textAnswer("Secret essay").awardedPoints(7.0).manualComment("   ").build();
+
+        when(attemptRepository.findAllByQuizIdAndStudentId(testId, studentId)).thenReturn(List.of(completed));
+        when(answerRepository.findAllByAttemptId(attemptId)).thenReturn(List.of(radioAns, textAns));
+
+        StudentQuizReviewResponse resp = reviewService.getStudentReview(testId, userId);
+        assertThat(resp.answersVisible()).isFalse();
+        assertThat(resp.score()).isEqualTo(7.0);
+        assertThat(resp.maxScore()).isEqualTo(15.0);
+        assertThat(resp.reviewComment()).isEqualTo("Общий комментарий");
+        assertThat(resp.answers()).hasSize(1);
+        var item = resp.answers().get(0);
+        assertThat(item.questionNumber()).isEqualTo(1);
+        assertThat(item.manualComment()).isEqualTo("Тут ты мыслишь неправильно");
+        assertThat(item.text()).isNull();
+        assertThat(item.description()).isNull();
+        assertThat(item.textAnswer()).isNull();
+        assertThat(item.selectedOptionTexts()).isEmpty();
+        assertThat(item.awardedPoints()).isNull();
+        assertThat(item.verdict()).isNull();
+    }
+
+    @org.junit.jupiter.api.Test
+    @DisplayName("getStudentReview respects answersVisibleUntil deadline")
+    void getStudentReviewRespectsDeadline() {
+        when(studentRepository.findByUserId(userId)).thenReturn(Optional.of(student));
+        when(testRepository.findById(testId)).thenReturn(Optional.of(ktTest));
+        when(questionRepository.findAllByTestIdOrderByOrderingAsc(testId)).thenReturn(List.of(radioQ));
+        QuizAttempt completed = QuizAttempt.builder()
+                .id(attemptId).quizId(testId).studentId(studentId).attemptNumber(1)
+                .status(QuizAttemptStatus.COMPLETED).score(5.0).build();
+        QuizAttemptAnswer radioAns = QuizAttemptAnswer.builder()
+                .attemptId(attemptId).questionId(radioQId)
+                .selectedOptionIds(List.of(correctOptId.toString()))
+                .autoIsCorrect(true).awardedPoints(5.0).manualComment("Ок").build();
+        when(attemptRepository.findAllByQuizIdAndStudentId(testId, studentId)).thenReturn(List.of(completed));
+        when(answerRepository.findAllByAttemptId(attemptId)).thenReturn(List.of(radioAns));
+
+        ktTest.setShowAnswersAfterSubmit(true);
+        ktTest.setAnswersVisibleUntil(Instant.now().plusSeconds(3600));
+        when(optionRepository.findAllByQuestionIdIn(List.of(radioQId))).thenReturn(List.of(correctOpt, wrongOpt));
+        assertThat(reviewService.getStudentReview(testId, userId).answersVisible()).isTrue();
+
+        ktTest.setAnswersVisibleUntil(Instant.now().minusSeconds(60));
+        StudentQuizReviewResponse expired = reviewService.getStudentReview(testId, userId);
+        assertThat(expired.answersVisible()).isFalse();
+        assertThat(expired.answers()).hasSize(1);
+        assertThat(expired.answers().get(0).text()).isNull();
+        assertThat(expired.answers().get(0).manualComment()).isEqualTo("Ок");
+    }
+
+    @org.junit.jupiter.api.Test
+    @DisplayName("grantExtraAttempt increments and resets extra attempts for student")
+    void grantExtraAttemptIncrementsAndResets() {
+        var grantRepo = org.mockito.Mockito.mock(
+                com.arcx.ctfplatform.tests.repository.TestStudentAttemptGrantRepository.class);
+        reviewService.setAttemptGrantRepository(grantRepo);
+        ktTest.setMaxAttempts(1);
+
+        when(testRepository.findById(testId)).thenReturn(Optional.of(ktTest));
+        when(studentRepository.findById(studentId)).thenReturn(Optional.of(student));
+        when(attemptRepository.findAllByQuizIdAndStudentId(testId, studentId)).thenReturn(List.of());
+        when(grantRepo.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        when(grantRepo.findByTestIdAndStudentId(testId, studentId)).thenReturn(Optional.empty());
+        var first = reviewService.grantExtraAttempt(
+                testId, studentId, new com.arcx.ctfplatform.tests.dto.GrantAttemptRequest(1, null), reviewer);
+        assertThat(first.extraAttempts()).isEqualTo(1);
+        assertThat(first.allowedAttempts()).isEqualTo(2);
+
+        when(grantRepo.findByTestIdAndStudentId(testId, studentId)).thenReturn(Optional.of(
+                com.arcx.ctfplatform.tests.entity.TestStudentAttemptGrant.builder()
+                        .testId(testId).studentId(studentId).extraAttempts(2).build()
+        ));
+        var reset = reviewService.grantExtraAttempt(
+                testId, studentId, new com.arcx.ctfplatform.tests.dto.GrantAttemptRequest(null, 0), reviewer);
+        assertThat(reset.extraAttempts()).isEqualTo(0);
+        assertThat(reset.allowedAttempts()).isEqualTo(1);
+    }
 }

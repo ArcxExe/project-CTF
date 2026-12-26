@@ -1166,6 +1166,35 @@ const AdminTasksManagerPage = () => {
   );
 };
 
+const toDateTimeLocalInputValue = (value?: string | null): string => {
+  if (!value) return "";
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return "";
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${parsed.getFullYear()}-${pad(parsed.getMonth() + 1)}-${pad(parsed.getDate())}T${pad(parsed.getHours())}:${pad(parsed.getMinutes())}`;
+};
+
+const fromDateTimeLocalInputValue = (value: string): string | null => {
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  const parsed = new Date(trimmed);
+  if (Number.isNaN(parsed.getTime())) return null;
+  return parsed.toISOString();
+};
+
+const formatDateTimeShort = (value?: string | null): string => {
+  if (!value) return "";
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return "";
+  return parsed.toLocaleString("ru-RU", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+};
+
 const emptyTestForm = {
   title: "",
   description: "",
@@ -1174,6 +1203,9 @@ const emptyTestForm = {
   ktNumber: "",
   timeLimitMinutes: "30",
   passingScore: "50",
+  maxAttempts: "1",
+  showAnswersAfterSubmit: true,
+  answersVisibleUntil: "",
   competitionId: "",
   requiredForCtfAccess: false,
   visibilityScope: "ALL" as VisibilityScope,
@@ -1325,6 +1357,9 @@ const AdminTestsManagerPage = () => {
       ktNumber: test.ktNumber != null ? String(test.ktNumber) : "",
       timeLimitMinutes: String(test.timeLimitMinutes),
       passingScore: String(test.passingScore ?? 50),
+      maxAttempts: String(test.maxAttempts ?? 1),
+      showAnswersAfterSubmit: test.showAnswersAfterSubmit ?? true,
+      answersVisibleUntil: toDateTimeLocalInputValue(test.answersVisibleUntil),
       competitionId: test.competitionId || "",
       requiredForCtfAccess: Boolean(test.requiredForCtfAccess),
       visibilityScope: test.visibilityScope ?? "ALL",
@@ -1371,6 +1406,9 @@ const AdminTestsManagerPage = () => {
         ktNumber: test.ktNumber,
         timeLimitMinutes: test.timeLimitMinutes,
         passingScore: test.passingScore,
+        maxAttempts: test.maxAttempts ?? 1,
+        showAnswersAfterSubmit: test.showAnswersAfterSubmit ?? true,
+        answersVisibleUntil: (test.showAnswersAfterSubmit ?? true) ? (test.answersVisibleUntil ?? null) : null,
         competitionId: test.competitionId || undefined,
         requiredForCtfAccess: Boolean(test.requiredForCtfAccess),
         visibilityScope: test.visibilityScope ?? "ALL",
@@ -1400,6 +1438,7 @@ const AdminTestsManagerPage = () => {
     setIsSaving(true);
 
     const parsedPassingScore = form.passingScore.trim() !== "" ? Math.max(0, Number(form.passingScore)) : undefined;
+    const parsedMaxAttempts = Math.max(1, Math.min(100, Number(form.maxAttempts) || 1));
     const payload = {
       title: form.title,
       description: form.description || undefined,
@@ -1408,6 +1447,11 @@ const AdminTestsManagerPage = () => {
       ktNumber: form.type === "CONTROL_POINT" && form.ktNumber ? Number(form.ktNumber) : null,
       timeLimitMinutes: Number(form.timeLimitMinutes),
       passingScore: parsedPassingScore !== undefined && Number.isFinite(parsedPassingScore) ? parsedPassingScore : undefined,
+      maxAttempts: parsedMaxAttempts,
+      showAnswersAfterSubmit: form.showAnswersAfterSubmit,
+      answersVisibleUntil: form.showAnswersAfterSubmit
+        ? fromDateTimeLocalInputValue(form.answersVisibleUntil)
+        : null,
       competitionId: form.competitionId || undefined,
       requiredForCtfAccess: Boolean(form.competitionId && form.requiredForCtfAccess),
       visibilityScope: form.visibilityScope,
@@ -1920,14 +1964,26 @@ const AdminTestsManagerPage = () => {
               return (
                 <div className="space-y-1">
                   <div className="font-medium text-foreground">{test.title}</div>
-                  {test.requiredForCtfAccess && test.competitionId && (
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <Badge tone="info">Допуск к CTF</Badge>
-                      {linkedComp && (
-                        <span className="text-xs text-muted-foreground">{linkedComp.title}</span>
-                      )}
-                    </div>
-                  )}
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {test.requiredForCtfAccess && test.competitionId && (
+                      <>
+                        <Badge tone="info">Допуск к CTF</Badge>
+                        {linkedComp && (
+                          <span className="text-xs text-muted-foreground">{linkedComp.title}</span>
+                        )}
+                      </>
+                    )}
+                    {(test.maxAttempts ?? 1) > 1 && (
+                      <Badge tone="neutral">Попыток: {test.maxAttempts}</Badge>
+                    )}
+                    {test.showAnswersAfterSubmit === false ? (
+                      <Badge tone="warning">Ответы скрыты</Badge>
+                    ) : test.answersVisibleUntil ? (
+                      <Badge tone="neutral">
+                        Ответы до {formatDateTimeShort(test.answersVisibleUntil)}
+                      </Badge>
+                    ) : null}
+                  </div>
                 </div>
               );
             },
@@ -2178,7 +2234,7 @@ const AdminTestsManagerPage = () => {
             </span>
           </label>
 
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
             <Input
               label="Лимит, мин"
               type="number"
@@ -2196,6 +2252,68 @@ const AdminTestsManagerPage = () => {
               onChange={(event) => setForm((current) => ({ ...current, passingScore: event.target.value }))}
               required
             />
+            <Input
+              label="Количество попыток"
+              type="number"
+              min={1}
+              max={100}
+              value={form.maxAttempts}
+              onChange={(event) => setForm((current) => ({ ...current, maxAttempts: event.target.value }))}
+              required
+            />
+          </div>
+
+          <div className="space-y-3 rounded-sm border border-border bg-muted/50 px-3.5 py-3">
+            <label className="flex cursor-pointer items-start gap-2.5 text-sm text-foreground">
+              <input
+                type="checkbox"
+                className="mt-0.5 h-4 w-4 shrink-0 accent-primary"
+                checked={form.showAnswersAfterSubmit}
+                onChange={(event) =>
+                  setForm((current) => ({
+                    ...current,
+                    showAnswersAfterSubmit: event.target.checked,
+                    answersVisibleUntil: event.target.checked ? current.answersVisibleUntil : "",
+                  }))
+                }
+              />
+              <span className="space-y-0.5">
+                <span className="block font-medium">Показывать вопросы и ответы после сдачи</span>
+                <span className="block text-xs text-muted-foreground">
+                  Если выключено (или после указанной даты), студент увидит только итоговый балл, общий комментарий и комментарии к заданиям по их номерам.
+                </span>
+              </span>
+            </label>
+
+            {form.showAnswersAfterSubmit && (
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
+                <label className="ui-field min-w-0 flex-1">
+                  <span className="ui-field__label">Показывать ответы до (необязательно)</span>
+                  <input
+                    type="datetime-local"
+                    className="ui-input"
+                    value={form.answersVisibleUntil}
+                    onChange={(event) =>
+                      setForm((current) => ({
+                        ...current,
+                        answersVisibleUntil: event.target.value,
+                      }))
+                    }
+                  />
+                </label>
+                {form.answersVisibleUntil && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    className="w-full sm:w-auto"
+                    onClick={() => setForm((current) => ({ ...current, answersVisibleUntil: "" }))}
+                  >
+                    Сбросить дату
+                  </Button>
+                )}
+              </div>
+            )}
           </div>
 
           <AudienceScopeFields

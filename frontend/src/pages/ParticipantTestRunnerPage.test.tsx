@@ -498,4 +498,161 @@ describe("ParticipantTestRunnerPage", () => {
     ).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Перейти к CTF" })).not.toBeInTheDocument();
   });
+
+  it("resumes IN_PROGRESS attempt #2 even when COMPLETED attempt #1 exists", async () => {
+    vi.mocked(testsApi.getPublished).mockResolvedValue([
+      {
+        id: "t1",
+        maxAttempts: 2,
+        title: "Тест с пересдачей",
+        description: "",
+        status: "published",
+        timeLimitMinutes: 20,
+        maxScore: 20,
+        questionsCount: 2,
+        createdAt: "2026-01-01T00:00:00Z",
+        updatedAt: "2026-01-01T00:00:00Z",
+      },
+    ]);
+    vi.mocked(testsApi.getAttempts).mockResolvedValue([
+      {
+        id: "att-1",
+        quizId: "t1",
+        studentId: "u1",
+        attemptNumber: 1,
+        startedAt: "2026-01-01T00:00:00Z",
+        completedAt: "2026-01-01T00:10:00Z",
+        score: 10,
+        status: "COMPLETED",
+      },
+      {
+        id: "att-2",
+        quizId: "t1",
+        studentId: "u1",
+        attemptNumber: 2,
+        startedAt: new Date().toISOString(),
+        score: 0,
+        status: "IN_PROGRESS",
+        remainingSeconds: 600,
+      },
+    ]);
+    vi.mocked(testsApi.startQuiz).mockResolvedValue({
+      id: "att-2",
+      quizId: "t1",
+      studentId: "u1",
+      attemptNumber: 2,
+      startedAt: new Date().toISOString(),
+      score: 0,
+      status: "IN_PROGRESS",
+      remainingSeconds: 600,
+    });
+
+    renderRunner();
+
+    expect(await screen.findByText("Вопрос 1")).toBeInTheDocument();
+    expect(screen.queryByText("Тест завершен")).not.toBeInTheDocument();
+  });
+
+  it("shows only score and numbered comments when answersVisible is false", async () => {
+    vi.mocked(testsApi.getAttempts).mockResolvedValue([
+      {
+        id: "att-hidden",
+        quizId: "t1",
+        studentId: "u1",
+        attemptNumber: 1,
+        startedAt: "2026-01-01T00:00:00Z",
+        completedAt: "2026-01-01T00:10:00Z",
+        score: 12,
+        status: "COMPLETED",
+      },
+    ]);
+    vi.mocked(testsApi.getMyReview).mockResolvedValue({
+      attemptId: "att-hidden",
+      quizId: "t1",
+      attemptNumber: 1,
+      answersVisible: false,
+      answersVisibleUntil: null,
+      status: "COMPLETED",
+      autoClosedByTimeout: false,
+      score: 12,
+      maxScore: 20,
+      answers: [
+        {
+          questionId: "q1",
+          questionNumber: 1,
+          ordering: 1,
+          selectedOptionTexts: [],
+          manualComment: "Тут ты мыслишь неправильно",
+        },
+        {
+          questionId: "q4",
+          questionNumber: 4,
+          ordering: 4,
+          selectedOptionTexts: [],
+          manualComment: "Ты перепутал даты",
+        },
+      ],
+    });
+
+    renderRunner();
+
+    expect(await screen.findByText("Комментарии к заданиям")).toBeInTheDocument();
+    expect(screen.getByText("Задание 1.")).toBeInTheDocument();
+    expect(screen.getByText("Тут ты мыслишь неправильно")).toBeInTheDocument();
+    expect(screen.getByText("Задание 4.")).toBeInTheDocument();
+    expect(screen.getByText("Ты перепутал даты")).toBeInTheDocument();
+    expect(screen.queryByText("Разбор ответов")).not.toBeInTheDocument();
+  });
+
+  it("shows retake button with overwrite warning confirmation when attempts remain", async () => {
+    const user = userEvent.setup();
+    vi.mocked(testsApi.getPublished).mockResolvedValue([
+      {
+        id: "t1",
+        maxAttempts: 2,
+        title: "Тест с пересдачей",
+        description: "",
+        status: "published",
+        timeLimitMinutes: 20,
+        maxScore: 20,
+        questionsCount: 2,
+        createdAt: "2026-01-01T00:00:00Z",
+        updatedAt: "2026-01-01T00:00:00Z",
+      },
+    ]);
+    vi.mocked(testsApi.getAttempts).mockResolvedValue([
+      {
+        id: "att-1",
+        quizId: "t1",
+        studentId: "u1",
+        attemptNumber: 1,
+        startedAt: "2026-01-01T00:00:00Z",
+        completedAt: "2026-01-01T00:10:00Z",
+        score: 14,
+        status: "COMPLETED",
+      },
+    ]);
+    vi.mocked(testsApi.getMyReview).mockResolvedValue({
+      attemptId: "att-1",
+      quizId: "t1",
+      attemptNumber: 1,
+      answersVisible: true,
+      status: "COMPLETED",
+      autoClosedByTimeout: false,
+      score: 14,
+      maxScore: 20,
+      answers: [],
+    });
+
+    renderRunner();
+
+    const retakeBtn = await screen.findByRole("button", { name: "Пройти повторно (попытка 2 из 2)" });
+    await user.click(retakeBtn);
+    expect(await screen.findByText(/перезапишет предыдущий балл/i)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Начать попытку" }));
+
+    await waitFor(() => {
+      expect(testsApi.startQuiz).toHaveBeenCalledWith("t1");
+    });
+  });
 });

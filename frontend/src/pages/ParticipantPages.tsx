@@ -556,15 +556,34 @@ export const ParticipantTestPage = () => {
       {tests.length > 0 ? (
         <div className="grid grid-cols-1 gap-4">
           {tests.map((test) => {
-            const attempt = attempts.find((a) => a.quizId === test.id);
-            const isCompleted = attempt?.status === "COMPLETED";
-            const isPendingReview = attempt?.status === "PENDING_REVIEW";
-            const isInProgress = attempt?.status === "IN_PROGRESS";
+            const testAttempts = attempts
+              .filter((a) => a.quizId === test.id)
+              .sort((a, b) => {
+                const numDiff = (a.attemptNumber ?? 1) - (b.attemptNumber ?? 1);
+                if (numDiff !== 0) return numDiff;
+                const aTime = new Date(a.completedAt || a.startedAt || 0).getTime();
+                const bTime = new Date(b.completedAt || b.startedAt || 0).getTime();
+                return aTime - bTime;
+              });
+            const inProgressAttempt = testAttempts.find((a) => a.status === "IN_PROGRESS");
+            const pendingReviewAttempt = testAttempts.find((a) => a.status === "PENDING_REVIEW");
+            const completedAttempts = testAttempts.filter((a) => a.status === "COMPLETED");
+            const latestCompletedAttempt =
+              completedAttempts.length > 0 ? completedAttempts[completedAttempts.length - 1] : undefined;
+            const completedCount = completedAttempts.length;
+            const allowedAttempts = (test.maxAttempts ?? 1) + (test.studentExtraAttempts ?? 0);
+            const usedAttempts = completedCount + (pendingReviewAttempt ? 1 : 0);
+            const isInProgress = Boolean(inProgressAttempt);
+            const isPendingReview = !isInProgress && Boolean(pendingReviewAttempt);
+            const isCompleted = !isInProgress && !isPendingReview && Boolean(latestCompletedAttempt);
+            const canRetake =
+              !isInProgress && !isPendingReview && completedCount > 0 && completedCount < allowedAttempts;
 
             let btnText = "Начать тест";
-            if (isCompleted) btnText = "Тест пройден";
+            if (isInProgress) btnText = "Продолжить тест";
             else if (isPendingReview) btnText = "На проверке";
-            else if (isInProgress) btnText = "Продолжить тест";
+            else if (canRetake) btnText = "Пройти повторно";
+            else if (isCompleted) btnText = "Тест пройден";
 
             return (
               <Card key={test.id}>
@@ -588,9 +607,13 @@ export const ParticipantTestPage = () => {
                         compact
                         emptyText="Описание теста не указано."
                       />
-                      {isCompleted && attempt && (
+                      {isCompleted && latestCompletedAttempt && (
                         <p className="text-sm font-semibold text-success tabular-nums">
-                          Статус: завершён · Ваш результат: {attempt.score} баллов
+                          Статус: завершён ·{" "}
+                          {completedCount > 1
+                            ? `Последний результат (попытка #${latestCompletedAttempt.attemptNumber ?? completedCount}): `
+                            : "Ваш результат: "}
+                          {latestCompletedAttempt.score} баллов
                         </p>
                       )}
                       {isPendingReview && (
@@ -618,15 +641,20 @@ export const ParticipantTestPage = () => {
                         <Target className="h-3.5 w-3.5" aria-hidden="true" />
                         проходной балл: {test.passingScore ?? 0}
                       </span>
+                      {(allowedAttempts > 1 || usedAttempts > 0) && (
+                        <span className="inline-flex items-center gap-1.5 rounded-sm border border-border bg-muted px-2.5 py-1">
+                          Попытки: {usedAttempts} / {allowedAttempts}
+                        </span>
+                      )}
                     </div>
                   </div>
 
                   <div className="flex flex-col-reverse gap-2 border-t border-border pt-4 sm:flex-row sm:justify-end">
                     {isCompleted &&
-                      attempt &&
+                      latestCompletedAttempt &&
                       test.requiredForCtfAccess &&
                       test.competitionId &&
-                      attempt.score >= (test.passingScore ?? 0) && (
+                      latestCompletedAttempt.score >= (test.passingScore ?? 0) && (
                         <Button
                           className="w-full sm:w-auto"
                           onClick={() =>
@@ -648,7 +676,7 @@ export const ParticipantTestPage = () => {
                     <Button
                       className="w-full sm:w-auto"
                       onClick={() => navigate(`/participant/test/${test.id}`)}
-                      disabled={isCompleted || isPendingReview}
+                      disabled={isPendingReview || (isCompleted && !canRetake)}
                     >
                       {btnText}
                     </Button>

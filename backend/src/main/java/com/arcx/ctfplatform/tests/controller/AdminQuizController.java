@@ -2,6 +2,7 @@ package com.arcx.ctfplatform.tests.controller;
 
 import com.arcx.ctfplatform.tests.dto.AdminQuizAttemptReviewResponse;
 import com.arcx.ctfplatform.tests.dto.AdminQuizAttemptSummaryResponse;
+import com.arcx.ctfplatform.tests.dto.GrantAttemptRequest;
 import com.arcx.ctfplatform.tests.dto.QuizOptionAdminResponse;
 import com.arcx.ctfplatform.tests.dto.QuizOptionRequest;
 import com.arcx.ctfplatform.tests.dto.QuizOptionUpdateRequest;
@@ -10,6 +11,7 @@ import com.arcx.ctfplatform.tests.dto.QuizQuestionRequest;
 import com.arcx.ctfplatform.tests.dto.QuizQuestionUpdateRequest;
 import com.arcx.ctfplatform.tests.dto.QuizQuestionWithOptionsAdminResponse;
 import com.arcx.ctfplatform.tests.dto.QuizReviewUpdateRequest;
+import com.arcx.ctfplatform.tests.dto.TestStudentAttemptGrantResponse;
 import com.arcx.ctfplatform.tests.service.QuizReviewService;
 import com.arcx.ctfplatform.tests.service.QuizService;
 import com.arcx.ctfplatform.users.entity.User;
@@ -111,5 +113,19 @@ public class AdminQuizController {
             @Valid @RequestBody QuizReviewUpdateRequest request,
             @AuthenticationPrincipal User reviewer) {
         return ResponseEntity.ok(quizReviewService.reviewAttempt(attemptId, request, reviewer));
+    }
+
+    @GetMapping("/tests/{testId}/attempt-grants")
+    public ResponseEntity<List<TestStudentAttemptGrantResponse>> getAttemptGrants(@PathVariable UUID testId) {
+        return ResponseEntity.ok(quizReviewService.listAttemptGrants(testId));
+    }
+
+    @PostMapping("/tests/{testId}/students/{studentId}/grant-attempt")
+    public ResponseEntity<TestStudentAttemptGrantResponse> grantExtraAttempt(
+            @PathVariable UUID testId,
+            @PathVariable UUID studentId,
+            @RequestBody(required = false) GrantAttemptRequest request,
+            @AuthenticationPrincipal User admin) {
+        return ResponseEntity.ok(quizReviewService.grantExtraAttempt(testId, studentId, request, admin));
     }
 }
