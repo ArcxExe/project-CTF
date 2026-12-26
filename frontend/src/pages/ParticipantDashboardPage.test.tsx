@@ -105,6 +105,10 @@ describe("ParticipantDashboardPage", () => {
     );
     expect(screen.getByText(/Зачтено 5 из 8/)).toBeInTheDocument();
     expect(screen.getByText(/Ожидает подтверждения: 2/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Перейти/i })).toHaveAttribute(
+      "href",
+      "/participant/rating?tab=labs",
+    );
     expect(screen.getByText("Лекция 5: Криптография")).toBeInTheDocument();
     expect(screen.queryByText(/Ожидается подтверждение привязки/)).not.toBeInTheDocument();
   });

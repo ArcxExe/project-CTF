@@ -1,5 +1,6 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { connectSseStream } from "@/shared/api/client";
 import { competitionsApi } from "@/shared/api/services/competitions";
@@ -30,6 +31,10 @@ vi.mock("@/features/auth/model/authStore", () => ({
 
 vi.mock("@/features/gradebook/GradebookView", () => ({
   GradebookView: () => <div data-testid="gradebook-stub">Gradebook</div>,
+}));
+
+vi.mock("@/features/labs/ParticipantLabsView", () => ({
+  ParticipantLabsView: () => <div data-testid="participant-labs-stub">ParticipantLabs</div>,
 }));
 
 vi.mock("@/shared/api/client", async (importOriginal) => {
@@ -231,5 +236,61 @@ describe("ParticipantRatingPage CTF scoreboard", () => {
     const table = await screen.findAllByRole("table").then((tables) => tables[0]);
     expect(within(table).getByText("Иванов Иван Иванович")).toBeInTheDocument();
     expect(screen.queryByText("Рейтинг временно заморожен организаторами")).not.toBeInTheDocument();
+  });
+
+  it("renders all 3 tabs safely outside Router and opens labs tab via click, initialTab, or ?tab=labs", async () => {
+    const user = userEvent.setup();
+    window.history.replaceState({}, "", "/participant/rating");
+    const { unmount } = render(<ParticipantRatingPage />);
+
+    const tablist = screen.getByRole("tablist", { name: "Разделы рейтинга" });
+    const gradebookTab = within(tablist).getByRole("tab", { name: /Ведомость курса/i });
+    const ctfTab = within(tablist).getByRole("tab", { name: "Табло CTF и история корректировок" });
+    const labsTab = within(tablist).getByRole("tab", { name: "Лабораторные" });
+
+    expect(gradebookTab).toHaveAttribute("aria-selected", "true");
+    expect(ctfTab).toHaveAttribute("aria-selected", "false");
+    expect(labsTab).toHaveAttribute("aria-selected", "false");
+    expect(screen.getByTestId("gradebook-stub")).toBeInTheDocument();
+
+    await user.click(labsTab);
+    expect(labsTab).toHaveAttribute("aria-selected", "true");
+    expect(gradebookTab).toHaveAttribute("aria-selected", "false");
+    expect(screen.getByTestId("participant-labs-stub")).toBeInTheDocument();
+    unmount();
+
+    const { unmount: unmount2 } = render(<ParticipantRatingPage initialTab="labs" />);
+    expect(screen.getByTestId("participant-labs-stub")).toBeInTheDocument();
+    unmount2();
+
+    window.history.replaceState({}, "", "/participant/rating?tab=labs");
+    render(<ParticipantRatingPage />);
+    expect(screen.getByTestId("participant-labs-stub")).toBeInTheDocument();
+    window.history.replaceState({}, "", "/");
+  });
+
+  it("synchronizes active tab with ?tab= URL query param when rendered inside Router", async () => {
+    const user = userEvent.setup();
+    const LocationProbe = () => {
+      const location = useLocation();
+      return <div data-testid="location-search">{location.search}</div>;
+    };
+
+    render(
+      <MemoryRouter initialEntries={["/participant/rating?tab=labs"]}>
+        <ParticipantRatingPage />
+        <LocationProbe />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByTestId("participant-labs-stub")).toBeInTheDocument();
+    expect(screen.getByTestId("location-search")).toHaveTextContent("?tab=labs");
+
+    await user.click(screen.getByRole("tab", { name: /Ведомость курса/i }));
+    expect(screen.getByTestId("gradebook-stub")).toBeInTheDocument();
+    expect(screen.getByTestId("location-search")).toHaveTextContent("?tab=gradebook");
+
+    await user.click(screen.getByRole("tab", { name: "Табло CTF и история корректировок" }));
+    expect(screen.getByTestId("location-search")).toHaveTextContent("?tab=ctf");
   });
 });

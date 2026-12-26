@@ -111,9 +111,6 @@ const ParticipantTaskPage = lazy(() =>
 const ParticipantTestPage = lazy(() =>
   import("@/pages/ParticipantPages").then((m) => ({ default: m.ParticipantTestPage })),
 );
-const ParticipantLabsPage = lazy(() =>
-  import("@/pages/ParticipantPages").then((m) => ({ default: m.ParticipantLabsPage })),
-);
 const PromoCodePage = lazy(() =>
   import("@/pages/ParticipantPages").then((m) => ({ default: m.PromoCodePage })),
 );
@@ -203,7 +200,7 @@ export const router = createBrowserRouter([
           { path: "ctf", element: withSuspense(<ParticipantCtfPage />) },
           { path: "tasks/:taskId", element: withSuspense(<ParticipantTaskPage />) },
           { path: "rating", element: withSuspense(<ParticipantRatingPage />) },
-          { path: "labs", element: withSuspense(<ParticipantLabsPage />) },
+          { path: "labs", element: <Navigate to="/participant/rating?tab=labs" replace /> },
           { path: "materials", element: withSuspense(<ParticipantMaterialsPage />) },
           { path: "promo-code", element: withSuspense(<PromoCodePage />) },
           { path: "support", element: withSuspense(<ParticipantSupportPage />) },

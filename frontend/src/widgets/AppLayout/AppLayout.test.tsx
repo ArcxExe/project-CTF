@@ -84,6 +84,8 @@ describe("AppLayout", () => {
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     });
     expect(screen.getByText("CTF экран")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Рейтинг" })).toHaveAttribute("href", "/participant/rating");
+    expect(screen.queryByRole("link", { name: "Лабораторные" })).not.toBeInTheDocument();
     const lobby = screen.getByRole("link", { name: "Додеп" });
     expect(lobby).toHaveAttribute("href", "/participant/lottery");
     expect(lobby).toHaveAttribute("target", "_blank");

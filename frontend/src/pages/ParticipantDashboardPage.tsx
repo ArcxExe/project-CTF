@@ -423,7 +423,7 @@ export const ParticipantDashboardPage = () => {
                 </h2>
               </div>
               <Link
-                to="/participant/labs"
+                to="/participant/rating?tab=labs"
                 className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline"
               >
                 <span>Перейти</span>

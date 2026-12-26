@@ -16,7 +16,7 @@ import {
   Target,
   Ticket,
 } from "lucide-react";
-import { Link, Navigate, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { Link, Navigate, useInRouterContext, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { cn } from "@/shared/lib/cn";
 import { useToastStore } from "@/entities/notification/model/toastStore";
 import { useAuthStore } from "@/features/auth/model/authStore";
@@ -1108,10 +1108,33 @@ export const ParticipantTaskPage = () => {
   );
 };
 
-export const ParticipantRatingPage = () => {
+export type ParticipantRatingTab = "gradebook" | "ctf" | "labs";
+
+const isValidParticipantRatingTab = (value: string | null): value is ParticipantRatingTab =>
+  value === "gradebook" || value === "ctf" || value === "labs";
+
+const resolveInitialParticipantRatingTab = (
+  initialTab?: ParticipantRatingTab,
+): ParticipantRatingTab => {
+  if (initialTab) return initialTab;
+  if (typeof window !== "undefined") {
+    const tabParam = new URLSearchParams(window.location.search).get("tab");
+    if (isValidParticipantRatingTab(tabParam)) {
+      return tabParam;
+    }
+  }
+  return "gradebook";
+};
+
+const ParticipantRatingPageContent = ({
+  activeTab,
+  onSelectTab,
+}: {
+  activeTab: ParticipantRatingTab;
+  onSelectTab: (tab: ParticipantRatingTab) => void;
+}) => {
   const { push } = useToastStore();
   const { currentUser } = useAuthStore();
-  const [activeTab, setActiveTab] = useState<"gradebook" | "ctf">("gradebook");
   const [rows, setRows] = useState<LeaderboardRow[]>([]);
   const [competitions, setCompetitions] = useState<Competition[]>([]);
   const [selectedCompetitionId, setSelectedCompetitionId] = useState<string>("");
@@ -1257,7 +1280,7 @@ export const ParticipantRatingPage = () => {
           aria-selected={activeTab === "gradebook"}
           variant={activeTab === "gradebook" ? "primary" : "secondary"}
           className="w-full sm:w-auto"
-          onClick={() => setActiveTab("gradebook")}
+          onClick={() => onSelectTab("gradebook")}
         >
           Ведомость курса (Рейтинг ЛР 1–8 / КТ 1–4 / CTF)
         </Button>
@@ -1266,14 +1289,25 @@ export const ParticipantRatingPage = () => {
           aria-selected={activeTab === "ctf"}
           variant={activeTab === "ctf" ? "primary" : "secondary"}
           className="w-full sm:w-auto"
-          onClick={() => setActiveTab("ctf")}
+          onClick={() => onSelectTab("ctf")}
         >
           Табло CTF и история корректировок
+        </Button>
+        <Button
+          role="tab"
+          aria-selected={activeTab === "labs"}
+          variant={activeTab === "labs" ? "primary" : "secondary"}
+          className="w-full sm:w-auto"
+          onClick={() => onSelectTab("labs")}
+        >
+          Лабораторные
         </Button>
       </div>
 
       {activeTab === "gradebook" ? (
         <GradebookView editable={false} />
+      ) : activeTab === "labs" ? (
+        <ParticipantLabsView />
       ) : isLoading ? (
         <Loader label="Загружаем рейтинг..." />
       ) : (
@@ -1416,12 +1450,58 @@ export const ParticipantRatingPage = () => {
   );
 };
 
+const ParticipantRatingPageWithRouter = ({
+  initialTab,
+}: {
+  initialTab?: ParticipantRatingTab;
+}) => {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tabParam = searchParams.get("tab");
+  const activeTab: ParticipantRatingTab = isValidParticipantRatingTab(tabParam)
+    ? tabParam
+    : (initialTab ?? "gradebook");
+
+  const handleSelectTab = (nextTab: ParticipantRatingTab) => {
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        next.set("tab", nextTab);
+        return next;
+      },
+      { replace: true },
+    );
+  };
+
+  return <ParticipantRatingPageContent activeTab={activeTab} onSelectTab={handleSelectTab} />;
+};
+
+const ParticipantRatingPageStandalone = ({
+  initialTab,
+}: {
+  initialTab?: ParticipantRatingTab;
+}) => {
+  const [activeTab, setActiveTab] = useState<ParticipantRatingTab>(() =>
+    resolveInitialParticipantRatingTab(initialTab),
+  );
+  return <ParticipantRatingPageContent activeTab={activeTab} onSelectTab={setActiveTab} />;
+};
+
+export const ParticipantRatingPage = ({
+  initialTab,
+}: {
+  initialTab?: ParticipantRatingTab;
+} = {}) => {
+  const inRouter = useInRouterContext();
+  if (inRouter) {
+    return <ParticipantRatingPageWithRouter initialTab={initialTab} />;
+  }
+  return <ParticipantRatingPageStandalone initialTab={initialTab} />;
+};
+
 export const PromoCodePage = () => {
   return <ParticipantPromoCodesView />;
 };
 
-export const ParticipantLabsPage = () => {
-  return <ParticipantLabsView />;
-};
+export const ParticipantLabsPage = () => <ParticipantRatingPage initialTab="labs" />;
 
 
