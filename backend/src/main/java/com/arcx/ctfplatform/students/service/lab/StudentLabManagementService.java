@@ -3,12 +3,9 @@ package com.arcx.ctfplatform.students.service.lab;
 import com.arcx.ctfplatform.academic.entity.Student;
 import com.arcx.ctfplatform.academic.repository.StudentRepository;
 import com.arcx.ctfplatform.audit.service.AuditService;
-<<<<<<< HEAD
+import com.arcx.ctfplatform.common.response.BulkActionResponse;
 import com.arcx.ctfplatform.notifications.entity.NotificationType;
 import com.arcx.ctfplatform.notifications.event.NotificationEvent;
-=======
-import com.arcx.ctfplatform.common.response.BulkActionResponse;
->>>>>>> stage4/admin-bulk-ops
 import com.arcx.ctfplatform.students.dto.lab.AdminStudentLabSummaryDto;
 import com.arcx.ctfplatform.students.dto.lab.LabBulkCreditRequest;
 import com.arcx.ctfplatform.students.dto.lab.LabDetailItemDto;
