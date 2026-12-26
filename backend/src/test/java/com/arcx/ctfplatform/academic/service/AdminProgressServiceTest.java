@@ -113,14 +113,14 @@ class AdminProgressServiceTest {
                 .id(UUID.randomUUID())
                 .code("DBL0")
                 .modifierType(PromoModifierType.DOUBLE_COEFF)
-                .value(0)
+                .value(java.math.BigDecimal.ZERO)
                 .build();
         // s2: 100 CTF, TEMP_MULTIPLIER(value=3) => 300
         PromoCode tempMult = PromoCode.builder()
                 .id(UUID.randomUUID())
                 .code("TMP3")
                 .modifierType(PromoModifierType.TEMP_MULTIPLIER)
-                .value(3)
+                .value(java.math.BigDecimal.valueOf(3))
                 .build();
 
         when(studentRepository.findAll()).thenReturn(List.of(s1, s2, disq));

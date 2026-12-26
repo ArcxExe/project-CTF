@@ -4,10 +4,13 @@ import com.arcx.ctfplatform.modifiers.entity.PromoModifierType;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 
-public record PromoCodeCreateRequest(
-    @NotBlank String code,
-    @NotNull PromoModifierType modifierType,
-    Integer value,
-    Integer maxUses
-) {}
+import java.math.BigDecimal;
+import java.time.Instant;
 
+public record PromoCodeCreateRequest(
+        @NotBlank String code,
+        @NotNull PromoModifierType modifierType,
+        @NotNull BigDecimal value,
+        Integer maxUses,
+        Instant expiresAt
+) {}

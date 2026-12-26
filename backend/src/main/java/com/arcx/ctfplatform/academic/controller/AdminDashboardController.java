@@ -90,8 +90,9 @@ public class AdminDashboardController {
                 .count();
         long activeCompetitionsCount = activeCompetitions.size();
         long publishedTestsCount = publishedTests.size();
+        java.time.Instant now = java.time.Instant.now();
         long activePromoCodesCount = promoCodeRepository.findAll().stream()
-                .filter(p -> p.getUsedCount() < p.getMaxUses())
+                .filter(p -> p.resolveStatus(now) == com.arcx.ctfplatform.modifiers.entity.PromoCodeStatus.ACTIVE)
                 .count();
         long totalUsersCount = userRepository.count();
         List<AuditLogDto> recentAuditLogs = auditLogQueryService.getRecent(5);

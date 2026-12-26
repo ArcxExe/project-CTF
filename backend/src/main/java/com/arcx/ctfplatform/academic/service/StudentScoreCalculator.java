@@ -704,13 +704,17 @@ public final class StudentScoreCalculator {
             for (PromoCodeClaim claim : claims) {
                 PromoCode promo = claim != null ? claim.getPromoCode() : null;
                 if (promo != null && promo.getModifierType() != null) {
-                    int val = promo.getValue() != null ? promo.getValue() : 0;
+                    int val = promo.getValue() != null ? promo.getValue().intValue() : 0;
                     switch (promo.getModifierType()) {
                         case FIXED_ADD -> additions += val;
                         case FIXED_SUB -> subtractions += val;
                         case DOUBLE_COEFF, TEMP_MULTIPLIER -> {
                             int coeff = val > 0 ? val : 2;
                             multiplier *= coeff;
+                        }
+                        default -> {
+                            // New promo types (ADD_CTF, SUB_CTF, ADD_LAB, SUB_LAB, ADD_KT, SUB_KT, EXAM_GRADE)
+                            // are applied directly on claim/target selection and must not be recalculated here.
                         }
                     }
                 }
@@ -821,13 +825,17 @@ public final class StudentScoreCalculator {
             for (PromoCodeClaim claim : claims) {
                 PromoCode promo = claim != null ? claim.getPromoCode() : null;
                 if (promo != null && promo.getModifierType() != null) {
-                    int val = promo.getValue() != null ? promo.getValue() : 0;
+                    int val = promo.getValue() != null ? promo.getValue().intValue() : 0;
                     switch (promo.getModifierType()) {
                         case FIXED_ADD -> additions += val;
                         case FIXED_SUB -> subtractions += val;
                         case DOUBLE_COEFF, TEMP_MULTIPLIER -> {
                             int coeff = val > 0 ? val : 2;
                             multiplier *= coeff;
+                        }
+                        default -> {
+                            // New promo types (ADD_CTF, SUB_CTF, ADD_LAB, SUB_LAB, ADD_KT, SUB_KT, EXAM_GRADE)
+                            // are applied directly on claim/target selection and must not be recalculated here.
                         }
                     }
                 }

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { Link } from "react-router-dom";
-import { Download, Pencil, Plus, Search, Trash2, Upload, User } from "lucide-react";
+import { Download, Pencil, Plus, Search, Trash2, Upload } from "lucide-react";
 import { useToastStore } from "@/entities/notification/model/toastStore";
 import { cn } from "@/shared/lib/cn";
 import { getCompetitionWindowState } from "@/shared/lib/competitionWindow";
@@ -9,8 +9,7 @@ import { connectSseStream } from "@/shared/api/client";
 import { adminChallengesApi } from "@/shared/api/services/challenges";
 import type { Challenge, TaskImportResultDto } from "@/shared/api/services/challenges";
 import { adminCompetitionsApi } from "@/shared/api/services/competitions";
-import { adminPromoCodesApi } from "@/shared/api/services/promoCodes";
-import type { PromoCode } from "@/shared/api/services/promoCodes";
+import { AdminPromoCodesView } from "@/features/promo/ui/AdminPromoCodesView";
 import { adminTestsApi } from "@/shared/api/services/tests";
 import type { CtfTest, QuizQuestion, QuizOption } from "@/shared/api/services/tests";
 import type { Competition, VisibilityScope } from "@/shared/types/competition";
@@ -51,8 +50,6 @@ export const testStatusLabels: Record<CtfTest["status"], string> = {
   published: "Опубликовано",
   archived: "Архив",
 };
-
-const formatDateTime = (value?: string) => (value ? new Date(value).toLocaleString("ru-RU") : "—");
 
 const CUSTOM_TASK_OPTION = "__custom__";
 const DEFAULT_TASK_CATEGORIES = [
@@ -2207,274 +2204,6 @@ const AdminTestsManagerPage = () => {
 };
 
 
-const AdminPromoCodesManagerPage = () => {
-  const { push } = useToastStore();
-  const [promoCodes, setPromoCodes] = useState<PromoCode[]>([]);
-  const [search, setSearch] = useState("");
-  const [isLoading, setIsLoading] = useState(true);
-  const [isSaving, setIsSaving] = useState(false);
-  const [isModalOpen, setIsModalOpen] = useState(false);
-  const [form, setForm] = useState({
-    code: "",
-    modifierType: "FIXED_ADD" as PromoCode["modifierType"],
-    value: "50",
-    maxUses: "1",
-  });
-
-  useEffect(() => {
-    void adminPromoCodesApi
-      .getAll()
-      .then(setPromoCodes)
-      .catch((error: unknown) => {
-        push({
-          title: error instanceof Error ? error.message : "Не удалось загрузить промокоды",
-          variant: "error",
-        });
-      })
-      .finally(() => setIsLoading(false));
-  }, [push]);
-
-  const filteredPromoCodes = useMemo(
-    () =>
-      promoCodes.filter((promoCode) =>
-        [promoCode.code, promoCode.modifierType, promoCode.usedByStudentName || ""]
-          .join(" ")
-          .toLowerCase()
-          .includes(search.toLowerCase()),
-      ),
-    [promoCodes, search],
-  );
-
-  const handleCreate = async (event: FormEvent) => {
-    event.preventDefault();
-    setIsSaving(true);
-
-    try {
-      const created = await adminPromoCodesApi.create({
-        code: form.code,
-        modifierType: form.modifierType,
-        value: Number(form.value) || 0,
-        maxUses: Number(form.maxUses) || 1,
-      });
-
-      setPromoCodes((current) => [created, ...current]);
-      setForm({
-        code: "",
-        modifierType: "FIXED_ADD",
-        value: "50",
-        maxUses: "1",
-      });
-      setIsModalOpen(false);
-      push({ title: "Промокод создан", variant: "success" });
-    } catch (error) {
-      push({
-        title: error instanceof Error ? error.message : "Не удалось создать промокод",
-        variant: "error",
-      });
-    } finally {
-      setIsSaving(false);
-    }
-  };
-
-  const handleDelete = async (id: string) => {
-    if (!confirm("Вы уверены, что хотите удалить этот промокод?")) {
-      return;
-    }
-    setIsSaving(true);
-    try {
-      await adminPromoCodesApi.delete(id);
-      setPromoCodes((current) => current.filter((item) => item.id !== id));
-      push({ title: "Промокод удален", variant: "success" });
-    } catch (error) {
-      push({
-        title: error instanceof Error ? error.message : "Не удалось удалить промокод",
-        variant: "error",
-      });
-    } finally {
-      setIsSaving(false);
-    }
-  };
-
-  if (isLoading) {
-    return <Loader label="Загружаем промокоды..." />;
-  }
-
-  return (
-    <div className="space-y-5">
-      <PageHeader
-        title="Промокоды"
-        subtitle="Управление промокодами: начисление и списание баллов CTF, удвоение очков (x2) и временные множители."
-        actions={
-          <Button onClick={() => setIsModalOpen(true)}>
-            <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span>Создать промокод</span>
-          </Button>
-        }
-      />
-
-      <Card>
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:flex lg:items-end">
-          <div className="min-w-0 sm:col-span-2 lg:flex-1">
-            <label className="ui-field min-w-0">
-              <span className="ui-field__label">Поиск</span>
-              <div className="relative">
-                <Search
-                  className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
-                  aria-hidden="true"
-                />
-                <input
-                  className="ui-input pl-9"
-                  placeholder="Код, тип, имя студента"
-                  value={search}
-                  onChange={(event) => setSearch(event.target.value)}
-                />
-              </div>
-            </label>
-          </div>
-        </div>
-      </Card>
-
-      <DataTable
-        columns={[
-          {
-            key: "code",
-            title: "Код",
-            render: (promoCode) => (
-              <span className="font-mono text-xs font-semibold tabular-nums">{promoCode.code}</span>
-            ),
-          },
-          {
-            key: "modifierType",
-            title: "Тип бонуса",
-            render: (promoCode) => {
-              switch (promoCode.modifierType as string) {
-                case "FIXED_ADD":
-                  return "Добавить баллы";
-                case "FIXED_SUB":
-                  return "Вычесть баллы";
-                case "DOUBLE_COEFF":
-                  return "Умножить (x2)";
-                case "TEMP_MULTIPLIER":
-                  return "Временный множитель";
-                default:
-                  return promoCode.modifierType;
-              }
-            },
-          },
-          {
-            key: "value",
-            title: "Значение",
-            render: (promoCode) => <span className="tabular-nums">{promoCode.value}</span>,
-          },
-          {
-            key: "maxUses",
-            title: "Использовано",
-            render: (promoCode) => (
-              <span className="tabular-nums">
-                {promoCode.usedCount} из {promoCode.maxUses}
-              </span>
-            ),
-          },
-          {
-            key: "usedByStudentName",
-            title: "Кем использован",
-            render: (promoCode) => {
-              if (promoCode.usedCount > 0) {
-                return (
-                  <span className="inline-flex items-center justify-end gap-1.5 md:justify-start">
-                    <User className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-                    <span>
-                      {promoCode.usedByStudentName || "Студент"}{" "}
-                      {promoCode.usedAt ? `(${formatDateTime(promoCode.usedAt)})` : ""}
-                    </span>
-                  </span>
-                );
-              }
-              return <span className="text-muted-foreground">Не использован</span>;
-            },
-          },
-          {
-            key: "actions",
-            title: "Действия",
-            render: (promoCode) => (
-              <div className="flex flex-wrap justify-end gap-2 md:justify-start">
-                <Button
-                  size="sm"
-                  className="min-h-[40px] md:min-h-[34px]"
-                  variant="danger"
-                  onClick={() => handleDelete(promoCode.id)}
-                  disabled={isSaving}
-                >
-                  Удалить
-                </Button>
-              </div>
-            ),
-          },
-        ]}
-        rows={filteredPromoCodes}
-      />
-
-      <Modal open={isModalOpen} title="Новый промокод" onClose={() => setIsModalOpen(false)}>
-        <form className="space-y-4" onSubmit={handleCreate}>
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-            <Input
-              label="Код"
-              value={form.code}
-              onChange={(event) => setForm((current) => ({ ...current, code: event.target.value.toUpperCase() }))}
-              required
-            />
-            <label className="ui-field min-w-0">
-              <span className="ui-field__label">Тип бонуса</span>
-              <select
-                className="ui-input"
-                value={form.modifierType}
-                onChange={(event) =>
-                  setForm((current) => ({ ...current, modifierType: event.target.value as PromoCode["modifierType"] }))
-                }
-                required
-              >
-                <option value="FIXED_ADD">Добавить баллы</option>
-                <option value="FIXED_SUB">Вычесть баллы</option>
-                <option value="DOUBLE_COEFF">Умножить (x2)</option>
-                <option value="TEMP_MULTIPLIER">Временный множитель</option>
-              </select>
-            </label>
-            <Input
-              label="Значение"
-              type="number"
-              value={form.value}
-              onChange={(event) => setForm((current) => ({ ...current, value: event.target.value }))}
-              required
-            />
-            <Input
-              label="Лимит использований"
-              type="number"
-              value={form.maxUses}
-              onChange={(event) => setForm((current) => ({ ...current, maxUses: event.target.value }))}
-              required
-            />
-          </div>
-
-          <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end sm:gap-3">
-            <Button
-              type="button"
-              variant="secondary"
-              className="w-full sm:w-auto"
-              onClick={() => setIsModalOpen(false)}
-            >
-              Отмена
-            </Button>
-            <Button type="submit" className="w-full sm:w-auto" disabled={isSaving}>
-              {isSaving ? "Сохраняем..." : "Создать"}
-            </Button>
-          </div>
-        </form>
-      </Modal>
-    </div>
-  );
-};
-
-
 export const AdminGroupsPage = () => {
   const { push } = useToastStore();
   const [groups, setGroups] = useState<any[]>([]);
@@ -3247,7 +2976,7 @@ export const AdminRatingPage = ({ initialTab }: { initialTab?: AdminRatingTab } 
     </div>
   );
 };
-export const AdminPromoCodesPage = () => <AdminPromoCodesManagerPage />;
+export const AdminPromoCodesPage = () => <AdminPromoCodesView />;
 
 export const AdminLabsPage = () => <AdminRatingPage initialTab="labs" />;
 

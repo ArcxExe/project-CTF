@@ -26,7 +26,6 @@ import { challengesApi } from "@/shared/api/services/challenges";
 import type { Challenge } from "@/shared/api/services/challenges";
 import { leaderboardApi } from "@/shared/api/services/leaderboard";
 import type { LeaderboardRow } from "@/shared/api/services/leaderboard";
-import { promoCodesApi } from "@/shared/api/services/promoCodes";
 import { testsApi } from "@/shared/api/services/tests";
 import type { CtfTest, QuizAttempt } from "@/shared/api/services/tests";
 import { competitionsApi, getCompetitionWindowState } from "@/shared/api/services/competitions";
@@ -48,6 +47,7 @@ import {
 } from "@/shared/ui/CompetitionCountdown/CompetitionCountdown";
 import { GradebookView } from "@/features/gradebook/GradebookView";
 import { ParticipantLabsView } from "@/features/labs/ParticipantLabsView";
+import { ParticipantPromoCodesView } from "@/features/promo/ui/ParticipantPromoCodesView";
 import { formatAudienceScopeLabel } from "@/features/academic/ui/AudienceScopeFields";
 import "./pages.css";
 
@@ -1242,82 +1242,7 @@ export const ParticipantRatingPage = () => {
 };
 
 export const PromoCodePage = () => {
-  const { push } = useToastStore();
-  const [code, setCode] = useState("");
-  const [isSubmitting, setIsSubmitting] = useState(false);
-
-  const isValidFormat = code.length >= 1;
-  const hasInput = code.length > 0;
-
-  const handleSubmit = async (event: FormEvent) => {
-    event.preventDefault();
-
-    if (!isValidFormat) {
-      push({ title: "Слишком короткий промокод", variant: "error" });
-      return;
-    }
-
-    setIsSubmitting(true);
-    try {
-      const response = await promoCodesApi.redeem(code);
-      push({
-        title: response.message,
-        variant: response.accepted ? "success" : "error",
-      });
-      if (response.accepted) {
-        setCode("");
-      }
-    } catch (error) {
-      push({
-        title: error instanceof Error ? error.message : "Не удалось активировать промокод",
-        variant: "error",
-      });
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
-
-  return (
-    <div className="space-y-5">
-      <PageHeader
-        title="Ввод промокода"
-        subtitle="Активация промокодов для начисления бонусных баллов CTF, удвоения очков (x2) или применения временного множителя."
-      />
-
-      <Card className="max-w-2xl">
-        <div className="space-y-4">
-          <p className="text-sm leading-relaxed text-muted-foreground">
-            Доступные виды бонусов по промокоду: добавление или корректировка баллов CTF, удвоение
-            набранных очков (x2) и временный множитель баллов.
-          </p>
-          <form
-            className="flex flex-col gap-3 sm:flex-row sm:items-end"
-            onSubmit={handleSubmit}
-          >
-            <div className="min-w-0 flex-1">
-              <Input
-                label="Промокод"
-                placeholder="SPRING-CTF-2026"
-                value={code}
-                onChange={(event) => setCode(event.target.value.toUpperCase())}
-                className={cn(
-                  hasInput && isValidFormat && "border-success focus:border-success",
-                )}
-                error={hasInput && !isValidFormat ? "Минимум 1 символ" : undefined}
-              />
-            </div>
-            <Button
-              type="submit"
-              className="w-full sm:w-auto"
-              disabled={isSubmitting || (hasInput && !isValidFormat)}
-            >
-              {isSubmitting ? "Активируем..." : "Активировать"}
-            </Button>
-          </form>
-        </div>
-      </Card>
-    </div>
-  );
+  return <ParticipantPromoCodesView />;
 };
 
 export const ParticipantLabsPage = () => {

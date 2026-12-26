@@ -12,11 +12,12 @@ public enum LabHistorySource {
     SLOTS,
     CRASH,
     DROP,
-    POKER;
+    POKER,
+    PROMO_CODE;
 
     public boolean isSystemSource() {
         return switch (this) {
-            case LOTTERY, BLACKJACK, ROULETTE, SLOTS, CRASH, DROP, POKER -> true;
+            case LOTTERY, BLACKJACK, ROULETTE, SLOTS, CRASH, DROP, POKER, PROMO_CODE -> true;
             default -> false;
         };
     }
