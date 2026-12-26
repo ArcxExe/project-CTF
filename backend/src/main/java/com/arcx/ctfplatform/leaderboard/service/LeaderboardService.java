@@ -846,7 +846,7 @@ public class LeaderboardService {
                 AudienceScope.StudentAudience viewerAudience = resolveViewerAudience(context, viewerStudentId);
                 hiddenForStudent = context.competitions().stream()
                         .filter(Objects::nonNull)
-                        .filter(c -> c.getStatus() == CompetitionStatus.ACTIVE)
+                        .filter(c -> c.getStatus() == CompetitionStatus.ACTIVE && !c.isTestMode())
                         .filter(c -> isCompetitionVisible(context, c, viewerAudience))
                         .anyMatch(Competition::isLeaderboardHidden);
             } else {
@@ -1084,7 +1084,7 @@ public class LeaderboardService {
         Map<UUID, Set<UUID>> compGroupIds = buildTargetGroupIdsMap(competitions);
 
         Instant now = Instant.now();
-        Competition activeComp = StudentScoreCalculator.selectActiveCompetition(competitions, now);
+        Competition activeComp = StudentScoreCalculator.selectActiveRatedCompetition(competitions, now);
         List<Object[]> competitionTaskPoolRows = competitionRepository.findAllCompetitionTaskPools();
         List<Object[]> testTaskIdRows = testRepository.findAllTestTaskIds();
         boolean leaderboardHiddenGlobally = activeComp != null && activeComp.isLeaderboardHidden();
@@ -1131,7 +1131,7 @@ public class LeaderboardService {
                     studentAudience,
                     aud -> competitions.stream()
                             .filter(Objects::nonNull)
-                            .filter(c -> c.getStatus() != CompetitionStatus.DRAFT)
+                            .filter(c -> c.getStatus() != CompetitionStatus.DRAFT && !c.isTestMode())
                             .filter(c -> isCompetitionVisibleByMaps(c, aud, compFlowIds, compGroupIds, groupMap))
                             .toList()
             );

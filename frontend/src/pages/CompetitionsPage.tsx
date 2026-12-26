@@ -94,6 +94,7 @@ const initialForm = {
   status: "draft" as Competition["status"],
   sumTestPoints: false,
   leaderboardHidden: false,
+  testMode: false,
   hiddenStudentIds: [] as string[],
   visibilityScope: "ALL" as VisibilityScope,
   targetFlowIds: [] as string[],
@@ -177,6 +178,7 @@ export const CompetitionsPage = () => {
       status: competition.status,
       sumTestPoints: competition.sumTestPoints || false,
       leaderboardHidden: competition.leaderboardHidden || false,
+      testMode: Boolean(competition.testMode),
       hiddenStudentIds: competition.hiddenStudentIds || [],
       visibilityScope: competition.visibilityScope ?? "ALL",
       targetFlowIds: competition.targetFlowIds ?? [],
@@ -292,6 +294,7 @@ export const CompetitionsPage = () => {
       status: form.status,
       sumTestPoints: form.sumTestPoints,
       leaderboardHidden: form.leaderboardHidden,
+      testMode: form.testMode,
       hiddenStudentIds: form.hiddenStudentIds,
       visibilityScope: form.visibilityScope,
       targetFlowIds: form.visibilityScope === "TARGETED" ? form.targetFlowIds : [],
@@ -573,6 +576,9 @@ export const CompetitionsPage = () => {
                         {competition.title}
                       </h3>
                       <div className="flex flex-wrap gap-1.5">
+                        {competition.testMode && (
+                          <Badge tone="warning">Тестовое CTF</Badge>
+                        )}
                         <Badge tone={isActiveStatus ? "success" : "info"}>
                           Статус: {statusLabels[competition.status] || competition.status}
                         </Badge>
@@ -625,6 +631,12 @@ export const CompetitionsPage = () => {
                           Лидерборд: {competition.leaderboardHidden ? "Скрыт" : "Показан"}
                         </span>
                       </div>
+                      {competition.testMode && (
+                        <div className="flex items-center gap-2 text-warning">
+                          <Flag className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                          <span>Режим: Тестовое CTF (не идёт в рейтинг и игры)</span>
+                        </div>
+                      )}
                       <div className="flex items-center gap-2 tabular-nums">
                         <Users className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                         <span>
@@ -820,6 +832,17 @@ export const CompetitionsPage = () => {
                 }
               />
               <span>Скрыть лидерборд от участников</span>
+            </label>
+
+            <label className="flex cursor-pointer items-center gap-2.5 text-sm text-foreground">
+              <input
+                type="checkbox"
+                checked={form.testMode}
+                onChange={(e) =>
+                  setForm((current) => ({ ...current, testMode: e.target.checked }))
+                }
+              />
+              <span>Тестовое CTF (баллы не идут в рейтинг, ведомость и игры)</span>
             </label>
           </div>
 

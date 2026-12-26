@@ -222,7 +222,7 @@ public class GradebookService {
                     studentAudience,
                     aud -> competitions.stream()
                             .filter(Objects::nonNull)
-                            .filter(c -> c.getStatus() != CompetitionStatus.DRAFT)
+                            .filter(c -> c.getStatus() != CompetitionStatus.DRAFT && !c.isTestMode())
                             .filter(c -> AudienceScope.isCompetitionVisibleToStudent(c, aud))
                             .toList()
             );
@@ -904,7 +904,7 @@ public class GradebookService {
                 : Collections.emptyList();
         List<Competition> studentCompetitions = competitions.stream()
                 .filter(Objects::nonNull)
-                .filter(c -> c.getStatus() != CompetitionStatus.DRAFT)
+                .filter(c -> c.getStatus() != CompetitionStatus.DRAFT && !c.isTestMode())
                 .filter(c -> AudienceScope.isCompetitionVisibleToStudent(c, studentAudience))
                 .toList();
         List<Object[]> competitionTaskPoolRows = competitionRepository != null

@@ -95,7 +95,7 @@ public class AdminProgressService {
                     studentAudience,
                     aud -> competitions.stream()
                             .filter(Objects::nonNull)
-                            .filter(c -> c.getStatus() != CompetitionStatus.DRAFT)
+                            .filter(c -> c.getStatus() != CompetitionStatus.DRAFT && !c.isTestMode())
                             .filter(c -> AudienceScope.isCompetitionVisibleToStudent(c, aud))
                             .toList()
             );

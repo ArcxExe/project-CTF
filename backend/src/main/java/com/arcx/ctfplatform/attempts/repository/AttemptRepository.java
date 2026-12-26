@@ -11,9 +11,15 @@ import com.arcx.ctfplatform.attempts.dto.AttemptHistoryResponse;
 @Repository
 public interface AttemptRepository extends JpaRepository<Attempt, UUID> {
     boolean existsByTaskIdAndStudentIdAndIsCorrect(UUID taskId, UUID studentId, boolean isCorrect);
+    boolean existsByTaskIdAndStudentIdAndCompetitionIdAndIsCorrect(UUID taskId, UUID studentId, UUID competitionId, boolean isCorrect);
+    boolean existsByTaskIdAndStudentIdAndCompetitionIdIsNullAndIsCorrect(UUID taskId, UUID studentId, boolean isCorrect);
     java.util.List<Attempt> findAllByStudentId(UUID studentId);
     boolean existsByTaskIdAndIsCorrectTrue(UUID taskId);
+    boolean existsByTaskIdAndCompetitionIdAndIsCorrectTrue(UUID taskId, UUID competitionId);
+    boolean existsByTaskIdAndCompetitionIdIsNullAndIsCorrectTrue(UUID taskId);
     long countByTaskIdAndIsCorrect(UUID taskId, boolean isCorrect);
+    long countByTaskIdAndCompetitionIdAndIsCorrect(UUID taskId, UUID competitionId, boolean isCorrect);
+    long countByTaskIdAndCompetitionIdIsNullAndIsCorrect(UUID taskId, boolean isCorrect);
     long countByTaskIdAndSubmittedAtBefore(UUID taskId, java.time.Instant submittedAt);
     long countByTaskIdAndIsCorrectTrueAndSubmittedAtBefore(UUID taskId, java.time.Instant submittedAt);
     long countByTaskIdAndStudentIdAndIsCorrectFalseAndSubmittedAtAfter(UUID taskId, UUID studentId, java.time.Instant submittedAt);
@@ -26,9 +32,24 @@ public interface AttemptRepository extends JpaRepository<Attempt, UUID> {
     );
 
     @org.springframework.data.jpa.repository.Query(
+        "SELECT a.competitionId, a.taskId, COUNT(a) FROM Attempt a WHERE a.isCorrect = true AND a.taskId IN :taskIds GROUP BY a.competitionId, a.taskId"
+    )
+    java.util.List<Object[]> countCorrectAttemptsByCompetitionIdAndTaskIdIn(
+        @org.springframework.data.repository.query.Param("taskIds") java.util.Collection<UUID> taskIds
+    );
+
+    @org.springframework.data.jpa.repository.Query(
+        "SELECT COUNT(a) FROM Attempt a LEFT JOIN Competition c ON a.competitionId = c.id " +
+        "WHERE a.taskId = :taskId AND a.isCorrect = true AND (c.id IS NULL OR c.testMode = false)"
+    )
+    long countRatedCorrectAttemptsByTaskId(
+        @org.springframework.data.repository.query.Param("taskId") UUID taskId
+    );
+
+    @org.springframework.data.jpa.repository.Query(
         "SELECT new com.arcx.ctfplatform.attempts.dto.AttemptHistoryResponse(" +
-        "a.id, a.taskId, c.title, a.isCorrect, a.scoreAwarded, a.submittedAt) " +
-        "FROM Attempt a JOIN CtfTask c ON a.taskId = c.id " +
+        "a.id, a.taskId, c.title, a.isCorrect, a.scoreAwarded, a.submittedAt, a.competitionId, COALESCE(comp.testMode, false)) " +
+        "FROM Attempt a JOIN CtfTask c ON a.taskId = c.id LEFT JOIN Competition comp ON a.competitionId = comp.id " +
         "WHERE a.studentId = :studentId " +
         "ORDER BY a.submittedAt DESC"
     )
@@ -38,8 +59,8 @@ public interface AttemptRepository extends JpaRepository<Attempt, UUID> {
 
     @org.springframework.data.jpa.repository.Query(
         "SELECT new com.arcx.ctfplatform.attempts.dto.AttemptHistoryResponse(" +
-        "a.id, a.taskId, c.title, a.isCorrect, a.scoreAwarded, a.submittedAt) " +
-        "FROM Attempt a JOIN CtfTask c ON a.taskId = c.id " +
+        "a.id, a.taskId, c.title, a.isCorrect, a.scoreAwarded, a.submittedAt, a.competitionId, COALESCE(comp.testMode, false)) " +
+        "FROM Attempt a JOIN CtfTask c ON a.taskId = c.id LEFT JOIN Competition comp ON a.competitionId = comp.id " +
         "WHERE a.studentId = :studentId AND a.taskId = :taskId " +
         "ORDER BY a.submittedAt DESC"
     )

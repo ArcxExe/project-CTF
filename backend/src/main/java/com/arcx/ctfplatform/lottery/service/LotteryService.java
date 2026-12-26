@@ -1278,7 +1278,7 @@ public class LotteryService {
         List<Competition> competitions = competitionRepository != null
                 ? competitionRepository.findAll()
                 : Collections.emptyList();
-        Competition activeComp = StudentScoreCalculator.selectActiveCompetition(competitions, timeProvider.now());
+        Competition activeComp = StudentScoreCalculator.selectActiveRatedCompetition(competitions, timeProvider.now());
         List<Object[]> competitionTaskPoolRows = competitionRepository != null
                 ? competitionRepository.findAllCompetitionTaskPools()
                 : Collections.emptyList();

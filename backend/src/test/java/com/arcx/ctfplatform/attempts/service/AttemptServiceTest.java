@@ -196,9 +196,9 @@ class AttemptServiceTest {
         when(competitionRepository.findAll()).thenReturn(List.of());
         when(testRepository.findAllByStatus(TestStatus.PUBLISHED)).thenReturn(List.of(publishedTest));
         when(quizAttemptRepository.findAllByQuizIdAndStudentId(testId, studentId)).thenReturn(List.of(activeAttempt));
-        when(attemptRepository.existsByTaskIdAndStudentIdAndIsCorrect(taskId, studentId, true)).thenReturn(false);
-        when(attemptRepository.countByTaskIdAndIsCorrect(taskId, true)).thenReturn(0L);
-        when(attemptRepository.existsByTaskIdAndIsCorrectTrue(taskId)).thenReturn(false);
+        when(attemptRepository.existsByTaskIdAndStudentIdAndCompetitionIdIsNullAndIsCorrect(taskId, studentId, true)).thenReturn(false);
+        when(attemptRepository.countByTaskIdAndCompetitionIdIsNullAndIsCorrect(taskId, true)).thenReturn(0L);
+        when(attemptRepository.existsByTaskIdAndCompetitionIdIsNullAndIsCorrectTrue(taskId)).thenReturn(false);
         when(attemptRepository.countByTaskIdAndStudentIdAndIsCorrectFalseAndSubmittedAtAfter(eq(taskId), eq(studentId), any()))
                 .thenReturn(0L);
         when(userRepository.findById(userId)).thenReturn(Optional.empty());
@@ -231,9 +231,9 @@ class AttemptServiceTest {
         when(studentRepository.findByUserIdWithLock(userId)).thenReturn(Optional.of(student));
         when(ctfTaskRepository.findByIdWithLock(taskId)).thenReturn(Optional.of(task));
         when(competitionRepository.findAll()).thenReturn(List.of(activeComp));
-        when(attemptRepository.existsByTaskIdAndStudentIdAndIsCorrect(taskId, studentId, true)).thenReturn(false);
-        when(attemptRepository.countByTaskIdAndIsCorrect(taskId, true)).thenReturn(0L);
-        when(attemptRepository.existsByTaskIdAndIsCorrectTrue(taskId)).thenReturn(false);
+        when(attemptRepository.existsByTaskIdAndStudentIdAndCompetitionIdAndIsCorrect(taskId, studentId, compId, true)).thenReturn(false);
+        when(attemptRepository.countByTaskIdAndCompetitionIdAndIsCorrect(taskId, compId, true)).thenReturn(0L);
+        when(attemptRepository.existsByTaskIdAndCompetitionIdAndIsCorrectTrue(taskId, compId)).thenReturn(false);
         when(attemptRepository.countByTaskIdAndStudentIdAndIsCorrectFalseAndSubmittedAtAfter(eq(taskId), eq(studentId), any()))
                 .thenReturn(0L);
         when(userRepository.findById(userId)).thenReturn(Optional.empty());
@@ -272,9 +272,9 @@ class AttemptServiceTest {
         when(competitionRepository.findAll()).thenReturn(List.of());
         when(testRepository.findAllByStatus(TestStatus.PUBLISHED)).thenReturn(List.of(publishedTest));
         when(quizAttemptRepository.findAllByQuizIdAndStudentId(testId, studentId)).thenReturn(List.of(activeAttempt));
-        when(attemptRepository.existsByTaskIdAndStudentIdAndIsCorrect(taskId, studentId, true)).thenReturn(false);
-        when(attemptRepository.countByTaskIdAndIsCorrect(taskId, true)).thenReturn(0L);
-        when(attemptRepository.existsByTaskIdAndIsCorrectTrue(taskId)).thenReturn(false);
+        when(attemptRepository.existsByTaskIdAndStudentIdAndCompetitionIdIsNullAndIsCorrect(taskId, studentId, true)).thenReturn(false);
+        when(attemptRepository.countByTaskIdAndCompetitionIdIsNullAndIsCorrect(taskId, true)).thenReturn(0L);
+        when(attemptRepository.existsByTaskIdAndCompetitionIdIsNullAndIsCorrectTrue(taskId)).thenReturn(false);
         when(attemptRepository.countByTaskIdAndStudentIdAndIsCorrectFalseAndSubmittedAtAfter(eq(taskId), eq(studentId), any()))
                 .thenReturn(0L);
         when(userRepository.findById(userId)).thenReturn(Optional.empty());
@@ -304,9 +304,9 @@ class AttemptServiceTest {
         when(studentRepository.findByUserIdWithLock(userId)).thenReturn(Optional.of(student));
         when(ctfTaskRepository.findByIdWithLock(taskId)).thenReturn(Optional.of(task));
         when(competitionRepository.findAll()).thenReturn(List.of(activeComp));
-        when(attemptRepository.existsByTaskIdAndStudentIdAndIsCorrect(taskId, studentId, true)).thenReturn(false);
-        when(attemptRepository.countByTaskIdAndIsCorrect(taskId, true)).thenReturn(0L);
-        when(attemptRepository.existsByTaskIdAndIsCorrectTrue(taskId)).thenReturn(false);
+        when(attemptRepository.existsByTaskIdAndStudentIdAndCompetitionIdAndIsCorrect(taskId, studentId, compId, true)).thenReturn(false);
+        when(attemptRepository.countByTaskIdAndCompetitionIdAndIsCorrect(taskId, compId, true)).thenReturn(0L);
+        when(attemptRepository.existsByTaskIdAndCompetitionIdAndIsCorrectTrue(taskId, compId)).thenReturn(false);
         when(attemptRepository.countByTaskIdAndStudentIdAndIsCorrectFalseAndSubmittedAtAfter(eq(taskId), eq(studentId), any()))
                 .thenReturn(5L);
 
@@ -350,9 +350,9 @@ class AttemptServiceTest {
         when(studentRepository.findByUserIdWithLock(userId)).thenReturn(Optional.of(student));
         when(ctfTaskRepository.findByIdWithLock(taskId)).thenReturn(Optional.of(task));
         when(competitionRepository.findAll()).thenReturn(List.of(activeComp));
-        when(attemptRepository.existsByTaskIdAndStudentIdAndIsCorrect(taskId, studentId, true)).thenReturn(false);
-        when(attemptRepository.countByTaskIdAndIsCorrect(taskId, true)).thenReturn(0L);
-        when(attemptRepository.existsByTaskIdAndIsCorrectTrue(taskId)).thenReturn(false);
+        when(attemptRepository.existsByTaskIdAndStudentIdAndCompetitionIdAndIsCorrect(taskId, studentId, compId, true)).thenReturn(false);
+        when(attemptRepository.countByTaskIdAndCompetitionIdAndIsCorrect(taskId, compId, true)).thenReturn(0L);
+        when(attemptRepository.existsByTaskIdAndCompetitionIdAndIsCorrectTrue(taskId, compId)).thenReturn(false);
         when(attemptRepository.countByTaskIdAndStudentIdAndIsCorrectFalseAndSubmittedAtAfter(eq(taskId), eq(studentId), any()))
                 .thenReturn(0L, 10L);
 
@@ -364,6 +364,122 @@ class AttemptServiceTest {
         assertEquals(HttpStatus.TOO_MANY_REQUESTS, ex.getStatusCode());
         assertEquals("Hourly wrong flag attempt limit reached. Please try again later.", ex.getReason());
         verify(attemptRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("submitFlag in testMode competition saves attempt with unrated message and suppresses First Blood broadcast")
+    void testSubmitFlagInTestModeCompetition() {
+        Student student = activeStudent();
+        CtfTask task = flagTask("MAIN");
+        UUID testCompId = UUID.randomUUID();
+        Competition testComp = Competition.builder()
+                .id(testCompId)
+                .title("Practice CTF")
+                .status(CompetitionStatus.ACTIVE)
+                .testMode(true)
+                .startDate(Instant.now().minus(1, ChronoUnit.HOURS))
+                .endDate(Instant.now().plus(2, ChronoUnit.HOURS))
+                .tasks(new LinkedHashSet<>(Set.of(task)))
+                .build();
+
+        when(studentRepository.findByUserIdWithLock(userId)).thenReturn(Optional.of(student));
+        when(ctfTaskRepository.findByIdWithLock(taskId)).thenReturn(Optional.of(task));
+        when(competitionRepository.findAll()).thenReturn(List.of(testComp));
+        when(attemptRepository.existsByTaskIdAndStudentIdAndCompetitionIdAndIsCorrect(taskId, studentId, testCompId, true))
+                .thenReturn(false);
+        when(attemptRepository.countByTaskIdAndCompetitionIdAndIsCorrect(taskId, testCompId, true)).thenReturn(0L);
+        when(attemptRepository.existsByTaskIdAndCompetitionIdAndIsCorrectTrue(taskId, testCompId)).thenReturn(false);
+        when(attemptRepository.countByTaskIdAndStudentIdAndIsCorrectFalseAndSubmittedAtAfter(eq(taskId), eq(studentId), any()))
+                .thenReturn(0L);
+
+        ChallengeSubmitResponse response = attemptService.submitFlag(userId, taskId, "CTF{flag}");
+
+        assertTrue(response.isCorrect());
+        assertEquals(100, response.pointsAdded());
+        assertTrue(response.message().contains("Тестовое CTF"));
+        assertTrue(response.message().contains("не идёт в рейтинг"));
+        ArgumentCaptor<Attempt> captor = ArgumentCaptor.forClass(Attempt.class);
+        verify(attemptRepository).save(captor.capture());
+        assertEquals(testCompId, captor.getValue().getCompetitionId());
+        verify(leaderboardService, never()).broadcastFirstBlood(any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("submitFlag rejects duplicate solve inside the same testMode competition")
+    void testSubmitFlagRejectsDuplicateSolveInSameTestCompetition() {
+        Student student = activeStudent();
+        CtfTask task = flagTask("MAIN");
+        UUID testCompId = UUID.randomUUID();
+        Competition testComp = Competition.builder()
+                .id(testCompId)
+                .title("Practice CTF")
+                .status(CompetitionStatus.ACTIVE)
+                .testMode(true)
+                .startDate(Instant.now().minus(1, ChronoUnit.HOURS))
+                .endDate(Instant.now().plus(2, ChronoUnit.HOURS))
+                .tasks(new LinkedHashSet<>(Set.of(task)))
+                .build();
+
+        when(studentRepository.findByUserIdWithLock(userId)).thenReturn(Optional.of(student));
+        when(ctfTaskRepository.findByIdWithLock(taskId)).thenReturn(Optional.of(task));
+        when(competitionRepository.findAll()).thenReturn(List.of(testComp));
+        when(attemptRepository.existsByTaskIdAndStudentIdAndCompetitionIdAndIsCorrect(taskId, studentId, testCompId, true))
+                .thenReturn(true);
+
+        IllegalArgumentException ex = assertThrows(
+                IllegalArgumentException.class,
+                () -> attemptService.submitFlag(userId, taskId, "CTF{flag}")
+        );
+
+        assertEquals("Challenge already solved", ex.getMessage());
+        verify(attemptRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("submitFlag prefers active rated competition over active testMode competition for shared task")
+    void testSubmitFlagPrefersRatedCompetitionOverTestMode() {
+        Student student = activeStudent();
+        CtfTask task = flagTask("MAIN");
+        UUID testCompId = UUID.randomUUID();
+        UUID ratedCompId = UUID.randomUUID();
+        Competition testComp = Competition.builder()
+                .id(testCompId)
+                .title("Newer Practice CTF")
+                .status(CompetitionStatus.ACTIVE)
+                .testMode(true)
+                .startDate(Instant.now().minus(10, ChronoUnit.MINUTES))
+                .endDate(Instant.now().plus(2, ChronoUnit.HOURS))
+                .tasks(new LinkedHashSet<>(Set.of(task)))
+                .build();
+        Competition ratedComp = Competition.builder()
+                .id(ratedCompId)
+                .title("Rated CTF")
+                .status(CompetitionStatus.ACTIVE)
+                .testMode(false)
+                .startDate(Instant.now().minus(2, ChronoUnit.HOURS))
+                .endDate(Instant.now().plus(2, ChronoUnit.HOURS))
+                .tasks(new LinkedHashSet<>(Set.of(task)))
+                .build();
+
+        when(studentRepository.findByUserIdWithLock(userId)).thenReturn(Optional.of(student));
+        when(ctfTaskRepository.findByIdWithLock(taskId)).thenReturn(Optional.of(task));
+        when(competitionRepository.findAll()).thenReturn(List.of(testComp, ratedComp));
+        when(attemptRepository.existsByTaskIdAndStudentIdAndCompetitionIdAndIsCorrect(taskId, studentId, ratedCompId, true))
+                .thenReturn(false);
+        when(attemptRepository.countByTaskIdAndCompetitionIdAndIsCorrect(taskId, ratedCompId, true)).thenReturn(0L);
+        when(attemptRepository.existsByTaskIdAndCompetitionIdAndIsCorrectTrue(taskId, ratedCompId)).thenReturn(false);
+        when(attemptRepository.countByTaskIdAndStudentIdAndIsCorrectFalseAndSubmittedAtAfter(eq(taskId), eq(studentId), any()))
+                .thenReturn(0L);
+        when(userRepository.findById(userId)).thenReturn(Optional.empty());
+
+        ChallengeSubmitResponse response = attemptService.submitFlag(userId, taskId, "CTF{flag}");
+
+        assertTrue(response.isCorrect());
+        assertTrue(response.message().contains("Начислено баллов: 100"));
+        ArgumentCaptor<Attempt> captor = ArgumentCaptor.forClass(Attempt.class);
+        verify(attemptRepository).save(captor.capture());
+        assertEquals(ratedCompId, captor.getValue().getCompetitionId());
+        verify(leaderboardService).broadcastFirstBlood(eq(taskId), eq("Student"), eq("Test Task"));
     }
 
     private Student activeStudent() {

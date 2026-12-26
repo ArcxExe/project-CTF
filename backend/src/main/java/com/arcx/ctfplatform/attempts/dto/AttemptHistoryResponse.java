@@ -10,8 +10,21 @@ public record AttemptHistoryResponse(
     String challengeTitle,
     boolean correct,
     Integer earnedPoints,
-    Instant submittedAt
+    Instant submittedAt,
+    UUID competitionId,
+    boolean testCompetition
 ) {
+    public AttemptHistoryResponse(
+        UUID attemptId,
+        UUID taskId,
+        String challengeTitle,
+        boolean correct,
+        Integer earnedPoints,
+        Instant submittedAt
+    ) {
+        this(attemptId, taskId, challengeTitle, correct, earnedPoints, submittedAt, null, false);
+    }
+
     public AttemptHistoryResponse {
         if (earnedPoints == null) {
             earnedPoints = 0;

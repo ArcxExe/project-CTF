@@ -74,6 +74,10 @@ public class Competition {
     @Builder.Default
     private boolean leaderboardHidden = false;
 
+    @Column(name = "test_mode", nullable = false)
+    @Builder.Default
+    private boolean testMode = false;
+
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "hidden_student_ids", columnDefinition = "jsonb")
     @Builder.Default

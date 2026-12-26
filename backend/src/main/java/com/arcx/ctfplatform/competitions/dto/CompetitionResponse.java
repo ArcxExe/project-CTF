@@ -34,8 +34,52 @@ public record CompetitionResponse(
         List<UUID> targetFlowIds,
         List<String> targetFlowNames,
         List<UUID> targetGroupIds,
-        List<String> targetGroupNames
+        List<String> targetGroupNames,
+        boolean testMode
 ) {
+    public CompetitionResponse(
+            UUID id,
+            String title,
+            String description,
+            Instant startDate,
+            Instant endDate,
+            CompetitionStatus status,
+            Instant createdAt,
+            boolean sumTestPoints,
+            boolean leaderboardHidden,
+            List<UUID> hiddenStudentIds,
+            List<CtfTaskResponse> tasks,
+            List<UUID> taskIds,
+            int tasksCount,
+            VisibilityScope visibilityScope,
+            List<UUID> targetFlowIds,
+            List<String> targetFlowNames,
+            List<UUID> targetGroupIds,
+            List<String> targetGroupNames
+    ) {
+        this(
+                id,
+                title,
+                description,
+                startDate,
+                endDate,
+                status,
+                createdAt,
+                sumTestPoints,
+                leaderboardHidden,
+                hiddenStudentIds,
+                tasks,
+                taskIds,
+                tasksCount,
+                visibilityScope,
+                targetFlowIds,
+                targetFlowNames,
+                targetGroupIds,
+                targetGroupNames,
+                false
+        );
+    }
+
     public CompetitionResponse(
             UUID id,
             String title,
@@ -69,7 +113,8 @@ public record CompetitionResponse(
                 Collections.emptyList(),
                 Collections.emptyList(),
                 Collections.emptyList(),
-                Collections.emptyList()
+                Collections.emptyList(),
+                false
         );
     }
 
@@ -106,7 +151,8 @@ public record CompetitionResponse(
                 Collections.emptyList(),
                 Collections.emptyList(),
                 Collections.emptyList(),
-                Collections.emptyList()
+                Collections.emptyList(),
+                false
         );
     }
 
@@ -154,7 +200,8 @@ public record CompetitionResponse(
                     targetFlowIds,
                     targetFlowNames,
                     targetGroupIds,
-                    targetGroupNames
+                    targetGroupNames,
+                    from.isTestMode()
             );
         }
     }

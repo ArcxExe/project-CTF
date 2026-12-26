@@ -311,17 +311,42 @@ export const ParticipantCtfPage = () => {
       .finally(() => setIsLoading(false));
   }, [push]);
 
-  const solvedIds = useMemo(() => {
-    const set = new Set<string>();
+  const solvedIdsByCompetition = useMemo(() => {
+    const byComp = new Map<string, Set<string>>();
+    const legacy = new Set<string>();
     for (const entry of history) {
       const challengeId = entry.challengeId || (entry as { taskId?: string }).taskId;
       const isCorrect = Boolean(entry.correct ?? (entry as { isCorrect?: boolean }).isCorrect);
-      if (challengeId && isCorrect) {
-        set.add(challengeId);
+      if (!challengeId || !isCorrect) {
+        continue;
+      }
+      if (entry.competitionId) {
+        let compSet = byComp.get(entry.competitionId);
+        if (!compSet) {
+          compSet = new Set<string>();
+          byComp.set(entry.competitionId, compSet);
+        }
+        compSet.add(challengeId);
+      } else if (!entry.testCompetition) {
+        legacy.add(challengeId);
       }
     }
-    return set;
+    return { byComp, legacy };
   }, [history]);
+
+  const getSolvedIdsForCompetition = useCallback(
+    (competitionId: string): Set<string> => {
+      const set = new Set<string>(solvedIdsByCompetition.legacy);
+      const compSet = solvedIdsByCompetition.byComp.get(competitionId);
+      if (compSet) {
+        for (const id of compSet) {
+          set.add(id);
+        }
+      }
+      return set;
+    },
+    [solvedIdsByCompetition],
+  );
 
   const activeCompetitions = useMemo(() => {
     const now = new Date();
@@ -343,6 +368,21 @@ export const ParticipantCtfPage = () => {
     }
     return "";
   }, [selectableCompetitions, selectedCompetitionParam]);
+
+  const solvedIds = useMemo(() => {
+    if (selectedCompetitionId) {
+      return getSolvedIdsForCompetition(selectedCompetitionId);
+    }
+    const set = new Set<string>();
+    for (const entry of history) {
+      const challengeId = entry.challengeId || (entry as { taskId?: string }).taskId;
+      const isCorrect = Boolean(entry.correct ?? (entry as { isCorrect?: boolean }).isCorrect);
+      if (challengeId && isCorrect && !entry.testCompetition) {
+        set.add(challengeId);
+      }
+    }
+    return set;
+  }, [getSolvedIdsForCompetition, history, selectedCompetitionId]);
 
   const scopedCompetitions = useMemo(
     () =>
@@ -394,27 +434,29 @@ export const ParticipantCtfPage = () => {
     return scopedCompetitions
       .map((comp) => {
         const compTasks = comp.tasks ?? [];
+        const compSolvedIds = getSolvedIdsForCompetition(comp.id);
         const filteredTasks = filterAndSortTasks(compTasks, {
           categoryKey: effectiveSelectedCategory,
           searchQuery,
           statusFilter,
           sortBy,
-          solvedIds,
+          solvedIds: compSolvedIds,
         });
 
         const categoryGroups = effectiveSelectedCategory
           ? []
-          : groupTasksByCategory(filteredTasks, compTasks, solvedIds);
+          : groupTasksByCategory(filteredTasks, compTasks, compSolvedIds);
 
         return {
           competition: comp,
+          compSolvedIds,
           allTasksCount: compTasks.length,
           filteredTasks,
           categoryGroups,
         };
       })
       .filter((view) => view.filteredTasks.length > 0);
-  }, [scopedCompetitions, effectiveSelectedCategory, searchQuery, statusFilter, sortBy, solvedIds]);
+  }, [scopedCompetitions, getSolvedIdsForCompetition, effectiveSelectedCategory, searchQuery, statusFilter, sortBy]);
 
   const hasActiveFilters =
     Boolean(selectedCompetitionId) ||
@@ -557,7 +599,8 @@ export const ParticipantCtfPage = () => {
 
                   {selectableCompetitions.map((comp) => {
                     const compTasks = comp.tasks ?? [];
-                    const compSolved = compTasks.filter((task) => solvedIds.has(task.id)).length;
+                    const compSolvedIds = getSolvedIdsForCompetition(comp.id);
+                    const compSolved = compTasks.filter((task) => compSolvedIds.has(task.id)).length;
                     const isActive = selectedCompetitionId === comp.id;
                     const isCompleted = compTasks.length > 0 && compSolved >= compTasks.length;
 
@@ -577,6 +620,7 @@ export const ParticipantCtfPage = () => {
                         <span>
                           {isCompleted ? "✓ " : ""}
                           {comp.title}
+                          {comp.testMode ? " (тестовое)" : ""}
                         </span>
                         <span className="ctf-topic-chip__count tabular-nums">
                           {compSolved}/{compTasks.length}
@@ -679,14 +723,24 @@ export const ParticipantCtfPage = () => {
 
           {competitionViews.length > 0 ? (
             <div className="space-y-8">
-              {competitionViews.map(({ competition, filteredTasks, categoryGroups }) => {
+              {competitionViews.map(({ competition, compSolvedIds, filteredTasks, categoryGroups }) => {
                 const endDate = parseCompetitionDate(competition.endsAt);
 
                 return (
                 <div key={competition.id} className="min-w-0 space-y-5">
                   <div className="flex flex-col items-start justify-between gap-2 border-b border-border pb-3 sm:flex-row sm:items-end">
                     <div className="min-w-0">
-                      <h2 className="text-xl font-bold text-foreground">{competition.title}</h2>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h2 className="text-xl font-bold text-foreground">{competition.title}</h2>
+                        {competition.testMode && (
+                          <Badge tone="warning">Тестовое CTF</Badge>
+                        )}
+                      </div>
+                      {competition.testMode && (
+                        <p className="mt-1 text-xs font-medium text-warning">
+                          Тестовое CTF: баллы условные и не учитываются в общем рейтинге, ведомости и играх.
+                        </p>
+                      )}
                       <CollapsibleDescription
                         className="mt-1"
                         storageKey={competition.id}
@@ -716,7 +770,7 @@ export const ParticipantCtfPage = () => {
                           <CtfTaskCard
                             key={task.id}
                             task={task}
-                            isSolved={solvedIds.has(task.id)}
+                            isSolved={compSolvedIds.has(task.id)}
                             competitionId={competition.id}
                             activeTopic={effectiveSelectedCategory}
                           />
@@ -750,7 +804,7 @@ export const ParticipantCtfPage = () => {
                         <CategoryFeedLane
                           key={group.key}
                           group={group}
-                          solvedIds={solvedIds}
+                          solvedIds={compSolvedIds}
                           competitionId={competition.id}
                           onSelectCategory={setSelectedCategory}
                         />

@@ -17,6 +17,7 @@ interface BackendCompetitionResponse {
   createdAt: string | null;
   sumTestPoints: boolean;
   leaderboardHidden: boolean;
+  testMode?: boolean;
   hiddenStudentIds: string[];
   tasks: BackendChallengeResponse[];
   taskIds?: string[];
@@ -39,6 +40,7 @@ export interface CompetitionPayload {
   status: Competition["status"];
   sumTestPoints: boolean;
   leaderboardHidden: boolean;
+  testMode?: boolean;
   hiddenStudentIds: string[];
   visibilityScope?: VisibilityScope;
   targetFlowIds?: string[];
@@ -97,6 +99,7 @@ export const toCompetition = (response: BackendCompetitionResponse): Competition
     createdAt: response.createdAt ?? undefined,
     sumTestPoints: response.sumTestPoints,
     leaderboardHidden: response.leaderboardHidden,
+    testMode: Boolean(response.testMode),
     hiddenStudentIds: response.hiddenStudentIds || [],
     tasks,
     taskIds,
@@ -117,6 +120,7 @@ export const toBackendPayload = (payload: CompetitionPayload) => ({
   status: backendStatusMap[payload.status],
   sumTestPoints: payload.sumTestPoints,
   leaderboardHidden: payload.leaderboardHidden,
+  testMode: Boolean(payload.testMode),
   hiddenStudentIds: payload.hiddenStudentIds,
   visibilityScope: payload.visibilityScope ?? "ALL",
   targetFlowIds: payload.visibilityScope === "TARGETED" ? (payload.targetFlowIds ?? []) : [],
