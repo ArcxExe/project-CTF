@@ -23,7 +23,8 @@ import { Badge } from "@/shared/ui/Badge/Badge";
 import { Button } from "@/shared/ui/Button/Button";
 import { Card } from "@/shared/ui/Card/Card";
 import { ConfirmModal } from "@/shared/ui/ConfirmModal/ConfirmModal";
-import { DataTable } from "@/shared/ui/DataTable/DataTable";
+import { DataTable, type RowKey } from "@/shared/ui/DataTable/DataTable";
+import { TasksBulkActionBar } from "@/features/challenges/ui/TasksBulkActionBar";
 import { Input } from "@/shared/ui/Input/Input";
 import { Loader } from "@/shared/ui/Loader/Loader";
 import { MarkdownEditor } from "@/shared/ui/MarkdownEditor/MarkdownEditor";
@@ -103,6 +104,7 @@ const AdminTasksManagerPage = () => {
   const [initialTaskForm, setInitialTaskForm] = useState(emptyTaskForm);
   const [deleteTarget, setDeleteTarget] = useState<Challenge | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [selectedTaskKeys, setSelectedTaskKeys] = useState<Set<RowKey>>(new Set());
   const [isCustomCategory, setIsCustomCategory] = useState(false);
   const [isCustomBank, setIsCustomBank] = useState(false);
   const [isCustomWave, setIsCustomWave] = useState(false);
@@ -138,6 +140,10 @@ const AdminTasksManagerPage = () => {
       })
       .finally(() => setIsLoading(false));
   }, [push]);
+
+  useEffect(() => {
+    setSelectedTaskKeys(new Set());
+  }, [search, categoryFilter, poolFilter, bankFilter]);
 
   const categories = useMemo(
     () => Array.from(new Set(tasks.map((t) => t.category?.trim()).filter((c): c is string => Boolean(c)))).sort(),
@@ -567,7 +573,19 @@ const AdminTasksManagerPage = () => {
         </div>
       </Card>
 
+      <TasksBulkActionBar
+        selectedIds={Array.from(selectedTaskKeys).map(String)}
+        banks={banks}
+        categories={taskCategoryOptions}
+        onClearSelection={() => setSelectedTaskKeys(new Set())}
+        onCompleted={loadTasksData}
+      />
+
       <DataTable
+        getRowKey={(task) => task.id}
+        selectable
+        selectedKeys={selectedTaskKeys}
+        onSelectionChange={setSelectedTaskKeys}
         columns={[
           {
             key: "taskCode",

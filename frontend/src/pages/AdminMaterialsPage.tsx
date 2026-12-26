@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { FolderOpen, Plus, Search } from "lucide-react";
+import { Eye, EyeOff, FolderOpen, Plus, Search, Trash2 } from "lucide-react";
 import { useToastStore } from "@/entities/notification/model/toastStore";
 import { MaterialCard } from "@/features/materials/ui/MaterialCard";
 import { MaterialFormModal } from "@/features/materials/ui/MaterialFormModal";
@@ -20,8 +20,10 @@ import {
   type MaterialSavePayload,
   type MaterialVisibilityScope,
 } from "@/shared/types/material";
+import { BulkActionBar } from "@/shared/ui/BulkActionBar/BulkActionBar";
 import { Button } from "@/shared/ui/Button/Button";
 import { Card } from "@/shared/ui/Card/Card";
+import { ConfirmModal } from "@/shared/ui/ConfirmModal/ConfirmModal";
 import { Input } from "@/shared/ui/Input/Input";
 import { Loader } from "@/shared/ui/Loader/Loader";
 import { Modal } from "@/shared/ui/Modal/Modal";
@@ -54,6 +56,9 @@ export const AdminMaterialsPage = () => {
   const [editingMaterial, setEditingMaterial] = useState<CourseMaterial | null>(null);
   const [previewMaterial, setPreviewMaterial] = useState<CourseMaterial | null>(null);
   const [deletingMaterial, setDeletingMaterial] = useState<CourseMaterial | null>(null);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [bulkConfirmAction, setBulkConfirmAction] = useState<"PUBLISH" | "UNPUBLISH" | "DELETE" | null>(null);
+  const [isBulkMutating, setIsBulkMutating] = useState(false);
 
   const loadData = useCallback(async () => {
     setIsLoading(true);
@@ -79,6 +84,10 @@ export const AdminMaterialsPage = () => {
   useEffect(() => {
     void loadData();
   }, [loadData]);
+
+  useEffect(() => {
+    setSelectedIds(new Set());
+  }, [activeCategory, scopeFilter, streamFilter, groupFilter, statusFilter, search]);
 
   const categoryCounts = useMemo(() => {
     const counts: Record<CategoryFilter, number> = {
@@ -234,6 +243,64 @@ export const AdminMaterialsPage = () => {
     }
   };
 
+  const handleToggleSelect = (id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) {
+        next.delete(id);
+      } else {
+        next.add(id);
+      }
+      return next;
+    });
+  };
+
+  const allVisibleSelected =
+    filteredMaterials.length > 0 && filteredMaterials.every((m) => selectedIds.has(m.id));
+
+  const handleToggleSelectAll = () => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (allVisibleSelected) {
+        filteredMaterials.forEach((m) => next.delete(m.id));
+      } else {
+        filteredMaterials.forEach((m) => next.add(m.id));
+      }
+      return next;
+    });
+  };
+
+  const handleConfirmBulkAction = async () => {
+    if (!bulkConfirmAction || selectedIds.size === 0 || isBulkMutating) {
+      return;
+    }
+    setIsBulkMutating(true);
+    try {
+      const ids = Array.from(selectedIds);
+      const res = await materialsApi.bulkAction({ ids, action: bulkConfirmAction });
+      const labels: Record<typeof bulkConfirmAction, string> = {
+        PUBLISH: "Опубликовано",
+        UNPUBLISH: "Скрыто",
+        DELETE: "Удалено",
+      };
+      const base = `${labels[bulkConfirmAction]}: ${res.updatedCount}`;
+      push({
+        title: res.skippedCount > 0 ? `${base}, пропущено: ${res.skippedCount}` : base,
+        variant: res.errors.length > 0 && res.updatedCount === 0 ? "error" : "success",
+      });
+      setBulkConfirmAction(null);
+      setSelectedIds(new Set());
+      await loadData();
+    } catch (error) {
+      push({
+        title: error instanceof Error ? error.message : "Не удалось выполнить массовую операцию",
+        variant: "error",
+      });
+    } finally {
+      setIsBulkMutating(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -373,6 +440,42 @@ export const AdminMaterialsPage = () => {
         </div>
       </Card>
 
+      <BulkActionBar
+        selectedCount={selectedIds.size}
+        onClearSelection={() => setSelectedIds(new Set())}
+      >
+        <Button
+          type="button"
+          size="sm"
+          variant="secondary"
+          disabled={isBulkMutating}
+          onClick={() => setBulkConfirmAction("PUBLISH")}
+        >
+          <Eye className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <span>Опубликовать</span>
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant="secondary"
+          disabled={isBulkMutating}
+          onClick={() => setBulkConfirmAction("UNPUBLISH")}
+        >
+          <EyeOff className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <span>Скрыть</span>
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant="danger"
+          disabled={isBulkMutating}
+          onClick={() => setBulkConfirmAction("DELETE")}
+        >
+          <Trash2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <span>Удалить</span>
+        </Button>
+      </BulkActionBar>
+
       {isLoading ? (
         <Loader label="Загружаем материалы..." />
       ) : filteredMaterials.length === 0 ? (
@@ -386,20 +489,34 @@ export const AdminMaterialsPage = () => {
           </p>
         </Card>
       ) : (
-        <div className="grid gap-3">
-          {filteredMaterials.map((material) => (
-            <MaterialCard
-              key={material.id}
-              material={material}
-              isAdmin
-              isBusy={busyId === material.id}
-              onView={handleView}
-              onDownload={handleDownload}
-              onEdit={handleOpenEdit}
-              onTogglePublish={handleTogglePublish}
-              onDelete={setDeletingMaterial}
+        <div className="space-y-3">
+          <label className="inline-flex cursor-pointer items-center gap-2 rounded-sm border border-border bg-muted px-3 py-1.5 text-xs font-medium text-foreground">
+            <input
+              type="checkbox"
+              checked={allVisibleSelected}
+              onChange={handleToggleSelectAll}
+              className="h-4 w-4 accent-primary"
             />
-          ))}
+            <span>Выбрать все ({filteredMaterials.length})</span>
+          </label>
+          <div className="grid gap-3">
+            {filteredMaterials.map((material) => (
+              <MaterialCard
+                key={material.id}
+                material={material}
+                isAdmin
+                isBusy={busyId === material.id || isBulkMutating}
+                selectable
+                selected={selectedIds.has(material.id)}
+                onToggleSelect={handleToggleSelect}
+                onView={handleView}
+                onDownload={handleDownload}
+                onEdit={handleOpenEdit}
+                onTogglePublish={handleTogglePublish}
+                onDelete={setDeletingMaterial}
+              />
+            ))}
+          </div>
         </div>
       )}
 
@@ -455,6 +572,40 @@ export const AdminMaterialsPage = () => {
           </div>
         )}
       </Modal>
+      <ConfirmModal
+        isOpen={bulkConfirmAction !== null}
+        title={
+          bulkConfirmAction === "PUBLISH"
+            ? "Опубликовать выбранные материалы?"
+            : bulkConfirmAction === "UNPUBLISH"
+              ? "Скрыть выбранные материалы?"
+              : "Удалить выбранные материалы?"
+        }
+        description={
+          bulkConfirmAction === "DELETE"
+            ? `Выбрано материалов: ${selectedIds.size}. Файлы будут удалены без возможности восстановления.`
+            : bulkConfirmAction === "PUBLISH"
+              ? `Выбрано материалов: ${selectedIds.size}. Они станут доступны студентам.`
+              : `Выбрано материалов: ${selectedIds.size}. Они будут скрыты от студентов.`
+        }
+        confirmLabel={
+          bulkConfirmAction === "PUBLISH"
+            ? "Опубликовать"
+            : bulkConfirmAction === "UNPUBLISH"
+              ? "Скрыть"
+              : "Удалить"
+        }
+        variant={
+          bulkConfirmAction === "DELETE"
+            ? "danger"
+            : bulkConfirmAction === "UNPUBLISH"
+              ? "warning"
+              : "primary"
+        }
+        isLoading={isBulkMutating}
+        onConfirm={handleConfirmBulkAction}
+        onCancel={() => setBulkConfirmAction(null)}
+      />
     </div>
   );
 };

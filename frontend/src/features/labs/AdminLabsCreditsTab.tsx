@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import {
   AlertTriangle,
   CheckCircle2,
+  CheckSquare,
   Clock,
   FlaskConical,
   RefreshCw,
@@ -22,13 +23,26 @@ import type { Group } from "@/shared/types/education";
 import { cn } from "@/shared/lib/cn";
 import { compareStudentNames } from "@/shared/lib/sort";
 import { Badge } from "@/shared/ui/Badge/Badge";
+import { BulkActionBar } from "@/shared/ui/BulkActionBar/BulkActionBar";
 import { Button } from "@/shared/ui/Button/Button";
 import { Card } from "@/shared/ui/Card/Card";
 import { ConfirmModal } from "@/shared/ui/ConfirmModal/ConfirmModal";
 import { Input } from "@/shared/ui/Input/Input";
 import { Loader } from "@/shared/ui/Loader/Loader";
+import { Modal } from "@/shared/ui/Modal/Modal";
 import { LabHistoryPanel } from "./LabHistoryPanel";
 import { LabStatusBadge } from "./labSourceMeta";
+
+const LAB_MAX_SCORES: Record<number, number> = {
+  1: 10,
+  2: 12,
+  3: 12,
+  4: 15,
+  5: 24,
+  6: 28,
+  7: 20,
+  8: 22,
+};
 
 const formatScore = (value: number): string => value.toFixed(2);
 
@@ -65,6 +79,13 @@ export const AdminLabsCreditsTab = () => {
     studentName: string;
     labNumber: number;
   } | null>(null);
+  const [checkedStudentIds, setCheckedStudentIds] = useState<Set<string>>(new Set());
+  const [isBulkModalOpen, setIsBulkModalOpen] = useState(false);
+  const [bulkLabNumber, setBulkLabNumber] = useState(1);
+  const [bulkScore, setBulkScore] = useState("");
+  const [bulkComment, setBulkComment] = useState("");
+  const [bulkConfirmOpen, setBulkConfirmOpen] = useState(false);
+  const [isBulkMutating, setIsBulkMutating] = useState(false);
 
   const loadList = useCallback(async () => {
     setIsLoadingList(true);
@@ -105,6 +126,10 @@ export const AdminLabsCreditsTab = () => {
   useEffect(() => {
     void loadList();
   }, [loadList]);
+
+  useEffect(() => {
+    setCheckedStudentIds(new Set());
+  }, [search, selectedGroupId, onlyPending]);
 
   useEffect(() => {
     if (!selectedStudentId) {
@@ -280,6 +305,82 @@ export const AdminLabsCreditsTab = () => {
     }
   };
 
+  const handleToggleCheckedStudent = (studentId: string) => {
+    setCheckedStudentIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(studentId)) {
+        next.delete(studentId);
+      } else {
+        next.add(studentId);
+      }
+      return next;
+    });
+  };
+
+  const handleSelectNotAcceptedForLab = (labNum: number) => {
+    const ids = filteredStudents
+      .filter((s) => {
+        const cell = s.labs.find((l) => l.labNumber === labNum);
+        return !cell?.accepted;
+      })
+      .map((s) => s.studentId);
+    setCheckedStudentIds(new Set(ids));
+    setBulkLabNumber(labNum);
+  };
+
+  const handleBulkFormSubmit = (event: FormEvent) => {
+    event.preventDefault();
+    const trimmed = bulkScore.trim();
+    if (trimmed) {
+      const parsed = Number(trimmed.replace(",", "."));
+      const maxScore = LAB_MAX_SCORES[bulkLabNumber] ?? 100;
+      if (!Number.isFinite(parsed) || parsed < 0 || parsed > maxScore) {
+        push({
+          title: `Балл за ЛР №${bulkLabNumber} должен быть от 0 до ${maxScore}`,
+          variant: "error",
+        });
+        return;
+      }
+    }
+    setBulkConfirmOpen(true);
+  };
+
+  const handleConfirmBulkCredit = async () => {
+    if (checkedStudentIds.size === 0 || isBulkMutating) return;
+    const trimmed = bulkScore.trim();
+    const parsedScore = trimmed ? Number(trimmed.replace(",", ".")) : undefined;
+    setIsBulkMutating(true);
+    try {
+      const res = await labsApi.bulkCredit({
+        studentIds: Array.from(checkedStudentIds),
+        labNumber: bulkLabNumber,
+        score: parsedScore,
+        comment: bulkComment.trim() || undefined,
+      });
+      push({
+        title:
+          res.skippedCount > 0
+            ? `ЛР №${bulkLabNumber} зачтена: ${res.updatedCount}, пропущено: ${res.skippedCount}`
+            : `ЛР №${bulkLabNumber} зачтена: ${res.updatedCount}`,
+        variant: res.errors.length > 0 && res.updatedCount === 0 ? "error" : "success",
+      });
+      setBulkConfirmOpen(false);
+      setIsBulkModalOpen(false);
+      setBulkScore("");
+      setBulkComment("");
+      setCheckedStudentIds(new Set());
+      await loadList();
+      setDetailRetryKey((prev) => prev + 1);
+    } catch (error) {
+      push({
+        title: error instanceof Error ? error.message : "Не удалось выполнить массовый зачёт",
+        variant: "error",
+      });
+    } finally {
+      setIsBulkMutating(false);
+    }
+  };
+
   if (isLoadingList) {
     return <Loader label="Загружаем список студентов и статусы ЛР..." />;
   }
@@ -355,6 +456,47 @@ export const AdminLabsCreditsTab = () => {
               <span>Ждут зачёта</span>
             </label>
           </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              aria-label="Номер ЛР для массового выбора"
+              className="ui-input h-9 w-auto min-w-[96px] py-1 text-xs"
+              value={bulkLabNumber}
+              onChange={(e) => setBulkLabNumber(Number(e.target.value))}
+            >
+              {[1, 2, 3, 4, 5, 6, 7, 8].map((num) => (
+                <option key={num} value={num}>
+                  {`ЛР №${num}`}
+                </option>
+              ))}
+            </select>
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              onClick={() => handleSelectNotAcceptedForLab(bulkLabNumber)}
+              disabled={filteredStudents.length === 0}
+            >
+              <CheckSquare className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>{`Выбрать всех (не сдавших ЛР №${bulkLabNumber})`}</span>
+            </Button>
+          </div>
+
+          <BulkActionBar
+            selectedCount={checkedStudentIds.size}
+            onClearSelection={() => setCheckedStudentIds(new Set())}
+          >
+            <Button
+              type="button"
+              size="sm"
+              variant="primary"
+              disabled={isBulkMutating}
+              onClick={() => setIsBulkModalOpen(true)}
+            >
+              <UserCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>Зачесть ЛР</span>
+            </Button>
+          </BulkActionBar>
         </div>
 
         <section
@@ -368,58 +510,69 @@ export const AdminLabsCreditsTab = () => {
           ) : (
             filteredStudents.map((student) => {
               const isSelected = selectedStudentId === student.studentId;
+              const isChecked = checkedStudentIds.has(student.studentId);
               return (
-                <button
-                  key={student.studentId}
-                  type="button"
-                  data-student-name={student.fullName}
-                  onClick={() => setSelectedStudentId(student.studentId)}
-                  aria-pressed={isSelected}
-                  className={cn(
-                    "w-full rounded-sm border p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                    isSelected
-                      ? "border-primary bg-muted"
-                      : "border-border bg-surface hover:bg-surface-hover",
-                  )}
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-semibold text-foreground">
-                        {student.fullName}
-                      </p>
-                      <p className="truncate text-xs text-muted-foreground">
-                        {[student.groupName, student.studentCode].filter(Boolean).join(" · ") || "Без группы"}
-                      </p>
-                    </div>
-                    <span className="shrink-0 text-xs font-semibold text-foreground tabular-nums">
-                      {formatScore(student.totalScore)}
-                    </span>
-                  </div>
-
-                  <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-1" aria-hidden="true">
-                      {student.labs
-                        .slice()
-                        .sort((a, b) => a.labNumber - b.labNumber)
-                        .map((cell) => (
-                          <span
-                            key={cell.labNumber}
-                            className={cn("h-2 w-2 rounded-full", getLabDotClass(cell.status))}
-                          />
-                        ))}
-                    </div>
-                    <div className="flex items-center gap-2 text-xs">
-                      <span className="text-muted-foreground tabular-nums">
-                        {`${student.acceptedLabsCount}/8`}
+                <div key={student.studentId} className="flex items-stretch gap-2">
+                  <label className="flex shrink-0 cursor-pointer items-center justify-center rounded-sm border border-border bg-surface px-2 hover:bg-surface-hover">
+                    <input
+                      type="checkbox"
+                      aria-label={`Выбрать студента ${student.fullName}`}
+                      checked={isChecked}
+                      onChange={() => handleToggleCheckedStudent(student.studentId)}
+                      className="h-4 w-4 accent-primary"
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    data-student-name={student.fullName}
+                    onClick={() => setSelectedStudentId(student.studentId)}
+                    aria-pressed={isSelected}
+                    className={cn(
+                      "min-w-0 flex-1 rounded-sm border p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                      isSelected
+                        ? "border-primary bg-muted"
+                        : "border-border bg-surface hover:bg-surface-hover",
+                    )}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-semibold text-foreground">
+                          {student.fullName}
+                        </p>
+                        <p className="truncate text-xs text-muted-foreground">
+                          {[student.groupName, student.studentCode].filter(Boolean).join(" · ") || "Без группы"}
+                        </p>
+                      </div>
+                      <span className="shrink-0 text-xs font-semibold text-foreground tabular-nums">
+                        {formatScore(student.totalScore)}
                       </span>
-                      {student.pendingConfirmationCount > 0 && (
-                        <Badge tone="warning" className="min-h-[20px] px-1.5 py-0 text-[11px] tabular-nums">
-                          {`+${student.pendingConfirmationCount}`}
-                        </Badge>
-                      )}
                     </div>
-                  </div>
-                </button>
+
+                    <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-1" aria-hidden="true">
+                        {student.labs
+                          .slice()
+                          .sort((a, b) => a.labNumber - b.labNumber)
+                          .map((cell) => (
+                            <span
+                              key={cell.labNumber}
+                              className={cn("h-2 w-2 rounded-full", getLabDotClass(cell.status))}
+                            />
+                          ))}
+                      </div>
+                      <div className="flex items-center gap-2 text-xs">
+                        <span className="text-muted-foreground tabular-nums">
+                          {`${student.acceptedLabsCount}/8`}
+                        </span>
+                        {student.pendingConfirmationCount > 0 && (
+                          <Badge tone="warning" className="min-h-[20px] px-1.5 py-0 text-[11px] tabular-nums">
+                            {`+${student.pendingConfirmationCount}`}
+                          </Badge>
+                        )}
+                      </div>
+                    </div>
+                  </button>
+                </div>
               );
             })
           )}
@@ -629,6 +782,90 @@ export const AdminLabsCreditsTab = () => {
         isLoading={isMutating}
         onConfirm={handleConfirmRevoke}
         onCancel={() => setRevokeTarget(null)}
+      />
+
+      <Modal
+        open={isBulkModalOpen}
+        title={`Массовый зачёт ЛР (${checkedStudentIds.size})`}
+        onClose={() => setIsBulkModalOpen(false)}
+        closeDisabled={isBulkMutating}
+      >
+        <form className="space-y-4" onSubmit={handleBulkFormSubmit}>
+          <label className="ui-field">
+            <span className="ui-field__label">Лабораторная работа</span>
+            <select
+              className="ui-input"
+              value={bulkLabNumber}
+              onChange={(e) => setBulkLabNumber(Number(e.target.value))}
+            >
+              {[1, 2, 3, 4, 5, 6, 7, 8].map((num) => (
+                <option key={num} value={num}>
+                  {`ЛР №${num} (макс. ${LAB_MAX_SCORES[num]} б.)`}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <Input
+            label={`Балл (необязательно, 0–${LAB_MAX_SCORES[bulkLabNumber] ?? 100})`}
+            type="number"
+            step="0.01"
+            min={0}
+            max={LAB_MAX_SCORES[bulkLabNumber] ?? 100}
+            placeholder="Пусто — сохранить текущие баллы"
+            value={bulkScore}
+            onChange={(e) => setBulkScore(e.target.value)}
+          />
+
+          <Input
+            label="Комментарий (необязательно)"
+            placeholder="Например: зачёт по защите"
+            maxLength={500}
+            value={bulkComment}
+            onChange={(e) => setBulkComment(e.target.value)}
+          />
+
+          <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end sm:gap-3">
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={isBulkMutating}
+              onClick={() => setIsBulkModalOpen(false)}
+            >
+              Отмена
+            </Button>
+            <Button type="submit" disabled={isBulkMutating}>
+              Далее
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      <ConfirmModal
+        isOpen={bulkConfirmOpen}
+        title="Подтвердить массовый зачёт?"
+        description={
+          <>
+            Будет зачтена{" "}
+            <strong className="text-foreground">ЛР №{bulkLabNumber}</strong> для{" "}
+            <strong className="text-foreground">{checkedStudentIds.size}</strong>{" "}
+            выбранных студентов
+            {bulkScore.trim() ? (
+              <>
+                {" "}
+                с баллом <strong className="text-foreground">{bulkScore.trim()}</strong>
+              </>
+            ) : (
+              " (текущие баллы сохранятся)"
+            )}
+            .
+          </>
+        }
+        confirmLabel="Зачесть ЛР"
+        variant="primary"
+        isLoading={isBulkMutating}
+        onConfirm={handleConfirmBulkCredit}
+        onCancel={() => setBulkConfirmOpen(false)}
       />
     </div>
   );

@@ -8,8 +8,10 @@ import com.arcx.ctfplatform.academic.repository.AcademicFlowRepository;
 import com.arcx.ctfplatform.academic.repository.AcademicGroupRepository;
 import com.arcx.ctfplatform.academic.repository.StudentRepository;
 import com.arcx.ctfplatform.audit.service.AuditService;
+import com.arcx.ctfplatform.common.response.BulkActionResponse;
 import com.arcx.ctfplatform.common.storage.FileStorageService;
 import com.arcx.ctfplatform.materials.dto.CourseMaterialResponse;
+import com.arcx.ctfplatform.materials.dto.MaterialBulkActionRequest;
 import com.arcx.ctfplatform.materials.dto.MaterialFileDownload;
 import com.arcx.ctfplatform.materials.entity.CourseMaterial;
 import com.arcx.ctfplatform.materials.entity.MaterialCategory;
@@ -473,5 +475,84 @@ public class CourseMaterialService {
         } catch (RuntimeException ignored) {
             // Notification failures must not disrupt material publication
         }
+    }
+
+    @Transactional
+    public BulkActionResponse bulkAction(User currentUser, MaterialBulkActionRequest request) {
+        if (request == null || request.ids() == null || request.ids().isEmpty()) {
+            throw new IllegalArgumentException("Список идентификаторов материалов не может быть пустым");
+        }
+        if (request.ids().size() > BulkActionResponse.MAX_BATCH_SIZE) {
+            throw new IllegalArgumentException("Максимум 200 материалов за одну операцию");
+        }
+        if (request.action() == null) {
+            throw new IllegalArgumentException("Действие обязательно");
+        }
+
+        int updatedCount = 0;
+        int skippedCount = 0;
+        List<String> errors = new java.util.ArrayList<>();
+        java.util.Set<UUID> seen = new java.util.LinkedHashSet<>();
+
+        for (UUID id : request.ids()) {
+            if (id == null) {
+                skippedCount++;
+                errors.add("Пустой идентификатор материала пропущен");
+                continue;
+            }
+            if (!seen.add(id)) {
+                continue;
+            }
+            java.util.Optional<CourseMaterial> matOpt = materialRepository.findByIdWithScope(id);
+            if (matOpt.isEmpty()) {
+                skippedCount++;
+                errors.add("Материал не найден: " + id);
+                continue;
+            }
+            CourseMaterial material = matOpt.get();
+            switch (request.action()) {
+                case PUBLISH -> {
+                    material.setPublished(true);
+                    materialRepository.save(material);
+                    updatedCount++;
+                }
+                case UNPUBLISH -> {
+                    material.setPublished(false);
+                    materialRepository.save(material);
+                    updatedCount++;
+                }
+                case DELETE -> {
+                    String storedPath = material.getStoredPath();
+                    String title = material.getTitle();
+                    materialRepository.delete(material);
+                    deleteAfterCommit(storedPath);
+                    auditService.logEvent(
+                            currentUser != null ? currentUser.getId() : null,
+                            currentUser != null ? currentUser.getUsername() : "ADMIN",
+                            currentUser != null && currentUser.getRole() != null ? currentUser.getRole().name() : "ADMIN",
+                            "COURSE_MATERIAL_DELETED",
+                            id.toString(),
+                            title,
+                            null,
+                            null
+                    );
+                    updatedCount++;
+                }
+            }
+        }
+
+        if (updatedCount > 0) {
+            auditService.logEvent(
+                    currentUser != null ? currentUser.getId() : null,
+                    currentUser != null ? currentUser.getUsername() : "ADMIN",
+                    currentUser != null && currentUser.getRole() != null ? currentUser.getRole().name() : "ADMIN",
+                    "COURSE_MATERIAL_BULK_" + request.action().name(),
+                    "BATCH:" + seen.size(),
+                    null,
+                    String.format("updated=%d, skipped=%d", updatedCount, skippedCount),
+                    null
+            );
+        }
+        return new BulkActionResponse(updatedCount, skippedCount, errors);
     }
 }

@@ -31,6 +31,7 @@ vi.mock("@/shared/api/services/labs", async (importOriginal) => {
       getAdminStudentLabs: vi.fn(),
       updateLabCredit: vi.fn(),
       acceptAllScoredLabs: vi.fn(),
+      bulkCredit: vi.fn(),
     },
   };
 });
@@ -321,6 +322,41 @@ describe("AdminLabsCreditsTab", () => {
 
     await waitFor(() => {
       expect(screen.getAllByText("Абрамов Дмитрий").length).toBeGreaterThan(0);
+    });
+  });
+
+  it("selects students not accepted for lab and performs bulk credit", async () => {
+    const user = userEvent.setup();
+    vi.mocked(labsApi.bulkCredit).mockResolvedValue({
+      updatedCount: 2,
+      skippedCount: 0,
+      errors: [],
+    });
+
+    render(<AdminLabsCreditsTab />);
+    await waitFor(() => {
+      expect(screen.getAllByText("Абрамов Дмитрий").length).toBeGreaterThan(0);
+    });
+
+    await user.click(screen.getByRole("button", { name: /Выбрать всех \(не сдавших ЛР №1\)/i }));
+    expect(screen.getByText("Выбрано: 2")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Зачесть ЛР" }));
+    const modal = await screen.findByRole("dialog", { name: "Массовый зачёт ЛР (2)" });
+    await user.type(within(modal).getByLabelText(/Балл/i), "9");
+    await user.type(within(modal).getByLabelText(/Комментарий/i), "Пакетный зачёт");
+    await user.click(within(modal).getByRole("button", { name: "Далее" }));
+
+    const confirm = await screen.findByRole("dialog", { name: "Подтвердить массовый зачёт?" });
+    await user.click(within(confirm).getByRole("button", { name: "Зачесть ЛР" }));
+
+    await waitFor(() => {
+      expect(labsApi.bulkCredit).toHaveBeenCalledWith({
+        studentIds: expect.arrayContaining(["1", "3"]),
+        labNumber: 1,
+        score: 9,
+        comment: "Пакетный зачёт",
+      });
     });
   });
 });

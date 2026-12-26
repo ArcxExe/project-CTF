@@ -85,6 +85,23 @@ export interface TaskImportResultDto {
   warnings: string[];
 }
 
+export interface BulkActionResponse {
+  updatedCount: number;
+  skippedCount: number;
+  errors: string[];
+}
+
+export type TaskBulkAction = "PUBLISH" | "UNPUBLISH" | "DELETE" | "UPDATE_META";
+
+export interface TaskBulkActionPayload {
+  ids: string[];
+  action: TaskBulkAction;
+  pool?: string;
+  bank?: string;
+  wave?: number;
+  category?: string;
+}
+
 export interface SubmitFlagResponse {
   challengeId: string;
   correct: boolean;
@@ -238,6 +255,13 @@ export const adminChallengesApi = {
   async delete(id: string): Promise<void> {
     await apiRequest<void>(`/api/challenges/${id}`, {
       method: "DELETE",
+    });
+  },
+
+  async bulkAction(payload: TaskBulkActionPayload): Promise<BulkActionResponse> {
+    return await apiRequest<BulkActionResponse>("/api/admin/tasks/bulk", {
+      method: "POST",
+      body: JSON.stringify(payload),
     });
   },
 };
