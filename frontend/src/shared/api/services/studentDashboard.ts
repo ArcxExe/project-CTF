@@ -34,6 +34,13 @@ export interface StudentDashboardMaterial {
   createdAt: string;
 }
 
+export interface StudentDashboardGradeTarget {
+  grade: number;
+  threshold: number;
+  pointsRemaining: number;
+  achieved: boolean;
+}
+
 export interface StudentDashboardResponse {
   fullName: string;
   groupName: string | null;
@@ -42,6 +49,7 @@ export interface StudentDashboardResponse {
   currentGrade: number | null;
   nextGrade: number | null;
   pointsToNextGrade: number | null;
+  gradeTargets?: StudentDashboardGradeTarget[];
   labScore: number;
   labMax: number;
   ctfScore: number;

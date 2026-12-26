@@ -3,6 +3,7 @@ package com.arcx.ctfplatform.academic.service;
 import com.arcx.ctfplatform.academic.dto.StudentDashboardResponse;
 import com.arcx.ctfplatform.academic.dto.StudentDashboardResponse.AvailableTestSummary;
 import com.arcx.ctfplatform.academic.dto.StudentDashboardResponse.CompetitionSummary;
+import com.arcx.ctfplatform.academic.dto.StudentDashboardResponse.GradeTarget;
 import com.arcx.ctfplatform.academic.dto.StudentDashboardResponse.LabsSummary;
 import com.arcx.ctfplatform.academic.dto.StudentDashboardResponse.MaterialSummary;
 import com.arcx.ctfplatform.academic.entity.AcademicGroup;
@@ -77,6 +78,7 @@ public class StudentDashboardService {
         if (studentOpt.isEmpty()) {
             String fallbackName = resolveFallbackName(user);
             List<MaterialSummary> materials = loadRecentMaterials(null, null);
+            List<GradeTarget> defaultTargets = buildDefaultGradeTargets(0.0, null);
             return new StudentDashboardResponse(
                     fallbackName,
                     null,
@@ -93,7 +95,8 @@ public class StudentDashboardService {
                     List.of(),
                     List.of(),
                     new LabsSummary(0, TOTAL_LABS_COUNT, 0),
-                    materials
+                    materials,
+                    defaultTargets
             );
         }
 
@@ -109,6 +112,7 @@ public class StudentDashboardService {
         List<MaterialSummary> recentMaterials = loadRecentMaterials(flowId, groupId);
 
         if (status == StudentStatus.PENDING_BINDING_VERIFICATION || status == StudentStatus.BLOCKED) {
+            List<GradeTarget> defaultTargets = buildDefaultGradeTargets(0.0, null);
             return new StudentDashboardResponse(
                     fullName,
                     groupName,
@@ -125,7 +129,8 @@ public class StudentDashboardService {
                     List.of(),
                     List.of(),
                     new LabsSummary(0, TOTAL_LABS_COUNT, 0),
-                    recentMaterials
+                    recentMaterials,
+                    defaultTargets
             );
         }
 
@@ -140,7 +145,9 @@ public class StudentDashboardService {
         int ctfScore = gradebookRowOpt.map(GradebookRowDto::ctfScore).orElse(0);
         Integer currentGrade = gradebookRowOpt.map(GradebookRowDto::grade).orElse(null);
 
-        NextGradeTarget nextTarget = computeNextGradeTarget(totalScore, currentGrade, flowId);
+        List<GradingScale> allValidScales = safeList(gradingService.loadAllValidScales());
+        NextGradeTarget nextTarget = computeNextGradeTarget(totalScore, currentGrade, flowId, allValidScales);
+        List<GradeTarget> gradeTargets = computeGradeTargets(totalScore, currentGrade, flowId, allValidScales);
 
         AudienceScope.StudentAudience studentAudience = AudienceScope.resolveFromStudent(student, null);
         List<Attempt> studentAttempts = safeList(attemptRepository.findAllByStudentId(student.getId()));
@@ -233,7 +240,8 @@ public class StudentDashboardService {
                 upcomingCompetitions,
                 availableTests,
                 labsSummary,
-                recentMaterials
+                recentMaterials,
+                gradeTargets
         );
     }
 
@@ -306,19 +314,44 @@ public class StudentDashboardService {
                 .toList();
     }
 
-    private NextGradeTarget computeNextGradeTarget(double sScore, Integer currentGrade, UUID flowId) {
+    private NextGradeTarget computeNextGradeTarget(
+            double sScore,
+            Integer currentGrade,
+            UUID flowId,
+            List<GradingScale> allValid
+    ) {
         int effectiveGrade = currentGrade != null ? currentGrade : 2;
         if (effectiveGrade >= 5) {
             return new NextGradeTarget(null, 0.0);
         }
         int targetGrade = Math.max(3, effectiveGrade + 1);
-        double threshold = resolveThresholdForGrade(targetGrade, flowId);
+        double threshold = resolveThresholdForGrade(targetGrade, flowId, allValid);
         double needed = StudentScoreCalculator.roundToTwoDecimals(Math.max(0.0, threshold - sScore));
         return new NextGradeTarget(targetGrade, needed);
     }
 
-    private double resolveThresholdForGrade(int targetGrade, UUID flowId) {
-        List<GradingScale> allValid = safeList(gradingService.loadAllValidScales());
+    private List<GradeTarget> computeGradeTargets(
+            double sScore,
+            Integer currentGrade,
+            UUID flowId,
+            List<GradingScale> allValid
+    ) {
+        List<GradeTarget> targets = new ArrayList<>(3);
+        for (int grade : List.of(3, 4, 5)) {
+            double threshold = StudentScoreCalculator.roundToTwoDecimals(
+                    resolveThresholdForGrade(grade, flowId, allValid));
+            double remaining = StudentScoreCalculator.roundToTwoDecimals(Math.max(0.0, threshold - sScore));
+            boolean achieved = currentGrade != null && currentGrade >= grade;
+            targets.add(new GradeTarget(grade, threshold, remaining, achieved));
+        }
+        return targets;
+    }
+
+    private List<GradeTarget> buildDefaultGradeTargets(double sScore, Integer currentGrade) {
+        return computeGradeTargets(sScore, currentGrade, null, List.of());
+    }
+
+    private double resolveThresholdForGrade(int targetGrade, UUID flowId, List<GradingScale> allValid) {
         List<GradingScale> applicable = List.of();
         if (flowId != null) {
             applicable = allValid.stream()

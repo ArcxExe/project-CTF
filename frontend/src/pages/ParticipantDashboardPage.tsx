@@ -15,6 +15,7 @@ import { Link } from "react-router-dom";
 import { useToastStore } from "@/entities/notification/model/toastStore";
 import {
   studentDashboardApi,
+  type StudentDashboardGradeTarget,
   type StudentDashboardResponse,
 } from "@/shared/api/services/studentDashboard";
 import { cn } from "@/shared/lib/cn";
@@ -71,6 +72,45 @@ function formatScore(value: number | null | undefined): string {
     return "0";
   }
   return Number.isInteger(num) ? String(num) : num.toFixed(2).replace(/\.?0+$/, "");
+}
+
+function formatPoints(value: number | null | undefined): string {
+  const num = Math.max(0, Number(value ?? 0));
+  const formatted = formatScore(num);
+  if (!Number.isInteger(Number(formatted))) {
+    return `${formatted} балла`;
+  }
+  const abs = Math.abs(Math.round(Number(formatted)));
+  const mod100 = abs % 100;
+  const mod10 = abs % 10;
+  if (mod100 >= 11 && mod100 <= 14) {
+    return `${formatted} баллов`;
+  }
+  if (mod10 === 1) {
+    return `${formatted} балл`;
+  }
+  if (mod10 >= 2 && mod10 <= 4) {
+    return `${formatted} балла`;
+  }
+  return `${formatted} баллов`;
+}
+
+function resolveGradeTargets(data: StudentDashboardResponse): StudentDashboardGradeTarget[] {
+  if (Array.isArray(data.gradeTargets) && data.gradeTargets.length > 0) {
+    return [...data.gradeTargets].sort((a, b) => a.grade - b.grade);
+  }
+  const score = Number(data.totalScore ?? 0);
+  const currentGrade = data.currentGrade;
+  return [
+    { grade: 3, threshold: 50 },
+    { grade: 4, threshold: 70 },
+    { grade: 5, threshold: 85 },
+  ].map(({ grade, threshold }) => ({
+    grade,
+    threshold,
+    pointsRemaining: Number(Math.max(0, threshold - score).toFixed(2)),
+    achieved: currentGrade !== null && currentGrade >= grade,
+  }));
 }
 
 export const ParticipantDashboardPage = () => {
@@ -141,6 +181,7 @@ export const ParticipantDashboardPage = () => {
   const normalizedBinding = (data.bindingStatus ?? "").toUpperCase();
   const bindingBanner = BINDING_STATUS_BANNERS[normalizedBinding];
   const progressPercent = Math.min(100, Math.max(0, Number(data.totalScore ?? 0)));
+  const gradeTargets = resolveGradeTargets(data);
   const labsTotal = Math.max(1, data.labsSummary.totalCount || 8);
   const labsPercent = Math.min(100, Math.max(0, (data.labsSummary.completedCount / labsTotal) * 100));
   const subtitleParts = [data.fullName, data.groupName].filter(Boolean);
@@ -199,7 +240,11 @@ export const ParticipantDashboardPage = () => {
                   {data.currentGrade === null
                     ? "Оценка появится после подтверждения привязки и зачёта лабораторных работ."
                     : data.nextGrade !== null && data.pointsToNextGrade !== null
-                      ? `До оценки «${data.nextGrade}» не хватает ${formatScore(data.pointsToNextGrade)}% рейтинга`
+                      ? data.pointsToNextGrade > 0
+                        ? `До оценки «${data.nextGrade}» не хватает ${formatPoints(data.pointsToNextGrade)}`
+                        : data.nextGrade === 5
+                          ? "Баллов достаточно для «5», нужно также ЛР ≥ 60% и КТ ≥ 60%"
+                          : `Порог для оценки «${data.nextGrade}» набран`
                       : "Достигнута максимальная оценка — отличная работа!"}
                 </p>
               </div>
@@ -224,10 +269,12 @@ export const ParticipantDashboardPage = () => {
           <div className="space-y-1.5">
             <div className="flex items-center justify-between text-xs font-medium text-muted-foreground tabular-nums">
               <span>Итоговый рейтинг (S)</span>
-              <span className="font-semibold text-foreground">{formatScore(data.totalScore)}%</span>
+              <span className="font-semibold text-foreground">
+                {formatScore(data.totalScore)} / 100 баллов
+              </span>
             </div>
             <div
-              className="h-2.5 w-full overflow-hidden rounded-full bg-muted"
+              className="relative h-2.5 w-full overflow-hidden rounded-full bg-muted"
               role="progressbar"
               aria-valuenow={Math.round(progressPercent)}
               aria-valuemin={0}
@@ -238,7 +285,72 @@ export const ParticipantDashboardPage = () => {
                 className="h-full rounded-full bg-primary transition-all duration-300"
                 style={{ width: `${progressPercent}%` }}
               />
+              {gradeTargets.map((target) => {
+                if (target.threshold <= 0 || target.threshold >= 100) {
+                  return null;
+                }
+                return (
+                  <span
+                    key={target.grade}
+                    aria-hidden="true"
+                    title={`Оценка «${target.grade}» — от ${formatPoints(target.threshold)}`}
+                    className="pointer-events-none absolute top-0 h-full w-px bg-foreground/30"
+                    style={{ left: `${target.threshold}%` }}
+                  />
+                );
+              })}
             </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+            {gradeTargets.map((target) => {
+              const isNextTarget = data.currentGrade !== null && data.nextGrade === target.grade;
+              return (
+                <div
+                  key={target.grade}
+                  className={cn(
+                    "rounded-sm border px-3.5 py-2.5 transition-colors",
+                    target.achieved
+                      ? "border-success/30 bg-success/[0.08]"
+                      : isNextTarget
+                        ? "border-primary/40 bg-primary/[0.06]"
+                        : "border-border bg-surface",
+                  )}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-semibold text-foreground">
+                      Оценка «{target.grade}»
+                    </span>
+                    <span className="text-xs text-muted-foreground tabular-nums">
+                      от {formatScore(target.threshold)} б.
+                    </span>
+                  </div>
+                  <div
+                    className={cn(
+                      "mt-1 text-xs font-medium tabular-nums",
+                      target.achieved
+                        ? "text-success"
+                        : isNextTarget
+                          ? "text-primary"
+                          : "text-muted-foreground",
+                    )}
+                  >
+                    {target.achieved
+                      ? "Достигнута"
+                      : target.pointsRemaining > 0
+                        ? `Не хватает ${formatPoints(target.pointsRemaining)}`
+                        : target.grade === 5
+                          ? "Нужно ЛР ≥ 60% и КТ ≥ 60%"
+                          : "Порог набран"}
+                  </div>
+                  {!target.achieved && target.grade === 5 && target.pointsRemaining > 0 && (
+                    <div className="mt-0.5 text-[11px] text-muted-foreground">
+                      Также нужно: ЛР ≥ 60% и КТ ≥ 60%
+                    </div>
+                  )}
+                </div>
+              );
+            })}
           </div>
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">

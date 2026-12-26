@@ -23,6 +23,11 @@ const sampleDashboard: StudentDashboardResponse = {
   currentGrade: 3,
   nextGrade: 4,
   pointsToNextGrade: 2.9,
+  gradeTargets: [
+    { grade: 3, threshold: 50, pointsRemaining: 0, achieved: true },
+    { grade: 4, threshold: 70, pointsRemaining: 2.9, achieved: false },
+    { grade: 5, threshold: 85, pointsRemaining: 17.9, achieved: false },
+  ],
   labScore: 90,
   labMax: 143,
   ctfScore: 32,
@@ -94,7 +99,14 @@ describe("ParticipantDashboardPage", () => {
     expect(await screen.findByText("Что делать сейчас")).toBeInTheDocument();
     expect(screen.getByText(/Иванов Иван · ИУ5-61Б/)).toBeInTheDocument();
     expect(screen.getByText(/Текущая оценка: 3/)).toBeInTheDocument();
-    expect(screen.getByText(/До оценки «4» не хватает 2.9% рейтинга/)).toBeInTheDocument();
+    expect(screen.getByText(/До оценки «4» не хватает 2.9 балла/)).toBeInTheDocument();
+    expect(screen.getByText("67.1 / 100 баллов")).toBeInTheDocument();
+    expect(screen.getByText("Оценка «3»")).toBeInTheDocument();
+    expect(screen.getByText("Достигнута")).toBeInTheDocument();
+    expect(screen.getByText("Оценка «4»")).toBeInTheDocument();
+    expect(screen.getByText("Не хватает 2.9 балла")).toBeInTheDocument();
+    expect(screen.getByText("Оценка «5»")).toBeInTheDocument();
+    expect(screen.getByText("Не хватает 17.9 балла")).toBeInTheDocument();
     expect(screen.getByText("Весенний CTF")).toBeInTheDocument();
     expect(screen.getByText(/Решено 3 из 10/)).toBeInTheDocument();
     expect(screen.getByText("Тренировочный CTF")).toBeInTheDocument();
@@ -181,5 +193,31 @@ describe("ParticipantDashboardPage", () => {
     expect(
       screen.getByText("Доступ к задачам откроется после прохождения теста"),
     ).toBeInTheDocument();
+  });
+
+  it("shows honors threshold note when score reaches grade 5 threshold without L/K requirement", async () => {
+    vi.mocked(studentDashboardApi.getDashboard).mockResolvedValue({
+      ...sampleDashboard,
+      totalScore: 88,
+      currentGrade: 4,
+      nextGrade: 5,
+      pointsToNextGrade: 0,
+      gradeTargets: [
+        { grade: 3, threshold: 50, pointsRemaining: 0, achieved: true },
+        { grade: 4, threshold: 70, pointsRemaining: 0, achieved: true },
+        { grade: 5, threshold: 85, pointsRemaining: 0, achieved: false },
+      ],
+    });
+
+    render(
+      <MemoryRouter>
+        <ParticipantDashboardPage />
+      </MemoryRouter>,
+    );
+
+    expect(
+      await screen.findByText("Баллов достаточно для «5», нужно также ЛР ≥ 60% и КТ ≥ 60%"),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Нужно ЛР ≥ 60% и КТ ≥ 60%")).toBeInTheDocument();
   });
 });

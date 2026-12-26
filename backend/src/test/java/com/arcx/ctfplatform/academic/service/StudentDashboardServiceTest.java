@@ -48,6 +48,7 @@ import java.util.Set;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -234,6 +235,19 @@ class StudentDashboardServiceTest {
         assertEquals(3, response.currentGrade());
         assertEquals(4, response.nextGrade());
         assertEquals(2.90, response.pointsToNextGrade(), 0.001);
+        assertEquals(3, response.gradeTargets().size());
+        assertEquals(3, response.gradeTargets().get(0).grade());
+        assertEquals(50.0, response.gradeTargets().get(0).threshold(), 0.001);
+        assertEquals(0.0, response.gradeTargets().get(0).pointsRemaining(), 0.001);
+        assertTrue(response.gradeTargets().get(0).achieved());
+        assertEquals(4, response.gradeTargets().get(1).grade());
+        assertEquals(70.0, response.gradeTargets().get(1).threshold(), 0.001);
+        assertEquals(2.90, response.gradeTargets().get(1).pointsRemaining(), 0.001);
+        assertFalse(response.gradeTargets().get(1).achieved());
+        assertEquals(5, response.gradeTargets().get(2).grade());
+        assertEquals(85.0, response.gradeTargets().get(2).threshold(), 0.001);
+        assertEquals(17.90, response.gradeTargets().get(2).pointsRemaining(), 0.001);
+        assertFalse(response.gradeTargets().get(2).achieved());
         assertEquals(90.0, response.labScore(), 0.001);
         assertEquals(143.0, response.labMax(), 0.001);
         assertEquals(32, response.ctfScore());
@@ -339,6 +353,9 @@ class StudentDashboardServiceTest {
         assertEquals(4, response.currentGrade());
         assertEquals(5, response.nextGrade());
         assertEquals(12.0, response.pointsToNextGrade(), 0.001);
+        assertEquals(90.0, response.gradeTargets().get(2).threshold(), 0.001);
+        assertEquals(12.0, response.gradeTargets().get(2).pointsRemaining(), 0.001);
+        assertFalse(response.gradeTargets().get(2).achieved());
     }
 
     @Test
