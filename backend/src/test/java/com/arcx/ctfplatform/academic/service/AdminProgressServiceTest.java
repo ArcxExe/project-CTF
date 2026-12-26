@@ -83,11 +83,26 @@ class AdminProgressServiceTest {
 
         UUID s1Id = UUID.randomUUID();
         UUID u1Id = UUID.randomUUID();
-        Student s1 = Student.builder().id(s1Id).userId(u1Id).academicGroup(group).status(StudentStatus.ACTIVE).build();
+        Student s1 = Student.builder()
+                .id(s1Id)
+                .userId(u1Id)
+                .lastName("Иванов")
+                .firstName("Иван")
+                .middleName("Иванович")
+                .academicGroup(group)
+                .status(StudentStatus.ACTIVE)
+                .build();
 
         UUID s2Id = UUID.randomUUID();
         UUID u2Id = UUID.randomUUID();
-        Student s2 = Student.builder().id(s2Id).userId(u2Id).academicGroup(group).status(StudentStatus.ACTIVE).build();
+        Student s2 = Student.builder()
+                .id(s2Id)
+                .userId(u2Id)
+                .firstName("")
+                .lastName("")
+                .academicGroup(group)
+                .status(StudentStatus.ACTIVE)
+                .build();
 
         UUID disqId = UUID.randomUUID();
         UUID uDisqId = UUID.randomUUID();
@@ -153,8 +168,10 @@ class AdminProgressServiceTest {
         AdminProgressResponse r2 = result.stream().filter(r -> r.studentId().equals(s2Id)).findFirst().orElseThrow();
         AdminProgressResponse rDisq = result.stream().filter(r -> r.studentId().equals(disqId)).findFirst().orElseThrow();
 
+        assertThat(r1.fullName()).isEqualTo("Иванов Иван Иванович");
         assertThat(r1.totalScore()).isEqualTo(300);
         assertThat(r1.solvedCount()).isEqualTo(1);
+        assertThat(r2.fullName()).isEqualTo("student2");
         assertThat(r2.totalScore()).isEqualTo(300);
         assertThat(r2.solvedCount()).isEqualTo(1);
         assertThat(rDisq.totalScore()).isZero();

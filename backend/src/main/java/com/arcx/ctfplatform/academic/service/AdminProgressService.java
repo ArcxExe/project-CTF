@@ -136,6 +136,12 @@ public class AdminProgressService {
             String username = student.getUserId() != null
                     ? userIdToUsername.getOrDefault(student.getUserId(), "Unknown")
                     : "Unknown";
+            boolean hasName = (student.getLastName() != null && !student.getLastName().isBlank())
+                    || (student.getFirstName() != null && !student.getFirstName().isBlank())
+                    || (student.getMiddleName() != null && !student.getMiddleName().isBlank());
+            String fullName = hasName
+                    ? student.getFullName()
+                    : (!"Unknown".equals(username) ? username : student.getFullName());
             String groupName = student.getGroupId() != null
                     ? groupIdToGroupName.getOrDefault(student.getGroupId(), "Без группы")
                     : "Без группы";
@@ -143,6 +149,7 @@ public class AdminProgressService {
             responses.add(new AdminProgressResponse(
                     studentId,
                     username,
+                    fullName,
                     groupName,
                     ctfResult.ctfScore(),
                     ctfResult.solvedCount(),

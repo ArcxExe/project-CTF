@@ -12,6 +12,7 @@ export interface AdminProgressRow {
 interface BackendAdminProgressRow {
   studentId: string;
   username: string;
+  fullName?: string;
   groupName?: string;
   totalScore: number;
   solvedCount: number;
@@ -23,7 +24,7 @@ export const adminProgressApi = {
     const response = await apiRequest<BackendAdminProgressRow[]>("/api/admin/progress");
     return response.map((item) => ({
       studentId: item.studentId,
-      participant: item.username,
+      participant: item.fullName?.trim() || item.username,
       group: item.groupName ?? "Без группы",
       score: item.totalScore,
       solved: item.solvedCount,
