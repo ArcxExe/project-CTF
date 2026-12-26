@@ -179,15 +179,21 @@ export const challengesApi = {
     return response.map(toChallenge);
   },
 
-  async getById(id: string): Promise<Challenge> {
-    const response = await apiRequest<BackendChallengeResponse>(`/api/challenges/${id}`);
+  async getById(id: string, competitionId?: string): Promise<Challenge> {
+    const trimmedCompId = competitionId?.trim();
+    const url = trimmedCompId
+      ? `/api/challenges/${id}?competitionId=${encodeURIComponent(trimmedCompId)}`
+      : `/api/challenges/${id}`;
+    const response = await apiRequest<BackendChallengeResponse>(url);
     return toChallenge(response);
   },
 
-  async submitFlag(id: string, flag: string): Promise<SubmitFlagResponse> {
+  async submitFlag(id: string, flag: string, competitionId?: string): Promise<SubmitFlagResponse> {
+    const trimmedCompId = competitionId?.trim();
+    const body = trimmedCompId ? { flag, competitionId: trimmedCompId } : { flag };
     const res = await apiRequest<Record<string, unknown>>(`/api/challenges/${id}/submit`, {
       method: "POST",
-      body: JSON.stringify({ flag }),
+      body: JSON.stringify(body),
     });
     return normalizeSubmitFlagResponse(res, id);
   },

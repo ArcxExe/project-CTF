@@ -446,4 +446,147 @@ class CtfTaskServiceTest {
         assertThat(savedHolder[0].getFlag()).isEqualTo("sha256:abcdef123456");
         assertThat(savedHolder[0].getSolutionInternal()).isEqualTo("Use union select");
     }
+
+    @Test
+    @DisplayName("getStudentVisibleTaskById with testCompId uses testComp solve stats, freeze flag, and skips task open recording")
+    void getStudentVisibleTaskByIdScopesToTestCompetition() {
+        UUID userId = UUID.randomUUID();
+        UUID studentId = UUID.randomUUID();
+        UUID taskId = UUID.randomUUID();
+        UUID testCompId = UUID.randomUUID();
+        UUID ratedCompId = UUID.randomUUID();
+
+        User studentUser = User.builder().id(userId).username("stud1").role(Role.STUDENT).build();
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken(studentUser, null, studentUser.getAuthorities()));
+
+        Student student = Student.builder()
+                .id(studentId)
+                .userId(userId)
+                .status(StudentStatus.ACTIVE)
+                .build();
+        CtfTask task = new CtfTask();
+        task.setId(taskId);
+        task.setTitle("Shared Task");
+        task.setPool("MAIN");
+
+        Competition testComp = Competition.builder()
+                .id(testCompId)
+                .title("Test CTF")
+                .status(CompetitionStatus.ACTIVE)
+                .testMode(true)
+                .leaderboardHidden(false)
+                .tasks(new LinkedHashSet<>(Set.of(task)))
+                .build();
+        Competition ratedComp = Competition.builder()
+                .id(ratedCompId)
+                .title("Rated CTF")
+                .status(CompetitionStatus.ACTIVE)
+                .testMode(false)
+                .leaderboardHidden(true)
+                .tasks(new LinkedHashSet<>(Set.of(task)))
+                .build();
+
+        when(ctfTaskRepository.findById(taskId)).thenReturn(Optional.of(task));
+        when(studentRepository.findByUserId(userId)).thenReturn(Optional.of(student));
+        when(competitionRepository.findAllByStatus(CompetitionStatus.ACTIVE)).thenReturn(List.of(ratedComp, testComp));
+        when(attemptRepository.countByTaskIdAndCompetitionIdAndIsCorrect(taskId, testCompId, true)).thenReturn(2L);
+
+        CtfTaskResponse response = ctfTaskService.getStudentVisibleTaskById(taskId, testCompId);
+
+        assertThat(response.solvedCount()).isEqualTo(2L);
+        assertThat(response.firstBloodTaken()).isTrue();
+        verify(attemptRepository).countByTaskIdAndCompetitionIdAndIsCorrect(taskId, testCompId, true);
+        verify(attemptRepository, never()).countByTaskIdAndCompetitionIdAndIsCorrect(taskId, ratedCompId, true);
+        verify(studentTaskOpenRepository, never()).recordFirstOpenIfAbsent(any(), any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("getStudentVisibleTaskById with ratedCompId checks competition-scoped solve before recording open")
+    void getStudentVisibleTaskByIdRecordsOpenForRatedCompetitionWhenOnlySolvedInTest() {
+        UUID userId = UUID.randomUUID();
+        UUID studentId = UUID.randomUUID();
+        UUID taskId = UUID.randomUUID();
+        UUID ratedCompId = UUID.randomUUID();
+
+        User studentUser = User.builder().id(userId).username("stud1").role(Role.STUDENT).build();
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken(studentUser, null, studentUser.getAuthorities()));
+
+        Student student = Student.builder()
+                .id(studentId)
+                .userId(userId)
+                .status(StudentStatus.ACTIVE)
+                .build();
+        CtfTask task = new CtfTask();
+        task.setId(taskId);
+        task.setTitle("Shared Task");
+        task.setPool("MAIN");
+
+        Competition ratedComp = Competition.builder()
+                .id(ratedCompId)
+                .title("Rated CTF")
+                .status(CompetitionStatus.ACTIVE)
+                .testMode(false)
+                .tasks(new LinkedHashSet<>(Set.of(task)))
+                .build();
+
+        when(ctfTaskRepository.findById(taskId)).thenReturn(Optional.of(task));
+        when(studentRepository.findByUserId(userId)).thenReturn(Optional.of(student));
+        when(competitionRepository.findAllByStatus(CompetitionStatus.ACTIVE)).thenReturn(List.of(ratedComp));
+        when(attemptRepository.existsByTaskIdAndStudentIdAndCompetitionIdAndIsCorrect(taskId, studentId, ratedCompId, true))
+                .thenReturn(false);
+        when(attemptRepository.countByTaskIdAndCompetitionIdAndIsCorrect(taskId, ratedCompId, true)).thenReturn(0L);
+
+        CtfTaskResponse response = ctfTaskService.getStudentVisibleTaskById(taskId, ratedCompId);
+
+        assertThat(response.solvedCount()).isZero();
+        verify(attemptRepository).existsByTaskIdAndStudentIdAndCompetitionIdAndIsCorrect(taskId, studentId, ratedCompId, true);
+        verify(studentTaskOpenRepository).recordFirstOpenIfAbsent(
+                any(UUID.class),
+                org.mockito.ArgumentMatchers.eq(studentId),
+                org.mockito.ArgumentMatchers.eq(taskId),
+                any(Instant.class)
+        );
+    }
+
+    @Test
+    @DisplayName("getStudentVisibleTaskById with invalid or inactive competitionId throws AccessDeniedException")
+    void getStudentVisibleTaskByIdRejectsInvalidCompetitionId() {
+        UUID userId = UUID.randomUUID();
+        UUID studentId = UUID.randomUUID();
+        UUID taskId = UUID.randomUUID();
+        UUID otherCompId = UUID.randomUUID();
+
+        User studentUser = User.builder().id(userId).username("stud1").role(Role.STUDENT).build();
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken(studentUser, null, studentUser.getAuthorities()));
+
+        Student student = Student.builder()
+                .id(studentId)
+                .userId(userId)
+                .status(StudentStatus.ACTIVE)
+                .build();
+        CtfTask task = new CtfTask();
+        task.setId(taskId);
+        task.setTitle("Shared Task");
+        task.setPool("MAIN");
+
+        Competition endedComp = Competition.builder()
+                .id(otherCompId)
+                .title("Ended CTF")
+                .status(CompetitionStatus.ACTIVE)
+                .startDate(Instant.now().minus(3, ChronoUnit.HOURS))
+                .endDate(Instant.now().minus(1, ChronoUnit.HOURS))
+                .tasks(new LinkedHashSet<>(Set.of(task)))
+                .build();
+
+        when(ctfTaskRepository.findById(taskId)).thenReturn(Optional.of(task));
+        when(studentRepository.findByUserId(userId)).thenReturn(Optional.of(student));
+        when(competitionRepository.findAllByStatus(CompetitionStatus.ACTIVE)).thenReturn(List.of(endedComp));
+
+        assertThatThrownBy(() -> ctfTaskService.getStudentVisibleTaskById(taskId, otherCompId))
+                .isInstanceOf(AccessDeniedException.class);
+        verify(studentTaskOpenRepository, never()).recordFirstOpenIfAbsent(any(), any(), any(), any());
+    }
 }

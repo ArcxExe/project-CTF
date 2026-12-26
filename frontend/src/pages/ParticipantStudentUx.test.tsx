@@ -314,6 +314,102 @@ describe("Student UX Stage 1 improvements", () => {
         { timeout: 3500 },
       );
     });
+
+    it("passes ?ctf= competitionId to getById and submitFlag when solving in a test competition", async () => {
+      const user = userEvent.setup();
+      vi.mocked(challengesApi.getById).mockResolvedValue({
+        id: "shared-1",
+        title: "Shared Challenge",
+        description: "Desc",
+        category: "Web",
+        difficulty: "easy",
+        baseScore: 100,
+        points: 100,
+        taskType: "FLAG",
+        createdAt: "2026-12-01T10:00:00Z",
+      });
+      vi.mocked(attemptsApi.getHistory).mockResolvedValue([]);
+      vi.mocked(challengesApi.submitFlag).mockResolvedValue({
+        challengeId: "shared-1",
+        correct: true,
+        isCorrect: true,
+        message: "Флаг принят! Тестовое CTF: +100 усл. баллов (не идёт в рейтинг)",
+        pointsAdded: 100,
+      });
+
+      render(
+        <MemoryRouter initialEntries={["/participant/tasks/shared-1?ctf=test-comp"]}>
+          <Routes>
+            <Route path="/participant/tasks/:taskId" element={<ParticipantTaskPage />} />
+          </Routes>
+        </MemoryRouter>,
+      );
+
+      expect(await screen.findByText("Shared Challenge")).toBeInTheDocument();
+      expect(challengesApi.getById).toHaveBeenCalledWith("shared-1", "test-comp");
+
+      await user.type(screen.getByPlaceholderText("CTF{...}"), "CTF{{ok}");
+      await user.click(screen.getByRole("button", { name: "Отправить флаг" }));
+
+      await waitFor(() => {
+        expect(challengesApi.submitFlag).toHaveBeenCalledWith("shared-1", "CTF{ok}", "test-comp");
+      });
+    });
+
+    it("isolates solved badge and attempt history in rated competition when task solved only in test competition", async () => {
+      const user = userEvent.setup();
+      vi.mocked(challengesApi.getById).mockResolvedValue({
+        id: "shared-1",
+        title: "Shared Challenge",
+        description: "Desc",
+        category: "Web",
+        difficulty: "easy",
+        baseScore: 100,
+        points: 100,
+        taskType: "FLAG",
+        createdAt: "2026-12-01T10:00:00Z",
+      });
+      vi.mocked(attemptsApi.getHistory).mockResolvedValue([
+        {
+          attemptId: "a-test",
+          challengeId: "shared-1",
+          challengeTitle: "Shared Challenge",
+          correct: true,
+          earnedPoints: 100,
+          submittedAt: "2026-12-26T10:00:00Z",
+          competitionId: "test-comp",
+          testCompetition: true,
+        },
+      ]);
+      vi.mocked(challengesApi.submitFlag).mockResolvedValue({
+        challengeId: "shared-1",
+        correct: true,
+        isCorrect: true,
+        message: "Флаг принят! Начислено баллов: 100",
+        pointsAdded: 100,
+      });
+
+      render(
+        <MemoryRouter initialEntries={["/participant/tasks/shared-1?ctf=real-comp"]}>
+          <Routes>
+            <Route path="/participant/tasks/:taskId" element={<ParticipantTaskPage />} />
+          </Routes>
+        </MemoryRouter>,
+      );
+
+      expect(await screen.findByText("Shared Challenge")).toBeInTheDocument();
+      expect(challengesApi.getById).toHaveBeenCalledWith("shared-1", "real-comp");
+      expect(screen.queryByText("✓ Решено")).not.toBeInTheDocument();
+      expect(screen.queryByText(/тест\./)).not.toBeInTheDocument();
+      expect(screen.getByText("Попыток пока нет.")).toBeInTheDocument();
+
+      await user.type(screen.getByPlaceholderText("CTF{...}"), "CTF{{ok}");
+      await user.click(screen.getByRole("button", { name: "Отправить флаг" }));
+
+      await waitFor(() => {
+        expect(challengesApi.submitFlag).toHaveBeenCalledWith("shared-1", "CTF{ok}", "real-comp");
+      });
+    });
   });
 
   describe("ParticipantCtfPage task links and localization", () => {

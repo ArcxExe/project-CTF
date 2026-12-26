@@ -141,6 +141,11 @@ public class AttemptService {
 
     @Transactional
     public ChallengeSubmitResponse submitFlag(UUID userId, UUID taskId, String submittedFlag) {
+        return submitFlag(userId, taskId, submittedFlag, null);
+    }
+
+    @Transactional
+    public ChallengeSubmitResponse submitFlag(UUID userId, UUID taskId, String submittedFlag, UUID requestedCompetitionId) {
         Student student = getStudentOrThrow(userId);
         validateStudentCanSubmit(student);
 
@@ -151,7 +156,7 @@ public class AttemptService {
             throw new IllegalArgumentException("Invalid task type for this endpoint");
         }
 
-        Competition resolvedComp = resolveCompetitionForTaskSubmission(task, student);
+        Competition resolvedComp = resolveCompetitionForTaskSubmission(task, student, requestedCompetitionId);
         UUID competitionId = resolvedComp != null ? resolvedComp.getId() : null;
         boolean isTestCompetition = resolvedComp != null && resolvedComp.isTestMode();
         checkIfAlreadySolved(taskId, student.getId(), competitionId);
@@ -203,14 +208,18 @@ public class AttemptService {
 
         if (isCorrect) {
             leaderboardService.broadcastUpdate();
-            if (isFirstBlood && !isTestCompetition && !shouldSuppressFirstBloodBroadcast(task, student.getId())) {
+            if (isFirstBlood && !isTestCompetition && !shouldSuppressFirstBloodBroadcast(task, student.getId(), resolvedComp)) {
                 String username = student.getUserId() != null
                         ? userRepository.findById(student.getUserId())
                                 .map(User::getUsername)
                                 .filter(u -> u != null && !u.isBlank())
                                 .orElse("Student")
                         : "Student";
-                leaderboardService.broadcastFirstBlood(task.getId(), username, task.getTitle());
+                if (competitionId != null) {
+                    leaderboardService.broadcastFirstBlood(task.getId(), competitionId, username, task.getTitle());
+                } else {
+                    leaderboardService.broadcastFirstBlood(task.getId(), username, task.getTitle());
+                }
             }
         }
 
@@ -252,7 +261,11 @@ public class AttemptService {
         }
     }
 
-    private boolean shouldSuppressFirstBloodBroadcast(CtfTask task, UUID studentId) {
+    private boolean shouldSuppressFirstBloodBroadcast(CtfTask task, UUID studentId, Competition resolvedComp) {
+        if (resolvedComp != null) {
+            return resolvedComp.isLeaderboardHidden()
+                    || (resolvedComp.getHiddenStudentIds() != null && resolvedComp.getHiddenStudentIds().contains(studentId));
+        }
         List<Competition> allComps = competitionRepository.findAll();
         List<Competition> relevant = allComps.stream()
                 .filter(c -> c.getStatus() == CompetitionStatus.ACTIVE || (c.getTasks() != null && c.getTasks().contains(task)))
@@ -275,17 +288,41 @@ public class AttemptService {
                 .orElseThrow(() -> new IllegalArgumentException("Task not found"));
     }
 
-    private Competition resolveCompetitionForTaskSubmission(CtfTask task, Student student) {
+    private Competition resolveCompetitionForTaskSubmission(CtfTask task, Student student, UUID requestedCompetitionId) {
         UUID studentId = student.getId();
         AudienceScope.StudentAudience studentAudience = AudienceScope.resolveFromStudent(student, null);
-        List<Competition> allCompsWithTask = competitionRepository.findAll().stream()
+        Instant now = Instant.now();
+        List<Competition> allComps = competitionRepository.findAll();
+
+        if (requestedCompetitionId != null) {
+            Competition requested = allComps.stream()
+                    .filter(c -> c != null && requestedCompetitionId.equals(c.getId()))
+                    .findFirst()
+                    .orElseThrow(() -> new IllegalArgumentException("Competition not found"));
+            boolean containsTask = requested.getTasks() != null && requested.getTasks().stream()
+                    .anyMatch(t -> t != null && (t.equals(task) || (task.getId() != null && task.getId().equals(t.getId()))));
+            if (!containsTask) {
+                throw new IllegalArgumentException("Task is not associated with this competition");
+            }
+            if (!AudienceScope.isCompetitionVisibleToStudent(requested, studentAudience)) {
+                throw new IllegalArgumentException("Task is not available");
+            }
+            boolean isActive = requested.getStatus() == CompetitionStatus.ACTIVE
+                    && (requested.getStartDate() == null || !now.isBefore(requested.getStartDate()))
+                    && (requested.getEndDate() == null || !now.isAfter(requested.getEndDate()));
+            if (!isActive) {
+                throw new IllegalArgumentException("Competition is not active");
+            }
+            return requested;
+        }
+
+        List<Competition> allCompsWithTask = allComps.stream()
                 .filter(c -> c.getTasks() != null && c.getTasks().contains(task))
                 .toList();
         List<Competition> competitions = allCompsWithTask.stream()
                 .filter(c -> AudienceScope.isCompetitionVisibleToStudent(c, studentAudience))
                 .toList();
 
-        Instant now = Instant.now();
         List<Competition> activeMatchingComps = competitions.stream()
                 .filter(c -> c.getStatus() == CompetitionStatus.ACTIVE)
                 .toList();

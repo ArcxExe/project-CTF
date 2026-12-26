@@ -43,7 +43,8 @@ public class AttemptController {
             @Valid @RequestBody SubmitFlagRequest request,
             @AuthenticationPrincipal User user) {
 
-        ChallengeSubmitResponse response = attemptService.submitFlag(user.getId(), id, request.flag());
+        ChallengeSubmitResponse response = attemptService.submitFlag(
+                user.getId(), id, request.flag(), request.competitionId());
         return ResponseEntity.ok(response);
     }
 }

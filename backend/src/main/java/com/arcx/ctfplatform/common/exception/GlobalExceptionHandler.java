@@ -335,6 +335,7 @@ public class GlobalExceptionHandler {
             case "Task is not available" -> "Задание недоступно";
             case "Flag is required for FLAG tasks" -> "Для задания с флагом необходимо указать флаг";
             case "Task is not associated with any competition" -> "Задание не привязано к соревнованию";
+            case "Task is not associated with this competition" -> "Задание не привязано к выбранному соревнованию";
             case "Invalid task type for this endpoint" -> "Для этого задания отправка флага недоступна";
             case "Invalid task type for file upload" -> "Для этого задания загрузка файла недоступна";
             case "First Blood Only challenge has already been solved" ->

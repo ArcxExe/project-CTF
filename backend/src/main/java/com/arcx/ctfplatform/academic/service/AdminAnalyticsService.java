@@ -1136,6 +1136,7 @@ public class AdminAnalyticsService {
                 Map<UUID, List<Attempt>> attemptsByTask = attemptsByStudent
                         .getOrDefault(s.getId(), Collections.emptyList())
                         .stream()
+                        .filter(a -> attemptBelongsToCompetition(a, comp))
                         .collect(Collectors.groupingBy(Attempt::getTaskId));
                 Map<UUID, Instant> studentOpens = taskOpensByStudent.getOrDefault(s.getId(), Collections.emptyMap());
 
@@ -1335,6 +1336,7 @@ public class AdminAnalyticsService {
                 Set<UUID> studentIdSet = studentMap.keySet();
                 Map<UUID, List<Attempt>> attemptsByTask = allAttempts.stream()
                         .filter(a -> studentIdSet.contains(a.getStudentId()))
+                        .filter(a -> attemptBelongsToCompetition(a, comp))
                         .collect(Collectors.groupingBy(Attempt::getTaskId));
 
                 List<CtfCompetitionTaskAnalytics> taskRows = new ArrayList<>();
@@ -1390,6 +1392,16 @@ public class AdminAnalyticsService {
                 selectedStudents,
                 selectedTasks
         );
+    }
+
+    private static boolean attemptBelongsToCompetition(Attempt attempt, Competition comp) {
+        if (attempt == null || comp == null || comp.getId() == null) {
+            return false;
+        }
+        if (attempt.getCompetitionId() != null) {
+            return comp.getId().equals(attempt.getCompetitionId());
+        }
+        return !comp.isTestMode();
     }
 
     private Map<UUID, Map<UUID, Instant>> loadTaskOpensByStudent(List<Student> students) {

@@ -558,4 +558,108 @@ class AiContextBuilderTest {
         assertThat(context).doesNotContain("NaN");
         assertThat(context).doesNotContain("Infinity");
     }
+
+    @Test
+    void scopesSolvedStatusPerCompetitionWhenTaskIsSharedBetweenTestAndRealCompetitions() {
+        UUID studentId = UUID.randomUUID();
+        UUID sharedTaskId = UUID.randomUUID();
+        UUID testCompId = UUID.randomUUID();
+        UUID realCompId = UUID.randomUUID();
+
+        Student student = Student.builder()
+                .id(studentId)
+                .userId(studentUser.getId())
+                .firstName("Иван")
+                .lastName("Иванов")
+                .status(StudentStatus.ACTIVE)
+                .build();
+
+        CtfTaskResponse sharedTask = new CtfTaskResponse(
+                sharedTaskId,
+                "Shared Challenge",
+                "Description",
+                "WEB",
+                "EASY",
+                100,
+                Instant.now()
+        );
+        CompetitionResponse testComp = new CompetitionResponse(
+                testCompId,
+                "Test CTF",
+                "Practice",
+                Instant.now().minusSeconds(3600),
+                Instant.now().plusSeconds(3600),
+                CompetitionStatus.ACTIVE,
+                Instant.now(),
+                false,
+                false,
+                List.of(),
+                List.of(sharedTask),
+                List.of(sharedTaskId),
+                1,
+                com.arcx.ctfplatform.common.visibility.VisibilityScope.ALL,
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                true
+        );
+        CompetitionResponse realComp = new CompetitionResponse(
+                realCompId,
+                "Real CTF",
+                "Rated",
+                Instant.now().minusSeconds(3600),
+                Instant.now().plusSeconds(3600),
+                CompetitionStatus.ACTIVE,
+                Instant.now(),
+                false,
+                false,
+                List.of(),
+                List.of(sharedTask),
+                List.of(sharedTaskId),
+                1,
+                com.arcx.ctfplatform.common.visibility.VisibilityScope.ALL,
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                false
+        );
+
+        Attempt testSolve = Attempt.builder()
+                .id(UUID.randomUUID())
+                .studentId(studentId)
+                .taskId(sharedTaskId)
+                .competitionId(testCompId)
+                .isCorrect(true)
+                .scoreAwarded(100)
+                .build();
+
+        when(studentRepository.findByUserId(studentUser.getId())).thenReturn(Optional.of(student));
+        when(competitionService.getCompetitionsForUser(studentUser, true))
+                .thenReturn(List.of(testComp, realComp));
+        when(attemptRepository.findAllByStudentId(studentId))
+                .thenReturn(List.of(testSolve));
+
+        AiSupportSettings settings = AiSupportSettings.builder()
+                .includeStudentProgress(false)
+                .includeGradingScale(false)
+                .includeMaterials(false)
+                .includeCtfTasks(true)
+                .maxContextChars(6000)
+                .systemPrompt(AiSupportDefaults.DEFAULT_SYSTEM_PROMPT)
+                .build();
+
+        String context = contextBuilder.buildPlatformContext(studentUser, settings);
+
+        int testIdx = context.indexOf("### Соревнование: Test CTF");
+        int realIdx = context.indexOf("### Соревнование: Real CTF");
+        assertThat(testIdx).isGreaterThanOrEqualTo(0);
+        assertThat(realIdx).isGreaterThan(testIdx);
+
+        String testSection = context.substring(testIdx, realIdx);
+        String realSection = context.substring(realIdx);
+        assertThat(testSection).contains("Shared Challenge [РЕШЕНО]");
+        assertThat(realSection).contains("Shared Challenge [НЕ РЕШЕНО]");
+    }
 }

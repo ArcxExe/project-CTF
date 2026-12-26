@@ -531,12 +531,19 @@ public class LeaderboardService {
     }
 
     public void broadcastFirstBlood(UUID challengeId, String username, String challengeTitle) {
+        broadcastFirstBlood(challengeId, null, username, challengeTitle);
+    }
+
+    public void broadcastFirstBlood(UUID challengeId, UUID competitionId, String username, String challengeTitle) {
         if (subscribers.isEmpty()) {
             return;
         }
         Map<String, String> data = new LinkedHashMap<>();
         if (challengeId != null) {
             data.put("challengeId", challengeId.toString());
+        }
+        if (competitionId != null) {
+            data.put("competitionId", competitionId.toString());
         }
         data.put("username", username != null ? username : "Student");
         data.put("challengeTitle", challengeTitle != null ? challengeTitle : "");

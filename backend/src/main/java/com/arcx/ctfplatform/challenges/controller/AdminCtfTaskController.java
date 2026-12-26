@@ -49,11 +49,13 @@ public class AdminCtfTaskController {
     }
 
     @GetMapping("/{id}")
-    public ResponseEntity<CtfTaskResponse> getTaskById(@PathVariable UUID id) {
+    public ResponseEntity<CtfTaskResponse> getTaskById(
+            @PathVariable UUID id,
+            @RequestParam(required = false) UUID competitionId) {
         if (!isAdminOrInstructor()) {
-            return ResponseEntity.ok(ctfTaskService.getStudentVisibleTaskById(id));
+            return ResponseEntity.ok(ctfTaskService.getStudentVisibleTaskById(id, competitionId));
         }
-        return ResponseEntity.ok(ctfTaskService.getTaskById(id));
+        return ResponseEntity.ok(ctfTaskService.getTaskById(id, competitionId));
     }
 
     @PostMapping

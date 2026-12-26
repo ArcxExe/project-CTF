@@ -804,4 +804,75 @@ class AdminAnalyticsServiceTest {
         assertThat(ongoingStatuses.get(sWrongId)).isEqualTo("IN_PROGRESS");
         assertThat(ongoingStatuses.get(sOpenOnlyId)).isEqualTo("IN_PROGRESS");
     }
+
+    @Test
+    @DisplayName("getCtfCompetitionAnalytics isolates attempts between testMode and real competitions sharing a task")
+    void testGetCtfCompetitionAnalyticsIsolatesSharedTaskByCompetition() {
+        CompetitionRepository compRepo = mock(CompetitionRepository.class);
+        StudentTaskOpenRepository openRepo = mock(StudentTaskOpenRepository.class);
+        adminAnalyticsService.setCompetitionRepository(compRepo);
+        adminAnalyticsService.setStudentTaskOpenRepository(openRepo);
+
+        UUID sId = UUID.randomUUID();
+        Student student = Student.builder()
+                .id(sId).firstName("Иван").lastName("Иванов").status(StudentStatus.ACTIVE).build();
+
+        UUID sharedTaskId = UUID.randomUUID();
+        CtfTask sharedTask = new CtfTask();
+        sharedTask.setId(sharedTaskId);
+        sharedTask.setTitle("Shared Task");
+        sharedTask.setCategory("WEB");
+        sharedTask.setMaxScore(100);
+        sharedTask.setPool("MAIN");
+
+        UUID testCompId = UUID.randomUUID();
+        Competition testComp = Competition.builder()
+                .id(testCompId)
+                .title("Test CTF")
+                .status(CompetitionStatus.ACTIVE)
+                .testMode(true)
+                .tasks(new LinkedHashSet<>(Set.of(sharedTask)))
+                .build();
+
+        UUID realCompId = UUID.randomUUID();
+        Competition realComp = Competition.builder()
+                .id(realCompId)
+                .title("Real CTF")
+                .status(CompetitionStatus.ACTIVE)
+                .testMode(false)
+                .tasks(new LinkedHashSet<>(Set.of(sharedTask)))
+                .build();
+
+        Attempt testSolve = Attempt.builder()
+                .id(UUID.randomUUID())
+                .studentId(sId)
+                .taskId(sharedTaskId)
+                .competitionId(testCompId)
+                .isCorrect(true)
+                .scoreAwarded(100)
+                .submittedAt(Instant.parse("2026-12-26T10:00:00Z"))
+                .build();
+
+        when(studentRepository.findAll()).thenReturn(List.of(student));
+        when(compRepo.findAll()).thenReturn(List.of(testComp, realComp));
+        when(attemptRepository.findAll()).thenReturn(List.of(testSolve));
+        when(openRepo.findAllByStudentIdIn(any())).thenReturn(List.of());
+
+        AdminAnalyticsService.CtfCompetitionAnalyticsResponse realRes =
+                adminAnalyticsService.getCtfCompetitionAnalytics(realCompId, null, null);
+        assertThat(realRes.selectedCompetition().solvedStudentsCount()).isZero();
+        assertThat(realRes.students().get(0).status()).isEqualTo("NOT_STARTED");
+        assertThat(realRes.students().get(0).solvedTasksCount()).isZero();
+        assertThat(realRes.students().get(0).scoreAwarded()).isZero();
+        assertThat(realRes.tasks().get(0).solvedCount()).isZero();
+        assertThat(realRes.tasks().get(0).firstBloodStudentName()).isEqualTo("-");
+
+        AdminAnalyticsService.CtfCompetitionAnalyticsResponse testRes =
+                adminAnalyticsService.getCtfCompetitionAnalytics(testCompId, null, null);
+        assertThat(testRes.selectedCompetition().solvedStudentsCount()).isEqualTo(1);
+        assertThat(testRes.students().get(0).status()).isEqualTo("COMPLETED");
+        assertThat(testRes.students().get(0).solvedTasksCount()).isEqualTo(1);
+        assertThat(testRes.students().get(0).scoreAwarded()).isEqualTo(100);
+        assertThat(testRes.tasks().get(0).solvedCount()).isEqualTo(1);
+    }
 }

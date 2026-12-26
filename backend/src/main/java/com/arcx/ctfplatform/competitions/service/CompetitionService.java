@@ -388,7 +388,7 @@ public class CompetitionService {
                                 if (!hideStats) {
                                     if (scopedAvailable) {
                                         count = solvedCountsByCompTask.getOrDefault(new CompTaskKey(comp.id(), t.id()), 0L)
-                                                + solvedCountsByCompTask.getOrDefault(new CompTaskKey(null, t.id()), 0L);
+                                                + (comp.testMode() ? 0L : solvedCountsByCompTask.getOrDefault(new CompTaskKey(null, t.id()), 0L));
                                     } else {
                                         count = fallbackSolvedCounts.getOrDefault(t.id(), 0L);
                                     }

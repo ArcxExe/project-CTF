@@ -308,6 +308,145 @@ class TestModeIsolationTest {
         assertNull(ctfCtx.activeCompId());
     }
 
+    @Test
+    @DisplayName("Shared task solved only in testMode CTF never leaks into rated CTF leaderboard, gradebook, progress, balance, or lottery")
+    void sharedTaskSolvedInTestModeNeverLeaksIntoRatedCompetition() {
+        StudentRepository studentRepo = mock(StudentRepository.class);
+        UserRepository userRepo = mock(UserRepository.class);
+        AcademicGroupRepository groupRepo = mock(AcademicGroupRepository.class);
+        StudentLabRepository studentLabRepo = mock(StudentLabRepository.class);
+        LabScoreRepository labScoreRepo = mock(LabScoreRepository.class);
+        LabScoreService labService = mock(LabScoreService.class);
+        GradingService gradingService = mock(GradingService.class);
+        AttemptRepository attemptRepo = mock(AttemptRepository.class);
+        QuizAttemptRepository quizAttemptRepo = mock(QuizAttemptRepository.class);
+        TestRepository testRepo = mock(TestRepository.class);
+        PromoCodeRepository promoRepo = mock(PromoCodeRepository.class);
+        PromoCodeClaimRepository claimRepo = mock(PromoCodeClaimRepository.class);
+        ScoreAdjustmentRepository adjRepo = mock(ScoreAdjustmentRepository.class);
+        CompetitionRepository compRepo = mock(CompetitionRepository.class);
+
+        UUID groupId = UUID.randomUUID();
+        AcademicGroup group = AcademicGroup.builder().id(groupId).name("G1").ctfNorm(40).build();
+        UUID userId = UUID.randomUUID();
+        User user = User.builder().id(userId).username("student1").role(Role.STUDENT).build();
+        UUID studentId = UUID.randomUUID();
+        Student student = Student.builder()
+                .id(studentId).userId(userId).academicGroup(group).status(StudentStatus.ACTIVE)
+                .build();
+
+        CtfTask sharedTask = task("shared-task");
+        Competition testComp = Competition.builder()
+                .id(UUID.randomUUID()).title("Practice CTF").status(CompetitionStatus.ACTIVE).testMode(true)
+                .startDate(Instant.now().minus(1, ChronoUnit.HOURS))
+                .endDate(Instant.now().plus(2, ChronoUnit.HOURS))
+                .tasks(new LinkedHashSet<>(Set.of(sharedTask)))
+                .build();
+        Competition ratedComp = Competition.builder()
+                .id(UUID.randomUUID()).title("Rated CTF").status(CompetitionStatus.ACTIVE).testMode(false)
+                .startDate(Instant.now().minus(2, ChronoUnit.HOURS))
+                .endDate(Instant.now().plus(2, ChronoUnit.HOURS))
+                .tasks(new LinkedHashSet<>(Set.of(sharedTask)))
+                .build();
+
+        Attempt testAttempt = Attempt.builder()
+                .id(UUID.randomUUID()).studentId(studentId).taskId(sharedTask.getId())
+                .competitionId(testComp.getId()).isCorrect(true).scoreAwarded(30)
+                .submittedAt(Instant.now())
+                .build();
+
+        when(studentRepo.findAll()).thenReturn(List.of(student));
+        when(studentRepo.findByIdWithAcademicGroup(studentId)).thenReturn(Optional.of(student));
+        when(userRepo.findAll()).thenReturn(List.of(user));
+        when(groupRepo.findAll()).thenReturn(List.of(group));
+        when(groupRepo.findById(groupId)).thenReturn(Optional.of(group));
+        when(compRepo.findAll()).thenReturn(List.of(testComp, ratedComp));
+        when(compRepo.findAllCompetitionTaskPools()).thenReturn(List.<Object[]>of(
+                new Object[] { testComp.getId(), sharedTask.getId(), "MAIN" },
+                new Object[] { ratedComp.getId(), sharedTask.getId(), "MAIN" }
+        ));
+        when(compRepo.findAllCompetitionFlowIds()).thenReturn(List.of());
+        when(compRepo.findAllCompetitionGroupIds()).thenReturn(List.of());
+        when(attemptRepo.findAll()).thenReturn(List.of(testAttempt));
+        when(attemptRepo.findAllByStudentId(studentId)).thenReturn(List.of(testAttempt));
+        when(quizAttemptRepo.findAll()).thenReturn(List.of());
+        when(quizAttemptRepo.findAllByStudentId(studentId)).thenReturn(List.of());
+        when(testRepo.findAll()).thenReturn(List.of());
+        when(testRepo.findAllTestTaskIds()).thenReturn(List.of());
+        when(claimRepo.findAllWithPromoCode()).thenReturn(List.of());
+        when(claimRepo.findAllByStudentIdWithPromoCode(studentId)).thenReturn(List.of());
+        when(adjRepo.findAll()).thenReturn(List.of());
+        when(adjRepo.findAllByStudentId(studentId)).thenReturn(List.of());
+        when(studentLabRepo.findAllByStudentIdIn(any())).thenReturn(List.of());
+        when(labService.getLabSummariesForStudents(any())).thenReturn(Map.of());
+        when(gradingService.loadPreloadedScales()).thenReturn(Optional.empty());
+
+        LeaderboardService leaderboardService = new LeaderboardService(
+                studentRepo, userRepo, labService, gradingService, attemptRepo, quizAttemptRepo,
+                testRepo, promoRepo, claimRepo, adjRepo, compRepo, groupRepo
+        );
+
+        var overall = leaderboardService.getLeaderboardSnapshot(null, null, null);
+        assertEquals(0, overall.get(0).ctfScore());
+        assertEquals(0, overall.get(0).solvedCount());
+
+        var ratedBoard = leaderboardService.getLeaderboardSnapshot(null, null, ratedComp.getId());
+        assertEquals(0, ratedBoard.get(0).ctfScore());
+        assertEquals(0, ratedBoard.get(0).solvedCount());
+
+        var testBoard = leaderboardService.getLeaderboardSnapshot(null, null, testComp.getId());
+        assertEquals(30, testBoard.get(0).ctfScore());
+        assertEquals(1, testBoard.get(0).solvedCount());
+
+        GradebookService gradebookService = new GradebookService(
+                studentRepo, groupRepo, studentLabRepo, labService, gradingService,
+                attemptRepo, quizAttemptRepo, testRepo, claimRepo, adjRepo, userRepo, leaderboardService
+        );
+        gradebookService.setCompetitionRepository(compRepo);
+        assertEquals(0, gradebookService.getGradebook(null, null).get(0).ctfScore());
+
+        AdminProgressService progressService = new AdminProgressService(
+                studentRepo, userRepo, groupRepo, attemptRepo, quizAttemptRepo, testRepo, claimRepo, adjRepo, compRepo
+        );
+        var progressRow = progressService.getAdminProgress().get(0);
+        assertEquals(0, progressRow.totalScore());
+        assertEquals(0, progressRow.solvedCount());
+
+        AdminScoreAdjustmentService adjService = new AdminScoreAdjustmentService(
+                adjRepo, studentRepo, groupRepo, compRepo, attemptRepo, quizAttemptRepo, testRepo, claimRepo,
+                new ScoreAdjustmentResponse.Mapper(studentRepo, userRepo, compRepo)
+        );
+        assertEquals(0, adjService.getStudentBalance(studentId, null).actualBalance());
+        assertEquals(0, adjService.getStudentBalance(studentId, ratedComp.getId()).actualBalance());
+
+        TimeProvider clock = mock(TimeProvider.class);
+        when(clock.now()).thenAnswer(inv -> Instant.now());
+        LotteryService lotteryService = new LotteryService(
+                mock(LotteryConfigRepository.class),
+                mock(LotteryRewardRepository.class),
+                mock(LotterySpinRepository.class),
+                studentRepo,
+                userRepo,
+                groupRepo,
+                studentLabRepo,
+                labScoreRepo,
+                labService,
+                attemptRepo,
+                quizAttemptRepo,
+                testRepo,
+                claimRepo,
+                adjRepo,
+                leaderboardService,
+                clock,
+                mock(BlackjackRoundRepository.class),
+                mock(CrashRoundRepository.class)
+        );
+        lotteryService.setCompetitionRepository(compRepo);
+        LotteryService.CtfContext ctfCtx = lotteryService.computeCtfContext(student);
+        assertEquals(0, ctfCtx.ctfScore());
+        assertEquals(ratedComp.getId(), ctfCtx.activeCompId());
+    }
+
     private static CtfTask task(String title) {
         CtfTask t = new CtfTask();
         t.setId(UUID.randomUUID());

@@ -373,7 +373,7 @@ public class AiContextBuilder {
             return sb.toString();
         }
 
-        Set<UUID> solvedTaskIds = loadSolvedTaskIds(studentId);
+        SolvedTaskIndex solvedIndex = loadSolvedTaskIndex(studentId);
         for (CompetitionResponse competition : visible) {
             sb.append("\n### Соревнование: ").append(cleanInlineText(competition.title(), MAX_TITLE_CHARS));
             if (competition.status() != null) {
@@ -385,7 +385,7 @@ public class AiContextBuilder {
                 }
                 sb.append("\n- ").append(cleanInlineText(task.title(), MAX_TITLE_CHARS));
                 if (studentId != null) {
-                    boolean solved = task.id() != null && solvedTaskIds.contains(task.id());
+                    boolean solved = task.id() != null && solvedIndex.isSolvedIn(competition, task.id());
                     sb.append(solved ? " [РЕШЕНО]" : " [НЕ РЕШЕНО]");
                 }
                 String meta = formatTaskMeta(task);
@@ -401,18 +401,39 @@ public class AiContextBuilder {
         return sb.toString();
     }
 
-    private Set<UUID> loadSolvedTaskIds(UUID studentId) {
+    private SolvedTaskIndex loadSolvedTaskIndex(UUID studentId) {
         if (studentId == null) {
-            return Set.of();
+            return SolvedTaskIndex.EMPTY;
         }
         List<Attempt> attempts = attemptRepository.findAllByStudentId(studentId);
         if (attempts == null || attempts.isEmpty()) {
-            return Set.of();
+            return SolvedTaskIndex.EMPTY;
         }
-        return attempts.stream()
-                .filter(a -> a != null && a.isCorrect() && a.getTaskId() != null)
-                .map(Attempt::getTaskId)
-                .collect(Collectors.toSet());
+        java.util.Map<UUID, Set<UUID>> byCompId = new java.util.HashMap<>();
+        Set<UUID> legacyTaskIds = new java.util.HashSet<>();
+        for (Attempt attempt : attempts) {
+            if (attempt == null || !attempt.isCorrect() || attempt.getTaskId() == null) {
+                continue;
+            }
+            if (attempt.getCompetitionId() != null) {
+                byCompId.computeIfAbsent(attempt.getCompetitionId(), ignored -> new java.util.HashSet<>())
+                        .add(attempt.getTaskId());
+            } else {
+                legacyTaskIds.add(attempt.getTaskId());
+            }
+        }
+        return new SolvedTaskIndex(byCompId, legacyTaskIds);
+    }
+
+    private record SolvedTaskIndex(java.util.Map<UUID, Set<UUID>> byCompId, Set<UUID> legacyTaskIds) {
+        private static final SolvedTaskIndex EMPTY = new SolvedTaskIndex(java.util.Map.of(), Set.of());
+
+        boolean isSolvedIn(CompetitionResponse competition, UUID taskId) {
+            if (competition.id() != null && byCompId.getOrDefault(competition.id(), Set.of()).contains(taskId)) {
+                return true;
+            }
+            return !competition.testMode() && legacyTaskIds.contains(taskId);
+        }
     }
 
     private static boolean isVisibleTask(CtfTaskResponse task) {

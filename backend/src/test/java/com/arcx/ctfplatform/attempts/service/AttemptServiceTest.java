@@ -489,6 +489,7 @@ class AttemptServiceTest {
         verify(attemptRepository).save(captor.capture());
         assertEquals(testCompId, captor.getValue().getCompetitionId());
         verify(leaderboardService, never()).broadcastFirstBlood(any(), any(), any());
+        verify(leaderboardService, never()).broadcastFirstBlood(any(), any(), any(), any());
     }
 
     @Test
@@ -566,7 +567,192 @@ class AttemptServiceTest {
         ArgumentCaptor<Attempt> captor = ArgumentCaptor.forClass(Attempt.class);
         verify(attemptRepository).save(captor.capture());
         assertEquals(ratedCompId, captor.getValue().getCompetitionId());
-        verify(leaderboardService).broadcastFirstBlood(eq(taskId), eq("Student"), eq("Test Task"));
+        verify(leaderboardService).broadcastFirstBlood(eq(taskId), eq(ratedCompId), eq("Student"), eq("Test Task"));
+    }
+
+    @Test
+    @DisplayName("submitFlag with explicit testCompId saves attempt to testCompId and suppresses First Blood even when ratedComp is active")
+    void testSubmitFlagWithExplicitTestCompetitionIdDoesNotCreditRatedCompetition() {
+        Student student = activeStudent();
+        CtfTask task = flagTask("MAIN");
+        UUID testCompId = UUID.randomUUID();
+        UUID ratedCompId = UUID.randomUUID();
+        Competition testComp = Competition.builder()
+                .id(testCompId)
+                .title("Practice CTF")
+                .status(CompetitionStatus.ACTIVE)
+                .testMode(true)
+                .startDate(Instant.now().minus(1, ChronoUnit.HOURS))
+                .endDate(Instant.now().plus(2, ChronoUnit.HOURS))
+                .tasks(new LinkedHashSet<>(Set.of(task)))
+                .build();
+        Competition ratedComp = Competition.builder()
+                .id(ratedCompId)
+                .title("Rated CTF")
+                .status(CompetitionStatus.ACTIVE)
+                .testMode(false)
+                .startDate(Instant.now().minus(1, ChronoUnit.HOURS))
+                .endDate(Instant.now().plus(2, ChronoUnit.HOURS))
+                .tasks(new LinkedHashSet<>(Set.of(task)))
+                .build();
+
+        when(studentRepository.findByUserIdWithLock(userId)).thenReturn(Optional.of(student));
+        when(ctfTaskRepository.findByIdWithLock(taskId)).thenReturn(Optional.of(task));
+        when(competitionRepository.findAll()).thenReturn(List.of(ratedComp, testComp));
+        when(attemptRepository.existsByTaskIdAndStudentIdAndCompetitionIdAndIsCorrect(taskId, studentId, testCompId, true))
+                .thenReturn(false);
+        when(attemptRepository.countByTaskIdAndCompetitionIdAndIsCorrect(taskId, testCompId, true)).thenReturn(0L);
+        when(attemptRepository.existsByTaskIdAndCompetitionIdAndIsCorrectTrue(taskId, testCompId)).thenReturn(false);
+        when(attemptRepository.findAllByTaskIdAndStudentIdAndIsCorrectFalseAndSubmittedAtAfterOrderBySubmittedAtAsc(eq(taskId), eq(studentId), any()))
+                .thenReturn(List.of());
+
+        ChallengeSubmitResponse response = attemptService.submitFlag(userId, taskId, "CTF{flag}", testCompId);
+
+        assertTrue(response.isCorrect());
+        assertEquals(100, response.pointsAdded());
+        assertTrue(response.message().contains("Тестовое CTF"));
+        assertTrue(response.message().contains("не идёт в рейтинг"));
+        ArgumentCaptor<Attempt> captor = ArgumentCaptor.forClass(Attempt.class);
+        verify(attemptRepository).save(captor.capture());
+        assertEquals(testCompId, captor.getValue().getCompetitionId());
+        verify(attemptRepository).existsByTaskIdAndStudentIdAndCompetitionIdAndIsCorrect(taskId, studentId, testCompId, true);
+        verify(attemptRepository, never()).existsByTaskIdAndStudentIdAndCompetitionIdAndIsCorrect(taskId, studentId, ratedCompId, true);
+        verify(leaderboardService, never()).broadcastFirstBlood(any(), any(), any());
+        verify(leaderboardService, never()).broadcastFirstBlood(any(), any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("submitFlag with explicit ratedCompId succeeds and broadcasts First Blood even after task solved in testCompId")
+    void testSubmitFlagWithExplicitRatedCompetitionIdAfterTestSolve() {
+        Student student = activeStudent();
+        CtfTask task = flagTask("MAIN");
+        UUID testCompId = UUID.randomUUID();
+        UUID ratedCompId = UUID.randomUUID();
+        Competition testComp = Competition.builder()
+                .id(testCompId)
+                .title("Practice CTF")
+                .status(CompetitionStatus.ACTIVE)
+                .testMode(true)
+                .startDate(Instant.now().minus(1, ChronoUnit.HOURS))
+                .endDate(Instant.now().plus(2, ChronoUnit.HOURS))
+                .tasks(new LinkedHashSet<>(Set.of(task)))
+                .build();
+        Competition ratedComp = Competition.builder()
+                .id(ratedCompId)
+                .title("Rated CTF")
+                .status(CompetitionStatus.ACTIVE)
+                .testMode(false)
+                .startDate(Instant.now().minus(1, ChronoUnit.HOURS))
+                .endDate(Instant.now().plus(2, ChronoUnit.HOURS))
+                .tasks(new LinkedHashSet<>(Set.of(task)))
+                .build();
+
+        when(studentRepository.findByUserIdWithLock(userId)).thenReturn(Optional.of(student));
+        when(ctfTaskRepository.findByIdWithLock(taskId)).thenReturn(Optional.of(task));
+        when(competitionRepository.findAll()).thenReturn(List.of(testComp, ratedComp));
+        when(attemptRepository.existsByTaskIdAndStudentIdAndCompetitionIdAndIsCorrect(taskId, studentId, ratedCompId, true))
+                .thenReturn(false);
+        when(attemptRepository.countByTaskIdAndCompetitionIdAndIsCorrect(taskId, ratedCompId, true)).thenReturn(0L);
+        when(attemptRepository.existsByTaskIdAndCompetitionIdAndIsCorrectTrue(taskId, ratedCompId)).thenReturn(false);
+        when(attemptRepository.findAllByTaskIdAndStudentIdAndIsCorrectFalseAndSubmittedAtAfterOrderBySubmittedAtAsc(eq(taskId), eq(studentId), any()))
+                .thenReturn(List.of());
+        when(userRepository.findById(userId)).thenReturn(Optional.empty());
+
+        ChallengeSubmitResponse response = attemptService.submitFlag(userId, taskId, "CTF{flag}", ratedCompId);
+
+        assertTrue(response.isCorrect());
+        assertTrue(response.message().contains("Начислено баллов: 100"));
+        ArgumentCaptor<Attempt> captor = ArgumentCaptor.forClass(Attempt.class);
+        verify(attemptRepository).save(captor.capture());
+        assertEquals(ratedCompId, captor.getValue().getCompetitionId());
+        verify(leaderboardService).broadcastFirstBlood(eq(taskId), eq(ratedCompId), eq("Student"), eq("Test Task"));
+    }
+
+    @Test
+    @DisplayName("submitFlag with explicit competitionId rejects missing, unlinked, inactive, or invisible competition without fallback")
+    void testSubmitFlagWithExplicitCompetitionIdRejectsWithoutFallback() {
+        Student student = activeStudent();
+        CtfTask task = flagTask("MAIN");
+        UUID ratedCompId = UUID.randomUUID();
+        UUID missingCompId = UUID.randomUUID();
+        UUID unlinkedCompId = UUID.randomUUID();
+        UUID inactiveCompId = UUID.randomUUID();
+        UUID endedCompId = UUID.randomUUID();
+        UUID invisibleCompId = UUID.randomUUID();
+
+        Competition ratedComp = Competition.builder()
+                .id(ratedCompId)
+                .title("Rated CTF")
+                .status(CompetitionStatus.ACTIVE)
+                .testMode(false)
+                .startDate(Instant.now().minus(1, ChronoUnit.HOURS))
+                .endDate(Instant.now().plus(2, ChronoUnit.HOURS))
+                .tasks(new LinkedHashSet<>(Set.of(task)))
+                .build();
+        Competition unlinkedComp = Competition.builder()
+                .id(unlinkedCompId)
+                .title("Unlinked CTF")
+                .status(CompetitionStatus.ACTIVE)
+                .tasks(new LinkedHashSet<>())
+                .build();
+        Competition inactiveComp = Competition.builder()
+                .id(inactiveCompId)
+                .title("Draft CTF")
+                .status(CompetitionStatus.DRAFT)
+                .tasks(new LinkedHashSet<>(Set.of(task)))
+                .build();
+        Competition endedComp = Competition.builder()
+                .id(endedCompId)
+                .title("Ended CTF")
+                .status(CompetitionStatus.ACTIVE)
+                .startDate(Instant.now().minus(3, ChronoUnit.HOURS))
+                .endDate(Instant.now().minus(1, ChronoUnit.HOURS))
+                .tasks(new LinkedHashSet<>(Set.of(task)))
+                .build();
+        Competition invisibleComp = Competition.builder()
+                .id(invisibleCompId)
+                .title("Other Group CTF")
+                .status(CompetitionStatus.ACTIVE)
+                .visibilityScope(com.arcx.ctfplatform.common.visibility.VisibilityScope.TARGETED)
+                .targetGroups(new LinkedHashSet<>())
+                .tasks(new LinkedHashSet<>(Set.of(task)))
+                .build();
+
+        when(studentRepository.findByUserIdWithLock(userId)).thenReturn(Optional.of(student));
+        when(ctfTaskRepository.findByIdWithLock(taskId)).thenReturn(Optional.of(task));
+        when(competitionRepository.findAll()).thenReturn(List.of(ratedComp, unlinkedComp, inactiveComp, endedComp, invisibleComp));
+
+        IllegalArgumentException missingEx = assertThrows(
+                IllegalArgumentException.class,
+                () -> attemptService.submitFlag(userId, taskId, "CTF{flag}", missingCompId)
+        );
+        assertEquals("Competition not found", missingEx.getMessage());
+
+        IllegalArgumentException unlinkedEx = assertThrows(
+                IllegalArgumentException.class,
+                () -> attemptService.submitFlag(userId, taskId, "CTF{flag}", unlinkedCompId)
+        );
+        assertEquals("Task is not associated with this competition", unlinkedEx.getMessage());
+
+        IllegalArgumentException inactiveEx = assertThrows(
+                IllegalArgumentException.class,
+                () -> attemptService.submitFlag(userId, taskId, "CTF{flag}", inactiveCompId)
+        );
+        assertEquals("Competition is not active", inactiveEx.getMessage());
+
+        IllegalArgumentException endedEx = assertThrows(
+                IllegalArgumentException.class,
+                () -> attemptService.submitFlag(userId, taskId, "CTF{flag}", endedCompId)
+        );
+        assertEquals("Competition is not active", endedEx.getMessage());
+
+        IllegalArgumentException invisibleEx = assertThrows(
+                IllegalArgumentException.class,
+                () -> attemptService.submitFlag(userId, taskId, "CTF{flag}", invisibleCompId)
+        );
+        assertEquals("Task is not available", invisibleEx.getMessage());
+
+        verify(attemptRepository, never()).save(any());
     }
 
     private Student activeStudent() {

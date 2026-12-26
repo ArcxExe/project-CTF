@@ -256,5 +256,48 @@ describe("ParticipantCtfPage", () => {
     expect(tabs[1]).toHaveTextContent("1/1");
     expect(tabs[2]).toHaveTextContent("Боевой");
     expect(tabs[2]).toHaveTextContent("0/1");
+
+    const topicTablist = screen.getByRole("tablist", { name: "Выбор темы заданий" });
+    const webChip = within(topicTablist).getByRole("tab", { name: /Web/ });
+    expect(webChip).toHaveTextContent("1/2");
+    expect(webChip).not.toHaveTextContent("✓");
+  });
+
+  it("does not count legacy attempts without competitionId as solved inside a testMode competition", async () => {
+    const sharedTask = makeTask("shared-1", "Shared Task", "Web");
+    vi.mocked(competitionsApi.getAll).mockResolvedValue([
+      {
+        ...makeCompetition("c-test", "Тест", [sharedTask]),
+        testMode: true,
+      },
+      {
+        ...makeCompetition("c-rated", "Боевой", [sharedTask]),
+        testMode: false,
+      },
+    ]);
+    vi.mocked(attemptsApi.getHistory).mockResolvedValue([
+      {
+        attemptId: "a-legacy",
+        challengeId: "shared-1",
+        challengeTitle: "Shared Task",
+        correct: true,
+        earnedPoints: 100,
+        submittedAt: "2026-12-26T10:00:00Z",
+      },
+    ]);
+
+    render(
+      <MemoryRouter>
+        <ParticipantCtfPage />
+      </MemoryRouter>,
+    );
+
+    const ctfTablist = await screen.findByRole("tablist", { name: "Выбор соревнования CTF" });
+    const tabs = within(ctfTablist).getAllByRole("tab");
+    expect(tabs[0]).toHaveTextContent("1/2");
+    expect(tabs[1]).toHaveTextContent("Тест (тестовое)");
+    expect(tabs[1]).toHaveTextContent("0/1");
+    expect(tabs[2]).toHaveTextContent("Боевой");
+    expect(tabs[2]).toHaveTextContent("1/1");
   });
 });

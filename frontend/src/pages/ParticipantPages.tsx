@@ -662,15 +662,29 @@ export const ParticipantTaskPage = () => {
     [applyRateLimit],
   );
 
+  const activeCompetitionParam = searchParams.get("ctf")?.trim() || null;
+
+  const visibleHistory = useMemo(() => {
+    if (!activeCompetitionParam) {
+      return history;
+    }
+    return history.filter((item) => {
+      if (item.competitionId) {
+        return item.competitionId === activeCompetitionParam;
+      }
+      return !item.testCompetition;
+    });
+  }, [history, activeCompetitionParam]);
+
   const backToCtfUrl = useMemo(() => {
     const params = new URLSearchParams();
-    const ctf = searchParams.get("ctf");
+    const ctf = activeCompetitionParam;
     const topic = searchParams.get("topic");
     if (ctf) params.set("ctf", ctf);
     if (topic) params.set("topic", topic);
     const qs = params.toString();
     return qs ? `/participant/ctf?${qs}` : "/participant/ctf";
-  }, [searchParams]);
+  }, [activeCompetitionParam, searchParams]);
 
   const handleRetryLoad = useCallback(() => {
     setReloadVersion((v) => v + 1);
@@ -692,7 +706,10 @@ export const ParticipantTaskPage = () => {
     setRateLimit(null);
     setCooldownSeconds(0);
 
-    void Promise.all([challengesApi.getById(taskId), attemptsApi.getHistory(taskId)])
+    void Promise.all([
+      challengesApi.getById(taskId, activeCompetitionParam ?? undefined),
+      attemptsApi.getHistory(taskId),
+    ])
       .then(([challenge, attemptHistory]) => {
         if (cancelled) return;
         setTask(challenge);
@@ -722,8 +739,13 @@ export const ParticipantTaskPage = () => {
           try {
             const data = JSON.parse(event.data);
             const latest = currentTaskRef.current;
+            const matchesCompetition =
+              !activeCompetitionParam ||
+              !data.competitionId ||
+              data.competitionId === activeCompetitionParam;
             const matchesCurrent = Boolean(
               latest &&
+                matchesCompetition &&
                 (data.challengeId
                   ? latest.id === data.challengeId
                   : latest.title === data.challengeTitle)
@@ -762,7 +784,7 @@ export const ParticipantTaskPage = () => {
       cancelled = true;
       closeSse();
     };
-  }, [push, refreshSubmitStatus, taskId, reloadVersion]);
+  }, [activeCompetitionParam, push, refreshSubmitStatus, taskId, reloadVersion]);
 
   useEffect(() => {
     const prev = previousCooldownRef.current;
@@ -791,7 +813,11 @@ export const ParticipantTaskPage = () => {
 
     setIsSubmitting(true);
     try {
-      const response = await challengesApi.submitFlag(task.id, flag);
+      const response = await challengesApi.submitFlag(
+        task.id,
+        flag,
+        activeCompetitionParam ?? undefined,
+      );
       const isCorrect = Boolean(response.correct ?? response.isCorrect);
       const toastTitle =
         isCorrect && response.pointsAdded > 0 && !response.message.includes(String(response.pointsAdded))
@@ -896,20 +922,9 @@ export const ParticipantTaskPage = () => {
     );
   }
 
-  const activeCompetitionParam = searchParams.get("ctf");
-  const isSolvedByMe = history.some((item) => {
-    const isCorrect = Boolean(item.correct ?? item.isCorrect);
-    if (!isCorrect) {
-      return false;
-    }
-    if (activeCompetitionParam && item.competitionId) {
-      return item.competitionId === activeCompetitionParam;
-    }
-    if (activeCompetitionParam && !item.competitionId) {
-      return !item.testCompetition;
-    }
-    return true;
-  });
+  const isSolvedByMe = visibleHistory.some((item) =>
+    Boolean(item.correct ?? item.isCorrect),
+  );
   const isFirstBloodLocked = Boolean(task.isFirstBloodOnly && task.firstBloodTaken && !isSolvedByMe);
   const difficultyLabel = formatDifficultyLabel(task.difficulty);
 
@@ -1069,9 +1084,9 @@ export const ParticipantTaskPage = () => {
                 <History className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
                 <span>История попыток</span>
               </div>
-              {history.length > 0 ? (
+              {visibleHistory.length > 0 ? (
                 <ul className="grid gap-2 text-sm">
-                  {history.map((item) => {
+                  {visibleHistory.map((item) => {
                     const isItemCorrect = Boolean(item.correct ?? item.isCorrect);
                     return (
                       <li

@@ -150,64 +150,139 @@ public class CtfTaskService {
 
     @Transactional
     public CtfTaskResponse getTaskById(UUID id) {
+        return getTaskById(id, null);
+    }
+
+    @Transactional
+    public CtfTaskResponse getTaskById(UUID id, UUID competitionId) {
         CtfTask task = ctfTaskRepository.findById(id)
                 .orElseThrow(() -> new IllegalArgumentException("Task not found"));
         boolean forStudent = shouldFilterForStudent();
-        if (forStudent && !getStudentAccessibleTaskIds().contains(task.getId())) {
-            throw new AccessDeniedException("Task is not available");
-        }
+        Competition resolvedComp = null;
         if (forStudent) {
-            recordStudentTaskOpen(task.getId());
+            if (competitionId != null) {
+                resolvedComp = resolveRequestedActiveCompetitionForTask(task, competitionId);
+            } else if (!getStudentAccessibleTaskIds().contains(task.getId())) {
+                throw new AccessDeniedException("Task is not available");
+            }
+            recordStudentTaskOpen(task.getId(), resolvedComp, competitionId != null);
         }
-        return enrichWithSolveStats(ctfTaskMapper.mapping(task), forStudent);
+        return enrichWithSolveStats(ctfTaskMapper.mapping(task), forStudent, resolvedComp, competitionId);
     }
 
     @Transactional
     public CtfTaskResponse getStudentVisibleTaskById(UUID id) {
-        CtfTask task = ctfTaskRepository.findById(id)
-                .orElseThrow(() -> new IllegalArgumentException("Task not found"));
-        if (!getStudentAccessibleTaskIds().contains(task.getId())) {
-            throw new AccessDeniedException("Task is not available");
-        }
-        recordStudentTaskOpen(task.getId());
-        return enrichWithSolveStats(ctfTaskMapper.mapping(task), true);
+        return getStudentVisibleTaskById(id, null);
     }
 
-    private void recordStudentTaskOpen(UUID taskId) {
+    @Transactional
+    public CtfTaskResponse getStudentVisibleTaskById(UUID id, UUID competitionId) {
+        CtfTask task = ctfTaskRepository.findById(id)
+                .orElseThrow(() -> new IllegalArgumentException("Task not found"));
+        Competition resolvedComp = null;
+        if (competitionId != null) {
+            resolvedComp = resolveRequestedActiveCompetitionForTask(task, competitionId);
+        } else if (!getStudentAccessibleTaskIds().contains(task.getId())) {
+            throw new AccessDeniedException("Task is not available");
+        }
+        recordStudentTaskOpen(task.getId(), resolvedComp, competitionId != null);
+        return enrichWithSolveStats(ctfTaskMapper.mapping(task), true, resolvedComp, competitionId);
+    }
+
+    private void recordStudentTaskOpen(UUID taskId, Competition resolvedComp, boolean explicitCompetition) {
         if (studentTaskOpenRepository == null || taskId == null) {
+            return;
+        }
+        if (resolvedComp != null && resolvedComp.isTestMode()) {
             return;
         }
         Student student = resolveCurrentEligibleStudent();
         if (student == null || student.getId() == null) {
             return;
         }
-        if (attemptRepository != null
-                && attemptRepository.existsByTaskIdAndStudentIdAndIsCorrect(taskId, student.getId(), true)) {
-            return;
+        if (attemptRepository != null) {
+            boolean alreadySolved = (explicitCompetition && resolvedComp != null && resolvedComp.getId() != null)
+                    ? attemptRepository.existsByTaskIdAndStudentIdAndCompetitionIdAndIsCorrect(
+                            taskId, student.getId(), resolvedComp.getId(), true)
+                    : attemptRepository.existsByTaskIdAndStudentIdAndIsCorrect(taskId, student.getId(), true);
+            if (alreadySolved) {
+                return;
+            }
         }
         studentTaskOpenRepository.recordFirstOpenIfAbsent(UUID.randomUUID(), student.getId(), taskId, Instant.now());
     }
 
-    private CtfTaskResponse enrichWithSolveStats(CtfTaskResponse response, boolean forStudent) {
+    private CtfTaskResponse enrichWithSolveStats(
+            CtfTaskResponse response,
+            boolean forStudent,
+            Competition resolvedComp,
+            UUID requestedCompetitionId
+    ) {
         if (response == null || response.id() == null || attemptRepository == null) {
             return response;
         }
-        if (forStudent && isLeaderboardFrozen()) {
-            return response.withSolveStats(0L);
-        }
-        long solvedCount;
-        if (forStudent && competitionRepository != null) {
-            Competition activeComp = resolveActiveCompetitionForTask(response.id());
-            if (activeComp != null && activeComp.getId() != null) {
-                solvedCount = attemptRepository.countByTaskIdAndCompetitionIdAndIsCorrect(
-                        response.id(), activeComp.getId(), true);
+        if (forStudent) {
+            if (resolvedComp != null) {
+                if (resolvedComp.isLeaderboardHidden()) {
+                    return response.withSolveStats(0L);
+                }
+                long solvedCount = attemptRepository.countByTaskIdAndCompetitionIdAndIsCorrect(
+                        response.id(), resolvedComp.getId(), true);
+                return response.withSolveStats(solvedCount);
+            }
+            if (isLeaderboardFrozen()) {
+                return response.withSolveStats(0L);
+            }
+            long solvedCount;
+            if (competitionRepository != null) {
+                Competition activeComp = resolveActiveCompetitionForTask(response.id());
+                if (activeComp != null && activeComp.getId() != null) {
+                    solvedCount = attemptRepository.countByTaskIdAndCompetitionIdAndIsCorrect(
+                            response.id(), activeComp.getId(), true);
+                } else {
+                    solvedCount = attemptRepository.countByTaskIdAndIsCorrect(response.id(), true);
+                }
             } else {
                 solvedCount = attemptRepository.countByTaskIdAndIsCorrect(response.id(), true);
             }
-        } else {
-            solvedCount = attemptRepository.countByTaskIdAndIsCorrect(response.id(), true);
+            return response.withSolveStats(solvedCount);
         }
+        long solvedCount = requestedCompetitionId != null
+                ? attemptRepository.countByTaskIdAndCompetitionIdAndIsCorrect(response.id(), requestedCompetitionId, true)
+                : attemptRepository.countByTaskIdAndIsCorrect(response.id(), true);
         return response.withSolveStats(solvedCount);
+    }
+
+    private Competition resolveRequestedActiveCompetitionForTask(CtfTask task, UUID competitionId) {
+        Student student = resolveCurrentEligibleStudent();
+        if (student == null) {
+            throw new AccessDeniedException("Task is not available");
+        }
+        if (task == null || task.getId() == null || "RESERVE".equalsIgnoreCase(task.getPool())) {
+            throw new AccessDeniedException("Task is not available");
+        }
+        if (competitionRepository == null) {
+            throw new AccessDeniedException("Task is not available");
+        }
+        AudienceScope.StudentAudience audience = AudienceScope.resolveFromStudent(student, null);
+        List<Competition> activeComps = competitionRepository.findAllByStatus(CompetitionStatus.ACTIVE);
+        if (activeComps == null || activeComps.isEmpty()) {
+            List<Competition> all = competitionRepository.findAll();
+            activeComps = all == null ? List.of() : all.stream()
+                    .filter(c -> c != null && c.getStatus() == CompetitionStatus.ACTIVE)
+                    .toList();
+        }
+        Instant now = Instant.now();
+        return activeComps.stream()
+                .filter(Objects::nonNull)
+                .filter(c -> competitionId.equals(c.getId()))
+                .filter(c -> AudienceScope.isCompetitionVisibleToStudent(c, audience))
+                .filter(c -> (c.getStartDate() == null || !now.isBefore(c.getStartDate()))
+                        && (c.getEndDate() == null || !now.isAfter(c.getEndDate())))
+                .filter(c -> c.getTasks() != null && c.getTasks().stream()
+                        .anyMatch(t -> t != null && task.getId().equals(t.getId())))
+                .findFirst()
+                .orElseThrow(() -> new AccessDeniedException("Task is not available"));
     }
 
     private Competition resolveActiveCompetitionForTask(UUID taskId) {

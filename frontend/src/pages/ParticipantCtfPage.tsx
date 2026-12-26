@@ -11,11 +11,13 @@ import {
   parseCompetitionDate,
 } from "@/shared/lib/competitionWindow";
 import {
-  buildCategorySummaries,
   filterAndSortTasks,
+  getTaskCategoryKey,
   getTaskCategoryLabel,
   groupTasksByCategory,
+  UNCATEGORIZED_KEY,
   type CategoryGroup,
+  type CategorySummary,
   type TaskSortOption,
   type TaskStatusFilter,
 } from "@/shared/lib/ctfTasks";
@@ -335,8 +337,8 @@ export const ParticipantCtfPage = () => {
   }, [history]);
 
   const getSolvedIdsForCompetition = useCallback(
-    (competitionId: string): Set<string> => {
-      const set = new Set<string>(solvedIdsByCompetition.legacy);
+    (competitionId: string, testMode = false): Set<string> => {
+      const set = new Set<string>(testMode ? [] : solvedIdsByCompetition.legacy);
       const compSet = solvedIdsByCompetition.byComp.get(competitionId);
       if (compSet) {
         for (const id of compSet) {
@@ -377,19 +379,6 @@ export const ParticipantCtfPage = () => {
     [selectableCompetitions, selectedCompetitionId],
   );
 
-  const scopedSolvedIds = useMemo(() => {
-    const set = new Set<string>();
-    for (const comp of scopedCompetitions) {
-      const compSolved = getSolvedIdsForCompetition(comp.id);
-      for (const task of comp.tasks ?? []) {
-        if (compSolved.has(task.id)) {
-          set.add(task.id);
-        }
-      }
-    }
-    return set;
-  }, [scopedCompetitions, getSolvedIdsForCompetition]);
-
   const hasTimedActiveCompetitions = useMemo(
     () => scopedCompetitions.some((comp) => parseCompetitionDate(comp.endsAt) !== null),
     [scopedCompetitions],
@@ -404,7 +393,7 @@ export const ParticipantCtfPage = () => {
   const allActiveSolvedCount = useMemo(
     () =>
       selectableCompetitions.reduce((sum, comp) => {
-        const compSolved = getSolvedIdsForCompetition(comp.id);
+        const compSolved = getSolvedIdsForCompetition(comp.id, Boolean(comp.testMode));
         return sum + (comp.tasks ?? []).filter((task) => compSolved.has(task.id)).length;
       }, 0),
     [selectableCompetitions, getSolvedIdsForCompetition],
@@ -415,10 +404,34 @@ export const ParticipantCtfPage = () => {
     [scopedCompetitions],
   );
 
-  const categorySummaries = useMemo(
-    () => buildCategorySummaries(scopedTasks, scopedSolvedIds),
-    [scopedTasks, scopedSolvedIds],
-  );
+  const categorySummaries = useMemo<CategorySummary[]>(() => {
+    const map = new Map<string, { total: number; solved: number }>();
+    for (const comp of scopedCompetitions) {
+      const compSolved = getSolvedIdsForCompetition(comp.id, Boolean(comp.testMode));
+      for (const task of comp.tasks ?? []) {
+        const key = getTaskCategoryKey(task);
+        const current = map.get(key) ?? { total: 0, solved: 0 };
+        current.total += 1;
+        if (compSolved.has(task.id)) {
+          current.solved += 1;
+        }
+        map.set(key, current);
+      }
+    }
+    return Array.from(map.entries())
+      .sort(([keyA], [keyB]) => {
+        if (keyA === keyB) return 0;
+        if (keyA === UNCATEGORIZED_KEY) return 1;
+        if (keyB === UNCATEGORIZED_KEY) return -1;
+        return keyA.localeCompare(keyB, "ru", { sensitivity: "base" });
+      })
+      .map(([key, counts]) => ({
+        key,
+        label: getTaskCategoryLabel(key),
+        total: counts.total,
+        solved: counts.solved,
+      }));
+  }, [scopedCompetitions, getSolvedIdsForCompetition]);
 
   const effectiveSelectedCategory = useMemo(() => {
     if (!selectedCategory) {
@@ -430,7 +443,7 @@ export const ParticipantCtfPage = () => {
   const totalSolvedCount = useMemo(
     () =>
       scopedCompetitions.reduce((sum, comp) => {
-        const compSolved = getSolvedIdsForCompetition(comp.id);
+        const compSolved = getSolvedIdsForCompetition(comp.id, Boolean(comp.testMode));
         return sum + (comp.tasks ?? []).filter((task) => compSolved.has(task.id)).length;
       }, 0),
     [scopedCompetitions, getSolvedIdsForCompetition],
@@ -440,7 +453,7 @@ export const ParticipantCtfPage = () => {
     return scopedCompetitions
       .map((comp) => {
         const compTasks = comp.tasks ?? [];
-        const compSolvedIds = getSolvedIdsForCompetition(comp.id);
+        const compSolvedIds = getSolvedIdsForCompetition(comp.id, Boolean(comp.testMode));
         const filteredTasks = filterAndSortTasks(compTasks, {
           categoryKey: effectiveSelectedCategory,
           searchQuery,
@@ -605,7 +618,7 @@ export const ParticipantCtfPage = () => {
 
                   {selectableCompetitions.map((comp) => {
                     const compTasks = comp.tasks ?? [];
-                    const compSolvedIds = getSolvedIdsForCompetition(comp.id);
+                    const compSolvedIds = getSolvedIdsForCompetition(comp.id, Boolean(comp.testMode));
                     const compSolved = compTasks.filter((task) => compSolvedIds.has(task.id)).length;
                     const isActive = selectedCompetitionId === comp.id;
                     const isCompleted = compTasks.length > 0 && compSolved >= compTasks.length;
