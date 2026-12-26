@@ -408,6 +408,35 @@ export const adminTestsApi = {
     });
   },
 
+  async clone(id: string): Promise<CtfTest> {
+    const response = await apiRequest<BackendTestResponse>(`/api/admin/tests/${id}/clone`, {
+      method: "POST",
+    });
+    return toTest(response);
+  },
+
+  async cloneQuestion(testId: string, questionId: string): Promise<QuizQuestion> {
+    const entry = await apiRequest<any>(`/api/admin/tests/${testId}/questions/${questionId}/clone`, {
+      method: "POST",
+    });
+    return {
+      id: entry.question.id,
+      testId: entry.question.testId,
+      type: entry.question.type,
+      text: entry.question.text,
+      description: entry.question.description ?? "",
+      points: entry.question.points,
+      ordering: entry.question.ordering,
+      options: (entry.options || []).map((o: any) => ({
+        id: o.id,
+        questionId: o.questionId,
+        text: o.optionText || "",
+        isCorrect: o.correct !== undefined ? o.correct : o.isCorrect,
+        sequenceOrder: o.sequenceOrder,
+      })),
+    };
+  },
+
   async getAdminQuestions(testId: string): Promise<QuizQuestion[]> {
     const response = await apiRequest<any[]>(`/api/admin/quizzes/tests/${testId}/questions`);
     return response.map((entry) => ({

@@ -264,4 +264,11 @@ export const adminChallengesApi = {
       body: JSON.stringify(payload),
     });
   },
+
+  async clone(id: string): Promise<Challenge> {
+    const response = await apiRequest<BackendChallengeResponse>(`/api/challenges/${id}/clone`, {
+      method: "POST",
+    });
+    return toChallenge(response);
+  },
 };

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { BarChart3, Calendar, CheckSquare, Clock, Flag, Plus, RotateCcw, Search, Users } from "lucide-react";
+import { BarChart3, Calendar, CheckSquare, Clock, Copy, Flag, Plus, RotateCcw, Search, Users } from "lucide-react";
 import { useToastStore } from "@/entities/notification/model/toastStore";
 import { AudienceScopeFields, formatAudienceScopeLabel } from "@/features/academic/ui/AudienceScopeFields";
 import { challengesApi } from "@/shared/api/services/challenges";
@@ -213,6 +213,19 @@ export const CompetitionsPage = () => {
       });
     } finally {
       setIsDeleting(false);
+    }
+  };
+
+  const handleCloneCompetition = async (competition: Competition) => {
+    try {
+      const cloned = await adminCompetitionsApi.clone(competition.id);
+      setItems((current) => [cloned, ...current]);
+      push({ title: `Создана копия: «${cloned.title}»`, variant: "success" });
+    } catch (error) {
+      push({
+        title: error instanceof Error ? error.message : "Не удалось дублировать соревнование",
+        variant: "error",
+      });
     }
   };
 
@@ -666,6 +679,15 @@ export const CompetitionsPage = () => {
                         onClick={() => handleEditClick(competition)}
                       >
                         Редактировать
+                      </Button>
+                      <Button
+                        size="sm"
+                        className="min-h-[40px] md:min-h-[34px]"
+                        variant="secondary"
+                        onClick={() => void handleCloneCompetition(competition)}
+                      >
+                        <Copy className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        <span>Дублировать</span>
                       </Button>
                       <Button
                         size="sm"

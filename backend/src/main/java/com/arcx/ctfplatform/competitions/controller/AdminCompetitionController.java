@@ -64,6 +64,11 @@ public class AdminCompetitionController {
         return ResponseEntity.noContent().build();
     }
 
+    @PostMapping("/{id}/clone")
+    public ResponseEntity<CompetitionResponse> cloneCompetition(@PathVariable UUID id) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(competitionService.cloneCompetition(id));
+    }
+
     @PostMapping("/{id}/tasks")
     public ResponseEntity<Void> linkTasksToCompetition(@PathVariable UUID id, @Valid @RequestBody LinkTasksRequest request) {
         competitionService.linkTasksToCompetition(id, request.taskIds());

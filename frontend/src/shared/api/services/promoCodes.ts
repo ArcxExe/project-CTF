@@ -69,6 +69,15 @@ export interface PromoCodePayload {
   expiresAt?: string | null;
 }
 
+export interface PromoCodeBatchPayload {
+  prefix?: string;
+  count: number;
+  modifierType: CreatablePromoEffectType;
+  value: number;
+  maxUses?: number;
+  expiresAt?: string | null;
+}
+
 export interface StudentPromoState {
   balances: StudentLotteryBalances;
   pendingClaims: PromoCodeClaim[];
@@ -172,6 +181,21 @@ export const adminPromoCodesApi = {
       body: JSON.stringify(toBackendPayload(payload)),
     });
     return toPromoCode(response);
+  },
+
+  async createBatch(payload: PromoCodeBatchPayload): Promise<PromoCode[]> {
+    const response = await apiRequest<BackendPromoCodeResponse[]>("/api/admin/promo-codes/batch", {
+      method: "POST",
+      body: JSON.stringify({
+        prefix: payload.prefix?.trim() || undefined,
+        count: payload.count,
+        modifierType: payload.modifierType,
+        value: payload.value,
+        maxUses: payload.maxUses ?? 1,
+        expiresAt: payload.expiresAt ?? null,
+      }),
+    });
+    return response.map(toPromoCode);
   },
 
   async delete(id: string): Promise<void> {

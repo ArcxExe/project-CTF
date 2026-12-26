@@ -380,4 +380,146 @@ class TestServiceTest {
         );
         assertEquals(TestStatus.PUBLISHED, res.status());
     }
+
+    @Test
+    @DisplayName("cloneTest creates DRAFT copy and deep-copies all questions and options")
+    void cloneTestDeepCopiesQuestionsAndOptions() {
+        UUID sourceTestId = UUID.randomUUID();
+        UUID q1Id = UUID.randomUUID();
+        com.arcx.ctfplatform.tests.entity.Test source = com.arcx.ctfplatform.tests.entity.Test.builder()
+                .id(sourceTestId)
+                .title("КТ 1: Сети")
+                .description("Проверка знаний")
+                .status(TestStatus.PUBLISHED)
+                .type(TestType.CONTROL_POINT)
+                .ktNumber(1)
+                .timeLimitMinutes(45)
+                .passingScore(60)
+                .questionsCount(1)
+                .visibilityScope(VisibilityScope.ALL)
+                .build();
+
+        QuizQuestion q1 = QuizQuestion.builder()
+                .id(q1Id)
+                .testId(sourceTestId)
+                .type("RADIO")
+                .text("Порт HTTPS?")
+                .description("Подсказка")
+                .points(10)
+                .ordering(1)
+                .build();
+        QuizOption o1 = QuizOption.builder()
+                .id(UUID.randomUUID())
+                .questionId(q1Id)
+                .optionText("443")
+                .isCorrect(true)
+                .sequenceOrder(1)
+                .build();
+        QuizOption o2 = QuizOption.builder()
+                .id(UUID.randomUUID())
+                .questionId(q1Id)
+                .optionText("80")
+                .isCorrect(false)
+                .sequenceOrder(2)
+                .build();
+
+        testService.setQuizQuestionRepository(quizQuestionRepository);
+        testService.setQuizOptionRepository(quizOptionRepository);
+
+        when(testRepository.findById(sourceTestId)).thenReturn(Optional.of(source));
+        when(testRepository.save(any())).thenAnswer(inv -> {
+            com.arcx.ctfplatform.tests.entity.Test t = inv.getArgument(0);
+            if (t.getId() == null) t.setId(UUID.randomUUID());
+            return t;
+        });
+        when(quizQuestionRepository.findAllByTestIdOrderByOrderingAsc(sourceTestId)).thenReturn(List.of(q1));
+        when(quizQuestionRepository.findAllByTestIdOrderByOrderingAsc(org.mockito.ArgumentMatchers.argThat(id -> id != null && !id.equals(sourceTestId))))
+                .thenReturn(List.of(q1));
+        when(quizQuestionRepository.save(any())).thenAnswer(inv -> {
+            QuizQuestion q = inv.getArgument(0);
+            if (q.getId() == null) q.setId(UUID.randomUUID());
+            return q;
+        });
+        when(quizOptionRepository.findAllByQuestionIdIn(List.of(q1Id))).thenReturn(List.of(o1, o2));
+        java.util.List<QuizOption> savedOptions = new java.util.ArrayList<>();
+        when(quizOptionRepository.saveAll(any())).thenAnswer(inv -> {
+            Iterable<QuizOption> iter = inv.getArgument(0);
+            iter.forEach(opt -> {
+                if (opt.getId() == null) opt.setId(UUID.randomUUID());
+                savedOptions.add(opt);
+            });
+            return savedOptions;
+        });
+        when(testMapper.mapping(any())).thenAnswer(inv -> {
+            com.arcx.ctfplatform.tests.entity.Test t = inv.getArgument(0);
+            return new TestResponse(t.getId(), t.getTitle(), t.getDescription(), t.getStatus(),
+                    t.getTimeLimitMinutes(), t.getPassingScore(), t.getQuestionsCount(), t.getCompetitionId(),
+                    null, null, t.getType(), t.getKtNumber(), 10);
+        });
+
+        TestResponse copy = testService.cloneTest(sourceTestId);
+
+        assertEquals("КТ 1: Сети (копия)", copy.title());
+        assertEquals(TestStatus.DRAFT, copy.status());
+        assertEquals(45, copy.timeLimitMinutes());
+        assertEquals(60, copy.passingScore());
+        assertEquals(1, copy.ktNumber());
+        assertEquals(TestType.CONTROL_POINT, copy.type());
+        assertEquals(2, savedOptions.size());
+        assertTrue(savedOptions.stream().anyMatch(o -> "443".equals(o.getOptionText()) && o.isCorrect()));
+        assertTrue(savedOptions.stream().anyMatch(o -> "80".equals(o.getOptionText()) && !o.isCorrect()));
+        assertTrue(savedOptions.stream().noneMatch(o -> q1Id.equals(o.getQuestionId())));
+    }
+
+    @Test
+    @DisplayName("cloneQuestion appends deep copy with next ordering and preserved options")
+    void cloneQuestionAppendsWithNextOrdering() {
+        UUID testId = UUID.randomUUID();
+        UUID q1Id = UUID.randomUUID();
+        com.arcx.ctfplatform.tests.entity.Test test = com.arcx.ctfplatform.tests.entity.Test.builder()
+                .id(testId)
+                .title("Test A")
+                .status(TestStatus.DRAFT)
+                .questionsCount(2)
+                .build();
+        QuizQuestion q1 = QuizQuestion.builder()
+                .id(q1Id).testId(testId).type("CHECKBOX").text("Select tools").points(15).ordering(1).build();
+        QuizQuestion q2 = QuizQuestion.builder()
+                .id(UUID.randomUUID()).testId(testId).type("TEXT").text("Explain").points(5).ordering(2).build();
+        QuizOption opt = QuizOption.builder()
+                .id(UUID.randomUUID()).questionId(q1Id).optionText("nmap").isCorrect(true).sequenceOrder(1).build();
+
+        testService.setQuizQuestionRepository(quizQuestionRepository);
+        testService.setQuizOptionRepository(quizOptionRepository);
+
+        when(testRepository.findById(testId)).thenReturn(Optional.of(test));
+        when(quizQuestionRepository.findById(q1Id)).thenReturn(Optional.of(q1));
+        when(quizQuestionRepository.findAllByTestIdOrderByOrderingAsc(testId)).thenReturn(List.of(q1, q2));
+        when(quizQuestionRepository.save(any())).thenAnswer(inv -> {
+            QuizQuestion q = inv.getArgument(0);
+            if (q.getId() == null) q.setId(UUID.randomUUID());
+            return q;
+        });
+        when(quizOptionRepository.findAllByQuestionIdIn(List.of(q1Id))).thenReturn(List.of(opt));
+        when(quizOptionRepository.saveAll(any())).thenAnswer(inv -> {
+            List<QuizOption> list = (List<QuizOption>) inv.getArgument(0);
+            list.forEach(o -> {
+                if (o.getId() == null) o.setId(UUID.randomUUID());
+            });
+            return list;
+        });
+        when(testRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        var result = testService.cloneQuestion(testId, q1Id);
+
+        assertEquals(3, result.question().ordering());
+        assertEquals("Select tools", result.question().text());
+        assertEquals("CHECKBOX", result.question().type());
+        assertEquals(15, result.question().points());
+        assertTrue(!q1Id.equals(result.question().id()));
+        assertEquals(1, result.options().size());
+        assertEquals("nmap", result.options().get(0).optionText());
+        assertTrue(result.options().get(0).isCorrect());
+        assertEquals(3, test.getQuestionsCount());
+    }
 }

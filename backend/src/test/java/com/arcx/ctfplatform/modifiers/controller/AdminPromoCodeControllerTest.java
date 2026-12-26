@@ -9,6 +9,7 @@ import com.arcx.ctfplatform.lottery.dto.StudentLotteryBalancesDto;
 import com.arcx.ctfplatform.lottery.entity.LotteryStakeSource;
 import com.arcx.ctfplatform.modifiers.dto.ApplyPromoTargetRequest;
 import com.arcx.ctfplatform.modifiers.dto.ApplyPromoTargetResponse;
+import com.arcx.ctfplatform.modifiers.dto.PromoCodeBatchRequest;
 import com.arcx.ctfplatform.modifiers.dto.PromoCodeClaimDto;
 import com.arcx.ctfplatform.modifiers.dto.PromoCodeCreateRequest;
 import com.arcx.ctfplatform.modifiers.dto.PromoCodeResponse;
@@ -351,5 +352,49 @@ class AdminPromoCodeControllerTest {
         verify(promoCodeService).getStudentState(userId);
         verify(promoCodeService).redeemCode(userId, "CODE1");
         verify(promoCodeService).applyTarget(userId, claimId, applyReq);
+    }
+
+    @Test
+    @DisplayName("POST /api/admin/promo-codes/batch generates unique prefixed codes and validates bounds")
+    void createPromoCodeBatchGeneratesUniqueCodesAndValidates() {
+        when(promoCodeRepository.findByCode(any())).thenReturn(Optional.empty());
+        when(promoCodeRepository.saveAll(any())).thenAnswer(inv -> {
+            List<PromoCode> list = inv.getArgument(0);
+            list.forEach(p -> {
+                if (p.getId() == null) {
+                    p.setId(UUID.randomUUID());
+                }
+            });
+            return list;
+        });
+
+        assertThatThrownBy(() -> adminController.createPromoCodeBatch(
+                new PromoCodeBatchRequest("CTF", 0, PromoModifierType.ADD_CTF, BigDecimal.TEN, 1, null)))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> adminController.createPromoCodeBatch(
+                new PromoCodeBatchRequest("CTF", 101, PromoModifierType.ADD_CTF, BigDecimal.TEN, 1, null)))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> adminController.createPromoCodeBatch(
+                new PromoCodeBatchRequest("CTF", 5, PromoModifierType.FIXED_ADD, BigDecimal.TEN, 1, null)))
+                .isInstanceOf(IllegalArgumentException.class);
+
+        Instant future = now.plusSeconds(7200);
+        ResponseEntity<List<PromoCodeResponse>> resp = adminController.createPromoCodeBatch(
+                new PromoCodeBatchRequest("spring 26!", 5, PromoModifierType.ADD_CTF, BigDecimal.valueOf(25), 2, future));
+
+        assertThat(resp.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        List<PromoCodeResponse> body = resp.getBody();
+        assertThat(body).hasSize(5);
+        assertThat(body)
+                .extracting(PromoCodeResponse::code)
+                .doesNotHaveDuplicates()
+                .allMatch(code -> code.startsWith("SPRING26-"));
+        assertThat(body).allSatisfy(item -> {
+            assertThat(item.modifierType()).isEqualTo(PromoModifierType.ADD_CTF);
+            assertThat(item.value()).isEqualByComparingTo("25.00");
+            assertThat(item.maxUses()).isEqualTo(2);
+            assertThat(item.expiresAt()).isEqualTo(future);
+            assertThat(item.status()).isEqualTo(PromoCodeStatus.ACTIVE);
+        });
     }
 }

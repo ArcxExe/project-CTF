@@ -396,4 +396,54 @@ class CtfTaskServiceTest {
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("FILE_UPLOAD task type is not supported");
     }
+
+    @Test
+    @DisplayName("cloneTask preserves flag hash, solutionInternal, attachments, clears taskCode, and sets pool=RESERVE")
+    void cloneTaskCopiesFieldsSafely() {
+        UUID sourceId = UUID.randomUUID();
+        CtfTask source = new CtfTask();
+        source.setId(sourceId);
+        source.setTitle("SQLi Challenge");
+        source.setDescription("Find the flag");
+        source.setCategory("Web");
+        source.setDifficulty("hard");
+        source.setBaseScore(300);
+        source.setMaxScore(400);
+        source.setFirstBloodOnly(true);
+        source.setTaskType(TaskType.FLAG);
+        source.setFlag("sha256:abcdef123456");
+        source.setTaskCode("WEB-001");
+        source.setBankId("G1");
+        source.setPool("MAIN");
+        source.setWave(2);
+        source.setSolutionInternal("Use union select");
+        source.setAttachments(new java.util.HashMap<>(java.util.Map.of("files", List.of("https://example.com/a.zip"))));
+
+        final CtfTask[] savedHolder = new CtfTask[1];
+        when(ctfTaskRepository.findById(sourceId)).thenReturn(Optional.of(source));
+        when(ctfTaskRepository.save(any(CtfTask.class))).thenAnswer(inv -> {
+            CtfTask t = inv.getArgument(0);
+            t.setId(UUID.randomUUID());
+            savedHolder[0] = t;
+            return t;
+        });
+
+        CtfTaskResponse copy = ctfTaskService.cloneTask(sourceId);
+
+        assertThat(copy.id()).isNotEqualTo(sourceId);
+        assertThat(copy.title()).isEqualTo("SQLi Challenge (копия)");
+        assertThat(copy.description()).isEqualTo("Find the flag");
+        assertThat(copy.category()).isEqualTo("Web");
+        assertThat(copy.difficulty()).isEqualTo("hard");
+        assertThat(copy.baseScore()).isEqualTo(300);
+        assertThat(copy.maxScore()).isEqualTo(400);
+        assertThat(copy.isFirstBloodOnly()).isTrue();
+        assertThat(copy.taskCode()).isNull();
+        assertThat(copy.bankId()).isEqualTo("G1");
+        assertThat(copy.pool()).isEqualTo("RESERVE");
+        assertThat(copy.wave()).isEqualTo(2);
+        assertThat(copy.attachments()).containsExactly("https://example.com/a.zip");
+        assertThat(savedHolder[0].getFlag()).isEqualTo("sha256:abcdef123456");
+        assertThat(savedHolder[0].getSolutionInternal()).isEqualTo("Use union select");
+    }
 }
