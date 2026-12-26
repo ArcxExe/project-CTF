@@ -10,6 +10,7 @@ export interface AttemptHistoryEntry {
   earnedPoints: number;
   submittedAt: string;
   competitionId?: string | null;
+  competitionTitle?: string | null;
   testCompetition?: boolean;
 }
 
@@ -79,6 +80,10 @@ export const attemptsApi = {
         earnedPoints: Number(item.earnedPoints ?? item.scoreAwarded ?? 0),
         submittedAt: String(item.submittedAt ?? ""),
         competitionId: item.competitionId ? String(item.competitionId) : null,
+        competitionTitle:
+          typeof item.competitionTitle === "string" && item.competitionTitle.trim()
+            ? item.competitionTitle.trim()
+            : null,
         testCompetition: Boolean(item.testCompetition),
       };
     });

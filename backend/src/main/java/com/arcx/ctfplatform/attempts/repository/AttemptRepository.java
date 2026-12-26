@@ -51,7 +51,7 @@ public interface AttemptRepository extends JpaRepository<Attempt, UUID> {
 
     @org.springframework.data.jpa.repository.Query(
         "SELECT new com.arcx.ctfplatform.attempts.dto.AttemptHistoryResponse(" +
-        "a.id, a.taskId, c.title, a.isCorrect, a.scoreAwarded, a.submittedAt, a.competitionId, COALESCE(comp.testMode, false)) " +
+        "a.id, a.taskId, c.title, a.isCorrect, a.scoreAwarded, a.submittedAt, a.competitionId, COALESCE(comp.testMode, false), comp.title) " +
         "FROM Attempt a JOIN CtfTask c ON a.taskId = c.id LEFT JOIN Competition comp ON a.competitionId = comp.id " +
         "WHERE a.studentId = :studentId " +
         "ORDER BY a.submittedAt DESC"
@@ -62,7 +62,7 @@ public interface AttemptRepository extends JpaRepository<Attempt, UUID> {
 
     @org.springframework.data.jpa.repository.Query(
         "SELECT new com.arcx.ctfplatform.attempts.dto.AttemptHistoryResponse(" +
-        "a.id, a.taskId, c.title, a.isCorrect, a.scoreAwarded, a.submittedAt, a.competitionId, COALESCE(comp.testMode, false)) " +
+        "a.id, a.taskId, c.title, a.isCorrect, a.scoreAwarded, a.submittedAt, a.competitionId, COALESCE(comp.testMode, false), comp.title) " +
         "FROM Attempt a JOIN CtfTask c ON a.taskId = c.id LEFT JOIN Competition comp ON a.competitionId = comp.id " +
         "WHERE a.studentId = :studentId AND a.taskId = :taskId " +
         "ORDER BY a.submittedAt DESC"

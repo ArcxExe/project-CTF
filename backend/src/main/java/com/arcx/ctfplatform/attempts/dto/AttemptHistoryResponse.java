@@ -12,7 +12,8 @@ public record AttemptHistoryResponse(
     Integer earnedPoints,
     Instant submittedAt,
     UUID competitionId,
-    boolean testCompetition
+    boolean testCompetition,
+    String competitionTitle
 ) {
     public AttemptHistoryResponse(
         UUID attemptId,
@@ -22,7 +23,20 @@ public record AttemptHistoryResponse(
         Integer earnedPoints,
         Instant submittedAt
     ) {
-        this(attemptId, taskId, challengeTitle, correct, earnedPoints, submittedAt, null, false);
+        this(attemptId, taskId, challengeTitle, correct, earnedPoints, submittedAt, null, false, null);
+    }
+
+    public AttemptHistoryResponse(
+        UUID attemptId,
+        UUID taskId,
+        String challengeTitle,
+        boolean correct,
+        Integer earnedPoints,
+        Instant submittedAt,
+        UUID competitionId,
+        boolean testCompetition
+    ) {
+        this(attemptId, taskId, challengeTitle, correct, earnedPoints, submittedAt, competitionId, testCompetition, null);
     }
 
     public AttemptHistoryResponse {

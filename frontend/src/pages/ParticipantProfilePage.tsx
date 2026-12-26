@@ -19,6 +19,7 @@ import { PageHeader } from "@/shared/ui/PageHeader/PageHeader";
 import { useAuthStore } from "@/features/auth/model/authStore";
 import { leaderboardApi, type LeaderboardRow } from "@/shared/api/services/leaderboard";
 import { attemptsApi, type AttemptHistoryEntry } from "@/shared/api/services/attempts";
+import { StudentSubmissionHistoryCard } from "@/features/attempts/ui/StudentSubmissionHistoryCard";
 import { gradebookApi, type GradebookRowDto } from "@/shared/api/services/gradebook";
 import { DEFAULT_CTF_NORM } from "@/shared/api/services/gradingSettings";
 import { attendanceApi } from "@/shared/api/services/attendance";
@@ -612,51 +613,11 @@ export const ParticipantProfilePage = () => {
           </div>
         </Card>
 
-        <Card>
-          <div className="space-y-4">
-            <div className="flex items-center justify-between gap-3">
-              <h3 className="text-base font-semibold text-foreground">История сабмитов CTF</h3>
-              {history.length > 0 && <Badge tone="neutral">{history.length}</Badge>}
-            </div>
-            {loadErrors.history ? (
-              <div className="space-y-3 rounded-sm border border-danger/30 bg-danger/10 p-3.5">
-                <p className="text-sm text-danger">{loadErrors.history}</p>
-                <Button type="button" size="sm" variant="secondary" onClick={() => void loadProfile()}>
-                  Повторить
-                </Button>
-              </div>
-            ) : history.length > 0 ? (
-              <ul className="max-h-[360px] divide-y divide-border overflow-y-auto pr-1">
-                {history.map((item) => (
-                  <li
-                    key={item.attemptId}
-                    className="flex items-start justify-between gap-3 py-2.5 first:pt-0 last:pb-0"
-                  >
-                    <div className="min-w-0">
-                      <div className="break-words text-sm font-semibold text-foreground">
-                        {item.challengeTitle}
-                      </div>
-                      <div className="mt-0.5 text-xs text-muted-foreground tabular-nums">
-                        {new Date(item.submittedAt).toLocaleString("ru-RU")}
-                      </div>
-                    </div>
-                    <div className="shrink-0">
-                      {item.correct ? (
-                        <Badge tone="success" className="tabular-nums">
-                          +{item.earnedPoints}
-                        </Badge>
-                      ) : (
-                        <Badge tone="danger">Неверно</Badge>
-                      )}
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="text-sm text-muted-foreground">Нет отправленных флагов или решений.</p>
-            )}
-          </div>
-        </Card>
+        <StudentSubmissionHistoryCard
+          history={history}
+          error={loadErrors.history}
+          onRetry={() => void loadProfile()}
+        />
       </div>
 
       {loadErrors.gradebook && !myGradebook && (
