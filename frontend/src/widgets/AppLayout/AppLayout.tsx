@@ -36,6 +36,7 @@ import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { useToastStore } from "@/entities/notification/model/toastStore";
 import { useAuthStore } from "@/features/auth/model/authStore";
 import { useDodepAccess } from "@/features/lottery/model/useDodepAccess";
+import { NotificationBell } from "@/features/notifications/NotificationBell";
 import { ThemeToggle } from "@/features/theme/ui/ThemeToggle";
 import { authApi } from "@/shared/api/services/auth";
 import { cn } from "@/shared/lib/cn";
@@ -289,9 +290,10 @@ interface RoleLayoutProps {
   groups: NavGroup[];
   navTitle: string;
   roleLabel: string;
+  showNotifications?: boolean;
 }
 
-const RoleLayout = ({ groups, navTitle, roleLabel }: RoleLayoutProps) => {
+const RoleLayout = ({ groups, navTitle, roleLabel, showNotifications = false }: RoleLayoutProps) => {
   const { currentUser, logout } = useAuthStore();
   const { push } = useToastStore();
   const location = useLocation();
@@ -413,13 +415,18 @@ const RoleLayout = ({ groups, navTitle, roleLabel }: RoleLayoutProps) => {
       </aside>
 
       <div className="flex min-w-0 flex-col">
-        <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center justify-between gap-2 border-b border-border bg-surface px-3 sm:px-4 lg:hidden">
+        <header
+          className={cn(
+            "sticky top-0 z-30 flex h-14 shrink-0 items-center justify-between gap-2 border-b border-border bg-surface px-3 sm:px-4",
+            showNotifications ? "lg:px-8" : "lg:hidden",
+          )}
+        >
           <div className="flex min-w-0 items-center gap-2.5">
             <button
               type="button"
               aria-label="Открыть меню навигации"
               onClick={() => setIsMobileNavOpen(true)}
-              className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-sm border border-border bg-surface text-foreground transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-sm border border-border bg-surface text-foreground transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring lg:hidden"
             >
               <Menu className="h-5 w-5" aria-hidden="true" />
             </button>
@@ -427,21 +434,24 @@ const RoleLayout = ({ groups, navTitle, roleLabel }: RoleLayoutProps) => {
               <div className="truncate text-sm font-semibold leading-tight text-foreground">
                 {activeSectionTitle}
               </div>
-              <div className="truncate text-[11px] leading-tight text-muted-foreground">
+              <div className="truncate text-[11px] leading-tight text-muted-foreground lg:hidden">
                 {PLATFORM_BRAND}
               </div>
             </div>
           </div>
 
           <div className="flex shrink-0 items-center gap-1.5">
-            <ThemeToggle variant="cycle" />
-            <UserDropdownMenu
-              fullName={displayName}
-              email={currentUser?.email}
-              hasUser={Boolean(currentUser)}
-              onOpenPasswordModal={() => setIsPasswordModalOpen(true)}
-              onLogout={logout}
-            />
+            {showNotifications && <NotificationBell />}
+            <div className="flex items-center gap-1.5 lg:hidden">
+              <ThemeToggle variant="cycle" />
+              <UserDropdownMenu
+                fullName={displayName}
+                email={currentUser?.email}
+                hasUser={Boolean(currentUser)}
+                onOpenPasswordModal={() => setIsPasswordModalOpen(true)}
+                onLogout={logout}
+              />
+            </div>
           </div>
         </header>
 
@@ -545,5 +555,12 @@ export const AdminLayout = () => (
 export const ParticipantLayout = () => {
   const { status } = useDodepAccess();
   const groups = participantGroups(status === "open");
-  return <RoleLayout groups={groups} navTitle="Участник" roleLabel="Кабинет участника" />;
+  return (
+    <RoleLayout
+      groups={groups}
+      navTitle="Участник"
+      roleLabel="Кабинет участника"
+      showNotifications
+    />
+  );
 };

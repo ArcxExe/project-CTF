@@ -6,6 +6,7 @@ import java.util.UUID;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -28,6 +29,8 @@ import com.arcx.ctfplatform.common.config.IMapping;
 import com.arcx.ctfplatform.leaderboard.service.LeaderboardService;
 import com.arcx.ctfplatform.modifiers.repository.PromoCodeClaimRepository;
 import com.arcx.ctfplatform.modifiers.repository.PromoCodeRepository;
+import com.arcx.ctfplatform.notifications.entity.NotificationType;
+import com.arcx.ctfplatform.notifications.event.NotificationEvent;
 import com.arcx.ctfplatform.users.entity.Role;
 import com.arcx.ctfplatform.users.entity.User;
 import com.arcx.ctfplatform.users.entity.UserStatus;
@@ -51,6 +54,13 @@ public class StudentService {
     private LeaderboardService leaderboardService;
     private StudentBindingRequestRepository bindingRequestRepository;
     private final boolean demoAccountsEnabled;
+
+    @Autowired(required = false)
+    private ApplicationEventPublisher eventPublisher;
+
+    public void setEventPublisher(ApplicationEventPublisher eventPublisher) {
+        this.eventPublisher = eventPublisher;
+    }
 
     public StudentService(
             StudentRepository studentRepository,
@@ -233,6 +243,11 @@ public class StudentService {
         }
         student.setStatus(StudentStatus.ACTIVE);
         studentRepository.save(student);
+        publishBindingNotification(
+                student.getUserId(),
+                "Привязка аккаунта подтверждена",
+                "Ваш профиль привязан к студенту " + student.getStudentCode()
+        );
         logAudit(currentUser, "STUDENT_BINDING_APPROVED", student.getId().toString(), null,
                 "Approved binding for student " + student.getStudentCode());
         broadcastLeaderboardUpdate();
@@ -283,6 +298,11 @@ public class StudentService {
 
         logAudit(currentUser, "STUDENT_BINDING_APPROVED", student.getId().toString(), null,
                 "Approved binding for student " + student.getStudentCode() + " -> user " + applicant.getUsername());
+        publishBindingNotification(
+                applicant.getId(),
+                "Привязка аккаунта подтверждена",
+                "Ваш профиль привязан к студенту " + student.getStudentCode()
+        );
         broadcastLeaderboardUpdate();
     }
 
@@ -315,6 +335,11 @@ public class StudentService {
         }
 
         deleteApplicantUserIfNotProtected(userId);
+        publishBindingNotification(
+                userId,
+                "Заявка на привязку отклонена",
+                "Заявка на привязку к студенту " + student.getStudentCode() + " отклонена"
+        );
         logAudit(currentUser, "STUDENT_BINDING_REJECTED", student.getId().toString(), null,
                 "Rejected binding for student " + student.getStudentCode());
         broadcastLeaderboardUpdate();
@@ -332,6 +357,11 @@ public class StudentService {
 
         String targetId = student != null ? student.getId().toString() : req.getStudentId().toString();
         String codeLabel = student != null ? student.getStudentCode() : req.getStudentId().toString();
+        publishBindingNotification(
+                applicantUserId,
+                "Заявка на привязку отклонена",
+                "Заявка на привязку к студенту " + codeLabel + " отклонена"
+        );
         logAudit(currentUser, "STUDENT_BINDING_REJECTED", targetId, null,
                 "Rejected binding request for student " + codeLabel);
         broadcastLeaderboardUpdate();
@@ -545,6 +575,23 @@ public class StudentService {
     private void broadcastLeaderboardUpdate() {
         if (leaderboardService != null) {
             leaderboardService.broadcastUpdate();
+        }
+    }
+
+    private void publishBindingNotification(UUID userId, String title, String body) {
+        if (eventPublisher == null || userId == null) {
+            return;
+        }
+        try {
+            eventPublisher.publishEvent(NotificationEvent.forUser(
+                    userId,
+                    NotificationType.BINDING_STATUS,
+                    title,
+                    body,
+                    "/participant/profile"
+            ));
+        } catch (RuntimeException ignored) {
+            // Notification failures must not disrupt binding actions
         }
     }
 }

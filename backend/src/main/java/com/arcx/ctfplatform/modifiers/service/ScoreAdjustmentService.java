@@ -5,6 +5,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Sort;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -15,6 +16,8 @@ import com.arcx.ctfplatform.academic.repository.StudentRepository;
 import com.arcx.ctfplatform.modifiers.entity.ScoreAdjustment;
 import com.arcx.ctfplatform.modifiers.repository.ScoreAdjustmentRepository;
 import com.arcx.ctfplatform.leaderboard.service.LeaderboardService;
+import com.arcx.ctfplatform.notifications.entity.NotificationType;
+import com.arcx.ctfplatform.notifications.event.NotificationEvent;
 import com.arcx.ctfplatform.users.entity.Role;
 import com.arcx.ctfplatform.users.entity.User;
 import com.arcx.ctfplatform.users.repository.UserRepository;
@@ -26,6 +29,13 @@ public class ScoreAdjustmentService {
     private final LeaderboardService leaderboardService;
     private final StudentRepository studentRepository;
     private final UserRepository userRepository;
+
+    @Autowired(required = false)
+    private ApplicationEventPublisher eventPublisher;
+
+    public void setEventPublisher(ApplicationEventPublisher eventPublisher) {
+        this.eventPublisher = eventPublisher;
+    }
 
     public ScoreAdjustmentService(
             ScoreAdjustmentRepository scoreAdjustmentRepository,
@@ -70,7 +80,31 @@ public class ScoreAdjustmentService {
                 .build();
         ScoreAdjustment saved = scoreAdjustmentRepository.save(adjustment);
         leaderboardService.broadcastUpdate();
+        publishScoreAdjustmentNotification(saved);
         return saved;
+    }
+
+    private void publishScoreAdjustmentNotification(ScoreAdjustment saved) {
+        if (eventPublisher == null || studentRepository == null || saved == null || saved.getStudentId() == null) {
+            return;
+        }
+        try {
+            studentRepository.findById(saved.getStudentId())
+                    .map(Student::getUserId)
+                    .ifPresent(userId -> {
+                        int pts = saved.getPoints() != null ? saved.getPoints() : 0;
+                        String title = "Изменение баллов: " + (pts >= 0 ? "+" + pts : String.valueOf(pts));
+                        eventPublisher.publishEvent(NotificationEvent.forUser(
+                                userId,
+                                NotificationType.SCORE_ADJUSTMENT,
+                                title,
+                                saved.getReason(),
+                                "/participant/profile"
+                        ));
+                    });
+        } catch (RuntimeException ignored) {
+            // Notification failures must not disrupt score adjustments
+        }
     }
 
     @Transactional(readOnly = true)

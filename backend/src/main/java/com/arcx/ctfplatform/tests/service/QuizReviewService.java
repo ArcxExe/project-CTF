@@ -5,6 +5,8 @@ import com.arcx.ctfplatform.academic.entity.Student;
 import com.arcx.ctfplatform.academic.repository.StudentRepository;
 import com.arcx.ctfplatform.audit.service.AuditService;
 import com.arcx.ctfplatform.leaderboard.service.LeaderboardService;
+import com.arcx.ctfplatform.notifications.entity.NotificationType;
+import com.arcx.ctfplatform.notifications.event.NotificationEvent;
 import com.arcx.ctfplatform.tests.dto.AdminQuizAnswerReviewItem;
 import com.arcx.ctfplatform.tests.dto.AdminQuizAttemptReviewResponse;
 import com.arcx.ctfplatform.tests.dto.AdminQuizAttemptSummaryResponse;
@@ -26,6 +28,7 @@ import com.arcx.ctfplatform.tests.repository.TestRepository;
 import com.arcx.ctfplatform.users.entity.User;
 import com.arcx.ctfplatform.users.repository.UserRepository;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -55,6 +58,13 @@ public class QuizReviewService {
     private final UserRepository userRepository;
     private final LeaderboardService leaderboardService;
     private final AuditService auditService;
+
+    @Autowired(required = false)
+    private ApplicationEventPublisher eventPublisher;
+
+    public void setEventPublisher(ApplicationEventPublisher eventPublisher) {
+        this.eventPublisher = eventPublisher;
+    }
 
     @Autowired
     public QuizReviewService(
@@ -452,6 +462,7 @@ public class QuizReviewService {
                         null
                 );
             }
+            publishQuizReviewedNotification(attempt, roundedTotal);
         } else {
             attempt.setStatus(QuizAttemptStatus.PENDING_REVIEW);
             attempt.setScore(0.0);
@@ -692,5 +703,35 @@ public class QuizReviewService {
         }
         String trimmed = value.trim();
         return trimmed.isEmpty() ? null : trimmed;
+    }
+
+    private void publishQuizReviewedNotification(QuizAttempt attempt, double roundedTotal) {
+        if (eventPublisher == null || attempt == null || attempt.getStudentId() == null) {
+            return;
+        }
+        try {
+            Student student = studentRepository.findById(attempt.getStudentId()).orElse(null);
+            if (student == null || student.getUserId() == null) {
+                return;
+            }
+            String testTitle = testRepository.findById(attempt.getQuizId())
+                    .map(Test::getTitle)
+                    .filter(t -> !t.isBlank())
+                    .orElse(null);
+            String title = testTitle != null ? "Тест проверен: " + testTitle : "Тест проверен";
+            String body = "Итоговый балл: " + roundedTotal;
+            if (attempt.getReviewComment() != null && !attempt.getReviewComment().isBlank()) {
+                body = body + ". Комментарий: " + attempt.getReviewComment().trim();
+            }
+            eventPublisher.publishEvent(NotificationEvent.forUser(
+                    student.getUserId(),
+                    NotificationType.QUIZ_REVIEWED,
+                    title,
+                    body,
+                    "/participant/test"
+            ));
+        } catch (RuntimeException ignored) {
+            // Notification failures must not disrupt quiz review
+        }
     }
 }

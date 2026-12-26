@@ -344,6 +344,7 @@ public class GlobalExceptionHandler {
             case "Некорректный CSRF-токен" -> "Некорректный CSRF-токен";
             case "Invalid file path" -> "Некорректный путь к файлу";
             case "Material not found" -> "Материал не найден";
+            case "Notification not found" -> "Уведомление не найдено";
             case "Material file not found on disk" -> "Файл материала не найден на сервере";
             case "Unsupported material file extension" -> "Недопустимый формат файла материала";
             case "Material file exceeds maximum size of 50 MB" ->
