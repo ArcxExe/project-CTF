@@ -44,6 +44,26 @@ describe("SeasonalToggle", () => {
     expect(localStorage.getItem(SEASONAL_DISABLED_KEY)).toBeNull();
   });
 
+  it("renders spring sakura petal toggle in March-April and persists dismissal", async () => {
+    vi.setSystemTime(new Date(2026, 2, 20, 12, 0, 0));
+    useSeasonalStore.getState().syncSeason();
+
+    const user = userEvent.setup();
+    render(<SeasonalToggle />);
+
+    const button = screen.getByRole("button", { name: "Выключить лепестки" });
+    expect(button).toHaveAttribute("aria-pressed", "true");
+
+    await user.click(button);
+    expect(screen.getByRole("button", { name: "Включить лепестки" })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+    expect(JSON.parse(localStorage.getItem(SEASONAL_DISABLED_KEY) || "{}")).toEqual({
+      spring: "spring-2026",
+    });
+  });
+
   it("renders autumn leaf toggle in October-November and persists dismissal independently", async () => {
     vi.setSystemTime(new Date(2026, 9, 18, 12, 0, 0));
     useSeasonalStore.getState().syncSeason();

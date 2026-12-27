@@ -49,16 +49,34 @@ describe("useSeasonalStore", () => {
     }
   });
 
-  it("stores autumn and winter dismissals independently and resets next year", () => {
+  it("stores spring, autumn, and winter dismissals independently and resets next year", () => {
+    const mar2026 = new Date(2026, 2, 20, 12, 0, 0);
+    const apr2026 = new Date(2026, 3, 25, 12, 0, 0);
     const oct2026 = new Date(2026, 9, 18, 12, 0, 0);
     const nov2026 = new Date(2026, 10, 25, 12, 0, 0);
     const dec2026 = new Date(2026, 11, 5, 12, 0, 0);
     const jan2027 = new Date(2027, 0, 15, 12, 0, 0);
+    const mar2027 = new Date(2027, 2, 1, 0, 0, 0);
     const oct2027 = new Date(2027, 9, 1, 0, 0, 0);
     const dec2027 = new Date(2027, 11, 1, 0, 0, 0);
 
-    // Disable autumn 2026
+    // Disable spring 2026
+    useSeasonalStore.getState().syncSeason(mar2026);
+    expect(useSeasonalStore.getState().activeSeason).toBe("spring");
+    expect(useSeasonalStore.getState().isEnabled).toBe(true);
+    useSeasonalStore.getState().toggleEffect(mar2026);
+    expect(useSeasonalStore.getState().isEnabled).toBe(false);
+
+    // Still disabled in April 2026
+    useSeasonalStore.getState().syncSeason(apr2026);
+    expect(useSeasonalStore.getState().isEnabled).toBe(false);
+
+    // Autumn 2026 is still enabled
     useSeasonalStore.getState().syncSeason(oct2026);
+    expect(useSeasonalStore.getState().activeSeason).toBe("autumn");
+    expect(useSeasonalStore.getState().isEnabled).toBe(true);
+
+    // Disable autumn 2026
     useSeasonalStore.getState().toggleEffect(oct2026);
     expect(useSeasonalStore.getState().isEnabled).toBe(false);
 
@@ -79,7 +97,11 @@ describe("useSeasonalStore", () => {
     useSeasonalStore.getState().syncSeason(jan2027);
     expect(useSeasonalStore.getState().isEnabled).toBe(false);
 
-    // Both automatically reappear next year
+    // All three automatically reappear next year
+    useSeasonalStore.getState().syncSeason(mar2027);
+    expect(useSeasonalStore.getState().activeSeason).toBe("spring");
+    expect(useSeasonalStore.getState().isEnabled).toBe(true);
+
     useSeasonalStore.getState().syncSeason(oct2027);
     expect(useSeasonalStore.getState().activeSeason).toBe("autumn");
     expect(useSeasonalStore.getState().isEnabled).toBe(true);

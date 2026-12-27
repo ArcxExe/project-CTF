@@ -1,4 +1,4 @@
-import { Leaf, Snowflake } from "lucide-react";
+import { Flower2, Leaf, Snowflake } from "lucide-react";
 import type { SeasonalEffect } from "@/features/seasonal/lib/season";
 import { useSeasonalStore } from "@/features/seasonal/model/seasonalStore";
 import { cn } from "@/shared/lib/cn";
@@ -21,6 +21,13 @@ const SEASON_META: Record<
     disabledTitle: string;
   }
 > = {
+  spring: {
+    Icon: Flower2,
+    disableLabel: "Выключить лепестки",
+    enableLabel: "Включить лепестки",
+    enabledTitle: "Лепестки сакуры включены — нажмите, чтобы выключить",
+    disabledTitle: "Лепестки сакуры выключены — нажмите, чтобы включить",
+  },
   winter: {
     Icon: Snowflake,
     disableLabel: "Выключить снег",

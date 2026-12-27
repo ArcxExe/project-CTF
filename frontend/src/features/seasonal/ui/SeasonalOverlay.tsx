@@ -20,6 +20,30 @@ const SNOW_PALETTES: Record<Theme, SnowPalette> = {
   light: { rgb: "100, 148, 212", baseAlpha: 0.42 },
 };
 
+interface PetalPalette {
+  colors: readonly string[];
+  baseAlpha: number;
+}
+
+const SAKURA_PALETTES: Record<Theme, PetalPalette> = {
+  warm: {
+    colors: ["249, 168, 212", "244, 114, 182", "253, 215, 228"],
+    baseAlpha: 0.42,
+  },
+  graphite: {
+    colors: ["249, 168, 212", "244, 143, 177", "252, 228, 236"],
+    baseAlpha: 0.42,
+  },
+  dark: {
+    colors: ["249, 168, 212", "244, 114, 182", "252, 231, 243"],
+    baseAlpha: 0.42,
+  },
+  light: {
+    colors: ["236, 72, 153", "219, 102, 153", "244, 114, 182"],
+    baseAlpha: 0.38,
+  },
+};
+
 const AUTUMN_PALETTES: Record<Theme, AutumnPalette> = {
   warm: {
     colors: ["217, 119, 6", "202, 138, 4", "194, 65, 12", "180, 83, 9"],
@@ -75,6 +99,10 @@ function getLeafCount(width: number): number {
   return Math.min(28, Math.max(12, Math.round(width / 58)));
 }
 
+function getPetalCount(width: number): number {
+  return Math.min(18, Math.max(8, Math.round(width / 85)));
+}
+
 function createFlake(width: number, height: number, randomY: boolean): SnowflakeParticle {
   return {
     x: Math.random() * width,
@@ -103,6 +131,43 @@ function createLeaf(width: number, height: number, randomY: boolean, idx: number
     colorIdx: idx % 4,
     alphaScale: 0.55 + Math.random() * 0.45,
   };
+}
+
+function createPetal(width: number, height: number, randomY: boolean, idx: number): LeafParticle {
+  return {
+    x: Math.random() * width,
+    y: randomY ? Math.random() * height : -10,
+    size: 3.8 + Math.random() * 2.2,
+    speedY: 16 + Math.random() * 14,
+    driftX: -6 + Math.random() * 20,
+    swayAmp: 16 + Math.random() * 16,
+    swayFreq: 0.5 + Math.random() * 0.5,
+    phase: Math.random() * Math.PI * 2,
+    rot: Math.random() * Math.PI * 2,
+    rotSpeed: (Math.random() < 0.5 ? -1 : 1) * (0.35 + Math.random() * 0.6),
+    colorIdx: idx % 3,
+    alphaScale: 0.5 + Math.random() * 0.5,
+  };
+}
+
+function drawPetal(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  size: number,
+  rot: number,
+  color: string,
+): void {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(rot);
+  ctx.beginPath();
+  ctx.moveTo(0, -size * 0.85);
+  ctx.bezierCurveTo(size * 0.8, -size * 0.9, size * 0.9, size * 0.25, 0, size);
+  ctx.bezierCurveTo(-size * 0.9, size * 0.25, -size * 0.8, -size * 0.9, 0, -size * 0.85);
+  ctx.fillStyle = color;
+  ctx.fill();
+  ctx.restore();
 }
 
 function drawLeaf(
@@ -203,6 +268,7 @@ export const SeasonalOverlay = () => {
     let height = Math.max(1, window.innerHeight);
     let flakes: SnowflakeParticle[] = [];
     let leaves: LeafParticle[] = [];
+    let petals: LeafParticle[] = [];
     let rafId: number | null = null;
     let lastTime = performance.now();
 
@@ -217,6 +283,19 @@ export const SeasonalOverlay = () => {
           }
         } else if (flakes.length > targetCount) {
           flakes.length = targetCount;
+        }
+      } else if (activeSeason === "spring") {
+        const targetCount = getPetalCount(width);
+        if (petals.length === 0) {
+          petals = Array.from({ length: targetCount }, (_, i) =>
+            createPetal(width, height, true, i),
+          );
+        } else if (petals.length < targetCount) {
+          while (petals.length < targetCount) {
+            petals.push(createPetal(width, height, true, petals.length));
+          }
+        } else if (petals.length > targetCount) {
+          petals.length = targetCount;
         }
       } else {
         const targetCount = getLeafCount(width);
@@ -266,6 +345,26 @@ export const SeasonalOverlay = () => {
           ctx.arc(px, flake.y, flake.r, 0, Math.PI * 2);
           ctx.fillStyle = `rgba(${palette.rgb}, ${(palette.baseAlpha * flake.alphaScale).toFixed(3)})`;
           ctx.fill();
+        }
+      } else if (seasonRef.current === "spring") {
+        const palette = SAKURA_PALETTES[themeRef.current] ?? SAKURA_PALETTES.light;
+        for (const petal of petals) {
+          petal.y += petal.speedY * dt;
+          petal.x += petal.driftX * dt;
+          petal.phase += petal.swayFreq * dt;
+          petal.rot += petal.rotSpeed * dt;
+
+          if (petal.y > height + 14) {
+            petal.y = -10;
+            petal.x = Math.random() * width;
+          }
+          if (petal.x < -16) petal.x = width + 14;
+          if (petal.x > width + 16) petal.x = -14;
+
+          const px = petal.x + Math.sin(petal.phase) * petal.swayAmp;
+          const color = palette.colors[petal.colorIdx] ?? palette.colors[0];
+          const alpha = (palette.baseAlpha * petal.alphaScale).toFixed(3);
+          drawPetal(ctx, px, petal.y, petal.size, petal.rot, `rgba(${color}, ${alpha})`);
         }
       } else if (seasonRef.current === "autumn") {
         const palette = AUTUMN_PALETTES[themeRef.current] ?? AUTUMN_PALETTES.light;

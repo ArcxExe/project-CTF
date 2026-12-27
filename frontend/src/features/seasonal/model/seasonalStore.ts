@@ -24,6 +24,9 @@ const readDisabledSeasons = (): DisabledSeasonsMap | undefined => {
         const parsed: unknown = JSON.parse(raw);
         if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
           const record = parsed as Record<string, unknown>;
+          if (typeof record.spring === "string" && record.spring.trim()) {
+            result.spring = record.spring.trim();
+          }
           if (typeof record.autumn === "string" && record.autumn.trim()) {
             result.autumn = record.autumn.trim();
           }
@@ -60,6 +63,7 @@ const writeDisabledSeasons = (
       return;
     }
     const clean: DisabledSeasonsMap = {};
+    if (map.spring) clean.spring = map.spring;
     if (map.autumn) clean.autumn = map.autumn;
     if (map.winter) clean.winter = map.winter;
 

@@ -67,6 +67,17 @@ describe("SeasonalOverlay", () => {
     expect(canvas).toHaveClass("fixed", "inset-0", "z-[35]", "pointer-events-none");
   });
 
+  it("renders spring sakura canvas in March-April", () => {
+    vi.setSystemTime(new Date(2026, 2, 20, 12, 0, 0));
+    useSeasonalStore.getState().syncSeason();
+
+    render(<SeasonalOverlay />);
+
+    const canvas = screen.getByTestId("seasonal-overlay-canvas");
+    expect(canvas).toBeInTheDocument();
+    expect(canvas).toHaveAttribute("data-season", "spring");
+  });
+
   it("renders autumn leaves canvas in October-November", () => {
     vi.setSystemTime(new Date(2026, 9, 18, 12, 0, 0));
     useSeasonalStore.getState().syncSeason();

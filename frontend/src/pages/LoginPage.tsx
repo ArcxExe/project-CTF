@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
-import { AlertCircle, Eye, EyeOff, Shield } from "lucide-react";
+import { AlertCircle, Eye, EyeOff } from "lucide-react";
 import { Link, Navigate, useSearchParams } from "react-router-dom";
 import { useToastStore } from "@/entities/notification/model/toastStore";
 import { useAuthStore } from "@/features/auth/model/authStore";
+import { SeasonalBrandIcon } from "@/features/seasonal/ui/SeasonalBrandIcon";
 import { SeasonalToggle } from "@/features/seasonal/ui/SeasonalToggle";
 import { ThemeToggle } from "@/features/theme/ui/ThemeToggle";
 import { authTokenStorage } from "@/shared/api/client";
@@ -101,9 +102,7 @@ export const LoginPage = () => {
         <Card className="p-5 sm:p-7">
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
-              <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-sm bg-primary text-primary-foreground">
-                <Shield className="h-4 w-4" aria-hidden="true" />
-              </span>
+              <SeasonalBrandIcon />
               <span className="text-sm font-bold text-foreground">CTF Платформа</span>
             </div>
             <div className="flex items-center gap-1.5">

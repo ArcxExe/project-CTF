@@ -1,4 +1,4 @@
-export type SeasonalEffect = "autumn" | "winter";
+export type SeasonalEffect = "spring" | "autumn" | "winter";
 
 export interface ActiveSeason {
   effect: SeasonalEffect;
@@ -9,6 +9,9 @@ export function getActiveSeason(date: Date = new Date()): ActiveSeason | null {
   const month = date.getMonth();
   const year = date.getFullYear();
 
+  if (month === 2 || month === 3) {
+    return { effect: "spring", key: `spring-${year}` };
+  }
   if (month === 9 || month === 10) {
     return { effect: "autumn", key: `autumn-${year}` };
   }

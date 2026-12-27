@@ -20,7 +20,6 @@ import {
   LogOut,
   Menu,
   MessageSquare,
-  Shield,
   SlidersHorizontal,
   Ticket,
   TrendingUp,
@@ -37,6 +36,7 @@ import { useAuthStore } from "@/features/auth/model/authStore";
 import { Revision, useChatUpdates } from "@/features/messaging/updates";
 import { useDodepAccess } from "@/features/lottery/model/useDodepAccess";
 import { NotificationBell } from "@/features/notifications/NotificationBell";
+import { SeasonalBrandIcon } from "@/features/seasonal/ui/SeasonalBrandIcon";
 import { SeasonalToggle } from "@/features/seasonal/ui/SeasonalToggle";
 import { ThemeToggle } from "@/features/theme/ui/ThemeToggle";
 import { authApi } from "@/shared/api/services/auth";
@@ -163,9 +163,7 @@ function resolveActiveSectionTitle(
 
 const BrandHeader = ({ roleLabel }: { roleLabel: string }) => (
   <div className="flex min-w-0 items-center gap-2.5">
-    <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-sm bg-primary text-primary-foreground">
-      <Shield className="h-4 w-4" aria-hidden="true" />
-    </span>
+    <SeasonalBrandIcon />
     <div className="min-w-0">
       <div className="truncate text-sm font-bold leading-tight text-foreground">
         {PLATFORM_BRAND}
