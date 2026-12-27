@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Bell, CheckCheck, Loader2, Trash2 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import {
@@ -17,6 +17,7 @@ import { Card } from "@/shared/ui/Card/Card";
 import { PageHeader } from "@/shared/ui/PageHeader/PageHeader";
 
 const PAGE_SIZE = 20;
+const POLL_INTERVAL_MS = 30_000;
 
 const CATEGORY_OPTIONS: Array<{ id: NotificationCategoryFilter; label: string }> = [
   { id: "all", label: "Все" },
@@ -30,6 +31,10 @@ type PageTab = "feed" | "settings";
 
 export const ParticipantNotificationsPage = () => {
   const navigate = useNavigate();
+  const mountedRef = useRef(true);
+  const requestSeqRef = useRef(0);
+  const pageRef = useRef(0);
+
   const [activeTab, setActiveTab] = useState<PageTab>("feed");
   const [category, setCategory] = useState<NotificationCategoryFilter>("all");
   const [unreadOnly, setUnreadOnly] = useState(false);
@@ -41,10 +46,24 @@ export const ParticipantNotificationsPage = () => {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    pageRef.current = page;
+  }, [page]);
+
   const load = useCallback(
-    async (targetPage: number, append: boolean) => {
-      setError(null);
-      if (!append) setIsLoading(true);
+    async (targetPage: number, append: boolean, silent = false) => {
+      const seq = ++requestSeqRef.current;
+      if (!silent) {
+        setError(null);
+        if (!append) setIsLoading(true);
+      }
       try {
         const res = await notificationsApi.list({
           unreadOnly,
@@ -52,28 +71,92 @@ export const ParticipantNotificationsPage = () => {
           page: targetPage,
           size: PAGE_SIZE,
         });
-        setUnreadCount(res.unreadCount ?? 0);
+        if (!mountedRef.current || seq !== requestSeqRef.current) {
+          return;
+        }
+        setUnreadCount(Math.max(0, Number(res.unreadCount ?? 0)));
+        const nextItems = res.items ?? [];
+        const nextTotalPages = res.totalPages ?? 0;
+
+        if (silent && !append && pageRef.current > 0) {
+          setTotalPages((prev) => Math.max(prev, nextTotalPages));
+          setItems((prev) => {
+            const freshIds = new Set(nextItems.map((i) => i.id));
+            return [...nextItems, ...prev.filter((i) => !freshIds.has(i.id))];
+          });
+          return;
+        }
+
         setPage(res.page ?? targetPage);
-        setTotalPages(res.totalPages ?? 0);
+        setTotalPages(nextTotalPages);
         setItems((prev) => {
-          if (!append) return res.items ?? [];
+          if (!append) return nextItems;
           const seen = new Set(prev.map((i) => i.id));
-          return [...prev, ...(res.items ?? []).filter((i) => !seen.has(i.id))];
+          return [...prev, ...nextItems.filter((i) => !seen.has(i.id))];
         });
       } catch (err) {
+        if (!mountedRef.current || seq !== requestSeqRef.current || silent) {
+          return;
+        }
         setError(err instanceof Error ? err.message : "Не удалось загрузить уведомления");
       } finally {
-        setIsLoading(false);
+        if (mountedRef.current && seq === requestSeqRef.current && !silent) {
+          setIsLoading(false);
+        }
       }
     },
     [category, unreadOnly],
   );
+
+  const refreshUnreadCount = useCallback(async () => {
+    try {
+      const res = await notificationsApi.getUnreadCount();
+      if (mountedRef.current) {
+        setUnreadCount(Math.max(0, Number(res.unreadCount ?? 0)));
+      }
+    } catch {
+      // Keep previous badge count on transient errors
+    }
+  }, []);
 
   useEffect(() => {
     if (activeTab === "feed") {
       void load(0, false);
     }
   }, [activeTab, load]);
+
+  useEffect(() => {
+    const refresh = () => {
+      if (activeTab === "feed") {
+        void load(0, false, true);
+      } else {
+        void refreshUnreadCount();
+      }
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        refresh();
+      }
+    };
+
+    const intervalId = window.setInterval(() => {
+      if (document.visibilityState === "visible") {
+        refresh();
+      }
+    }, POLL_INTERVAL_MS);
+
+    window.addEventListener("notifications:refresh", refresh);
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+
+    return () => {
+      window.clearInterval(intervalId);
+      window.removeEventListener("notifications:refresh", refresh);
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+    };
+  }, [activeTab, load, refreshUnreadCount]);
 
   const handleOpen = async (item: NotificationItem) => {
     if (!item.read) {
