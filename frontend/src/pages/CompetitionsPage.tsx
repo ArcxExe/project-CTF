@@ -27,6 +27,7 @@ import {
   type CompetitionWindowFilter,
 } from "@/shared/lib/competitionFilters";
 import { getCompetitionWindowState } from "@/shared/lib/competitionWindow";
+import { useUrlSearchQuery } from "@/shared/lib/useUrlSearchQuery";
 import type { Competition, VisibilityScope } from "@/shared/types/competition";
 import type { Group, Stream, Student } from "@/shared/types/education";
 import { Badge } from "@/shared/ui/Badge/Badge";
@@ -123,7 +124,12 @@ export const CompetitionsPage = () => {
   const [deleteTarget, setDeleteTarget] = useState<Competition | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
-  const [filters, setFilters] = useState<CompetitionFilterState>(DEFAULT_COMPETITION_FILTERS);
+  const urlSearch = useUrlSearchQuery();
+  const prevUrlSearchRef = useRef(urlSearch);
+  const [filters, setFilters] = useState<CompetitionFilterState>(() => ({
+    ...DEFAULT_COMPETITION_FILTERS,
+    search: urlSearch,
+  }));
   const startsAtInputRef = useRef<HTMLInputElement | null>(null);
   const endsAtInputRef = useRef<HTMLInputElement | null>(null);
   const { push } = useToastStore();
@@ -142,6 +148,13 @@ export const CompetitionsPage = () => {
     setStreams(streamRows);
     setGroups(groupRows);
   };
+
+  useEffect(() => {
+    if (urlSearch !== prevUrlSearchRef.current) {
+      prevUrlSearchRef.current = urlSearch;
+      setFilters((current) => ({ ...current, search: urlSearch }));
+    }
+  }, [urlSearch]);
 
   useEffect(() => {
     void loadData()

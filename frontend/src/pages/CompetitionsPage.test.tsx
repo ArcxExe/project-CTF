@@ -1,5 +1,6 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CompetitionsPage } from "./CompetitionsPage";
 import { challengesApi } from "@/shared/api/services/challenges";
@@ -296,5 +297,16 @@ describe("CompetitionsPage filtering and sorting", () => {
 
     expect(adminCompetitionsApi.clone).toHaveBeenCalledWith(competitions[0].id);
     expect(await screen.findByText("Общий CTF (копия)")).toBeInTheDocument();
+  });
+
+  it("initializes competition search filter from URL ?search= query", async () => {
+    render(
+      <MemoryRouter initialEntries={["/admin/competitions?search=Анонс%20КИБ"]}>
+        <CompetitionsPage />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText("Анонс КИБ")).toBeInTheDocument();
+    expect(screen.queryByText("Общий CTF")).not.toBeInTheDocument();
   });
 });

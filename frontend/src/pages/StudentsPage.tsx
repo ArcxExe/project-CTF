@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { AlertTriangle, Ban, CheckCircle2, Plus, RefreshCw, RotateCcw, Search, Upload, Users } from "lucide-react";
 import { useToastStore } from "@/entities/notification/model/toastStore";
 import { AcademicResetModal } from "@/features/academic/ui/AcademicResetModal";
@@ -7,6 +7,7 @@ import { authApi } from "@/shared/api/services/auth";
 import { groupsApi } from "@/shared/api/services/groups";
 import { streamsApi } from "@/shared/api/services/streams";
 import { studentsApi } from "@/shared/api/services/students";
+import { useUrlSearchQuery } from "@/shared/lib/useUrlSearchQuery";
 import type { Group, Stream, Student } from "@/shared/types/education";
 import { Badge } from "@/shared/ui/Badge/Badge";
 import { BulkActionBar } from "@/shared/ui/BulkActionBar/BulkActionBar";
@@ -64,7 +65,9 @@ export const StudentsPage = () => {
   const [pendingStudents, setPendingStudents] = useState<Student[]>([]);
   const [allGroups, setAllGroups] = useState<Group[]>([]);
   const [allStreams, setAllStreams] = useState<Stream[]>([]);
-  const [search, setSearch] = useState("");
+  const urlSearch = useUrlSearchQuery();
+  const prevUrlSearchRef = useRef(urlSearch);
+  const [search, setSearch] = useState(urlSearch);
   const [groupFilter, setGroupFilter] = useState("");
   const [currentPage, setCurrentPage] = useState(1);
   const [isLoading, setIsLoading] = useState(true);
@@ -165,6 +168,13 @@ export const StudentsPage = () => {
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  useEffect(() => {
+    if (urlSearch !== prevUrlSearchRef.current) {
+      prevUrlSearchRef.current = urlSearch;
+      setSearch(urlSearch);
+    }
+  }, [urlSearch]);
 
   useEffect(() => {
     setCurrentPage(1);

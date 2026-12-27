@@ -176,4 +176,15 @@ describe("AdminGroupsPage", () => {
       });
     });
   });
+
+  it("initializes group search filter from URL ?search= query", async () => {
+    render(
+      <MemoryRouter initialEntries={["/admin/groups?search=БИСТ-24-2"]}>
+        <AdminGroupsPage />
+      </MemoryRouter>,
+    );
+
+    expect((await screen.findAllByText("БИСТ-24-2")).length).toBeGreaterThan(0);
+    expect(screen.queryByText("БИСТ-24-1")).not.toBeInTheDocument();
+  });
 });

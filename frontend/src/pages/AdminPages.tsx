@@ -5,6 +5,7 @@ import { Copy, Download, Eye, Pencil, Plus, RotateCcw, Search, Trash2, Upload } 
 import { useToastStore } from "@/entities/notification/model/toastStore";
 import { cn } from "@/shared/lib/cn";
 import { getCompetitionWindowState } from "@/shared/lib/competitionWindow";
+import { useUrlSearchQuery } from "@/shared/lib/useUrlSearchQuery";
 import { connectSseStream } from "@/shared/api/client";
 import { adminChallengesApi } from "@/shared/api/services/challenges";
 import type { Challenge, TaskImportResultDto } from "@/shared/api/services/challenges";
@@ -92,7 +93,9 @@ const AdminTasksManagerPage = () => {
   const { push } = useToastStore();
   const [tasks, setTasks] = useState<Challenge[]>([]);
   const [competitions, setCompetitions] = useState<Competition[]>([]);
-  const [search, setSearch] = useState("");
+  const urlSearch = useUrlSearchQuery();
+  const prevUrlSearchRef = useRef(urlSearch);
+  const [search, setSearch] = useState(urlSearch);
   const [categoryFilter, setCategoryFilter] = useState("");
   const [poolFilter, setPoolFilter] = useState("");
   const [bankFilter, setBankFilter] = useState("");
@@ -204,6 +207,13 @@ const AdminTasksManagerPage = () => {
     }
     return map;
   }, [competitions]);
+
+  useEffect(() => {
+    if (urlSearch !== prevUrlSearchRef.current) {
+      prevUrlSearchRef.current = urlSearch;
+      setSearch(urlSearch);
+    }
+  }, [urlSearch]);
 
   const filteredTasks = useMemo(
     () =>
@@ -2724,7 +2734,9 @@ export const AdminGroupsPage = () => {
   const [chatGroup, setChatGroup] = useState<Group | null>(null);
   const [groups, setGroups] = useState<any[]>([]);
   const [streams, setStreams] = useState<any[]>([]);
-  const [search, setSearch] = useState("");
+  const urlSearch = useUrlSearchQuery();
+  const prevUrlSearchRef = useRef(urlSearch);
+  const [search, setSearch] = useState(urlSearch);
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -2848,6 +2860,13 @@ export const AdminGroupsPage = () => {
       setIsSaving(false);
     }
   };
+
+  useEffect(() => {
+    if (urlSearch !== prevUrlSearchRef.current) {
+      prevUrlSearchRef.current = urlSearch;
+      setSearch(urlSearch);
+    }
+  }, [urlSearch]);
 
   const filtered = groups.filter((g) => g.name.toLowerCase().includes(search.toLowerCase()));
 

@@ -1,5 +1,6 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { adminChallengesApi, type Challenge } from "@/shared/api/services/challenges";
 import { adminCompetitionsApi } from "@/shared/api/services/competitions";
@@ -243,5 +244,21 @@ describe("AdminTasksPage", () => {
       expect(adminChallengesApi.clone).toHaveBeenCalledWith("task-1");
     });
     expect((await screen.findAllByText("Разведка (копия)")).length).toBeGreaterThan(0);
+  });
+
+  it("initializes task search filter from URL ?search= query", async () => {
+    vi.mocked(adminChallengesApi.getAll).mockResolvedValue([
+      makeTask({ id: "task-1", title: "SQL Injection" }),
+      makeTask({ id: "task-2", title: "RSA Crypto" }),
+    ]);
+
+    render(
+      <MemoryRouter initialEntries={["/admin/tasks?search=RSA%20Crypto"]}>
+        <AdminTasksPage />
+      </MemoryRouter>,
+    );
+
+    expect((await screen.findAllByText("RSA Crypto")).length).toBeGreaterThan(0);
+    expect(screen.queryByText("SQL Injection")).not.toBeInTheDocument();
   });
 });

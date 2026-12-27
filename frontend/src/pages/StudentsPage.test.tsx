@@ -1,5 +1,6 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter, useNavigate } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { groupsApi } from "@/shared/api/services/groups";
 import { streamsApi } from "@/shared/api/services/streams";
@@ -187,5 +188,37 @@ describe("StudentsPage", () => {
     await waitFor(() => {
       expect(screen.queryByText("Выбрано: 1")).not.toBeInTheDocument();
     });
+  });
+
+  it("syncs search input from URL ?search= query and updates when URL search changes", async () => {
+    const user = userEvent.setup();
+    const SwitchBtn = () => {
+      const navigate = useNavigate();
+      return (
+        <button type="button" onClick={() => navigate("/admin/students?search=Петров")}>
+          Перейти к Петрову
+        </button>
+      );
+    };
+
+    render(
+      <MemoryRouter initialEntries={["/admin/students?search=Иванов"]}>
+        <SwitchBtn />
+        <StudentsPage />
+      </MemoryRouter>,
+    );
+
+    const searchInput = (await screen.findByPlaceholderText(/ФИО, код, токен/i)) as HTMLInputElement;
+    expect(searchInput.value).toBe("Иванов");
+    expect(screen.getAllByText("Иванов Иван").length).toBeGreaterThan(0);
+    expect(screen.queryByText("Петров Пётр")).not.toBeInTheDocument();
+
+    await user.clear(searchInput);
+    expect(searchInput.value).toBe("");
+    expect(screen.getAllByText("Петров Пётр").length).toBeGreaterThan(0);
+
+    await user.click(screen.getByRole("button", { name: "Перейти к Петрову" }));
+    expect(searchInput.value).toBe("Петров");
+    expect(screen.queryByText("Иванов Иван")).not.toBeInTheDocument();
   });
 });

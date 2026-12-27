@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useAuthStore } from "@/features/auth/model/authStore";
+import * as searchIndex from "@/features/command-palette/model/searchIndex";
 import { dodepApi } from "@/shared/api/services/dodep";
 import { AdminLayout, ParticipantLayout } from "./AppLayout";
 
@@ -187,5 +188,64 @@ describe("AppLayout", () => {
       "/admin/dashboard",
     );
     expect(document.title).toBe("Студенты — CTF Платформа");
+  });
+
+  it("opens command palette on Ctrl+K with all 18 admin sections and keeps nav link count intact", async () => {
+    const loadSpy = vi.spyOn(searchIndex, "loadCommandSearchIndex").mockResolvedValue({
+      items: [],
+      errors: [],
+      loadedAt: Date.now(),
+    });
+    useAuthStore.setState({
+      currentUser: {
+        id: "a1",
+        fullName: "Админ",
+        email: "admin@example.com",
+        role: "admin",
+      } as never,
+      logout,
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/admin/dashboard"]}>
+        <Routes>
+          <Route path="/admin" element={<AdminLayout />}>
+            <Route path="dashboard" element={<div>Dashboard экран</div>} />
+          </Route>
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    expect(screen.getAllByRole("button", { name: "Открыть быстрый поиск" }).length).toBeGreaterThan(0);
+    const nav = screen.getByRole("navigation", { name: "Администрирование" });
+    expect(nav.querySelectorAll("a")).toHaveLength(18);
+
+    fireEvent.keyDown(window, { ctrlKey: true, code: "KeyK", key: "k" });
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getAllByRole("option")).toHaveLength(18);
+    expect(loadSpy).toHaveBeenCalledWith({ userId: "a1", role: "admin" });
+  });
+
+  it("loads participant scope in command palette and includes notifications page", async () => {
+    const loadSpy = vi.spyOn(searchIndex, "loadCommandSearchIndex").mockResolvedValue({
+      items: [],
+      errors: [],
+      loadedAt: Date.now(),
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/participant/dashboard"]}>
+        <Routes>
+          <Route path="/participant" element={<ParticipantLayout />}>
+            <Route path="dashboard" element={<div>Главная экран</div>} />
+          </Route>
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    fireEvent.keyDown(window, { ctrlKey: true, code: "KeyK", key: "л" });
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByRole("option", { name: /Уведомления/i })).toBeInTheDocument();
+    expect(loadSpy).toHaveBeenCalledWith({ userId: "u1", role: "participant" });
   });
 });

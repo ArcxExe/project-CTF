@@ -33,6 +33,11 @@ import {
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { useToastStore } from "@/entities/notification/model/toastStore";
 import { useAuthStore } from "@/features/auth/model/authStore";
+import type { CommandItem } from "@/features/command-palette/model/commandPaletteTypes";
+import {
+  CommandPalette,
+  CommandPaletteTrigger,
+} from "@/features/command-palette/ui/CommandPalette";
 import { Revision, useChatUpdates } from "@/features/messaging/updates";
 import { useDodepAccess } from "@/features/lottery/model/useDodepAccess";
 import { NotificationBell } from "@/features/notifications/NotificationBell";
@@ -294,18 +299,52 @@ const UserDropdownMenu = ({
 );
 
 interface RoleLayoutProps {
+  role: "admin" | "participant";
   groups: NavGroup[];
   navTitle: string;
   roleLabel: string;
   showNotifications?: boolean;
 }
 
-const RoleLayout = ({ groups, navTitle, roleLabel, showNotifications = false }: RoleLayoutProps) => {
+const buildCommandPages = (groups: NavGroup[], role: "admin" | "participant"): CommandItem[] => {
+  const items: CommandItem[] = [];
+  for (const group of groups) {
+    for (const item of group.items) {
+      items.push({
+        id: `page:${item.to}`,
+        category: "page",
+        title: item.label,
+        sectionLabel: group.title,
+        to: item.to,
+        newWindow: item.newWindow,
+      });
+    }
+  }
+  if (role === "participant" && !items.some((item) => item.to === "/participant/notifications")) {
+    items.push({
+      id: "page:/participant/notifications",
+      category: "page",
+      title: "Уведомления",
+      sectionLabel: "Участник",
+      to: "/participant/notifications",
+    });
+  }
+  return items;
+};
+
+const RoleLayout = ({
+  role,
+  groups,
+  navTitle,
+  roleLabel,
+  showNotifications = false,
+}: RoleLayoutProps) => {
   const { currentUser, logout } = useAuthStore();
   const { revision, unread } = useChatUpdates(currentUser?.id);
   const { push } = useToastStore();
   const location = useLocation();
   const [isMobileNavOpen, setIsMobileNavOpen] = useState(false);
+  const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false);
   const [isPasswordModalOpen, setIsPasswordModalOpen] = useState(false);
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -319,6 +358,12 @@ const RoleLayout = ({ groups, navTitle, roleLabel, showNotifications = false }: 
   const activeSectionTitle = useMemo(
     () => resolveActiveSectionTitle(location.pathname, groups, PLATFORM_BRAND),
     [groups, location.pathname],
+  );
+
+  const commandPages = useMemo(() => buildCommandPages(groups, role), [groups, role]);
+  const commandScope = useMemo(
+    () => (currentUser?.id ? { userId: currentUser.id, role } : null),
+    [currentUser?.id, role],
   );
 
   useEffect(() => {
@@ -370,8 +415,9 @@ const RoleLayout = ({ groups, navTitle, roleLabel, showNotifications = false }: 
   return (
     <div className="min-h-screen bg-bg text-foreground lg:grid lg:grid-cols-[260px_minmax(0,1fr)]">
       <aside className="hidden lg:sticky lg:top-0 lg:flex lg:h-screen lg:flex-col lg:border-r lg:border-border lg:bg-surface">
-        <div className="shrink-0 border-b border-border px-4 py-4">
+        <div className="shrink-0 space-y-3 border-b border-border px-4 py-4">
           <BrandHeader roleLabel={roleLabel} />
+          <CommandPaletteTrigger onClick={() => setIsCommandPaletteOpen(true)} />
         </div>
 
         <nav aria-label={navTitle} className="app-nav-scroll flex-1 overflow-y-auto px-3 py-4">
@@ -452,6 +498,11 @@ const RoleLayout = ({ groups, navTitle, roleLabel, showNotifications = false }: 
           </div>
 
           <div className="flex shrink-0 items-center gap-1.5">
+            <CommandPaletteTrigger
+              variant="icon"
+              onClick={() => setIsCommandPaletteOpen(true)}
+              className="lg:hidden"
+            />
             {showNotifications && <NotificationBell />}
             <div className="flex items-center gap-1.5 lg:hidden">
               <ThemeToggle variant="cycle" />
@@ -559,12 +610,23 @@ const RoleLayout = ({ groups, navTitle, roleLabel, showNotifications = false }: 
           </div>
         </form>
       </Modal>
+      <CommandPalette
+        open={isCommandPaletteOpen}
+        onOpenChange={setIsCommandPaletteOpen}
+        pages={commandPages}
+        scope={commandScope}
+      />
     </div>
   );
 };
 
 export const AdminLayout = () => (
-  <RoleLayout groups={adminGroups} navTitle="Администрирование" roleLabel="Панель администратора" />
+  <RoleLayout
+    role="admin"
+    groups={adminGroups}
+    navTitle="Администрирование"
+    roleLabel="Панель администратора"
+  />
 );
 
 export const ParticipantLayout = () => {
@@ -572,6 +634,7 @@ export const ParticipantLayout = () => {
   const groups = participantGroups(status === "open");
   return (
     <RoleLayout
+      role="participant"
       groups={groups}
       navTitle="Участник"
       roleLabel="Кабинет участника"
