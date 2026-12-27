@@ -21,7 +21,7 @@ import { Link, Navigate, useInRouterContext, useNavigate, useParams, useSearchPa
 import { cn } from "@/shared/lib/cn";
 import { useToastStore } from "@/entities/notification/model/toastStore";
 import { useAuthStore } from "@/features/auth/model/authStore";
-import { SnowToggle } from "@/features/snow/ui/SnowToggle";
+import { SeasonalToggle } from "@/features/seasonal/ui/SeasonalToggle";
 import { ThemeToggle } from "@/features/theme/ui/ThemeToggle";
 import { ApiError, authTokenStorage, connectSseStream } from "@/shared/api/client";
 import { attemptsApi } from "@/shared/api/services/attempts";
@@ -155,7 +155,7 @@ export const RegisterPage = () => {
             </div>
             <div className="flex items-center gap-1.5">
               <ThemeToggle compact />
-              <SnowToggle variant="compact" />
+              <SeasonalToggle variant="compact" />
             </div>
           </div>
 

@@ -37,7 +37,7 @@ import { useAuthStore } from "@/features/auth/model/authStore";
 import { Revision, useChatUpdates } from "@/features/messaging/updates";
 import { useDodepAccess } from "@/features/lottery/model/useDodepAccess";
 import { NotificationBell } from "@/features/notifications/NotificationBell";
-import { SnowToggle } from "@/features/snow/ui/SnowToggle";
+import { SeasonalToggle } from "@/features/seasonal/ui/SeasonalToggle";
 import { ThemeToggle } from "@/features/theme/ui/ThemeToggle";
 import { authApi } from "@/shared/api/services/auth";
 import { cn } from "@/shared/lib/cn";
@@ -383,7 +383,7 @@ const RoleLayout = ({ groups, navTitle, roleLabel, showNotifications = false }: 
         <div className="shrink-0 space-y-2.5 border-t border-border p-3">
           <div className="flex items-center gap-1.5">
             <ThemeToggle className="min-w-0 flex-1" />
-            <SnowToggle variant="full" />
+            <SeasonalToggle variant="full" />
           </div>
 
           <div className="rounded-sm border border-border bg-muted px-3 py-2.5">
@@ -457,7 +457,7 @@ const RoleLayout = ({ groups, navTitle, roleLabel, showNotifications = false }: 
             {showNotifications && <NotificationBell />}
             <div className="flex items-center gap-1.5 lg:hidden">
               <ThemeToggle variant="cycle" />
-              <SnowToggle variant="icon" />
+              <SeasonalToggle variant="icon" />
               <UserDropdownMenu
                 fullName={displayName}
                 email={currentUser?.email}
@@ -506,7 +506,7 @@ const RoleLayout = ({ groups, navTitle, roleLabel, showNotifications = false }: 
             <div className="shrink-0 border-t border-border p-3">
               <div className="flex items-center gap-1.5">
                 <ThemeToggle className="min-w-0 flex-1" />
-                <SnowToggle variant="full" />
+                <SeasonalToggle variant="full" />
               </div>
             </div>
           </Dialog.Content>
