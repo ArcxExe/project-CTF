@@ -600,6 +600,7 @@ class NotificationTriggersTest {
         assertThat(captor.getAllValues().get(0).type()).isEqualTo(NotificationType.TEST_OPENED);
         assertThat(captor.getAllValues().get(0).userIds()).containsExactly(u1);
         assertThat(captor.getAllValues().get(0).link()).isEqualTo("/participant/test/" + testId);
+        assertThat(captor.getAllValues().get(0).body()).contains("Проходной балл: 60").doesNotContain("%");
         assertThat(captor.getAllValues().get(1).userIds()).containsExactly(u2);
     }
 

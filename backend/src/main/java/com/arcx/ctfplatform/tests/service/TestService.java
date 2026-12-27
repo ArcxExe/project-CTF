@@ -1005,7 +1005,7 @@ public class TestService {
             int attempts = test.getMaxAttempts() != null && test.getMaxAttempts() >= 1 ? test.getMaxAttempts() : 1;
             parts.add("Попыток: " + attempts);
             if (test.getPassingScore() != null) {
-                parts.add("Проходной балл: " + test.getPassingScore() + "%");
+                parts.add("Проходной балл: " + test.getPassingScore());
             }
             if (test.isRequiredForCtfAccess()) {
                 parts.add("Обязателен для доступа к CTF");
