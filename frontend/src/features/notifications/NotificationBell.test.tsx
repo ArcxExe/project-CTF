@@ -242,4 +242,54 @@ describe("NotificationBell", () => {
       vi.useRealTimers();
     }
   });
+
+  it("refreshes immediately on notifications:refresh event and renders EXAM_GRADE_UPDATED badge", async () => {
+    const user = userEvent.setup();
+    const examNotification: NotificationItem = {
+      id: "n-exam",
+      type: "EXAM_GRADE_UPDATED",
+      title: "Оценка за экзамен изменена: 4 → 5",
+      body: "Оценка обновлена в ведомости",
+      link: "/participant/profile",
+      read: false,
+      createdAt: new Date().toISOString(),
+    };
+
+    vi.mocked(notificationsApi.getUnreadCount)
+      .mockResolvedValueOnce({ unreadCount: 0 })
+      .mockResolvedValueOnce({ unreadCount: 1 });
+    vi.mocked(notificationsApi.list)
+      .mockResolvedValueOnce({
+        items: [],
+        unreadCount: 0,
+        totalElements: 0,
+        totalPages: 0,
+        page: 0,
+      })
+      .mockResolvedValueOnce({
+        items: [examNotification],
+        unreadCount: 1,
+        totalElements: 1,
+        totalPages: 1,
+        page: 0,
+      });
+
+    render(
+      <MemoryRouter>
+        <NotificationBell />
+      </MemoryRouter>,
+    );
+
+    await user.click(await screen.findByRole("button", { name: "Уведомления" }));
+    expect(await screen.findByText("Уведомлений пока нет")).toBeInTheDocument();
+
+    act(() => {
+      window.dispatchEvent(new Event("notifications:refresh"));
+    });
+
+    expect(await screen.findByText("Оценка за экзамен изменена: 4 → 5")).toBeInTheDocument();
+    expect(screen.getByText("Экзамен")).toBeInTheDocument();
+    expect(notificationsApi.getUnreadCount).toHaveBeenCalledTimes(2);
+    expect(notificationsApi.list).toHaveBeenCalledTimes(2);
+  });
 });

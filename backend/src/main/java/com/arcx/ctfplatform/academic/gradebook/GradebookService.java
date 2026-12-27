@@ -20,6 +20,8 @@ import com.arcx.ctfplatform.modifiers.entity.PromoCodeClaim;
 import com.arcx.ctfplatform.modifiers.entity.ScoreAdjustment;
 import com.arcx.ctfplatform.modifiers.repository.PromoCodeClaimRepository;
 import com.arcx.ctfplatform.modifiers.repository.ScoreAdjustmentRepository;
+import com.arcx.ctfplatform.notifications.entity.NotificationType;
+import com.arcx.ctfplatform.notifications.event.NotificationEvent;
 import com.arcx.ctfplatform.students.entity.lab.LabHistorySource;
 import com.arcx.ctfplatform.students.entity.lab.StudentLab;
 import com.arcx.ctfplatform.students.repository.lab.StudentLabRepository;
@@ -54,6 +56,7 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -93,6 +96,13 @@ public class GradebookService {
     private final StudentRepository studentRepository;
     private final AcademicGroupRepository academicGroupRepository;
     private final StudentLabRepository studentLabRepository;
+
+    @Autowired(required = false)
+    private ApplicationEventPublisher eventPublisher;
+
+    public void setEventPublisher(ApplicationEventPublisher eventPublisher) {
+        this.eventPublisher = eventPublisher;
+    }
     private final LabScoreService labScoreService;
     private final GradingService gradingService;
     private final AttemptRepository attemptRepository;
@@ -316,6 +326,8 @@ public class GradebookService {
                 student.getTokenInfo()
         );
 
+        Integer oldExamScore = student.getExamScore();
+        List<String> ktChanges = new ArrayList<>();
         if (req.pairNumber() != null) {
             student.setPairNumber(req.pairNumber() > 0 ? req.pairNumber() : null);
         }
@@ -329,6 +341,7 @@ public class GradebookService {
             if (req.kt1() != null) {
                 double newKt1 = roundToTwoDecimals(req.kt1());
                 if (Math.abs(newKt1 - currentKt.kt1()) >= 0.005) {
+                    ktChanges.add("КТ1: " + formatScore(currentKt.kt1()) + " → " + formatScore(newKt1));
                     student.setKt1(newKt1);
                     student.setKt1ManualOverride(true);
                 }
@@ -336,6 +349,7 @@ public class GradebookService {
             if (req.kt2() != null) {
                 double newKt2 = roundToTwoDecimals(req.kt2());
                 if (Math.abs(newKt2 - currentKt.kt2()) >= 0.005) {
+                    ktChanges.add("КТ2: " + formatScore(currentKt.kt2()) + " → " + formatScore(newKt2));
                     student.setKt2(newKt2);
                     student.setKt2ManualOverride(true);
                 }
@@ -343,6 +357,7 @@ public class GradebookService {
             if (req.kt3() != null) {
                 double newKt3 = roundToTwoDecimals(req.kt3());
                 if (Math.abs(newKt3 - currentKt.kt3()) >= 0.005) {
+                    ktChanges.add("КТ3: " + formatScore(currentKt.kt3()) + " → " + formatScore(newKt3));
                     student.setKt3(newKt3);
                     student.setKt3ManualOverride(true);
                 }
@@ -350,6 +365,7 @@ public class GradebookService {
             if (req.kt4() != null) {
                 double newKt4 = roundToTwoDecimals(req.kt4());
                 if (Math.abs(newKt4 - currentKt.kt4()) >= 0.005) {
+                    ktChanges.add("КТ4: " + formatScore(currentKt.kt4()) + " → " + formatScore(newKt4));
                     student.setKt4(newKt4);
                     student.setKt4ManualOverride(true);
                 }
@@ -374,6 +390,7 @@ public class GradebookService {
         studentRepository.save(student);
 
         boolean labsChanged = false;
+        List<String> labChanges = new ArrayList<>();
         LabScoreService.ActorInfo actor = labScoreService.resolveCurrentActor();
         if (req.labScores() != null) {
             for (Map.Entry<Integer, Double> entry : req.labScores().entrySet()) {
@@ -447,6 +464,12 @@ public class GradebookService {
                             actor.userId(),
                             actor.displayName()
                     );
+                    if (scoreChanged) {
+                        labChanges.add("ЛР №" + labNum + ": " + formatScore(oldScore) + " → " + formatScore(newScore)
+                                + (accepted ? " (зачтена)" : " (не зачтена)"));
+                    } else {
+                        labChanges.add("ЛР №" + labNum + (accepted ? " — зачтена" : " — зачёт снят"));
+                    }
                 }
                 labsChanged = true;
             }
@@ -489,6 +512,7 @@ public class GradebookService {
                             actor.userId(),
                             actor.displayName()
                     );
+                    labChanges.add("ЛР №" + labNum + (newAccepted ? " — зачтена" : " — зачёт снят"));
                 }
                 labsChanged = true;
             }
@@ -496,6 +520,8 @@ public class GradebookService {
         if (labsChanged) {
             labScoreService.updateAggregatedLabScore(student);
         }
+
+        publishGradebookNotifications(student, oldExamScore, student.getExamScore(), ktChanges, labChanges);
 
         String newSnapshot = String.format(
                 Locale.US,
@@ -514,6 +540,61 @@ public class GradebookService {
         leaderboardService.broadcastUpdate();
 
         return buildSingleStudentRow(student);
+    }
+
+    private void publishGradebookNotifications(
+            Student student,
+            Integer oldExamScore,
+            Integer newExamScore,
+            List<String> ktChanges,
+            List<String> labChanges
+    ) {
+        if (eventPublisher == null || student == null || student.getUserId() == null) {
+            return;
+        }
+        UUID userId = student.getUserId();
+        if (!Objects.equals(oldExamScore, newExamScore)) {
+            String title;
+            String body;
+            if (newExamScore == null) {
+                title = "Оценка за экзамен снята";
+                body = "Предыдущая оценка: " + oldExamScore;
+            } else if (oldExamScore == null) {
+                title = "Выставлена оценка за экзамен: " + newExamScore;
+                body = "Оценка обновлена в ведомости";
+            } else {
+                title = "Оценка за экзамен изменена: " + oldExamScore + " → " + newExamScore;
+                body = "Оценка обновлена в ведомости";
+            }
+            eventPublisher.publishEvent(NotificationEvent.forUser(
+                    userId, NotificationType.EXAM_GRADE_UPDATED, title, body, "/participant/profile"
+            ));
+        }
+        if (!ktChanges.isEmpty()) {
+            String title = ktChanges.size() == 1
+                    ? "Изменены баллы " + ktChanges.getFirst()
+                    : "Изменены баллы по контрольным точкам";
+            eventPublisher.publishEvent(NotificationEvent.forUser(
+                    userId, NotificationType.SCORE_ADJUSTMENT, title, String.join("; ", ktChanges), "/participant/profile"
+            ));
+        }
+        if (!labChanges.isEmpty()) {
+            String title = labChanges.size() == 1
+                    ? "Обновлена " + labChanges.getFirst()
+                    : "Обновлены лабораторные работы (" + labChanges.size() + ")";
+            eventPublisher.publishEvent(NotificationEvent.forUser(
+                    userId, NotificationType.LAB_UPDATED, title, String.join("; ", labChanges), "/participant/labs"
+            ));
+        }
+    }
+
+    private String formatScore(double value) {
+        double rounded = roundToTwoDecimals(value);
+        if (Math.abs(rounded - Math.rint(rounded)) < 1e-9) {
+            return String.format(Locale.US, "%.0f", rounded);
+        }
+        String formatted = String.format(Locale.US, "%.2f", rounded);
+        return formatted.endsWith("0") ? formatted.substring(0, formatted.length() - 1) : formatted;
     }
 
     private void validateKtInput(Double value) {

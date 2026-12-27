@@ -5,6 +5,7 @@ import {
   ClipboardCheck,
   FlaskConical,
   FolderOpen,
+  GraduationCap,
   Info,
   Loader2,
   TrendingUp,
@@ -44,6 +45,11 @@ const TYPE_META: Record<NotificationType, TypeMeta> = {
     label: "ЛР",
     Icon: FlaskConical,
     badgeClass: "bg-warning/15 text-warning",
+  },
+  EXAM_GRADE_UPDATED: {
+    label: "Экзамен",
+    Icon: GraduationCap,
+    badgeClass: "bg-primary/10 text-primary",
   },
   MATERIAL_PUBLISHED: {
     label: "Материал",
@@ -208,6 +214,20 @@ export const NotificationBell = () => {
       document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
   }, [fetchUnreadCount]);
+
+  // Instant refresh pushed over the shared SSE stream
+  useEffect(() => {
+    const handleRefresh = () => {
+      void fetchUnreadCount();
+      if (isOpen) {
+        void fetchList(filter, 0, false);
+      }
+    };
+    window.addEventListener("notifications:refresh", handleRefresh);
+    return () => {
+      window.removeEventListener("notifications:refresh", handleRefresh);
+    };
+  }, [fetchUnreadCount, fetchList, isOpen, filter]);
 
   // Fetch list when popover opens or filter changes
   useEffect(() => {

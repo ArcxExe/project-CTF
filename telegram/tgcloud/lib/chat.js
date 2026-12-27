@@ -5,6 +5,7 @@ const eventIcons = {
   SCORE_ADJUSTMENT: '🏆',
   QUIZ_REVIEWED: '📝',
   LAB_UPDATED: '🧪',
+  EXAM_GRADE_UPDATED: '🎓',
   MATERIAL_PUBLISHED: '📚',
   COMPETITION_OPENED: '🚩',
   BINDING_STATUS: '✅',
@@ -142,6 +143,7 @@ export async function deliver(post, api, kv, origin) {
     }
   }
   if (failed) throw new Error('Не подтверждено уведомлений: ' + failed);
+  return batch.length;
 }
 
 export async function deliverEvents(post, api, kv, origin) {
@@ -173,4 +175,5 @@ export async function deliverEvents(post, api, kv, origin) {
     }
   }
   if (failed) throw new Error('Не подтверждено событий: ' + failed);
+  return batch.length;
 }

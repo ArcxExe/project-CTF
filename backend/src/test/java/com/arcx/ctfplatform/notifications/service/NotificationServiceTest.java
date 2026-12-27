@@ -4,6 +4,7 @@ import com.arcx.ctfplatform.notifications.dto.NotificationDto;
 import com.arcx.ctfplatform.notifications.dto.NotificationPageResponse;
 import com.arcx.ctfplatform.notifications.entity.Notification;
 import com.arcx.ctfplatform.notifications.entity.NotificationType;
+import com.arcx.ctfplatform.notifications.event.NotificationsPersistedEvent;
 import com.arcx.ctfplatform.notifications.repository.NotificationRepository;
 import com.arcx.ctfplatform.users.entity.User;
 import com.arcx.ctfplatform.users.repository.UserRepository;
@@ -13,6 +14,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -196,5 +198,26 @@ class NotificationServiceTest {
 
         assertThat(notificationService.markAllAsRead(userId)).isEqualTo(4);
         assertThat(notificationService.getUnreadCount(userId)).isEqualTo(2L);
+    }
+
+    @Test
+    void notifyUserAndNotifyUsersPublishPersistedEvent() {
+        ApplicationEventPublisher publisher = org.mockito.Mockito.mock(ApplicationEventPublisher.class);
+        notificationService.setEventPublisher(publisher);
+
+        UUID u1 = UUID.randomUUID();
+        UUID u2 = UUID.randomUUID();
+        when(notificationRepository.save(any(Notification.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(notificationRepository.saveAll(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        notificationService.notifyUser(u1, NotificationType.EXAM_GRADE_UPDATED, "Экзамен: 5", "Обновлено", "/participant/profile");
+        notificationService.notifyUsers(List.of(u1, u2), NotificationType.LAB_UPDATED, "ЛР", "Зачтено", "/participant/labs");
+
+        ArgumentCaptor<NotificationsPersistedEvent> captor = ArgumentCaptor.forClass(NotificationsPersistedEvent.class);
+        verify(publisher, org.mockito.Mockito.times(2)).publishEvent(captor.capture());
+
+        assertThat(captor.getAllValues().get(0).userIds()).containsExactly(u1);
+        assertThat(captor.getAllValues().get(0).telegramQueued()).isFalse();
+        assertThat(captor.getAllValues().get(1).userIds()).containsExactlyInAnyOrder(u1, u2);
     }
 }

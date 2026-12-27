@@ -7,7 +7,11 @@ import com.arcx.ctfplatform.academic.entity.StudentStatus;
 import com.arcx.ctfplatform.academic.repository.AcademicFlowRepository;
 import com.arcx.ctfplatform.academic.repository.AcademicGroupRepository;
 import com.arcx.ctfplatform.academic.repository.StudentRepository;
+import com.arcx.ctfplatform.academic.gradebook.GradebookService;
+import com.arcx.ctfplatform.academic.gradebook.GradebookUpdateRequest;
+import com.arcx.ctfplatform.academic.service.GradingService;
 import com.arcx.ctfplatform.academic.service.StudentService;
+import com.arcx.ctfplatform.attempts.repository.AttemptRepository;
 import com.arcx.ctfplatform.audit.service.AuditService;
 import com.arcx.ctfplatform.challenges.repository.CtfTaskRepository;
 import com.arcx.ctfplatform.common.config.IMapping;
@@ -26,12 +30,15 @@ import com.arcx.ctfplatform.materials.entity.MaterialVisibilityScope;
 import com.arcx.ctfplatform.materials.repository.CourseMaterialRepository;
 import com.arcx.ctfplatform.materials.service.CourseMaterialService;
 import com.arcx.ctfplatform.modifiers.entity.ScoreAdjustment;
+import com.arcx.ctfplatform.modifiers.repository.PromoCodeClaimRepository;
 import com.arcx.ctfplatform.modifiers.repository.ScoreAdjustmentRepository;
 import com.arcx.ctfplatform.modifiers.service.ScoreAdjustmentService;
 import com.arcx.ctfplatform.notifications.entity.NotificationType;
 import com.arcx.ctfplatform.notifications.event.NotificationEvent;
+import com.arcx.ctfplatform.students.dto.lab.LabBulkCreditRequest;
 import com.arcx.ctfplatform.students.entity.lab.LabScore;
 import com.arcx.ctfplatform.students.entity.lab.StudentLab;
+import com.arcx.ctfplatform.students.repository.lab.LabScoreHistoryRepository;
 import com.arcx.ctfplatform.students.repository.lab.LabScoreRepository;
 import com.arcx.ctfplatform.students.repository.lab.StudentLabHistoryRepository;
 import com.arcx.ctfplatform.students.repository.lab.StudentLabRepository;
@@ -62,6 +69,7 @@ import org.springframework.web.multipart.MultipartFile;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -70,6 +78,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -384,5 +393,132 @@ class NotificationTriggersTest {
         assertThat(captor.getValue().userIds()).containsExactly(userId);
         assertThat(captor.getValue().link()).isEqualTo("/participant/profile");
         assertThat(captor.getValue().title()).contains("отклонена");
+    }
+
+    @Test
+    void gradebookUpdatePublishesExamKtAndLabNotifications() {
+        StudentLabRepository labRepo = mock(StudentLabRepository.class);
+        LabScoreService labScoreService = mock(LabScoreService.class);
+        GradingService gradingService = mock(GradingService.class);
+        AttemptRepository attemptRepo = mock(AttemptRepository.class);
+        QuizAttemptRepository quizAttemptRepo = mock(QuizAttemptRepository.class);
+        TestRepository testRepo = mock(TestRepository.class);
+        PromoCodeClaimRepository promoRepo = mock(PromoCodeClaimRepository.class);
+        ScoreAdjustmentRepository adjRepo = mock(ScoreAdjustmentRepository.class);
+
+        UUID studentId = UUID.randomUUID();
+        UUID userId = UUID.randomUUID();
+        Student student = Student.builder()
+                .id(studentId)
+                .userId(userId)
+                .firstName("Иван")
+                .lastName("Иванов")
+                .status(StudentStatus.ACTIVE)
+                .kt1(5.0)
+                .kt1ManualOverride(true)
+                .examScore(4)
+                .build();
+        StudentLab lab1 = StudentLab.builder().student(student).labNumber(1).score(10.0).isAccepted(false).build();
+
+        when(studentRepository.findById(studentId)).thenReturn(Optional.of(student));
+        when(quizAttemptRepo.findAllByStudentId(studentId)).thenReturn(List.of());
+        when(labScoreService.resolveCurrentActor()).thenReturn(new LabScoreService.ActorInfo(UUID.randomUUID(), "admin"));
+        when(labRepo.findByStudentIdAndLabNumber(studentId, 1)).thenReturn(Optional.of(lab1));
+        when(labRepo.findAllByStudentId(studentId)).thenReturn(List.of(lab1));
+        when(attemptRepo.findAllByStudentId(studentId)).thenReturn(List.of());
+        when(adjRepo.findAllByStudentId(studentId)).thenReturn(List.of());
+
+        GradebookService service = new GradebookService(
+                studentRepository, groupRepository, labRepo, labScoreService, gradingService,
+                attemptRepo, quizAttemptRepo, testRepo, promoRepo, adjRepo, userRepository, leaderboardService
+        );
+        service.setEventPublisher(eventPublisher);
+
+        GradebookUpdateRequest req = new GradebookUpdateRequest(
+                null, Map.of(1, 14.0), Map.of(1, true), 8.0, null, null, null, null, 5, false
+        );
+        service.updateStudentGradebook(studentId, req);
+
+        ArgumentCaptor<NotificationEvent> captor = ArgumentCaptor.forClass(NotificationEvent.class);
+        verify(eventPublisher, times(3)).publishEvent(captor.capture());
+
+        List<NotificationEvent> events = captor.getAllValues();
+        assertThat(events).extracting(NotificationEvent::type)
+                .containsExactlyInAnyOrder(
+                        NotificationType.EXAM_GRADE_UPDATED,
+                        NotificationType.SCORE_ADJUSTMENT,
+                        NotificationType.LAB_UPDATED
+                );
+        assertThat(events.stream().filter(e -> e.type() == NotificationType.EXAM_GRADE_UPDATED).findFirst().orElseThrow().title())
+                .contains("4 → 5");
+        assertThat(events.stream().filter(e -> e.type() == NotificationType.SCORE_ADJUSTMENT).findFirst().orElseThrow().body())
+                .contains("КТ1");
+        assertThat(events.stream().filter(e -> e.type() == NotificationType.LAB_UPDATED).findFirst().orElseThrow().body())
+                .contains("ЛР №1");
+    }
+
+    @Test
+    void labScoreServicePublishesNotificationsOnDefenseDirectManualAndEligibilityChanges() {
+        LabScoreRepository labScoreRepo = mock(LabScoreRepository.class);
+        LabScoreHistoryRepository labScoreHistoryRepo = mock(LabScoreHistoryRepository.class);
+        StudentLabRepository labRepo = mock(StudentLabRepository.class);
+
+        UUID studentId = UUID.randomUUID();
+        UUID userId = UUID.randomUUID();
+        Student student = Student.builder().id(studentId).userId(userId).firstName("Анна").lastName("Смирнова").build();
+        when(studentRepository.findById(studentId)).thenReturn(Optional.of(student));
+        when(labRepo.findByStudentIdAndLabNumber(studentId, 1)).thenReturn(Optional.empty());
+        when(labRepo.findAllByStudentId(studentId)).thenReturn(List.of());
+        when(labScoreRepo.findByStudentId(studentId)).thenReturn(Optional.empty());
+
+        LabScoreService service = new LabScoreService(labScoreRepo, labScoreHistoryRepo, labRepo, studentRepository);
+        service.setEventPublisher(eventPublisher);
+
+        service.recordLab(studentId, 1, 8.0, 10.0, 5.0, 6.0, 1.0, false);
+        service.setScore(studentId, 50, "CSV Import", UUID.randomUUID());
+        service.setEligibility(studentId, true);
+
+        ArgumentCaptor<NotificationEvent> captor = ArgumentCaptor.forClass(NotificationEvent.class);
+        verify(eventPublisher, times(3)).publishEvent(captor.capture());
+        assertThat(captor.getAllValues()).allMatch(e -> e.type() == NotificationType.LAB_UPDATED);
+        assertThat(captor.getAllValues().get(0).title()).contains("№1");
+        assertThat(captor.getAllValues().get(1).title()).contains("0 → 50");
+        assertThat(captor.getAllValues().get(2).title()).contains("допуск");
+    }
+
+    @Test
+    void bulkCreditLabWithoutScorePublishesNotificationForNewlyAcceptedOnly() {
+        StudentLabRepository labRepo = mock(StudentLabRepository.class);
+        LabScoreRepository labScoreRepo = mock(LabScoreRepository.class);
+        StudentLabHistoryRepository historyRepo = mock(StudentLabHistoryRepository.class);
+        LabScoreService labScoreService = mock(LabScoreService.class);
+
+        UUID sNewId = UUID.randomUUID();
+        UUID sNewUser = UUID.randomUUID();
+        UUID sAlreadyId = UUID.randomUUID();
+        Student sNew = Student.builder().id(sNewId).userId(sNewUser).build();
+        Student sAlready = Student.builder().id(sAlreadyId).userId(UUID.randomUUID()).build();
+
+        StudentLab alreadyAccepted = StudentLab.builder().student(sAlready).labNumber(3).isAccepted(true).score(12.0).build();
+        when(labScoreService.resolveCurrentActor()).thenReturn(new LabScoreService.ActorInfo(UUID.randomUUID(), "admin"));
+        when(studentRepository.findByIdWithAcademicGroup(sNewId)).thenReturn(Optional.of(sNew));
+        when(studentRepository.findByIdWithAcademicGroup(sAlreadyId)).thenReturn(Optional.of(sAlready));
+        when(labRepo.findByStudentIdAndLabNumber(sNewId, 3)).thenReturn(Optional.empty());
+        when(labRepo.findByStudentIdAndLabNumber(sAlreadyId, 3)).thenReturn(Optional.of(alreadyAccepted));
+        when(labRepo.findAllByStudentId(sNewId)).thenReturn(List.of());
+        when(labScoreRepo.findByStudentId(sNewId)).thenReturn(Optional.empty());
+
+        StudentLabManagementService service = new StudentLabManagementService(
+                studentRepository, labRepo, labScoreRepo, historyRepo, labScoreService
+        );
+        service.setEventPublisher(eventPublisher);
+
+        service.bulkCreditLab(new LabBulkCreditRequest(List.of(sNewId, sAlreadyId), 3, null, "Автозачёт"));
+
+        ArgumentCaptor<NotificationEvent> captor = ArgumentCaptor.forClass(NotificationEvent.class);
+        verify(eventPublisher, times(1)).publishEvent(captor.capture());
+        assertThat(captor.getValue().type()).isEqualTo(NotificationType.LAB_UPDATED);
+        assertThat(captor.getValue().userIds()).containsExactly(sNewUser);
+        assertThat(captor.getValue().title()).contains("№3").contains("зачтена");
     }
 }

@@ -8,7 +8,7 @@ import { parseTelegramBotUsername } from "./Settings";
 const PREF_LABELS = [
   ["enabled", "Получать уведомления в Telegram"],
   ["notifyChat", "Ответы и рассылки преподавателя (можно отвечать прямо из Telegram)"],
-  ["notifyGrades", "Оценки, лабораторные и результаты тестов"],
+  ["notifyGrades", "Баллы, лабораторные, тесты и оценки за экзамен"],
   ["notifyEvents", "Новые материалы, соревнования и системные события"],
 ] as const;
 

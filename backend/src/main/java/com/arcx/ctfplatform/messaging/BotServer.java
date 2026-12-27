@@ -1,7 +1,9 @@
 package com.arcx.ctfplatform.messaging;
 
 import com.arcx.ctfplatform.audit.service.AuditService;
+import com.arcx.ctfplatform.notifications.event.NotificationsPersistedEvent;
 import com.arcx.ctfplatform.users.entity.User;
+import jakarta.annotation.PreDestroy;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
@@ -10,12 +12,17 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.transaction.event.TransactionPhase;
+import org.springframework.transaction.event.TransactionalEventListener;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 
 import java.time.Duration;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /** Only the backend can reach the bot's private configuration endpoint. */
 @RestController
@@ -28,6 +35,9 @@ public class BotServer {
     private final AuditService auditService;
     private final RestClient statusClient;
     private final RestClient updateClient;
+    private final RestClient wakeClient;
+    private final ExecutorService wakeExecutor = Executors.newVirtualThreadPerTaskExecutor();
+    private final AtomicBoolean wakeInFlight = new AtomicBoolean(false);
     private volatile CachedState cachedState;
 
     private record CachedState(boolean ready, String username, long expiresAtNanos) {}
@@ -54,6 +64,52 @@ public class BotServer {
         updateHttp.setReadTimeout(Duration.ofSeconds(20));
         this.updateClient = RestClient.builder().baseUrl(baseUrl)
                 .requestFactory(updateHttp).defaultHeader("X-Chat-Key", secret).build();
+
+        var wakeHttp = new SimpleClientHttpRequestFactory();
+        wakeHttp.setConnectTimeout(Duration.ofSeconds(1));
+        wakeHttp.setReadTimeout(Duration.ofSeconds(1));
+        this.wakeClient = RestClient.builder().baseUrl(baseUrl)
+                .requestFactory(wakeHttp).defaultHeader("X-Chat-Key", secret).build();
+    }
+
+    @PreDestroy
+    public void shutdown() {
+        wakeExecutor.shutdownNow();
+    }
+
+    void wakeDelivery() {
+        if (!managed || !config.configured()) {
+            return;
+        }
+        if (!wakeInFlight.compareAndSet(false, true)) {
+            return;
+        }
+        wakeExecutor.execute(() -> {
+            try {
+                wakeClient.post().uri("/wake").retrieve().toBodilessEntity();
+            } catch (RestClientException ignored) {
+                // Fallback polling loop in the bot worker will pick up pending work.
+            } finally {
+                wakeInFlight.set(false);
+            }
+        });
+    }
+
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+    public void onChatChanged(ChatEvents.Changed event) {
+        wakeDelivery();
+    }
+
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+    public void onChatBroadcast(ChatEvents.Broadcast event) {
+        wakeDelivery();
+    }
+
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+    public void onNotificationsPersisted(NotificationsPersistedEvent event) {
+        if (event != null && event.telegramQueued()) {
+            wakeDelivery();
+        }
     }
 
     record Input(

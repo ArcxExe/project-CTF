@@ -112,9 +112,15 @@ test('teacher reply, broadcast and event notifications format cleanly and fallba
     }
     actions.push([action, data]);
   };
-  await deliverEvents(post, api, new Map(), origin);
+  const deliveredCount = await deliverEvents(post, api, new Map(), origin);
+  assert.equal(deliveredCount, 1);
   assert.equal(payloads.length, 2);
   assert.ok(payloads[0].reply_markup);
   assert.equal(payloads[1].reply_markup, undefined);
   assert.deepEqual(actions, [['ack-event', { id: 1, chatId: 99 }]]);
+
+  const examEvent = eventNotification({
+    id: 2, chatId: 99, type: 'EXAM_GRADE_UPDATED', title: 'Оценка за экзамен: 5', body: 'Обновлено', link: '/participant/profile',
+  }, origin);
+  assert.match(examEvent.text, /^🎓 Оценка за экзамен: 5\n\nОбновлено$/);
 });

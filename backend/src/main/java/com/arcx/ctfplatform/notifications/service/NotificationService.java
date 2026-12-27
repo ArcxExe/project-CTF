@@ -4,11 +4,13 @@ import com.arcx.ctfplatform.notifications.dto.NotificationDto;
 import com.arcx.ctfplatform.notifications.dto.NotificationPageResponse;
 import com.arcx.ctfplatform.notifications.entity.Notification;
 import com.arcx.ctfplatform.notifications.entity.NotificationType;
+import com.arcx.ctfplatform.notifications.event.NotificationsPersistedEvent;
 import com.arcx.ctfplatform.notifications.repository.NotificationRepository;
 import com.arcx.ctfplatform.users.entity.User;
 import com.arcx.ctfplatform.users.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -38,7 +40,8 @@ public class NotificationService {
     private static final Set<NotificationType> GRADE_TYPES = Set.of(
             NotificationType.SCORE_ADJUSTMENT,
             NotificationType.QUIZ_REVIEWED,
-            NotificationType.LAB_UPDATED
+            NotificationType.LAB_UPDATED,
+            NotificationType.EXAM_GRADE_UPDATED
     );
 
     private record TelegramRecipient(UUID id, long chatId, boolean notifyGrades, boolean notifyEvents) {}
@@ -51,12 +54,19 @@ public class NotificationService {
     @Autowired(required = false)
     private JdbcClient jdbcClient;
 
+    @Autowired(required = false)
+    private ApplicationEventPublisher eventPublisher;
+
     public void setUserRepository(UserRepository userRepository) {
         this.userRepository = userRepository;
     }
 
     public void setJdbcClient(JdbcClient jdbcClient) {
         this.jdbcClient = jdbcClient;
+    }
+
+    public void setEventPublisher(ApplicationEventPublisher eventPublisher) {
+        this.eventPublisher = eventPublisher;
     }
 
     @Transactional
@@ -73,7 +83,8 @@ public class NotificationService {
         Notification notification = buildNotification(userId, type, title, body, link);
         Notification saved = notificationRepository.save(notification);
         if (saved != null) {
-            enqueueTelegramNotifications(List.of(saved));
+            boolean telegramQueued = enqueueTelegramNotifications(List.of(saved));
+            publishPersistedEvent(List.of(saved), telegramQueued);
         }
         return saved;
     }
@@ -104,7 +115,10 @@ public class NotificationService {
             entities.add(buildNotification(userId, type, title, body, link));
         }
         List<Notification> saved = notificationRepository.saveAll(entities);
-        enqueueTelegramNotifications(saved);
+        if (saved != null && !saved.isEmpty()) {
+            boolean telegramQueued = enqueueTelegramNotifications(saved);
+            publishPersistedEvent(saved, telegramQueued);
+        }
         return saved;
     }
 
@@ -212,8 +226,8 @@ public class NotificationService {
         return value.substring(0, maxLength - 1) + "…";
     }
 
-    private void enqueueTelegramNotifications(List<Notification> saved) {
-        if (jdbcClient == null || saved == null || saved.isEmpty()) {
+    private void publishPersistedEvent(List<Notification> saved, boolean telegramQueued) {
+        if (eventPublisher == null || saved == null || saved.isEmpty()) {
             return;
         }
         Set<UUID> userIds = new LinkedHashSet<>();
@@ -222,8 +236,23 @@ public class NotificationService {
                 userIds.add(n.getUserId());
             }
         }
+        if (!userIds.isEmpty()) {
+            eventPublisher.publishEvent(new NotificationsPersistedEvent(Set.copyOf(userIds), telegramQueued));
+        }
+    }
+
+    private boolean enqueueTelegramNotifications(List<Notification> saved) {
+        if (jdbcClient == null || saved == null || saved.isEmpty()) {
+            return false;
+        }
+        Set<UUID> userIds = new LinkedHashSet<>();
+        for (Notification n : saved) {
+            if (n != null && n.getUserId() != null) {
+                userIds.add(n.getUserId());
+            }
+        }
         if (userIds.isEmpty()) {
-            return;
+            return false;
         }
         Map<UUID, TelegramRecipient> recipients = new HashMap<>();
         List<TelegramRecipient> rows = jdbcClient.sql("""
@@ -241,8 +270,9 @@ public class NotificationService {
             recipients.put(row.id(), row);
         }
         if (recipients.isEmpty()) {
-            return;
+            return false;
         }
+        boolean enqueued = false;
         for (Notification n : saved) {
             if (n == null || n.getId() == null) {
                 continue;
@@ -256,7 +286,7 @@ public class NotificationService {
             if (!allowed) {
                 continue;
             }
-            jdbcClient.sql("""
+            int inserted = jdbcClient.sql("""
                     INSERT INTO telegram_notification_queue(notification_id, user_id, chat_id, type, title, body, link)
                     VALUES (?, ?, ?, ?, ?, ?, ?)
                     ON CONFLICT (notification_id) DO NOTHING
@@ -269,6 +299,10 @@ public class NotificationService {
                     n.getBody(),
                     n.getLink()
             ).update();
+            if (inserted > 0) {
+                enqueued = true;
+            }
         }
+        return enqueued;
     }
 }

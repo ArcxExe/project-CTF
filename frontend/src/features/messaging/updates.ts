@@ -43,6 +43,9 @@ export function useChatUpdates(user?: string) {
             setPollInterval(60000);
             schedule();
           },
+          notifications: () => {
+            window.dispatchEvent(new Event("notifications:refresh"));
+          },
         },
         onFallback: () => setPollInterval(10000),
       });

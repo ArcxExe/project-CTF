@@ -60,8 +60,37 @@ public class LabScoreService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private StudentLabHistoryRepository studentLabHistoryRepository;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private org.springframework.context.ApplicationEventPublisher eventPublisher;
+
     public void setStudentLabHistoryRepository(StudentLabHistoryRepository studentLabHistoryRepository) {
         this.studentLabHistoryRepository = studentLabHistoryRepository;
+    }
+
+    public void setEventPublisher(org.springframework.context.ApplicationEventPublisher eventPublisher) {
+        this.eventPublisher = eventPublisher;
+    }
+
+    private void publishLabNotification(Student student, String title, String body) {
+        if (eventPublisher == null || student == null || student.getUserId() == null) {
+            return;
+        }
+        eventPublisher.publishEvent(com.arcx.ctfplatform.notifications.event.NotificationEvent.forUser(
+                student.getUserId(),
+                com.arcx.ctfplatform.notifications.entity.NotificationType.LAB_UPDATED,
+                title,
+                body,
+                "/participant/labs"
+        ));
+    }
+
+    private static String formatLabScore(double value) {
+        double rounded = roundToTwoDecimals(value);
+        if (Math.abs(rounded - Math.rint(rounded)) < 1e-9) {
+            return String.format(Locale.US, "%.0f", rounded);
+        }
+        String formatted = String.format(Locale.US, "%.2f", rounded);
+        return formatted.endsWith("0") ? formatted.substring(0, formatted.length() - 1) : formatted;
     }
 
     public record ActorInfo(UUID userId, String displayName) {
@@ -406,6 +435,8 @@ public class LabScoreService {
         lab.setScore(calculatedScore);
 
         studentLabRepository.save(lab);
+        boolean scoreChanged = existingOpt.isEmpty() || Math.abs(oldScore - calculatedScore) >= 0.005;
+        boolean acceptedChanged = oldAccepted != accepted;
         if (recordHistory) {
             ActorInfo actor = resolveCurrentActor();
             String reason = String.format(
@@ -426,6 +457,15 @@ public class LabScoreService {
                     actor.userId(),
                     actor.displayName()
             );
+        }
+        if (scoreChanged || acceptedChanged) {
+            String title = "Обновлена лабораторная №" + labNumber + ": " + formatLabScore(calculatedScore)
+                    + (accepted ? " (зачтена)" : "");
+            String body = scoreChanged
+                    ? "Было " + formatLabScore(oldScore) + " → стало " + formatLabScore(calculatedScore)
+                            + (accepted ? ", зачтена" : ", не зачтена")
+                    : (accepted ? "Лабораторная зачтена" : "Зачёт снят");
+            publishLabNotification(student, title, body);
         }
         updateAggregatedLabScore(student);
         broadcastAfterBulkUpdate();
@@ -489,6 +529,9 @@ public class LabScoreService {
         lab.setAccepted(accepted);
         studentLabRepository.save(lab);
 
+        boolean scoreChanged = existingOpt.isEmpty() || Math.abs(oldScore - clampedScore) >= 0.005;
+        boolean acceptedChanged = oldAccepted != accepted;
+
         ActorInfo actor = resolveCurrentActor();
         recordLabHistory(
                 student,
@@ -503,6 +546,13 @@ public class LabScoreService {
                 actor.userId(),
                 actor.displayName()
         );
+        if (scoreChanged || acceptedChanged) {
+            String title = "Обновлена лабораторная №" + labNumber + ": " + formatLabScore(clampedScore)
+                    + (accepted ? " (зачтена)" : "");
+            String body = (reason != null && !reason.isBlank() ? reason.trim() + " · " : "")
+                    + "Было " + formatLabScore(oldScore) + " → стало " + formatLabScore(clampedScore);
+            publishLabNotification(student, title, body);
+        }
 
         updateAggregatedLabScore(student);
         broadcastAfterBulkUpdate();
@@ -512,8 +562,11 @@ public class LabScoreService {
     public void setEligibility(UUID studentId, boolean isEligible) {
         Student student = studentRepository.findById(studentId)
                 .orElseThrow(() -> new IllegalArgumentException("Student not found"));
+        Optional<LabScore> existingLabScoreOpt = labScoreRepository.findByStudentId(studentId);
+        boolean oldEligible = existingLabScoreOpt.map(LabScore::isEligible).orElse(false);
         List<StudentLab> existingLabs = studentLabRepository.findAllByStudentId(studentId);
         ActorInfo actor = resolveCurrentActor();
+        int changedLabs = 0;
         if (existingLabs != null && !existingLabs.isEmpty()) {
             Map<Integer, StudentLab> byNum = existingLabs.stream()
                     .collect(Collectors.toMap(StudentLab::getLabNumber, l -> l, (a, b) -> b));
@@ -537,6 +590,7 @@ public class LabScoreService {
                 if (sl != null) {
                     studentLabRepository.save(sl);
                     if (prevAccepted != isEligible) {
+                        changedLabs++;
                         recordLabHistory(
                                 student,
                                 i,
@@ -554,11 +608,20 @@ public class LabScoreService {
                 }
             }
         }
-        LabScore labScore = labScoreRepository.findByStudentId(studentId)
+        LabScore labScore = existingLabScoreOpt
                 .orElseGet(() -> LabScore.builder().student(student).build());
         labScore.setEligible(isEligible);
         labScore.setManualEligibilityOverride(true);
         labScoreRepository.save(labScore);
+        if (oldEligible != isEligible || changedLabs > 0) {
+            String title = isEligible
+                    ? "Получен допуск по лабораторным работам"
+                    : "Допуск по лабораторным работам снят";
+            String body = changedLabs > 0
+                    ? "Изменён статус лабораторных работ: " + changedLabs
+                    : (isEligible ? "Преподаватель подтвердил допуск" : "Преподаватель снял допуск");
+            publishLabNotification(student, title, body);
+        }
         broadcastAfterBulkUpdate();
     }
 
@@ -608,6 +671,7 @@ public class LabScoreService {
 
         Optional<LabScore> existingScoreOpt = labScoreRepository.findByStudentId(studentId);
         int oldScore = existingScoreOpt.map(LabScore::getScore).orElse(0);
+        boolean oldEligible = existingScoreOpt.map(LabScore::isEligible).orElse(false);
 
         LabScore labScore = existingScoreOpt.orElseGet(() -> LabScore.builder().student(student).build());
         labScore.setScore(clampedScore);
@@ -637,6 +701,13 @@ public class LabScoreService {
                     String.valueOf(clampedScore),
                     null
             );
+        }
+        if (existingScoreOpt.isEmpty() || oldScore != clampedScore || oldEligible != isEligible) {
+            String title = (existingScoreOpt.isEmpty() || oldScore != clampedScore)
+                    ? "Изменён балл за лабораторные: " + oldScore + " → " + clampedScore
+                    : (isEligible ? "Получен допуск по лабораторным работам" : "Допуск по лабораторным работам снят");
+            String body = (reason != null && !reason.isBlank()) ? reason.trim() : null;
+            publishLabNotification(student, title, body);
         }
         broadcastAfterBulkUpdate();
     }

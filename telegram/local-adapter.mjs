@@ -180,7 +180,7 @@ export async function pollOnce(call, post, botId, offset, onOffset) {
 export async function deliverLocal(post, call, receipts) {
   // A phone's localhost is the phone itself. Keep replies, omit web buttons in local mode.
   const api = { sendMessage: ({ reply_markup, ...notification }) => call('sendMessage', notification) };
-  await deliver(post, api, receipts, '');
+  return deliver(post, api, receipts, '');
 }
 
 export async function run(call, post, botId, report) {
@@ -210,6 +210,6 @@ export async function run(call, post, botId, report) {
       offset = await pollOnce(call, post, botId, offset, next => { offset = next; });
     }, 'Telegram недоступен. Повтор через 5 секунд.', 0),
     repeat(() => deliverLocal(post, call, receipts),
-      'Ошибка доставки. Проверьте платформу и доступ к Telegram.', 3000),
+      'Ошибка доставки. Проверьте платформу и доступ к Telegram.', 1000),
   ]);
 }

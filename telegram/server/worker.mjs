@@ -11,11 +11,37 @@ export function worker({ store, username = '', post, origin = '', makeTransport 
   let stopped = false;
   let runPromise;
   const stopController = new AbortController();
+  let wakeController = null;
+  let wakePending = false;
   let offset;
   let pollingError = '', fatalPollingError = '', deliveryError = '';
   const receipts = createReceiptCache();
 
   const sleep = ms => delay(ms, null, { signal: stopController.signal }).catch(() => {});
+
+  function wake() {
+    wakePending = true;
+    wakeController?.abort();
+  }
+
+  async function sleepDelivery(ms) {
+    if (stopped) return;
+    if (wakePending) {
+      wakePending = false;
+      return;
+    }
+    const ctrl = new AbortController();
+    wakeController = ctrl;
+    const onStop = () => ctrl.abort();
+    stopController.signal.addEventListener('abort', onStop, { once: true });
+    try {
+      await delay(ms, null, { signal: ctrl.signal }).catch(() => {});
+    } finally {
+      stopController.signal.removeEventListener('abort', onStop);
+      if (wakeController === ctrl) wakeController = null;
+      wakePending = false;
+    }
+  }
 
   function install(next, startup = false) {
     if (username && next.token && next.username?.toLowerCase() !== username.toLowerCase()) {
@@ -40,6 +66,7 @@ export function worker({ store, username = '', post, origin = '', makeTransport 
     active = client;
     config = next;
     pollingError = fatalPollingError = deliveryError = '';
+    if (client && !startup) wake();
   }
   install(config, true);
 
@@ -77,15 +104,18 @@ export function worker({ store, username = '', post, origin = '', makeTransport 
         } else {
           const effectiveOrigin = config.platformUrl || origin;
           const sendApi = { sendMessage: data => client.call('sendMessage', data) };
+          let chatCount = 0;
+          let eventCount = 0;
           if (effectiveOrigin) {
-            await deliver(post, sendApi, receipts, effectiveOrigin);
-            await deliverEvents(post, sendApi, receipts, effectiveOrigin);
+            chatCount = (await deliver(post, sendApi, receipts, effectiveOrigin)) || 0;
+            eventCount = (await deliverEvents(post, sendApi, receipts, effectiveOrigin)) || 0;
           } else {
-            await deliverLocal(post, client.call, receipts);
-            await deliverEvents(post, sendApi, receipts, '');
+            chatCount = (await deliverLocal(post, client.call, receipts)) || 0;
+            eventCount = (await deliverEvents(post, sendApi, receipts, '')) || 0;
           }
           if (active === client) deliveryError = '';
-          await sleep(3000);
+          if (chatCount >= 10 || eventCount >= 20) continue;
+          await sleepDelivery(1000);
         }
       } catch (err) {
         if (stopped || active !== client) continue;
@@ -119,9 +149,10 @@ export function worker({ store, username = '', post, origin = '', makeTransport 
   async function stop() {
     stopped = true;
     stopController.abort();
+    wakeController?.abort();
     active?.lifetime.abort();
     if (runPromise) await runPromise;
   }
 
-  return { state, change, run, stop };
+  return { state, change, run, stop, wake };
 }

@@ -614,6 +614,11 @@ public class StudentLabManagementService {
                             actor.userId(),
                             actor.displayName()
                     );
+                    publishLabNotification(
+                            student,
+                            "Лабораторная №" + request.labNumber() + " зачтена",
+                            entryReason
+                    );
                     updatedCount++;
                 }
             }

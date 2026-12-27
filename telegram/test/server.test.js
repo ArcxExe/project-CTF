@@ -174,3 +174,44 @@ test('zero-config mode supports direct connection, auto-discovered bot username 
   assert.equal(bot.state().username, 'auto_second_bot');
   await assert.rejects(transport({ direct: true })('https://example.org/'));
 });
+
+test('wake() triggers immediate delivery without waiting for idle polling interval', async () => {
+  let saved = { proxy, token, username, id: 4 };
+  const store = { read: () => saved, write: config => { saved = config; } };
+  let eventClaims = 0;
+  let resolveSecondClaim;
+  const secondClaimPromise = new Promise(resolve => { resolveSecondClaim = resolve; });
+  const post = async action => {
+    if (action === 'claim-events') {
+      eventClaims++;
+      if (eventClaims === 2) resolveSecondClaim();
+    }
+    return [];
+  };
+  const bot = worker({
+    store,
+    username,
+    post,
+    makeTransport: (_settings, signal) => async url => {
+      if (url.endsWith('/getUpdates')) {
+        await new Promise(resolve => {
+          if (signal?.aborted) return resolve();
+          signal?.addEventListener('abort', resolve, { once: true });
+        });
+      }
+      return { status: 200, json: () => ({ ok: true, result: [] }) };
+    },
+  });
+  bot.run();
+  try {
+    await new Promise(resolve => setTimeout(resolve, 50));
+    assert.equal(eventClaims, 1);
+    const start = Date.now();
+    bot.wake();
+    await secondClaimPromise;
+    const elapsed = Date.now() - start;
+    assert.ok(elapsed < 400, `Expected immediate wakeup (<400ms), got ${elapsed}ms`);
+  } finally {
+    await bot.stop();
+  }
+});

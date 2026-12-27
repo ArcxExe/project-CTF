@@ -38,7 +38,17 @@ try {
 const expected = Buffer.from(secret);
 const server = createServer(async (req,res) => {
   const key = Buffer.from(String(req.headers['x-chat-key'] ?? ''));
-  if (req.url !== '/settings' || key.length !== expected.length || !timingSafeEqual(key,expected)) {
+  if (key.length !== expected.length || !timingSafeEqual(key, expected)) {
+    res.writeHead(403).end();
+    return;
+  }
+  if (req.url === '/wake') {
+    if (req.method !== 'POST') return res.writeHead(405).end();
+    bot.wake();
+    res.writeHead(204).end();
+    return;
+  }
+  if (req.url !== '/settings') {
     res.writeHead(403).end();
     return;
   }

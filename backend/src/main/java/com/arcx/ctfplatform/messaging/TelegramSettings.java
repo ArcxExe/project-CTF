@@ -151,13 +151,13 @@ public class TelegramSettings {
         if (Boolean.FALSE.equals(prefs.notifyGrades())) {
             db.sql("""
                     DELETE FROM telegram_notification_queue
-                    WHERE user_id=? AND type IN ('SCORE_ADJUSTMENT','QUIZ_REVIEWED','LAB_UPDATED') AND sent_at IS NULL
+                    WHERE user_id=? AND type IN ('SCORE_ADJUSTMENT','QUIZ_REVIEWED','LAB_UPDATED','EXAM_GRADE_UPDATED') AND sent_at IS NULL
                     """).param(user.getId()).update();
         }
         if (Boolean.FALSE.equals(prefs.notifyEvents())) {
             db.sql("""
                     DELETE FROM telegram_notification_queue
-                    WHERE user_id=? AND type NOT IN ('SCORE_ADJUSTMENT','QUIZ_REVIEWED','LAB_UPDATED') AND sent_at IS NULL
+                    WHERE user_id=? AND type NOT IN ('SCORE_ADJUSTMENT','QUIZ_REVIEWED','LAB_UPDATED','EXAM_GRADE_UPDATED') AND sent_at IS NULL
                     """).param(user.getId()).update();
         }
     }

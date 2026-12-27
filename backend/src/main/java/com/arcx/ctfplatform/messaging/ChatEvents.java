@@ -1,8 +1,10 @@
 package com.arcx.ctfplatform.messaging;
 
+import com.arcx.ctfplatform.notifications.event.NotificationsPersistedEvent;
 import jakarta.annotation.PreDestroy;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
@@ -98,6 +100,14 @@ public class ChatEvents {
     @TransactionalEventListener
     public void staffOnly(StaffOnly change) {
         dispatchAsync(sub -> sub.userId().equals(change.staffId()), "refresh");
+    }
+
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+    public void notificationsUpdated(NotificationsPersistedEvent event) {
+        if (event == null || event.userIds() == null || event.userIds().isEmpty()) {
+            return;
+        }
+        dispatchAsync(sub -> event.userIds().contains(sub.userId()), "notifications");
     }
 
     @Scheduled(fixedDelay = 25000)

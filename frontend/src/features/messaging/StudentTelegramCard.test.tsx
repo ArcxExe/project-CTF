@@ -64,7 +64,7 @@ describe("StudentTelegramCard", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "Подключить мой чат" }));
 
-    const gradesBox = await screen.findByLabelText(/Оценки, лабораторные и результаты тестов/);
+    const gradesBox = await screen.findByLabelText(/Баллы, лабораторные, тесты и оценки за экзамен/);
     expect(gradesBox).toBeChecked();
     fireEvent.click(gradesBox);
     await screen.findByRole("button", { name: "Отвязать Telegram" });

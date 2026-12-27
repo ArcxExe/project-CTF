@@ -79,7 +79,7 @@ public class TelegramBridge {
                   ORDER BY q.available_at,q.message_id LIMIT 10 FOR UPDATE OF q SKIP LOCKED
                 ), leased AS (
                   UPDATE chat_telegram_queue q SET attempts=attempts+1,
-                    available_at=now()+least(30,2+attempts*2)*interval '1 minute'
+                    available_at=now()+least(600,(15 << least(attempts,5))::int)*interval '1 second'
                   FROM batch b WHERE q.message_id=b.message_id RETURNING b.*
                 ) SELECT * FROM leased ORDER BY message_id
                 """).query(Notification.class).list();
@@ -147,7 +147,7 @@ public class TelegramBridge {
                     AND q.available_at<=now()
                     AND q.created_at>now()-interval '24 hours'
                     AND CASE
-                      WHEN q.type IN ('SCORE_ADJUSTMENT','QUIZ_REVIEWED','LAB_UPDATED') THEN l.notify_grades
+                      WHEN q.type IN ('SCORE_ADJUSTMENT','QUIZ_REVIEWED','LAB_UPDATED','EXAM_GRADE_UPDATED') THEN l.notify_grades
                       ELSE l.notify_events
                     END
                   ORDER BY q.available_at, q.id
@@ -156,7 +156,7 @@ public class TelegramBridge {
                 ), leased AS (
                   UPDATE telegram_notification_queue q
                   SET attempts=attempts+1,
-                      available_at=now()+least(30,2+attempts*2)*interval '1 minute'
+                      available_at=now()+least(600,(15 << least(attempts,5))::int)*interval '1 second'
                   FROM batch b WHERE q.id=b.id
                   RETURNING b.*
                 )

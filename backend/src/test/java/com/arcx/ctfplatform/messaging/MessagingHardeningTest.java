@@ -2,6 +2,7 @@ package com.arcx.ctfplatform.messaging;
 
 import com.arcx.ctfplatform.audit.service.AuditService;
 import com.arcx.ctfplatform.common.time.TimeProvider;
+import com.arcx.ctfplatform.notifications.event.NotificationsPersistedEvent;
 import com.arcx.ctfplatform.users.entity.Role;
 import com.arcx.ctfplatform.users.entity.User;
 import com.arcx.ctfplatform.users.entity.UserStatus;
@@ -277,5 +278,52 @@ class MessagingHardeningTest {
                 .isInstanceOf(AccessDeniedException.class);
         assertThatThrownBy(() -> controller.clear(instructor, new ChatHistoryController.Clear(allTarget, 10, 5, "УДАЛИТЬ")))
                 .isInstanceOf(AccessDeniedException.class);
+    }
+
+    @Test
+    void chatEventsDispatchesNotificationsOnlyToTargetUsers() throws Exception {
+        ChatEvents events = new ChatEvents();
+        UUID targetUser = UUID.randomUUID();
+        UUID otherUser = UUID.randomUUID();
+
+        AtomicReference<String> targetReceived = new AtomicReference<>();
+        AtomicReference<String> otherReceived = new AtomicReference<>();
+
+        SseEmitter targetEmitter = new SseEmitter(60_000L) {
+            @Override
+            public void send(SseEventBuilder builder) {
+                targetReceived.set(builder.build().stream()
+                        .map(d -> String.valueOf(d.getData()))
+                        .reduce("", String::concat));
+            }
+        };
+        SseEmitter otherEmitter = new SseEmitter(60_000L) {
+            @Override
+            public void send(SseEventBuilder builder) {
+                otherReceived.set(builder.build().stream()
+                        .map(d -> String.valueOf(d.getData()))
+                        .reduce("", String::concat));
+            }
+        };
+
+        @SuppressWarnings("unchecked")
+        List<Object> subscribers = (List<Object>) ReflectionTestUtils.getField(events, "subscribers");
+        Class<?> subClass = Class.forName("com.arcx.ctfplatform.messaging.ChatEvents$Subscriber");
+        var ctor = subClass.getDeclaredConstructor(
+                SseEmitter.class, UUID.class, boolean.class, java.util.concurrent.locks.ReentrantLock.class
+        );
+        ctor.setAccessible(true);
+        subscribers.add(ctor.newInstance(targetEmitter, targetUser, false, new java.util.concurrent.locks.ReentrantLock()));
+        subscribers.add(ctor.newInstance(otherEmitter, otherUser, false, new java.util.concurrent.locks.ReentrantLock()));
+
+        events.notificationsUpdated(new NotificationsPersistedEvent(Set.of(targetUser), false));
+        long deadline = System.currentTimeMillis() + 2000;
+        while (targetReceived.get() == null && System.currentTimeMillis() < deadline) {
+            Thread.sleep(10);
+        }
+        events.shutdown();
+
+        assertThat(targetReceived.get()).isNotNull().contains("notifications");
+        assertThat(otherReceived.get()).isNull();
     }
 }
