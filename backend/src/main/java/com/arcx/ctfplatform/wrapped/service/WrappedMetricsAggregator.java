@@ -213,7 +213,7 @@ public class WrappedMetricsAggregator {
 
         Map<TaskKey, Instant> globalFirstBloods = solvedTaskIds.isEmpty()
                 ? Map.of()
-                : loadGlobalFirstBloods(solvedCompIds, solvedTaskIds, from, to);
+                : loadGlobalFirstBloods(solvedCompIds, solvedTaskIds);
         Map<StudentTaskKey, Instant> taskOpens = solvedTaskIds.isEmpty()
                 ? Map.of()
                 : loadStudentTaskOpens(distinctIds, solvedTaskIds);
@@ -289,11 +289,9 @@ public class WrappedMetricsAggregator {
 
     private Map<TaskKey, Instant> loadGlobalFirstBloods(
             Set<UUID> compIds,
-            Set<UUID> taskIds,
-            Instant from,
-            Instant to
+            Set<UUID> taskIds
     ) {
-        StringBuilder sql = new StringBuilder("""
+        String sql = """
                 SELECT a.competition_id, a.task_id, MIN(a.submitted_at) AS first_correct_at
                 FROM attempts a
                 JOIN competitions c ON c.id = a.competition_id
@@ -302,14 +300,12 @@ public class WrappedMetricsAggregator {
                   AND c.test_mode = FALSE
                   AND a.competition_id IN (:competitionIds)
                   AND a.task_id IN (:taskIds)
-                """);
-        appendTimeRange(sql, "a.submitted_at", from, to);
-        sql.append(" GROUP BY a.competition_id, a.task_id");
+                GROUP BY a.competition_id, a.task_id
+                """;
 
-        var spec = db.sql(sql.toString())
+        var spec = db.sql(sql)
                 .param("competitionIds", compIds)
                 .param("taskIds", taskIds);
-        spec = bindTimeRange(spec, from, to);
 
         Map<TaskKey, Instant> map = new HashMap<>();
         List<FirstBloodRow> rows = spec.query((rs, rowNum) -> new FirstBloodRow(

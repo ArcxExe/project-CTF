@@ -137,7 +137,7 @@ class WrappedScoreSwingsAggregatorTest {
     }
 
     @Test
-    void separatesStudentLabHistoryFromSystemSourcesAndFallsBackToLabScoreHistoryOnlyWhenEmpty() {
+    void separatesStudentLabHistoryFromSystemSourcesAndFallsBackToLabScoreHistoryWhenNoNonSystemRows() {
         UUID studentWithModernHistory = UUID.randomUUID();
         UUID studentWithSystemOnlyModern = UUID.randomUUID();
         UUID studentWithLegacyOnly = UUID.randomUUID();
@@ -157,15 +157,15 @@ class WrappedScoreSwingsAggregatorTest {
                 labHistoryRow(studentWithModernHistory, 5, "DROP", BigDecimal.valueOf(6.0), "Кейс", t1),
                 labHistoryRow(studentWithModernHistory, 6, "POKER", BigDecimal.valueOf(-3.0), "Покер", t1),
                 labHistoryRow(studentWithModernHistory, 6, "PROMO_CODE", BigDecimal.valueOf(4.0), "Промокод", t1),
-                // System-only modern history student: must NOT fall back to lab_score_history
+                // System-only modern history student: MUST fall back to lab_score_history
                 labHistoryRow(studentWithSystemOnlyModern, 1, "ROULETTE", BigDecimal.valueOf(-2.0), "Рулетка", t1)
         ));
 
         tableRows.put("lab_score_history", List.of(
-                // Should be ignored because studentWithModernHistory already has student_lab_history rows
+                // Should be ignored because studentWithModernHistory has non-system student_lab_history rows
                 legacyLabRow(studentWithModernHistory, 10, 20, "Старая запись", t3),
-                // Should be ignored because studentWithSystemOnlyModern has a row in student_lab_history
-                legacyLabRow(studentWithSystemOnlyModern, 5, 15, "Старая запись 2", t3),
+                // Should be used because studentWithSystemOnlyModern has only system rows in student_lab_history
+                legacyLabRow(studentWithSystemOnlyModern, 5, 15, "Ручная правка из legacy", t3),
                 // Should be used for studentWithLegacyOnly (0 rows in student_lab_history)
                 legacyLabRow(studentWithLegacyOnly, 10, 14, "Защита старой ЛР", t3),
                 legacyLabRow(studentWithLegacyOnly, 14, 14, "Без изменения", t3)
@@ -189,10 +189,14 @@ class WrappedScoreSwingsAggregatorTest {
         // Includes non-system activity timestamps (both defense + zero-delta accept toggle)
         assertThat(modern.labActivityTimestamps()).containsExactlyInAnyOrder(t1, t2);
 
-        // System-only student: 0 teacher changes, no fallback
+        // System-only student: picks up manual legacy edit via fallback
         ScoreSwingsDto systemOnly = results.get(studentWithSystemOnlyModern);
-        assertThat(systemOnly.teacherChanges().totalChanges()).isZero();
-        assertThat(systemOnly.teacherChanges().labNetDelta()).isZero();
+        assertThat(systemOnly.teacherChanges().totalChanges()).isEqualTo(1);
+        assertThat(systemOnly.teacherChanges().positiveCount()).isEqualTo(1);
+        assertThat(systemOnly.teacherChanges().labNetDelta()).isCloseTo(10.0, within(1e-6));
+        assertThat(systemOnly.teacherChanges().biggestBonus()).isNotNull();
+        assertThat(systemOnly.teacherChanges().biggestBonus().reason()).isEqualTo("Ручная правка из legacy");
+        assertThat(systemOnly.labActivityTimestamps()).containsExactly(t3);
 
         // Legacy-only student: falls back to lab_score_history and ignores 0-delta row
         ScoreSwingsDto legacy = results.get(studentWithLegacyOnly);
@@ -202,14 +206,14 @@ class WrappedScoreSwingsAggregatorTest {
         assertThat(legacy.teacherChanges().biggestBonus().label()).isEqualTo("ЛР (общий балл)");
         assertThat(legacy.labActivityTimestamps()).containsExactly(t3);
 
-        // Verify fallback query requested ONLY studentWithLegacyOnly
+        // Verify fallback query requested both system-only and legacy-only students (and NOT modern)
         CapturedQuery legacyQuery = capturedQueries.stream()
                 .filter(q -> q.sql().contains("lab_score_history"))
                 .findFirst()
                 .orElseThrow();
         @SuppressWarnings("unchecked")
         Collection<UUID> queriedFallbackIds = (Collection<UUID>) legacyQuery.params().get("studentIds");
-        assertThat(queriedFallbackIds).containsExactly(studentWithLegacyOnly);
+        assertThat(queriedFallbackIds).containsExactlyInAnyOrder(studentWithSystemOnlyModern, studentWithLegacyOnly);
     }
 
     @Test
@@ -253,6 +257,66 @@ class WrappedScoreSwingsAggregatorTest {
         assertThat(tc.biggestPenalty()).isNotNull();
         assertThat(tc.biggestPenalty().label()).isEqualTo("КТ №2");
         assertThat(tc.biggestPenalty().delta()).isCloseTo(-2.5, within(1e-6));
+    }
+
+    @Test
+    void excludesExamFromHighlightsAndComparesCtfLabKtByNormalizedImpact() {
+        UUID studentExamOnly = UUID.randomUUID();
+        UUID studentMixed = UUID.randomUUID();
+        UUID teacherId = UUID.randomUUID();
+        Instant t1 = Instant.parse("2026-10-12T09:00:00Z");
+
+        tableRows.put("audit_logs", List.of(
+                auditRow(studentExamOnly,
+                        "pair=1,kt=[10.00,20.00,0.00,0.00],exam=null,token=ABC",
+                        "pair=1,kt=[10.00,20.00,0.00,0.00],exam=5,token=ABC,labsChanged=false",
+                        t1),
+                auditRow(studentExamOnly,
+                        "pair=1,kt=[10.00,20.00,0.00,0.00],exam=5,token=ABC",
+                        "pair=1,kt=[10.00,20.00,0.00,0.00],exam=null,token=ABC,labsChanged=false",
+                        t1.plusSeconds(60)),
+                auditRow(studentMixed,
+                        "pair=1,kt=[10.00,20.00,0.00,0.00],exam=null,token=ABC",
+                        "pair=1,kt=[19.00,20.00,0.00,0.00],exam=5,token=ABC,labsChanged=false",
+                        t1)
+        ));
+        tableRows.put("score_adjustments", List.of(
+                scoreAdjRow(studentMixed, 8, "CTF +8", teacherId, t1),
+                scoreAdjRow(studentMixed, -8, "CTF -8", teacherId, t1)
+        ));
+        tableRows.put("student_lab_history", List.of(
+                labHistoryRow(studentMixed, 1, "DEFENSE", BigDecimal.valueOf(10.0), "ЛР +10", t1),
+                labHistoryRow(studentMixed, 2, "DEFENSE", BigDecimal.valueOf(-10.0), "ЛР -10", t1)
+        ));
+
+        Map<UUID, ScoreSwingsDto> results = aggregator.aggregateForStudents(
+                List.of(studentExamOnly, studentMixed),
+                null,
+                null,
+                Map.of()
+        );
+
+        // Exam-only changes still count in totals, never in biggestBonus / biggestPenalty
+        TeacherChangesDto examOnly = results.get(studentExamOnly).teacherChanges();
+        assertThat(examOnly.examChangesCount()).isEqualTo(2);
+        assertThat(examOnly.positiveCount()).isEqualTo(1);
+        assertThat(examOnly.negativeCount()).isEqualTo(1);
+        assertThat(examOnly.totalChanges()).isEqualTo(2);
+        assertThat(examOnly.biggestBonus()).isNull();
+        assertThat(examOnly.biggestPenalty()).isNull();
+
+        // Normalized impact:
+        // bonus: KT +9 (9/100=0.09) > CTF +8 (0.08) > LAB +10 (10/143=0.0699)
+        // penalty: CTF -8 (0.08) > LAB -10 (10/143=0.0699)
+        // Raw delta and unit are preserved in highlights.
+        TeacherChangesDto mixed = results.get(studentMixed).teacherChanges();
+        assertThat(mixed.examChangesCount()).isEqualTo(1);
+        assertThat(mixed.biggestBonus()).isNotNull();
+        assertThat(mixed.biggestBonus().unit()).isEqualTo("KT");
+        assertThat(mixed.biggestBonus().delta()).isCloseTo(9.0, within(1e-6));
+        assertThat(mixed.biggestPenalty()).isNotNull();
+        assertThat(mixed.biggestPenalty().unit()).isEqualTo("CTF");
+        assertThat(mixed.biggestPenalty().delta()).isCloseTo(-8.0, within(1e-6));
     }
 
     @Test

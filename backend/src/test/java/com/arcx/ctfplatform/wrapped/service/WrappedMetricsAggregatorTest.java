@@ -169,6 +169,14 @@ class WrappedMetricsAggregatorTest {
         assertThat(attemptsQuery.sql()).contains("c.test_mode = FALSE");
         assertThat(attemptsQuery.params().get("from")).isEqualTo(OffsetDateTime.ofInstant(from, ZoneOffset.UTC));
         assertThat(attemptsQuery.paramTypes().get("from")).isEqualTo(Types.TIMESTAMP_WITH_TIMEZONE);
+
+        // Global First Blood query must NOT apply [from, to] predicates
+        CapturedQuery firstBloodQuery = capturedQueries.stream()
+                .filter(q -> q.sql().contains("MIN(a.submitted_at)"))
+                .findFirst()
+                .orElseThrow();
+        assertThat(firstBloodQuery.sql()).doesNotContain("submitted_at >=").doesNotContain("submitted_at <=");
+        assertThat(firstBloodQuery.params()).doesNotContainKeys("from", "to");
     }
 
     @Test

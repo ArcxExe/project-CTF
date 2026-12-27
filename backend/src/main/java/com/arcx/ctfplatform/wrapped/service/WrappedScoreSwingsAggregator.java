@@ -99,9 +99,9 @@ public class WrappedScoreSwingsAggregator {
         }
 
         loadManualScoreAdjustments(distinctIds, from, to, accByStudent);
-        Set<UUID> studentsWithModernLabHistory = loadStudentLabHistory(distinctIds, from, to, accByStudent);
+        Set<UUID> studentsWithNonSystemLabHistory = loadStudentLabHistory(distinctIds, from, to, accByStudent);
         List<UUID> fallbackIds = distinctIds.stream()
-                .filter(id -> !studentsWithModernLabHistory.contains(id))
+                .filter(id -> !studentsWithNonSystemLabHistory.contains(id))
                 .toList();
         if (!fallbackIds.isEmpty()) {
             loadLegacyLabScoreHistory(fallbackIds, from, to, accByStudent);
@@ -184,12 +184,11 @@ public class WrappedScoreSwingsAggregator {
                 toInstant(rs.getTimestamp("created_at"))
         )).list();
 
-        Set<UUID> studentsWithRows = new HashSet<>();
+        Set<UUID> studentsWithNonSystemRows = new HashSet<>();
         for (LabHistoryRow row : rows) {
             if (row.studentId() == null) {
                 continue;
             }
-            studentsWithRows.add(row.studentId());
             StudentSwingsAcc acc = accByStudent.get(row.studentId());
             if (acc == null) {
                 continue;
@@ -198,6 +197,7 @@ public class WrappedScoreSwingsAggregator {
             if (source == null || source.isSystemSource()) {
                 continue;
             }
+            studentsWithNonSystemRows.add(row.studentId());
             if (row.createdAt() != null) {
                 acc.labActivityTimestamps.add(row.createdAt());
             }
@@ -209,7 +209,7 @@ public class WrappedScoreSwingsAggregator {
             acc.recordTeacherDelta(label, row.delta(), UNIT_LAB, reason, row.createdAt());
             acc.labNetDelta = round2(acc.labNetDelta + row.delta());
         }
-        return studentsWithRows;
+        return studentsWithNonSystemRows;
     }
 
     private void loadLegacyLabScoreHistory(
@@ -590,17 +590,28 @@ public class WrappedScoreSwingsAggregator {
                 return;
             }
             totalChanges++;
+            boolean rankableHighlight = !UNIT_EXAM.equals(unit);
+            double impact = normalizedImpact(rounded, unit);
             if (rounded > 0) {
                 positiveCount++;
-                if (biggestBonus == null || rounded > biggestBonus.delta()) {
+                if (rankableHighlight && (biggestBonus == null || impact > normalizedImpact(biggestBonus.delta(), biggestBonus.unit()))) {
                     biggestBonus = new SwingHighlightDto(label, rounded, unit, reason, at);
                 }
             } else {
                 negativeCount++;
-                if (biggestPenalty == null || rounded < biggestPenalty.delta()) {
+                if (rankableHighlight && (biggestPenalty == null || impact > normalizedImpact(biggestPenalty.delta(), biggestPenalty.unit()))) {
                     biggestPenalty = new SwingHighlightDto(label, rounded, unit, reason, at);
                 }
             }
+        }
+
+        private static double normalizedImpact(double delta, String unit) {
+            double scale = switch (unit) {
+                case UNIT_LAB -> 143.0;
+                case UNIT_KT, UNIT_CTF -> 100.0;
+                default -> 0.0;
+            };
+            return scale <= 0.0 ? 0.0 : Math.abs(delta) / scale;
         }
 
         ScoreSwingsDto toDto(int casinoChangesCount) {
