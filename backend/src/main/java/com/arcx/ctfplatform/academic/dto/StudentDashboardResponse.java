@@ -21,8 +21,44 @@ public record StudentDashboardResponse(
         List<AvailableTestSummary> availableTests,
         LabsSummary labsSummary,
         List<MaterialSummary> recentMaterials,
-        List<GradeTarget> gradeTargets
+        List<GradeTarget> gradeTargets,
+        double ktMax,
+        int ctfNorm,
+        boolean isEligible,
+        double lPercent,
+        double kPercent,
+        double cPercent,
+        Integer examScore,
+        List<GradingScaleInterval> gradingScale
 ) {
+    public StudentDashboardResponse(
+            String fullName,
+            String groupName,
+            String bindingStatus,
+            double totalScore,
+            Integer currentGrade,
+            Integer nextGrade,
+            Double pointsToNextGrade,
+            double labScore,
+            double labMax,
+            int ctfScore,
+            double ktScore,
+            List<CompetitionSummary> activeCompetitions,
+            List<CompetitionSummary> upcomingCompetitions,
+            List<AvailableTestSummary> availableTests,
+            LabsSummary labsSummary,
+            List<MaterialSummary> recentMaterials,
+            List<GradeTarget> gradeTargets
+    ) {
+        this(
+                fullName, groupName, bindingStatus, totalScore, currentGrade,
+                nextGrade, pointsToNextGrade, labScore, labMax, ctfScore, ktScore,
+                activeCompetitions, upcomingCompetitions, availableTests,
+                labsSummary, recentMaterials, gradeTargets,
+                100.0, 40, false, 0.0, 0.0, 0.0, null, List.of()
+        );
+    }
+
     public StudentDashboardResponse(
             String fullName,
             String groupName,
@@ -45,8 +81,16 @@ public record StudentDashboardResponse(
                 fullName, groupName, bindingStatus, totalScore, currentGrade,
                 nextGrade, pointsToNextGrade, labScore, labMax, ctfScore, ktScore,
                 activeCompetitions, upcomingCompetitions, availableTests,
-                labsSummary, recentMaterials, List.of()
+                labsSummary, recentMaterials, List.of(),
+                100.0, 40, false, 0.0, 0.0, 0.0, null, List.of()
         );
+    }
+
+    public record GradingScaleInterval(
+            double minScore,
+            double maxScore,
+            int grade
+    ) {
     }
 
     public record GradeTarget(

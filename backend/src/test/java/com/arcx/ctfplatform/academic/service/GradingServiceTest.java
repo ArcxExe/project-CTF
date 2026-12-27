@@ -289,4 +289,65 @@ class GradingServiceTest {
                 .build();
         assertThat(gradingService.calculateGrade(0.5, 80.0, 80.0, null, java.util.List.of(singleLowRule))).isEqualTo(2);
     }
+
+    @Test
+    @DisplayName("resolveScaleIntervals normalizes fractional flow scales to 0..100 and prefers flow over global")
+    void resolveScaleIntervalsNormalizesFractionalFlowScalesAndPrefersFlowOverGlobal() {
+        java.util.UUID flowId = java.util.UUID.randomUUID();
+        var r2 = com.arcx.ctfplatform.academic.entity.GradingScale.builder()
+                .flowId(flowId).minCoefficient(new java.math.BigDecimal("0.00")).maxCoefficient(new java.math.BigDecimal("0.49")).grade(2).build();
+        var r3 = com.arcx.ctfplatform.academic.entity.GradingScale.builder()
+                .flowId(flowId).minCoefficient(new java.math.BigDecimal("0.50")).maxCoefficient(new java.math.BigDecimal("0.69")).grade(3).build();
+        var r4 = com.arcx.ctfplatform.academic.entity.GradingScale.builder()
+                .flowId(flowId).minCoefficient(new java.math.BigDecimal("0.70")).maxCoefficient(new java.math.BigDecimal("0.84")).grade(4).build();
+        var r5 = com.arcx.ctfplatform.academic.entity.GradingScale.builder()
+                .flowId(flowId).minCoefficient(new java.math.BigDecimal("0.85")).maxCoefficient(new java.math.BigDecimal("1.00")).grade(5).build();
+        var global5 = com.arcx.ctfplatform.academic.entity.GradingScale.builder()
+                .flowId(null).minCoefficient(new java.math.BigDecimal("90")).maxCoefficient(new java.math.BigDecimal("100")).grade(5).build();
+
+        var intervals = gradingService.resolveScaleIntervals(flowId, java.util.List.of(r5, global5, r3, r2, r4));
+
+        assertThat(intervals).containsExactly(
+                new GradingService.ScaleInterval(0.0, 49.0, 2),
+                new GradingService.ScaleInterval(50.0, 69.0, 3),
+                new GradingService.ScaleInterval(70.0, 84.0, 4),
+                new GradingService.ScaleInterval(85.0, 100.0, 5)
+        );
+    }
+
+    @Test
+    @DisplayName("resolveScaleIntervals falls back to global scales and returns empty list when none exist")
+    void resolveScaleIntervalsFallsBackToGlobalAndEmptyList() {
+        java.util.UUID flowId = java.util.UUID.randomUUID();
+        var global4 = com.arcx.ctfplatform.academic.entity.GradingScale.builder()
+                .flowId(null).minCoefficient(new java.math.BigDecimal("70")).maxCoefficient(new java.math.BigDecimal("89")).grade(4).build();
+        var global5 = com.arcx.ctfplatform.academic.entity.GradingScale.builder()
+                .flowId(null).minCoefficient(new java.math.BigDecimal("90")).maxCoefficient(new java.math.BigDecimal("100")).grade(5).build();
+
+        assertThat(gradingService.resolveScaleIntervals(flowId, java.util.List.of(global5, global4))).containsExactly(
+                new GradingService.ScaleInterval(70.0, 89.0, 4),
+                new GradingService.ScaleInterval(90.0, 100.0, 5)
+        );
+        assertThat(gradingService.resolveScaleIntervals(flowId, java.util.List.of())).isEmpty();
+    }
+
+    @Test
+    @DisplayName("resolveScaleIntervals preserves percent scales with gap sorted ascending")
+    void resolveScaleIntervalsPreservesPercentScalesWithGap() {
+        java.util.UUID flowId = java.util.UUID.randomUUID();
+        var r3 = com.arcx.ctfplatform.academic.entity.GradingScale.builder()
+                .flowId(flowId).minCoefficient(new java.math.BigDecimal("50")).maxCoefficient(new java.math.BigDecimal("69")).grade(3).build();
+        var r4 = com.arcx.ctfplatform.academic.entity.GradingScale.builder()
+                .flowId(flowId).minCoefficient(new java.math.BigDecimal("70")).maxCoefficient(new java.math.BigDecimal("84")).grade(4).build();
+        var r5 = com.arcx.ctfplatform.academic.entity.GradingScale.builder()
+                .flowId(flowId).minCoefficient(new java.math.BigDecimal("86")).maxCoefficient(new java.math.BigDecimal("100")).grade(5).build();
+
+        var intervals = gradingService.resolveScaleIntervals(flowId, java.util.List.of(r5, r3, r4));
+
+        assertThat(intervals).containsExactly(
+                new GradingService.ScaleInterval(50.0, 69.0, 3),
+                new GradingService.ScaleInterval(70.0, 84.0, 4),
+                new GradingService.ScaleInterval(86.0, 100.0, 5)
+        );
+    }
 }

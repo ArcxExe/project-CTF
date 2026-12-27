@@ -4,6 +4,7 @@ import com.arcx.ctfplatform.academic.dto.StudentDashboardResponse;
 import com.arcx.ctfplatform.academic.dto.StudentDashboardResponse.AvailableTestSummary;
 import com.arcx.ctfplatform.academic.dto.StudentDashboardResponse.CompetitionSummary;
 import com.arcx.ctfplatform.academic.dto.StudentDashboardResponse.GradeTarget;
+import com.arcx.ctfplatform.academic.dto.StudentDashboardResponse.GradingScaleInterval;
 import com.arcx.ctfplatform.academic.dto.StudentDashboardResponse.LabsSummary;
 import com.arcx.ctfplatform.academic.dto.StudentDashboardResponse.MaterialSummary;
 import com.arcx.ctfplatform.academic.entity.AcademicGroup;
@@ -154,8 +155,21 @@ public class StudentDashboardService {
         double ktScore = gradebookRowOpt.map(GradebookRowDto::totalKt).orElse(0.0);
         int ctfScore = gradebookRowOpt.map(GradebookRowDto::ctfScore).orElse(0);
         Integer currentGrade = gradebookRowOpt.map(GradebookRowDto::grade).orElse(null);
+        double rawMaxKt = gradebookRowOpt.map(GradebookRowDto::maxTotalKt).orElse(100.0);
+        double ktMax = rawMaxKt > 0.0 ? rawMaxKt : 100.0;
+        int ctfNorm = (int) StudentScoreCalculator.sanitizeCtfNorm(
+                gradebookRowOpt.map(GradebookRowDto::ctfNorm).orElse(StudentScoreCalculator.DEFAULT_CTF_NORM));
+        boolean isEligible = gradebookRowOpt.map(GradebookRowDto::isEligible).orElse(false);
+        double lPercent = gradebookRowOpt.map(GradebookRowDto::lPercent).orElse(0.0);
+        double kPercent = gradebookRowOpt.map(GradebookRowDto::kPercent).orElse(0.0);
+        double cPercent = gradebookRowOpt.map(GradebookRowDto::cPercent).orElse(0.0);
+        Integer examScore = gradebookRowOpt.map(GradebookRowDto::examScore).orElse(null);
 
         List<GradingScale> allValidScales = safeList(gradingService.loadAllValidScales());
+        List<GradingScaleInterval> gradingScale = safeList(gradingService.resolveScaleIntervals(flowId, allValidScales))
+                .stream()
+                .map(i -> new GradingScaleInterval(i.minScore(), i.maxScore(), i.grade()))
+                .toList();
         NextGradeTarget nextTarget = computeNextGradeTarget(totalScore, currentGrade, flowId, allValidScales);
         List<GradeTarget> gradeTargets = computeGradeTargets(totalScore, currentGrade, flowId, allValidScales);
 
@@ -252,7 +266,15 @@ public class StudentDashboardService {
                 availableTests,
                 labsSummary,
                 recentMaterials,
-                gradeTargets
+                gradeTargets,
+                ktMax,
+                ctfNorm,
+                isEligible,
+                lPercent,
+                kPercent,
+                cPercent,
+                examScore,
+                gradingScale
         );
     }
 

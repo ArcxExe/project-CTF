@@ -252,6 +252,14 @@ class StudentDashboardServiceTest {
         assertEquals(143.0, response.labMax(), 0.001);
         assertEquals(32, response.ctfScore());
         assertEquals(25.0, response.ktScore(), 0.001);
+        assertEquals(40.0, response.ktMax(), 0.001);
+        assertEquals(40, response.ctfNorm());
+        assertTrue(response.isEligible());
+        assertEquals(62.94, response.lPercent(), 0.001);
+        assertEquals(62.5, response.kPercent(), 0.001);
+        assertEquals(80.0, response.cPercent(), 0.001);
+        assertNull(response.examScore());
+        assertTrue(response.gradingScale().isEmpty());
 
         assertEquals(1, response.activeCompetitions().size());
         assertEquals(activeCompId, response.activeCompetitions().get(0).id());
@@ -298,6 +306,10 @@ class StudentDashboardServiceTest {
         assertEquals("Петров Пётр", response.fullName());
         assertEquals("PENDING_BINDING_VERIFICATION", response.bindingStatus());
         assertNull(response.currentGrade());
+        assertFalse(response.isEligible());
+        assertEquals(100.0, response.ktMax(), 0.001);
+        assertEquals(40, response.ctfNorm());
+        assertTrue(response.gradingScale().isEmpty());
         assertTrue(response.activeCompetitions().isEmpty());
         assertTrue(response.availableTests().isEmpty());
         verifyNoInteractions(gradebookService, competitionRepository, testRepository, studentLabManagementService);
@@ -433,5 +445,60 @@ class StudentDashboardServiceTest {
         StudentDashboardResponse resp = service.getDashboard(user);
         assertEquals(1, resp.availableTests().size());
         assertEquals(1, resp.availableTests().get(0).remainingAttempts());
+    }
+
+    @Test
+    @DisplayName("defaults ktMax to 100 and ctfNorm to 40 when zero, and exposes examScore and flow grading scale")
+    void populatesCalculatorDefaultsWhenKtMaxIsZeroAndExposesExamScoreAndFlowScale() {
+        UUID userId = UUID.randomUUID();
+        UUID studentId = UUID.randomUUID();
+        UUID flowId = UUID.randomUUID();
+        User user = User.builder().id(userId).username("calc").role(Role.STUDENT).build();
+        AcademicFlow flow = AcademicFlow.builder().id(flowId).name("Flow").build();
+        AcademicGroup group = AcademicGroup.builder().id(UUID.randomUUID()).name("G1").academicFlow(flow).build();
+        Student student = Student.builder()
+                .id(studentId)
+                .userId(userId)
+                .firstName("Олег")
+                .lastName("Тестов")
+                .academicGroup(group)
+                .status(StudentStatus.ACTIVE)
+                .build();
+
+        GradebookRowDto gbRow = new GradebookRowDto(
+                studentId, 1, 1, "Тестов Олег", "STU-09", group.getId(), "G1", "ACTIVE",
+                Map.of(), 100.0, 8, true, 69.93,
+                0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 100.0,
+                20, 0.5, 50.0, "tok", 47.47, 4, 4, 4,
+                0.0, 0.0, 0.0, 0.0, 0.0, 143.0, 0, 2
+        );
+
+        GradingScale scale5 = GradingScale.builder()
+                .id(UUID.randomUUID())
+                .flowId(flowId)
+                .grade(5)
+                .minCoefficient(new BigDecimal("90"))
+                .maxCoefficient(new BigDecimal("100"))
+                .build();
+
+        when(studentRepository.findByUserId(userId)).thenReturn(Optional.of(student));
+        when(gradebookService.getMyGradebookRow("calc")).thenReturn(Optional.of(gbRow));
+        when(gradingService.loadAllValidScales()).thenReturn(List.of(scale5));
+        when(gradingService.resolveScaleIntervals(flowId, List.of(scale5)))
+                .thenReturn(List.of(new GradingService.ScaleInterval(90.0, 100.0, 5)));
+        when(attemptRepository.findAllByStudentId(studentId)).thenReturn(List.of());
+        when(competitionRepository.findAllByStatus(CompetitionStatus.ACTIVE)).thenReturn(List.of());
+        when(testRepository.findAllByStatus(TestStatus.PUBLISHED)).thenReturn(List.of());
+        when(quizAttemptRepository.findAllByStudentId(studentId)).thenReturn(List.of());
+        when(studentLabManagementService.getStudentLabsOverviewForStudent(studentId)).thenReturn(null);
+        when(courseMaterialRepository.findVisibleForStudent(flowId, group.getId())).thenReturn(List.of());
+
+        StudentDashboardResponse resp = service.getDashboard(user);
+
+        assertEquals(100.0, resp.ktMax(), 0.001);
+        assertEquals(40, resp.ctfNorm());
+        assertTrue(resp.isEligible());
+        assertEquals(4, resp.examScore());
+        assertEquals(List.of(new StudentDashboardResponse.GradingScaleInterval(90.0, 100.0, 5)), resp.gradingScale());
     }
 }

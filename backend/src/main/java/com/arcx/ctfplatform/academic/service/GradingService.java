@@ -46,14 +46,31 @@ public class GradingService {
         return calculateGrade(s, l, k, flowId, loadAllValidScales());
     }
 
+    public record ScaleInterval(double minScore, double maxScore, int grade) {
+    }
+
+    public List<ScaleInterval> resolveScaleIntervals(UUID flowId, List<GradingScale> preloadedScales) {
+        List<GradingScale> applicable = resolveApplicableScales(flowId, preloadedScales);
+        if (applicable.isEmpty()) {
+            return List.of();
+        }
+        double factor = isFractionalScale(applicable) ? 100.0 : 1.0;
+        return applicable.stream()
+                .sorted(Comparator
+                        .comparingDouble((GradingScale sc) -> sc.getMinCoefficient().doubleValue())
+                        .thenComparingDouble(sc -> sc.getMaxCoefficient().doubleValue()))
+                .map(sc -> new ScaleInterval(
+                        StudentScoreCalculator.roundToTwoDecimals(sc.getMinCoefficient().doubleValue() * factor),
+                        StudentScoreCalculator.roundToTwoDecimals(sc.getMaxCoefficient().doubleValue() * factor),
+                        sc.getGrade()
+                ))
+                .toList();
+    }
+
     public Integer calculateGrade(double s, double l, double k, UUID flowId, List<GradingScale> preloadedScales) {
         List<GradingScale> applicable = resolveApplicableScales(flowId, preloadedScales);
         if (!applicable.isEmpty()) {
-            boolean isFractionalScale = applicable.size() >= 2
-                    && applicable.stream().anyMatch(sc -> sc.getGrade() != null && sc.getGrade() >= 4)
-                    && applicable.stream().allMatch(sc -> sc.getMaxCoefficient().doubleValue() <= 1.0
-                            && sc.getMinCoefficient().doubleValue() >= 0.0);
-            double factor = isFractionalScale ? 100.0 : 1.0;
+            double factor = isFractionalScale(applicable) ? 100.0 : 1.0;
 
             List<GradingScale> sortedAsc = applicable.stream()
                     .sorted(Comparator
@@ -97,6 +114,13 @@ public class GradingService {
         }
 
         return calculateDefaultGrade(s, l, k);
+    }
+
+    private boolean isFractionalScale(List<GradingScale> applicable) {
+        return applicable.size() >= 2
+                && applicable.stream().anyMatch(sc -> sc.getGrade() != null && sc.getGrade() >= 4)
+                && applicable.stream().allMatch(sc -> sc.getMaxCoefficient().doubleValue() <= 1.0
+                        && sc.getMinCoefficient().doubleValue() >= 0.0);
     }
 
     private int applyHonorsThreshold(int grade, double l, double k) {
