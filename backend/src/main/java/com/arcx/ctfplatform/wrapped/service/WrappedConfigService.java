@@ -21,6 +21,8 @@ import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.sql.Types;
 import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -86,9 +88,9 @@ public class WrappedConfigService {
                     target_flow_ids, target_group_ids, include_casino, show_dashboard_banner,
                     teacher_note, updated_by, updated_at
                 ) VALUES (
-                    1, :enabled, :periodTitle, CAST(:periodFrom AS timestamptz), CAST(:periodTo AS timestamptz), :visibilityScope,
+                    1, :enabled, :periodTitle, :periodFrom, :periodTo, :visibilityScope,
                     CAST(:targetFlowIds AS jsonb), CAST(:targetGroupIds AS jsonb), :includeCasino, :showDashboardBanner,
-                    :teacherNote, CAST(:updatedBy AS uuid), CAST(:updatedAt AS timestamptz)
+                    :teacherNote, CAST(:updatedBy AS uuid), :updatedAt
                 )
                 ON CONFLICT (id) DO UPDATE SET
                     enabled = EXCLUDED.enabled,
@@ -106,8 +108,8 @@ public class WrappedConfigService {
                 """)
                 .param("enabled", request.enabled(), Types.BOOLEAN)
                 .param("periodTitle", periodTitle, Types.VARCHAR)
-                .param("periodFrom", toTimestamp(periodFrom), Types.TIMESTAMP)
-                .param("periodTo", toTimestamp(periodTo), Types.TIMESTAMP)
+                .param("periodFrom", toUtcOffsetDateTime(periodFrom), Types.TIMESTAMP_WITH_TIMEZONE)
+                .param("periodTo", toUtcOffsetDateTime(periodTo), Types.TIMESTAMP_WITH_TIMEZONE)
                 .param("visibilityScope", visibilityScope, Types.VARCHAR)
                 .param("targetFlowIds", writeJson(targetFlowIds), Types.VARCHAR)
                 .param("targetGroupIds", writeJson(targetGroupIds), Types.VARCHAR)
@@ -115,7 +117,7 @@ public class WrappedConfigService {
                 .param("showDashboardBanner", request.showDashboardBanner(), Types.BOOLEAN)
                 .param("teacherNote", teacherNote, Types.VARCHAR)
                 .param("updatedBy", actorId, Types.OTHER)
-                .param("updatedAt", Timestamp.from(updatedAt), Types.TIMESTAMP)
+                .param("updatedAt", toUtcOffsetDateTime(updatedAt), Types.TIMESTAMP_WITH_TIMEZONE)
                 .update();
 
         WrappedConfigDto saved = new WrappedConfigDto(
@@ -271,8 +273,8 @@ public class WrappedConfigService {
         }
     }
 
-    private static Timestamp toTimestamp(Instant instant) {
-        return instant != null ? Timestamp.from(instant) : null;
+    private static OffsetDateTime toUtcOffsetDateTime(Instant instant) {
+        return instant != null ? instant.atOffset(ZoneOffset.UTC) : null;
     }
 
     private static Instant toInstant(Timestamp timestamp) {

@@ -12,6 +12,7 @@ import com.arcx.ctfplatform.wrapped.dto.WrappedConfigUpdateRequest;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.jdbc.core.RowMapper;
@@ -21,7 +22,10 @@ import tools.jackson.databind.json.JsonMapper;
 
 import java.sql.ResultSet;
 import java.sql.Timestamp;
+import java.sql.Types;
 import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -158,6 +162,13 @@ class WrappedConfigServiceTest {
         assertThat(saved.teacherNote()).isEqualTo("Молодцы!");
         assertThat(saved.updatedAt()).isNotNull();
 
+        verify(statementSpec).param("periodFrom", from.atOffset(ZoneOffset.UTC), Types.TIMESTAMP_WITH_TIMEZONE);
+        verify(statementSpec).param("periodTo", to.atOffset(ZoneOffset.UTC), Types.TIMESTAMP_WITH_TIMEZONE);
+        ArgumentCaptor<OffsetDateTime> updatedAtCaptor = ArgumentCaptor.forClass(OffsetDateTime.class);
+        verify(statementSpec).param(eq("updatedAt"), updatedAtCaptor.capture(), eq(Types.TIMESTAMP_WITH_TIMEZONE));
+        assertThat(updatedAtCaptor.getValue().getOffset()).isEqualTo(ZoneOffset.UTC);
+        assertThat(updatedAtCaptor.getValue().toInstant()).isEqualTo(saved.updatedAt());
+
         verify(statementSpec).update();
         verify(auditService).logEvent(
                 eq(actorId),
@@ -169,6 +180,36 @@ class WrappedConfigServiceTest {
                 anyString(),
                 any()
         );
+    }
+
+    @Test
+    void updateConfig_bindsNullPeriodBoundsWithTimestampWithTimezone() {
+        JdbcClient.StatementSpec statementSpec = mock(JdbcClient.StatementSpec.class);
+        when(jdbcClient.sql(anyString())).thenReturn(statementSpec);
+        when(statementSpec.param(anyString(), any(), anyInt())).thenReturn(statementSpec);
+        when(statementSpec.update()).thenReturn(1);
+
+        User actor = User.builder().id(UUID.randomUUID()).username("admin").role(Role.ADMIN).build();
+        WrappedConfigUpdateRequest request = new WrappedConfigUpdateRequest(
+                false,
+                "Осень 2026",
+                null,
+                null,
+                "ALL",
+                List.of(),
+                List.of(),
+                true,
+                true,
+                null
+        );
+
+        WrappedConfigDto saved = service.updateConfig(request, actor);
+
+        assertThat(saved.periodFrom()).isNull();
+        assertThat(saved.periodTo()).isNull();
+        verify(statementSpec).param("periodFrom", null, Types.TIMESTAMP_WITH_TIMEZONE);
+        verify(statementSpec).param("periodTo", null, Types.TIMESTAMP_WITH_TIMEZONE);
+        verify(statementSpec).param(eq("updatedAt"), any(OffsetDateTime.class), eq(Types.TIMESTAMP_WITH_TIMEZONE));
     }
 
     @Test
