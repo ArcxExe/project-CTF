@@ -93,10 +93,12 @@ export const mapTaskToCommandItem = (
 
 let cache: { key: string; snapshot: SearchIndexSnapshot } | null = null;
 let inFlight: { key: string; promise: Promise<SearchIndexSnapshot> } | null = null;
+let latestRequestId = 0;
 
 export const resetCommandSearchIndexCache = (): void => {
   cache = null;
   inFlight = null;
+  latestRequestId = 0;
 };
 
 const fetchAdminIndex = async (now: number): Promise<SearchIndexSnapshot> => {
@@ -179,13 +181,19 @@ export const loadCommandSearchIndex = async (
     return inFlight.promise;
   }
 
+  const requestId = latestRequestId + 1;
+  latestRequestId = requestId;
+
   const promise = (scope.role === "admin" ? fetchAdminIndex(now) : fetchParticipantIndex(now))
     .then((snapshot) => {
-      cache = { key, snapshot };
+      const isAllFailed = snapshot.items.length === 0 && snapshot.errors.length > 0;
+      if (requestId === latestRequestId && !isAllFailed) {
+        cache = { key, snapshot };
+      }
       return snapshot;
     })
     .finally(() => {
-      if (inFlight && inFlight.key === key) {
+      if (inFlight && inFlight.promise === promise) {
         inFlight = null;
       }
     });

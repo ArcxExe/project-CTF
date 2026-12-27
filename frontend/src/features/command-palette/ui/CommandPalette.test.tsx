@@ -73,19 +73,45 @@ describe("CommandPalette", () => {
     expect(await screen.findByRole("dialog")).toBeInTheDocument();
   });
 
-  it("navigates with ArrowDown/ArrowUp and Enter to the selected item", async () => {
+  it("navigates with ArrowDown/ArrowUp wrap-around and Enter to the selected item", async () => {
     const user = userEvent.setup();
     render(<Harness />);
 
     await user.click(screen.getByRole("button", { name: "Открыть быстрый поиск" }));
     const input = await screen.findByRole("combobox", { name: "Поиск по платформе" });
 
-    // Default active is first page ("Панель управления"); ArrowDown -> "Студенты"
+    // Default active is "Панель управления" (0); ArrowUp wraps to "Додеп" (2)
+    fireEvent.keyDown(input, { key: "ArrowUp" });
+    expect(screen.getByRole("option", { name: /Додеп/i })).toHaveAttribute("aria-selected", "true");
+
+    // ArrowDown wraps back to "Панель управления" (0), then moves to "Студенты" (1)
     fireEvent.keyDown(input, { key: "ArrowDown" });
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    expect(screen.getByRole("option", { name: /Студенты/i })).toHaveAttribute("aria-selected", "true");
+
     fireEvent.keyDown(input, { key: "Enter" });
 
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(screen.getByText("Экран: Студенты")).toBeInTheDocument();
+  });
+
+  it("closes on Escape and ignores Ctrl+K while IME is composing or key is undefined", async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+
+    fireEvent.keyDown(window, { ctrlKey: true, code: "KeyK", key: "k", isComposing: true });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+    // Synthetic autofill event without key should not throw or accidentally open
+    const missingKeyEvent = new KeyboardEvent("keydown", { ctrlKey: true, code: "KeyA" });
+    Object.defineProperty(missingKeyEvent, "key", { value: undefined });
+    expect(() => window.dispatchEvent(missingKeyEvent)).not.toThrow();
+
+    fireEvent.keyDown(window, { ctrlKey: true, code: "KeyK", key: "k" });
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
 
   it("filters loaded entities and opens selected student destination", async () => {
@@ -116,9 +142,16 @@ describe("CommandPalette", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
 
-  it("shows empty state when query matches nothing and shows partial error notice when a category fails", async () => {
+  it("shows partial error notice while keeping healthy categories visible, and empty state when nothing matches", async () => {
     vi.mocked(searchIndexModule.loadCommandSearchIndex).mockResolvedValueOnce({
-      items: [],
+      items: [
+        {
+          id: "group:1",
+          category: "group",
+          title: "ИБ-21",
+          to: "/admin/groups?search=ИБ-21",
+        },
+      ],
       errors: ["Студенты"],
       loadedAt: Date.now(),
     });
@@ -129,7 +162,57 @@ describe("CommandPalette", () => {
     expect(await screen.findByText(/Не удалось загрузить: Студенты/i)).toBeInTheDocument();
 
     const input = screen.getByRole("combobox", { name: "Поиск по платформе" });
+    await user.type(input, "иб-21");
+    expect(await screen.findByRole("option", { name: /ИБ-21/i })).toBeInTheDocument();
+
+    await user.clear(input);
     await user.type(input, "несуществующая_команда_xyz");
+    expect(await screen.findByText("Ничего не найдено")).toBeInTheDocument();
+  });
+
+  it("clears stale entity items and errors immediately when user scope changes", async () => {
+    let resolveParticipant!: (value: { items: CommandItem[]; errors: string[]; loadedAt: number }) => void;
+    vi.mocked(searchIndexModule.loadCommandSearchIndex)
+      .mockResolvedValueOnce({
+        items: [
+          {
+            id: "student:1",
+            category: "student",
+            title: "Секретный Студент",
+            to: "/admin/students?search=Секретный",
+          },
+        ],
+        errors: ["Группы"],
+        loadedAt: Date.now(),
+      })
+      .mockImplementationOnce(
+        () => new Promise((resolve) => { resolveParticipant = resolve; }),
+      );
+
+    const user = userEvent.setup();
+    const { rerender } = render(
+      <MemoryRouter initialEntries={["/admin/dashboard"]}>
+        <CommandPalette open onOpenChange={() => {}} pages={pages} scope={{ userId: "a1", role: "admin" }} />
+      </MemoryRouter>,
+    );
+
+    const input = await screen.findByRole("combobox", { name: "Поиск по платформе" });
+    expect(await screen.findByText(/Не удалось загрузить: Группы/i)).toBeInTheDocument();
+    await user.type(input, "секретный");
+    expect(await screen.findByRole("option", { name: /Секретный Студент/i })).toBeInTheDocument();
+
+    rerender(
+      <MemoryRouter initialEntries={["/admin/dashboard"]}>
+        <CommandPalette open onOpenChange={() => {}} pages={pages} scope={{ userId: "u2", role: "participant" }} />
+      </MemoryRouter>,
+    );
+
+    expect(screen.queryByRole("option", { name: /Секретный Студент/i })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Не удалось загрузить: Группы/i)).not.toBeInTheDocument();
+
+    resolveParticipant({ items: [], errors: [], loadedAt: Date.now() });
+    await waitFor(() => expect(screen.queryByLabelText("Загружаем данные")).not.toBeInTheDocument());
+    await user.type(input, "секретный");
     expect(await screen.findByText("Ничего не найдено")).toBeInTheDocument();
   });
 });

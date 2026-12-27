@@ -98,18 +98,22 @@ export const CommandPalette = ({ open, onOpenChange, pages, scope }: CommandPale
 
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
-  const [entityItems, setEntityItems] = useState<CommandItem[]>([]);
-  const [errors, setErrors] = useState<string[]>([]);
+  const [indexState, setIndexState] = useState<{
+    scopeKey: string;
+    items: CommandItem[];
+    errors: string[];
+  }>({ scopeKey: "", items: [], errors: [] });
   const [isLoading, setIsLoading] = useState(false);
 
   const scopeUserId = scope?.userId ?? "";
   const scopeRole = scope?.role ?? null;
+  const scopeKey = scopeUserId && scopeRole ? `${scopeUserId}:${scopeRole}` : "";
 
   useEffect(() => {
     const handleKeyDown = (event: globalThis.KeyboardEvent) => {
-      if (event.altKey || event.shiftKey) return;
+      if (event.isComposing || event.altKey || event.shiftKey) return;
       if (!(event.ctrlKey || event.metaKey)) return;
-      const isK = event.code === "KeyK" || event.key.toLowerCase() === "k";
+      const isK = event.code === "KeyK" || event.key?.toLowerCase() === "k";
       if (!isK) return;
       event.preventDefault();
       onOpenChange(!open);
@@ -127,8 +131,7 @@ export const CommandPalette = ({ open, onOpenChange, pages, scope }: CommandPale
     const frame = window.requestAnimationFrame(() => inputRef.current?.focus());
 
     if (!scopeUserId || !scopeRole) {
-      setEntityItems([]);
-      setErrors([]);
+      setIndexState({ scopeKey: "", items: [], errors: [] });
       setIsLoading(false);
       return () => window.cancelAnimationFrame(frame);
     }
@@ -138,12 +141,11 @@ export const CommandPalette = ({ open, onOpenChange, pages, scope }: CommandPale
     loadCommandSearchIndex({ userId: scopeUserId, role: scopeRole })
       .then((snapshot) => {
         if (cancelled) return;
-        setEntityItems(snapshot.items);
-        setErrors(snapshot.errors);
+        setIndexState({ scopeKey, items: snapshot.items, errors: snapshot.errors });
       })
       .catch(() => {
         if (cancelled) return;
-        setErrors(["данные"]);
+        setIndexState({ scopeKey, items: [], errors: ["данные"] });
       })
       .finally(() => {
         if (cancelled) return;
@@ -154,9 +156,11 @@ export const CommandPalette = ({ open, onOpenChange, pages, scope }: CommandPale
       cancelled = true;
       window.cancelAnimationFrame(frame);
     };
-  }, [open, scopeRole, scopeUserId]);
+  }, [open, scopeKey, scopeRole, scopeUserId]);
 
-  const allItems = useMemo(() => [...pages, ...entityItems], [entityItems, pages]);
+  const visibleEntityItems = indexState.scopeKey === scopeKey ? indexState.items : [];
+  const visibleErrors = indexState.scopeKey === scopeKey ? indexState.errors : [];
+  const allItems = useMemo(() => [...pages, ...visibleEntityItems], [pages, visibleEntityItems]);
   const groups = useMemo(() => filterCommandItems(allItems, query), [allItems, query]);
   const flatItems = useMemo(() => groups.flatMap((group) => group.items), [groups]);
 
@@ -265,13 +269,13 @@ export const CommandPalette = ({ open, onOpenChange, pages, scope }: CommandPale
             </Dialog.Close>
           </div>
 
-          {errors.length > 0 && (
+          {visibleErrors.length > 0 && (
             <div
               role="status"
               className="flex shrink-0 items-center gap-2 border-b border-border bg-muted px-3.5 py-2 text-xs text-muted-foreground"
             >
               <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-warning" aria-hidden="true" />
-              <span>Не удалось загрузить: {errors.join(", ")}</span>
+              <span>Не удалось загрузить: {visibleErrors.join(", ")}</span>
             </div>
           )}
 

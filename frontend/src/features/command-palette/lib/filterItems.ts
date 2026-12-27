@@ -14,7 +14,8 @@ export interface FilterCommandOptions {
 const DEFAULT_PER_CATEGORY_LIMIT = 6;
 const DEFAULT_EMPTY_QUERY_CATEGORIES: readonly CommandCategory[] = ["page"];
 
-const normalize = (value: string): string => value.trim().toLowerCase().replace(/\s+/g, " ");
+const normalize = (value: string): string =>
+  value.trim().toLowerCase().replace(/ё/g, "е").replace(/\s+/g, " ");
 
 const getSearchableText = (item: CommandItem): string =>
   normalize(

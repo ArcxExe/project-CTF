@@ -148,4 +148,41 @@ describe("loadCommandSearchIndex", () => {
     expect(snapshot.items.some((i) => i.category === "task")).toBe(true);
     expect(snapshot.items.some((i) => i.category === "student")).toBe(false);
   });
+
+  it("does not cache an all-failed snapshot so the next open retries automatically", async () => {
+    vi.mocked(studentsApi.getAll).mockRejectedValueOnce(new Error("down"));
+    vi.mocked(groupsApi.getAll).mockRejectedValueOnce(new Error("down"));
+    vi.mocked(adminCompetitionsApi.getAll).mockRejectedValueOnce(new Error("down"));
+    vi.mocked(challengesApi.getAll).mockRejectedValueOnce(new Error("down"));
+
+    const failed = await loadCommandSearchIndex({ userId: "a1", role: "admin" }, { now: 1000 });
+    expect(failed.items).toEqual([]);
+    expect(failed.errors).toEqual(["Студенты", "Группы", "Соревнования", "Задания"]);
+
+    const recovered = await loadCommandSearchIndex({ userId: "a1", role: "admin" }, { now: 2000 });
+    expect(recovered.errors).toEqual([]);
+    expect(recovered.items.length).toBeGreaterThan(0);
+    expect(studentsApi.getAll).toHaveBeenCalledTimes(2);
+  });
+
+  it("ignores stale request completion when a newer scope already populated cache", async () => {
+    let resolveAdminStudents!: (value: typeof studentFixtures) => void;
+    vi.mocked(studentsApi.getAll).mockImplementationOnce(
+      () => new Promise((resolve) => { resolveAdminStudents = resolve; }),
+    );
+
+    const adminPromise = loadCommandSearchIndex({ userId: "a1", role: "admin" }, { now: 1000 });
+    await loadCommandSearchIndex({ userId: "u2", role: "participant" }, { now: 1500 });
+
+    resolveAdminStudents(studentFixtures);
+    await adminPromise;
+
+    vi.mocked(competitionsApi.getAll).mockClear();
+    const cachedParticipant = await loadCommandSearchIndex(
+      { userId: "u2", role: "participant" },
+      { now: 2000 },
+    );
+    expect(competitionsApi.getAll).not.toHaveBeenCalled();
+    expect(cachedParticipant.items.some((i) => i.category === "student")).toBe(false);
+  });
 });

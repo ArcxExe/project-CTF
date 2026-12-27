@@ -55,4 +55,13 @@ describe("filterCommandItems", () => {
   it("returns empty array when nothing matches", () => {
     expect(filterCommandItems(sampleItems, "несуществующий_запрос")).toEqual([]);
   });
+
+  it("treats Russian ё and е as equivalent during matching", () => {
+    const itemsWithYo: CommandItem[] = [
+      { id: "yo-1", category: "student", title: "Семён Сёмин", to: "/admin/students?search=Семён" },
+    ];
+    const groups = filterCommandItems(itemsWithYo, "семен");
+    expect(groups.map((g) => g.category)).toEqual(["student"]);
+    expect(groups[0].items.map((item) => item.id)).toEqual(["yo-1"]);
+  });
 });
