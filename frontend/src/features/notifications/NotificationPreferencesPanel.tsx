@@ -1,11 +1,14 @@
-import { useEffect, useRef, useState } from "react";
-import { Loader2 } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ExternalLink, Loader2, Send } from "lucide-react";
+import { errorText, request } from "@/features/messaging/model";
+import { parseTelegramBotUsername } from "@/features/messaging/Settings";
 import {
   notificationsApi,
   type NotificationCategoryPrefs,
   type NotificationPreferences,
   type NotificationPreferencesPatch,
 } from "@/shared/api/services/notifications";
+import { Button } from "@/shared/ui/Button/Button";
 
 interface CategoryRow {
   key: keyof NotificationCategoryPrefs;
@@ -37,33 +40,44 @@ export function NotificationPreferencesPanel({
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [linkUrl, setLinkUrl] = useState("");
+  const [chatNumber, setChatNumber] = useState("");
+  const [expired, setExpired] = useState(false);
   const mountedRef = useRef(true);
+
+  const loadPreferences = useCallback(async (showSpinner: boolean) => {
+    if (showSpinner) setLoading(true);
+    setError(null);
+    try {
+      const data = await notificationsApi.getPreferences();
+      if (mountedRef.current) {
+        setPrefs(data);
+      }
+      window.dispatchEvent(new CustomEvent(PREFERENCES_CHANGED_EVENT, { detail: data }));
+    } catch (err) {
+      if (mountedRef.current) {
+        setError(err instanceof Error ? err.message : "Не удалось загрузить настройки");
+      }
+    } finally {
+      if (mountedRef.current && showSpinner) {
+        setLoading(false);
+      }
+    }
+  }, []);
 
   useEffect(() => {
     mountedRef.current = true;
-    const load = async () => {
-      setLoading(true);
-      setError(null);
-      try {
-        const data = await notificationsApi.getPreferences();
-        if (mountedRef.current) {
-          setPrefs(data);
-        }
-      } catch (err) {
-        if (mountedRef.current) {
-          setError(err instanceof Error ? err.message : "Не удалось загрузить настройки");
-        }
-      } finally {
-        if (mountedRef.current) {
-          setLoading(false);
-        }
-      }
-    };
-    void load();
+    void loadPreferences(true);
     return () => {
       mountedRef.current = false;
     };
-  }, []);
+  }, [loadPreferences]);
+
+  useEffect(() => {
+    if (!linkUrl) return;
+    const timer = window.setTimeout(() => setExpired(true), 5 * 60 * 1000);
+    return () => window.clearTimeout(timer);
+  }, [linkUrl]);
 
   const applyPatch = async (patch: NotificationPreferencesPatch) => {
     if (!prefs || saving) return;
@@ -78,6 +92,26 @@ export function NotificationPreferencesPanel({
     } catch (err) {
       if (mountedRef.current) {
         setError(err instanceof Error ? err.message : "Не удалось сохранить настройки");
+      }
+    } finally {
+      if (mountedRef.current) {
+        setSaving(false);
+      }
+    }
+  };
+
+  const runTelegramAction = async (action: () => Promise<void>, refreshAfter = true) => {
+    if (saving) return;
+    setSaving(true);
+    setError(null);
+    try {
+      await action();
+      if (refreshAfter) {
+        await loadPreferences(false);
+      }
+    } catch (err) {
+      if (mountedRef.current) {
+        setError(errorText(err));
       }
     } finally {
       if (mountedRef.current) {
@@ -104,9 +138,165 @@ export function NotificationPreferencesPanel({
   }
 
   const tgAvailable = prefs.telegramLinked;
+  const botName = linkUrl ? parseTelegramBotUsername(linkUrl) : null;
+  const canConfirm =
+    !saving && /^[1-9]\d{0,15}$/.test(chatNumber) && Number.isSafeInteger(Number(chatNumber));
 
   return (
     <div className="space-y-4">
+      <div className="rounded-sm border border-border bg-muted/30 p-3.5 text-xs">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex items-start gap-2.5">
+            <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-sm bg-muted text-primary">
+              <Send className="h-4 w-4" aria-hidden="true" />
+            </span>
+            <div className="space-y-0.5">
+              <div className="text-sm font-semibold text-foreground">Telegram-бот</div>
+              {!prefs.telegramConfigured && (
+                <p className="text-muted-foreground">
+                  Уведомления в Telegram пока не подключены администратором.
+                </p>
+              )}
+              {prefs.telegramConfigured && !prefs.telegramLinked && (
+                <p className="text-muted-foreground">
+                  Подключите Telegram, чтобы получать оценки, результаты тестов, напоминания о CTF и
+                  ответы преподавателя.
+                </p>
+              )}
+              {prefs.telegramLinked && (
+                <p className="text-muted-foreground">
+                  Личный чат привязан. Чтобы ответить преподавателю, используйте «Ответить» на его
+                  сообщении в Telegram.
+                </p>
+              )}
+            </div>
+          </div>
+
+          {prefs.telegramLinked && (
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              disabled={saving}
+              onClick={() =>
+                void runTelegramAction(async () => {
+                  await request("/telegram", undefined, "DELETE");
+                  if (!mountedRef.current) return;
+                  setLinkUrl("");
+                  setExpired(false);
+                  setChatNumber("");
+                })
+              }
+            >
+              Отвязать Telegram
+            </Button>
+          )}
+
+          {prefs.telegramConfigured && !prefs.telegramLinked && !linkUrl && (
+            <Button
+              type="button"
+              size="sm"
+              disabled={saving}
+              onClick={() =>
+                void runTelegramAction(async () => {
+                  const nextUrl = (await request<{ url: string }>("/telegram/link", {})).url;
+                  if (!mountedRef.current) return;
+                  setLinkUrl(nextUrl);
+                  setExpired(false);
+                  setChatNumber("");
+                }, false)
+              }
+            >
+              Подключить Telegram
+            </Button>
+          )}
+        </div>
+
+        {prefs.telegramConfigured && !prefs.telegramLinked && linkUrl && (
+          <div className="mt-3 space-y-2.5 border-t border-border pt-3">
+            {!expired ? (
+              botName ? (
+                <div className="space-y-2.5">
+                  <ol className="list-decimal space-y-1 pl-5 text-foreground">
+                    <li>Откройте бота по ссылке ниже и нажмите «Старт» в Telegram.</li>
+                    <li>
+                      Бот пришлёт номер вашего чата. Скопируйте цифры и вставьте сюда в течение 5
+                      минут.
+                    </li>
+                  </ol>
+                  <a
+                    className="inline-flex items-center gap-1.5 font-medium text-primary underline-offset-4 hover:underline"
+                    href={linkUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    Открыть @{botName}
+                    <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                  </a>
+                  <div className="flex flex-wrap items-end gap-2">
+                    <label className="ui-field min-w-[200px] flex-1">
+                      <span className="ui-field__label">Номер чата из сообщения бота</span>
+                      <input
+                        className="ui-input"
+                        inputMode="numeric"
+                        autoComplete="off"
+                        placeholder="Только цифры"
+                        value={chatNumber}
+                        onChange={(e) => setChatNumber(e.target.value.trim())}
+                      />
+                    </label>
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={!canConfirm}
+                      onClick={() =>
+                        void runTelegramAction(async () => {
+                          await request("/telegram/confirm", { chatId: Number(chatNumber) });
+                          if (!mountedRef.current) return;
+                          setLinkUrl("");
+                          setExpired(false);
+                          setChatNumber("");
+                        })
+                      }
+                    >
+                      Подключить мой чат
+                    </Button>
+                  </div>
+                </div>
+              ) : (
+                <p role="alert" className="text-danger">
+                  Некорректная ссылка бота. Обратитесь к администратору.
+                </p>
+              )
+            ) : (
+              <p role="status" className="text-muted-foreground">
+                Срок действия ссылки истёк. Получите новую ссылку и снова нажмите «Старт» в
+                Telegram.
+              </p>
+            )}
+            <div>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                disabled={saving}
+                onClick={() =>
+                  void runTelegramAction(async () => {
+                    const nextUrl = (await request<{ url: string }>("/telegram/link", {})).url;
+                    if (!mountedRef.current) return;
+                    setLinkUrl(nextUrl);
+                    setExpired(false);
+                    setChatNumber("");
+                  }, false)
+                }
+              >
+                Получить новую ссылку
+              </Button>
+            </div>
+          </div>
+        )}
+      </div>
+
       <div className={`grid gap-2.5 ${compact ? "grid-cols-1" : "grid-cols-1 sm:grid-cols-2"}`}>
         <label className="flex cursor-pointer items-center justify-between gap-3 rounded-sm border border-border bg-muted/40 p-3 text-xs">
           <div>
@@ -135,7 +325,7 @@ export function NotificationPreferencesPanel({
               {tgAvailable
                 ? "Главный переключатель отправки в бота"
                 : prefs.telegramConfigured
-                  ? "Подключите Telegram в профиле, чтобы получать сообщения"
+                  ? "Подключите Telegram выше, чтобы получать сообщения"
                   : "Бот Telegram пока не настроен администратором"}
             </div>
           </div>
