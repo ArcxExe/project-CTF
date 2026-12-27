@@ -34,6 +34,12 @@ export interface StudentDashboardMaterial {
   createdAt: string;
 }
 
+export interface GradingScaleInterval {
+  minScore: number;
+  maxScore: number;
+  grade: number;
+}
+
 export interface StudentDashboardGradeTarget {
   grade: number;
   threshold: number;
@@ -54,6 +60,14 @@ export interface StudentDashboardResponse {
   labMax: number;
   ctfScore: number;
   ktScore: number;
+  ktMax?: number;
+  ctfNorm?: number;
+  isEligible?: boolean;
+  lPercent?: number;
+  kPercent?: number;
+  cPercent?: number;
+  examScore?: number | null;
+  gradingScale?: GradingScaleInterval[];
   activeCompetitions: StudentDashboardCompetition[];
   upcomingCompetitions: StudentDashboardCompetition[];
   availableTests: StudentDashboardTest[];
