@@ -100,7 +100,7 @@ public class NotificationService {
             return null;
         }
         Notification notification = buildNotification(userId, type, title, body, link);
-        Notification saved = notificationRepository.save(notification);
+        Notification saved = notificationRepository.saveAndFlush(notification);
         if (saved != null) {
             boolean telegramQueued = enqueueTelegramNotifications(List.of(saved));
             publishPersistedEvent(List.of(saved), telegramQueued);
@@ -133,7 +133,7 @@ public class NotificationService {
         for (UUID userId : uniqueUserIds) {
             entities.add(buildNotification(userId, type, title, body, link));
         }
-        List<Notification> saved = notificationRepository.saveAll(entities);
+        List<Notification> saved = notificationRepository.saveAllAndFlush(entities);
         if (saved != null && !saved.isEmpty()) {
             boolean telegramQueued = enqueueTelegramNotifications(saved);
             publishPersistedEvent(saved, telegramQueued);
@@ -321,7 +321,17 @@ public class NotificationService {
                   AND l.enabled
                   AND l.chat_id IS NOT NULL
                 FOR SHARE OF l
-                """).param("ids", userIds).query(TelegramRecipient.class).list();
+                """).param("ids", userIds).query((rs, rowNum) -> new TelegramRecipient(
+                rs.getObject(1, UUID.class),
+                rs.getLong(2),
+                rs.getBoolean(3),
+                rs.getBoolean(4),
+                rs.getBoolean(5),
+                rs.getBoolean(6),
+                rs.getBoolean(7),
+                rs.getBoolean(8),
+                rs.getBoolean(9)
+        )).list();
         for (TelegramRecipient row : rows) {
             recipients.put(row.id(), row);
         }

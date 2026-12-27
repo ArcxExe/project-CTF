@@ -28,8 +28,8 @@ public class NotificationEventListener {
                     event.link()
             );
         } catch (Exception ex) {
-            log.warn("Failed to persist notification event type={} title='{}': {}",
-                    event.type(), event.title(), ex.getMessage());
+            log.warn("Failed to persist notification event type={} title='{}'",
+                    event.type(), event.title(), ex);
         }
     }
 }

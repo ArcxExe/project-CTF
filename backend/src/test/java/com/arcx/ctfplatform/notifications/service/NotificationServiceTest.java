@@ -11,6 +11,7 @@ import com.arcx.ctfplatform.users.repository.UserRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -18,7 +19,10 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.jdbc.core.RowMapper;
+import org.springframework.jdbc.core.simple.JdbcClient;
 
+import java.sql.ResultSet;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
@@ -29,7 +33,10 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -50,13 +57,14 @@ class NotificationServiceTest {
     void notifyUserIgnoresNullUserId() {
         Notification result = notificationService.notifyUser(null, NotificationType.SYSTEM, "T", "B", "/");
         assertThat(result).isNull();
+        verify(notificationRepository, never()).saveAndFlush(any());
         verify(notificationRepository, never()).save(any());
     }
 
     @Test
     void notifyUserSavesTruncatedAndNormalizedFields() {
         UUID userId = UUID.randomUUID();
-        when(notificationRepository.save(any(Notification.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(notificationRepository.saveAndFlush(any(Notification.class))).thenAnswer(inv -> inv.getArgument(0));
 
         String longTitle = "A".repeat(300);
         String longLink = "/" + "x".repeat(600);
@@ -74,7 +82,7 @@ class NotificationServiceTest {
     void notifyUsersDeduplicatesAndIgnoresNulls() {
         UUID u1 = UUID.randomUUID();
         UUID u2 = UUID.randomUUID();
-        when(notificationRepository.saveAll(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(notificationRepository.saveAllAndFlush(any())).thenAnswer(inv -> inv.getArgument(0));
 
         List<Notification> saved = notificationService.notifyUsers(
                 Arrays.asList(u1, null, u2, u1),
@@ -89,7 +97,7 @@ class NotificationServiceTest {
 
         @SuppressWarnings("unchecked")
         ArgumentCaptor<List<Notification>> captor = ArgumentCaptor.forClass(List.class);
-        verify(notificationRepository).saveAll(captor.capture());
+        verify(notificationRepository).saveAllAndFlush(captor.capture());
         assertThat(captor.getValue()).hasSize(2);
     }
 
@@ -100,7 +108,7 @@ class NotificationServiceTest {
         UUID deleted = UUID.randomUUID();
         when(userRepository.findAllById(any()))
                 .thenReturn(List.of(User.builder().id(existing).build()));
-        when(notificationRepository.saveAll(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(notificationRepository.saveAllAndFlush(any())).thenAnswer(inv -> inv.getArgument(0));
 
         List<Notification> saved = notificationService.notifyExistingUsersInNewTx(
                 List.of(existing, deleted),
@@ -207,8 +215,8 @@ class NotificationServiceTest {
 
         UUID u1 = UUID.randomUUID();
         UUID u2 = UUID.randomUUID();
-        when(notificationRepository.save(any(Notification.class))).thenAnswer(inv -> inv.getArgument(0));
-        when(notificationRepository.saveAll(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(notificationRepository.saveAndFlush(any(Notification.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(notificationRepository.saveAllAndFlush(any())).thenAnswer(inv -> inv.getArgument(0));
 
         notificationService.notifyUser(u1, NotificationType.EXAM_GRADE_UPDATED, "Экзамен: 5", "Обновлено", "/participant/profile");
         notificationService.notifyUsers(List.of(u1, u2), NotificationType.LAB_UPDATED, "ЛР", "Зачтено", "/participant/labs");
@@ -219,6 +227,130 @@ class NotificationServiceTest {
         assertThat(captor.getAllValues().get(0).userIds()).containsExactly(u1);
         assertThat(captor.getAllValues().get(0).telegramQueued()).isFalse();
         assertThat(captor.getAllValues().get(1).userIds()).containsExactlyInAnyOrder(u1, u2);
+    }
+
+    @Test
+    void notifyUsersFlushesNotificationsBeforeEnqueueingTelegramQueue() throws Exception {
+        JdbcClient jdbcClient = mock(JdbcClient.class);
+        JdbcClient.StatementSpec selectSpec = mock(JdbcClient.StatementSpec.class);
+        JdbcClient.StatementSpec insertSpec = mock(JdbcClient.StatementSpec.class);
+        JdbcClient.MappedQuerySpec<Object> mappedQuerySpec = mock(JdbcClient.MappedQuerySpec.class);
+        ApplicationEventPublisher publisher = mock(ApplicationEventPublisher.class);
+        notificationService.setJdbcClient(jdbcClient);
+        notificationService.setEventPublisher(publisher);
+
+        UUID userId = UUID.randomUUID();
+        ResultSet rs = mock(ResultSet.class);
+        when(rs.getObject(1, UUID.class)).thenReturn(userId);
+        when(rs.getLong(2)).thenReturn(123456L);
+        when(rs.getBoolean(3)).thenReturn(true);
+        when(rs.getBoolean(4)).thenReturn(true);
+        when(rs.getBoolean(5)).thenReturn(true);
+        when(rs.getBoolean(6)).thenReturn(true);
+        when(rs.getBoolean(7)).thenReturn(true);
+        when(rs.getBoolean(8)).thenReturn(true);
+        when(rs.getBoolean(9)).thenReturn(true);
+
+        when(notificationRepository.saveAllAndFlush(any())).thenAnswer(inv -> {
+            List<Notification> entities = inv.getArgument(0);
+            for (Notification entity : entities) {
+                entity.setId(UUID.randomUUID());
+            }
+            return entities;
+        });
+
+        when(jdbcClient.sql(anyString())).thenAnswer(inv -> {
+            String sql = inv.getArgument(0);
+            return sql.contains("INSERT INTO telegram_notification_queue") ? insertSpec : selectSpec;
+        });
+        when(selectSpec.param(eq("ids"), any())).thenReturn(selectSpec);
+        when(selectSpec.query(any(RowMapper.class))).thenAnswer(inv -> {
+            RowMapper<Object> mapper = inv.getArgument(0);
+            Object mapped = mapper.mapRow(rs, 0);
+            when(mappedQuerySpec.list()).thenReturn(List.of(mapped));
+            return mappedQuerySpec;
+        });
+        when(insertSpec.params(any(Object[].class))).thenReturn(insertSpec);
+        when(insertSpec.update()).thenReturn(1);
+
+        notificationService.notifyUsers(
+                List.of(userId),
+                NotificationType.EXAM_GRADE_UPDATED,
+                "Оценка за экзамен: 4",
+                "Обновлена в ведомости",
+                "/participant/profile"
+        );
+
+        InOrder order = inOrder(notificationRepository, jdbcClient);
+        order.verify(notificationRepository).saveAllAndFlush(any());
+        order.verify(jdbcClient).sql(org.mockito.ArgumentMatchers.contains("SELECT u.id"));
+        order.verify(jdbcClient).sql(org.mockito.ArgumentMatchers.contains("INSERT INTO telegram_notification_queue"));
+
+        ArgumentCaptor<NotificationsPersistedEvent> eventCaptor = ArgumentCaptor.forClass(NotificationsPersistedEvent.class);
+        verify(publisher).publishEvent(eventCaptor.capture());
+        assertThat(eventCaptor.getValue().userIds()).containsExactly(userId);
+        assertThat(eventCaptor.getValue().telegramQueued()).isTrue();
+    }
+
+    @Test
+    void notifyUserFlushesNotificationBeforeEnqueueingTelegramQueue() throws Exception {
+        JdbcClient jdbcClient = mock(JdbcClient.class);
+        JdbcClient.StatementSpec selectSpec = mock(JdbcClient.StatementSpec.class);
+        JdbcClient.StatementSpec insertSpec = mock(JdbcClient.StatementSpec.class);
+        JdbcClient.MappedQuerySpec<Object> mappedQuerySpec = mock(JdbcClient.MappedQuerySpec.class);
+        ApplicationEventPublisher publisher = mock(ApplicationEventPublisher.class);
+        notificationService.setJdbcClient(jdbcClient);
+        notificationService.setEventPublisher(publisher);
+
+        UUID userId = UUID.randomUUID();
+        ResultSet rs = mock(ResultSet.class);
+        when(rs.getObject(1, UUID.class)).thenReturn(userId);
+        when(rs.getLong(2)).thenReturn(123456L);
+        when(rs.getBoolean(3)).thenReturn(true);
+        when(rs.getBoolean(4)).thenReturn(true);
+        when(rs.getBoolean(5)).thenReturn(true);
+        when(rs.getBoolean(6)).thenReturn(true);
+        when(rs.getBoolean(7)).thenReturn(true);
+        when(rs.getBoolean(8)).thenReturn(true);
+        when(rs.getBoolean(9)).thenReturn(true);
+
+        when(notificationRepository.saveAndFlush(any(Notification.class))).thenAnswer(inv -> {
+            Notification entity = inv.getArgument(0);
+            entity.setId(UUID.randomUUID());
+            return entity;
+        });
+
+        when(jdbcClient.sql(anyString())).thenAnswer(inv -> {
+            String sql = inv.getArgument(0);
+            return sql.contains("INSERT INTO telegram_notification_queue") ? insertSpec : selectSpec;
+        });
+        when(selectSpec.param(eq("ids"), any())).thenReturn(selectSpec);
+        when(selectSpec.query(any(RowMapper.class))).thenAnswer(inv -> {
+            RowMapper<Object> mapper = inv.getArgument(0);
+            Object mapped = mapper.mapRow(rs, 0);
+            when(mappedQuerySpec.list()).thenReturn(List.of(mapped));
+            return mappedQuerySpec;
+        });
+        when(insertSpec.params(any(Object[].class))).thenReturn(insertSpec);
+        when(insertSpec.update()).thenReturn(1);
+
+        notificationService.notifyUser(
+                userId,
+                NotificationType.CTF_SCORE_UPDATED,
+                "Баллы CTF: +10",
+                "Бонус",
+                "/participant/profile"
+        );
+
+        InOrder order = inOrder(notificationRepository, jdbcClient);
+        order.verify(notificationRepository).saveAndFlush(any(Notification.class));
+        order.verify(jdbcClient).sql(org.mockito.ArgumentMatchers.contains("SELECT u.id"));
+        order.verify(jdbcClient).sql(org.mockito.ArgumentMatchers.contains("INSERT INTO telegram_notification_queue"));
+
+        ArgumentCaptor<NotificationsPersistedEvent> eventCaptor = ArgumentCaptor.forClass(NotificationsPersistedEvent.class);
+        verify(publisher).publishEvent(eventCaptor.capture());
+        assertThat(eventCaptor.getValue().userIds()).containsExactly(userId);
+        assertThat(eventCaptor.getValue().telegramQueued()).isTrue();
     }
 
     @Test
