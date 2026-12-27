@@ -1,4 +1,32 @@
 import { broadcastMessage } from './broadcast.js';
+import { LocalError } from '../../local-adapter.mjs';
+
+const eventIcons = {
+  SCORE_ADJUSTMENT: '🏆',
+  QUIZ_REVIEWED: '📝',
+  LAB_UPDATED: '🧪',
+  MATERIAL_PUBLISHED: '📚',
+  COMPETITION_OPENED: '🚩',
+  BINDING_STATUS: '✅',
+};
+
+const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+function clampText(text, maxLength = 3800) {
+  return text.length <= maxLength ? text : text.slice(0, maxLength - 1) + '…';
+}
+
+async function sendWithButtonFallback(api, payload) {
+  try {
+    return await api.sendMessage(payload);
+  } catch (err) {
+    if (err?.code === 400 && !err.permanentRecipient && payload.reply_markup) {
+      const { reply_markup, ...withoutButtons } = payload;
+      return api.sendMessage(withoutButtons);
+    }
+    throw err;
+  }
+}
 
 export async function receive(message, post) {
   const { chat, from, text, reply_to_message: reply } = message;
@@ -16,42 +44,80 @@ export async function receive(message, post) {
     }
   }
   if (!reply?.from?.is_bot || reply.chat?.id !== chatId || !text?.trim()) {
-    return 'Подключите Telegram в разделе «Сообщения» на платформе. Чтобы ответить студенту, выберите «Ответить» на уведомлении. Для рассылки студентам нажмите /broadcast.';
+    return 'Подключите Telegram в профиле или в разделе «Сообщения» на платформе. Чтобы ответить, выберите «Ответить» на уведомлении.';
   }
   if (text.length > 3000) return 'Сократите ответ до 3000 символов.';
   try {
     await post('reply', { chatId, telegramMessage: message.message_id, replyTo: reply.message_id, body: text });
-    return 'Ответ сохранён в чате студента ✓';
-  } catch {
+    return 'Ответ сохранён в чате ✓';
+  } catch (err) {
+    if (err instanceof LocalError) return err.message;
     return 'Нет подтверждения отправки. Проверьте диалог на платформе и привязку Telegram.';
   }
 }
 
 export function notification(item, origin) {
+  if (item.fromTeacher) {
+    const header = item.broadcast ? '📣 Объявление от преподавателя' : '💬 Ответ преподавателя';
+    const text = clampText([header, item.authorName, item.body].filter(Boolean).join('\n\n'));
+    const payload = {
+      chat_id: item.chatId,
+      text,
+      protect_content: true,
+      link_preview_options: { is_disabled: true },
+    };
+    if (origin) {
+      payload.reply_markup = {
+        inline_keyboard: [[{ text: 'Открыть чат', url: origin + '/participant/messages' }]],
+      };
+    }
+    return payload;
+  }
+
   const profile = item.fullName && [
     item.fullName, item.studyYear ? item.studyYear + ' курс' : 'Курс не указан',
     item.groupName, item.pairNumber && 'Пара ' + item.pairNumber,
   ].filter(Boolean).join(' · ');
-  const url = origin + '/admin/messages?student=' + item.studentId;
-  return {
+  const payload = {
     chat_id: item.chatId,
-    text: ['💬 Новое сообщение от студента', profile, item.body].filter(Boolean).join('\n\n'),
+    text: clampText(['💬 Новое сообщение от студента', profile, item.body].filter(Boolean).join('\n\n')),
     protect_content: true,
     link_preview_options: { is_disabled: true },
-    reply_markup: { inline_keyboard: [[{ text: 'Открыть диалог', url }, { text: 'Профиль', url: url + '&profile=1' }]] },
   };
+  if (origin) {
+    const url = origin + '/admin/messages?student=' + item.studentId;
+    payload.reply_markup = { inline_keyboard: [[{ text: 'Открыть диалог', url }, { text: 'Профиль', url: url + '&profile=1' }]] };
+  }
+  return payload;
+}
+
+export function eventNotification(item, origin) {
+  const icon = eventIcons[item.type] ?? '🔔';
+  const text = clampText([icon + ' ' + item.title, item.body].filter(Boolean).join('\n\n'));
+  const payload = {
+    chat_id: item.chatId,
+    text,
+    link_preview_options: { is_disabled: true },
+  };
+  if (origin && typeof item.link === 'string' && item.link.startsWith('/')) {
+    payload.reply_markup = {
+      inline_keyboard: [[{ text: 'Открыть на платформе', url: origin + item.link }]],
+    };
+  }
+  return payload;
 }
 
 export async function deliver(post, api, kv, origin) {
   const batch = await post('claim');
   let failed = 0;
-  for (const item of batch) {
+  for (let i = 0; i < batch.length; i++) {
+    const item = batch[i];
     const { messageId, chatId } = item;
     const receipt = 'sent:' + chatId + ':' + messageId;
     try {
       let telegramMessage = await kv.get(receipt);
       if (!telegramMessage) {
-        const sent = await api.sendMessage(notification(item, origin));
+        const sent = await sendWithButtonFallback(api, notification(item, origin));
         telegramMessage = sent.message_id;
         // Reuse the receipt if the platform was unavailable after sendMessage.
         await kv.set(receipt, telegramMessage, { ttl: 90000 });
@@ -61,7 +127,7 @@ export async function deliver(post, api, kv, origin) {
       if (err?.code === 429) {
         throw err;
       }
-      if (err?.code === 403 || err?.code === 400) {
+      if (err?.code === 403 || err?.permanentRecipient === true) {
         await post('drop', {
           messageId,
           chatId,
@@ -71,6 +137,40 @@ export async function deliver(post, api, kv, origin) {
       }
       failed++;
     }
+    if (batch.length > 1 && i < batch.length - 1) {
+      await pause(50);
+    }
   }
   if (failed) throw new Error('Не подтверждено уведомлений: ' + failed);
+}
+
+export async function deliverEvents(post, api, kv, origin) {
+  const batch = await post('claim-events');
+  let failed = 0;
+  for (let i = 0; i < batch.length; i++) {
+    const item = batch[i];
+    const { id, chatId } = item;
+    const receipt = 'evt:' + chatId + ':' + id;
+    try {
+      let sentFlag = await kv.get(receipt);
+      if (!sentFlag) {
+        await sendWithButtonFallback(api, eventNotification(item, origin));
+        await kv.set(receipt, 1, { ttl: 90000 });
+      }
+      await post('ack-event', { id, chatId });
+    } catch (err) {
+      if (err?.code === 429) {
+        throw err;
+      }
+      if (err?.code === 403 || err?.permanentRecipient === true) {
+        await post('drop-event', { id, chatId }).catch(() => {});
+        continue;
+      }
+      failed++;
+    }
+    if (batch.length > 1 && i < batch.length - 1) {
+      await pause(50);
+    }
+  }
+  if (failed) throw new Error('Не подтверждено событий: ' + failed);
 }

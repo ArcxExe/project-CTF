@@ -1,6 +1,6 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { createReceiptCache, telegramClient, pollOnce, deliverLocal, LocalError, TelegramApiError } from '../local-adapter.mjs';
-import { deliver } from '../tgcloud/lib/chat.js';
+import { deliver, deliverEvents } from '../tgcloud/lib/chat.js';
 import { publicStatus, candidate } from './settings.mjs';
 import { transport } from './transport.mjs';
 
@@ -76,10 +76,13 @@ export function worker({ store, username = '', post, origin = '', makeTransport 
           }
         } else {
           const effectiveOrigin = config.platformUrl || origin;
+          const sendApi = { sendMessage: data => client.call('sendMessage', data) };
           if (effectiveOrigin) {
-            await deliver(post, { sendMessage: data => client.call('sendMessage', data) }, receipts, effectiveOrigin);
+            await deliver(post, sendApi, receipts, effectiveOrigin);
+            await deliverEvents(post, sendApi, receipts, effectiveOrigin);
           } else {
             await deliverLocal(post, client.call, receipts);
+            await deliverEvents(post, sendApi, receipts, '');
           }
           if (active === client) deliveryError = '';
           await sleep(3000);

@@ -51,6 +51,9 @@ export interface Telegram {
   enabled: boolean;
   includeProfile: boolean;
   includeText: boolean;
+  notifyChat?: boolean;
+  notifyGrades?: boolean;
+  notifyEvents?: boolean;
 }
 
 export function request<T = void>(path: string, data?: unknown, method = data ? "POST" : "GET") {

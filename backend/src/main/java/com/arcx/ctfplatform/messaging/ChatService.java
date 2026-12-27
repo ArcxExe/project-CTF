@@ -167,7 +167,7 @@ public class ChatService {
                 """).param(pair.studentId()).query(Boolean.class).single()) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Преподаватель отключил отправку сообщений");
         }
-        if (chat != null && !user.equals(pair.notificationTeacher())) throw denied();
+        if (chat != null && teacher && !user.equals(pair.notificationTeacher())) throw denied();
         validateText(text);
         if (!teacher && db.sql("""
                 SELECT count(*) FROM chat_messages WHERE conversation_id=? AND NOT from_teacher
@@ -187,8 +187,18 @@ public class ChatService {
                     INSERT INTO chat_telegram_queue(message_id,chat_id)
                     SELECT ?,chat_id FROM chat_telegram_links WHERE teacher_id=? AND enabled AND chat_id IS NOT NULL FOR SHARE
                     """).param(inserted.get()).param(pair.notificationTeacher()).update();
-        } else if (replyTo != null) {
-            advance(id, user, replyTo);
+            if (replyTo != null) {
+                advance(id, null, replyTo);
+            }
+        } else {
+            db.sql("""
+                    INSERT INTO chat_telegram_queue(message_id,chat_id)
+                    SELECT ?,chat_id FROM chat_telegram_links
+                    WHERE teacher_id=? AND enabled AND notify_chat AND chat_id IS NOT NULL FOR SHARE
+                    """).param(inserted.get()).param(pair.accountId()).update();
+            if (replyTo != null) {
+                advance(id, user, replyTo);
+            }
         }
         changed(pair);
     }

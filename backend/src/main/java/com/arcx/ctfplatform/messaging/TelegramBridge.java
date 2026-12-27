@@ -18,12 +18,25 @@ public class TelegramBridge {
     private final ChatService chats;
 
     record Start(long chatId, UUID token) {}
-    record Notification(long messageId, long chatId, UUID studentId, String fullName, Integer studyYear,
-                        String groupName, Integer pairNumber, String body) {}
+    record Notification(
+            long messageId,
+            long chatId,
+            UUID studentId,
+            boolean fromTeacher,
+            boolean broadcast,
+            String authorName,
+            String fullName,
+            Integer studyYear,
+            String groupName,
+            Integer pairNumber,
+            String body
+    ) {}
     record Receipt(long messageId, long chatId, long telegramMessage) {}
     record Drop(long messageId, long chatId, String reason) {}
     record Reply(long chatId, long telegramMessage, long replyTo, String body) {}
-    record Target(UUID teacherId, UUID conversationId, long messageId) {}
+    record Target(UUID actorId, UUID conversationId, long messageId) {}
+    record EventNotification(long id, long chatId, String type, String title, String body, String link) {}
+    record EventAck(long id, long chatId) {}
 
     @PostMapping("/start")
     public void start(@RequestHeader(value="X-Chat-Key", required=false) String key, @RequestBody Start input) {
@@ -44,14 +57,23 @@ public class TelegramBridge {
         return db.sql("""
                 WITH batch AS (
                   SELECT q.message_id,q.chat_id,r.student_id,
-                    CASE WHEN l.include_profile THEN r.full_name END AS full_name,
-                    CASE WHEN l.include_profile THEN r.study_year END AS study_year,
-                    CASE WHEN l.include_profile THEN r.group_name END AS group_name,
-                    CASE WHEN l.include_profile THEN r.pair_number END AS pair_number,
-                    CASE WHEN l.include_text THEN m.body END AS body
-                  FROM chat_telegram_queue q JOIN chat_messages m ON m.id=q.message_id
+                    m.from_teacher,
+                    (m.broadcast_id IS NOT NULL) AS broadcast,
+                    CASE WHEN m.from_teacher THEN coalesce(au.chat_display_name,au.username,'Преподаватель') END AS author_name,
+                    CASE WHEN NOT m.from_teacher AND l.include_profile THEN r.full_name END AS full_name,
+                    CASE WHEN NOT m.from_teacher AND l.include_profile THEN r.study_year END AS study_year,
+                    CASE WHEN NOT m.from_teacher AND l.include_profile THEN r.group_name END AS group_name,
+                    CASE WHEN NOT m.from_teacher AND l.include_profile THEN r.pair_number END AS pair_number,
+                    CASE WHEN m.from_teacher OR l.include_text THEN m.body END AS body
+                  FROM chat_telegram_queue q
+                  JOIN chat_messages m ON m.id=q.message_id
                   JOIN chat_roster r ON r.conversation_id=m.conversation_id
-                  JOIN chat_telegram_links l ON l.teacher_id=r.notification_teacher AND l.chat_id=q.chat_id
+                  LEFT JOIN users au ON au.id=m.author_id
+                  JOIN chat_telegram_links l ON l.chat_id=q.chat_id AND (
+                    (NOT m.from_teacher AND l.teacher_id=r.notification_teacher)
+                    OR
+                    (m.from_teacher AND l.teacher_id=r.account_id AND l.notify_chat)
+                  )
                   WHERE q.telegram_message IS NULL AND l.enabled AND q.available_at<=now()
                     AND m.sent_at>now()-interval '24 hours'
                   ORDER BY q.available_at,q.message_id LIMIT 10 FOR UPDATE OF q SKIP LOCKED
@@ -79,16 +101,26 @@ public class TelegramBridge {
     public void reply(@RequestHeader(value="X-Chat-Key", required=false) String key, @RequestBody Reply input) {
         config.authenticate(key);
         if (input.telegramMessage() <= 0 || input.replyTo() <= 0) throw ChatService.denied();
-        // Serialize with history cleanup so a deleted question cannot authorize a late reply.
+        // Serialize with history cleanup so a deleted message cannot authorize a late reply.
         var target = db.sql("""
-                SELECT r.teacher_id,r.conversation_id,q.message_id FROM chat_telegram_queue q
+                SELECT CASE WHEN m.from_teacher THEN r.account_id ELSE r.teacher_id END AS actor_id,
+                       r.conversation_id,
+                       q.message_id
+                FROM chat_telegram_queue q
                 JOIN chat_telegram_links l ON l.chat_id=q.chat_id
+                JOIN users u ON u.id=l.teacher_id AND u.status='ACTIVE'
                 JOIN chat_messages m ON m.id=q.message_id
-                JOIN chat_roster r ON r.conversation_id=m.conversation_id AND r.notification_teacher=l.teacher_id
-                WHERE q.chat_id=? AND q.telegram_message=? AND l.enabled FOR SHARE OF l,m
+                JOIN chat_roster r ON r.conversation_id=m.conversation_id
+                WHERE q.chat_id=? AND q.telegram_message=? AND l.enabled
+                  AND (
+                    (NOT m.from_teacher AND u.role IN ('ADMIN','INSTRUCTOR') AND r.notification_teacher=l.teacher_id)
+                    OR
+                    (m.from_teacher AND u.role='STUDENT' AND r.account_id=l.teacher_id)
+                  )
+                FOR SHARE OF l,m
                 """).params(input.chatId(), input.replyTo()).query(Target.class).optional()
                 .orElseThrow(ChatService::denied);
-        chats.send(target.teacherId(), target.conversationId(), input.body(), input.chatId(),
+        chats.send(target.actorId(), target.conversationId(), input.body(), input.chatId(),
                 input.telegramMessage(), target.messageId());
     }
 
@@ -99,12 +131,64 @@ public class TelegramBridge {
                 .params(input.messageId(), input.chatId()).update();
     }
 
+    @PostMapping("/claim-events")
+    public List<EventNotification> claimEvents(@RequestHeader(value="X-Chat-Key", required=false) String key) {
+        config.authenticate(key);
+        return db.sql("""
+                WITH batch AS (
+                  SELECT q.id, q.chat_id, q.type, q.title, q.body, q.link
+                  FROM telegram_notification_queue q
+                  JOIN chat_telegram_links l ON l.teacher_id=q.user_id AND l.chat_id=q.chat_id
+                  JOIN users u ON u.id=q.user_id
+                  WHERE q.sent_at IS NULL
+                    AND l.enabled
+                    AND u.status='ACTIVE'
+                    AND u.role='STUDENT'
+                    AND q.available_at<=now()
+                    AND q.created_at>now()-interval '24 hours'
+                    AND CASE
+                      WHEN q.type IN ('SCORE_ADJUSTMENT','QUIZ_REVIEWED','LAB_UPDATED') THEN l.notify_grades
+                      ELSE l.notify_events
+                    END
+                  ORDER BY q.available_at, q.id
+                  LIMIT 20
+                  FOR UPDATE OF q SKIP LOCKED
+                ), leased AS (
+                  UPDATE telegram_notification_queue q
+                  SET attempts=attempts+1,
+                      available_at=now()+least(30,2+attempts*2)*interval '1 minute'
+                  FROM batch b WHERE q.id=b.id
+                  RETURNING b.*
+                )
+                SELECT * FROM leased ORDER BY id
+                """).query(EventNotification.class).list();
+    }
+
+    @PostMapping("/ack-event")
+    public void ackEvent(@RequestHeader(value="X-Chat-Key", required=false) String key, @RequestBody EventAck input) {
+        config.authenticate(key);
+        db.sql("UPDATE telegram_notification_queue SET sent_at=now() WHERE id=? AND chat_id=? AND sent_at IS NULL")
+                .params(input.id(), input.chatId()).update();
+    }
+
+    @PostMapping("/drop-event")
+    public void dropEvent(@RequestHeader(value="X-Chat-Key", required=false) String key, @RequestBody EventAck input) {
+        config.authenticate(key);
+        db.sql("DELETE FROM telegram_notification_queue WHERE id=? AND chat_id=? AND sent_at IS NULL")
+                .params(input.id(), input.chatId()).update();
+    }
+
     @Scheduled(fixedDelay = 3_600_000)
     public void pruneExpiredQueue() {
         db.sql("""
                 DELETE FROM chat_telegram_queue q USING chat_messages m
                 WHERE q.message_id=m.id AND q.telegram_message IS NULL
                   AND m.sent_at<=now()-interval '24 hours'
+                """).update();
+        db.sql("""
+                DELETE FROM telegram_notification_queue
+                WHERE (sent_at IS NULL AND created_at<=now()-interval '24 hours')
+                   OR (sent_at IS NOT NULL AND sent_at<=now()-interval '7 days')
                 """).update();
     }
 }

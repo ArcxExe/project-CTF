@@ -17,6 +17,7 @@ import { Card } from "@/shared/ui/Card/Card";
 import { Badge, type BadgeProps } from "@/shared/ui/Badge/Badge";
 import { PageHeader } from "@/shared/ui/PageHeader/PageHeader";
 import { useAuthStore } from "@/features/auth/model/authStore";
+import { StudentTelegramCard } from "@/features/messaging/StudentTelegramCard";
 import { leaderboardApi, type LeaderboardRow } from "@/shared/api/services/leaderboard";
 import { attemptsApi, type AttemptHistoryEntry } from "@/shared/api/services/attempts";
 import { StudentSubmissionHistoryCard } from "@/features/attempts/ui/StudentSubmissionHistoryCard";
@@ -619,6 +620,8 @@ export const ParticipantProfilePage = () => {
           onRetry={() => void loadProfile()}
         />
       </div>
+
+      <StudentTelegramCard />
 
       {loadErrors.gradebook && !myGradebook && (
         <Card>

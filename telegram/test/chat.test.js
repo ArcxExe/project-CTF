@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { deliver, receive, notification } from '../tgcloud/lib/chat.js';
+import { deliver, deliverEvents, eventNotification, receive, notification } from '../tgcloud/lib/chat.js';
 
 const origin = 'https://school.example';
 const item = { messageId: 6, studentId: 'student', chatId: 42, fullName: 'Иванов Иван Иванович',
@@ -69,10 +69,52 @@ test('deliver drops permanent 403/400 errors and rethrows 429 rate limits', asyn
     actions.push([action, data]);
   };
   for (const [code, reason] of [[403, 'blocked'], [400, 'chat_not_found']]) {
-    const api = { sendMessage: async () => { throw Object.assign(new Error('err'), { code }); } };
+    const api = { sendMessage: async () => { throw Object.assign(new Error('err'), { code, permanentRecipient: true }); } };
     await deliver(post, api, new Map(), origin);
     assert.deepEqual(actions.pop(), ['drop', { messageId: item.messageId, chatId: item.chatId, reason }]);
   }
   const limited = { sendMessage: async () => { throw Object.assign(new Error('429'), { code: 429, retryAfter: 7 }); } };
   await assert.rejects(deliver(post, limited, new Map(), origin), err => err.code === 429 && err.retryAfter === 7);
+});
+
+test('teacher reply, broadcast and event notifications format cleanly and fallback without buttons on 400', async () => {
+  const teacherReply = notification({
+    messageId: 7, chatId: 99, fromTeacher: true, broadcast: false, authorName: 'Иван Сергеевич', body: 'Зачтено!',
+  }, origin);
+  assert.match(teacherReply.text, /Ответ преподавателя\n\nИван Сергеевич\n\nЗачтено!/);
+  assert.equal(teacherReply.reply_markup.inline_keyboard[0][0].url, origin + '/participant/messages');
+
+  const broadcastMsg = notification({
+    messageId: 8, chatId: 99, fromTeacher: true, broadcast: true, authorName: 'Анна', body: 'Пара перенесена',
+  }, '');
+  assert.match(broadcastMsg.text, /Объявление от преподавателя/);
+  assert.equal(broadcastMsg.reply_markup, undefined);
+
+  const event = eventNotification({
+    id: 1, chatId: 99, type: 'LAB_UPDATED', title: 'ЛР 1 проверена', body: 'Зачтено', link: '/participant/profile',
+  }, origin);
+  assert.match(event.text, /🧪 ЛР 1 проверена\n\nЗачтено/);
+  assert.equal(event.reply_markup.inline_keyboard[0][0].url, origin + '/participant/profile');
+
+  // Non-recipient 400 (e.g. BUTTON_URL_INVALID) retries once without reply_markup
+  const payloads = [];
+  const api = {
+    sendMessage: async data => {
+      payloads.push(data);
+      if (data.reply_markup) throw Object.assign(new Error('400'), { code: 400, permanentRecipient: false });
+      return { message_id: 55 };
+    },
+  };
+  const actions = [];
+  const post = async (action, data) => {
+    if (action === 'claim-events') {
+      return [{ id: 1, chatId: 99, type: 'COMPETITION_OPENED', title: 'CTF открыт', body: 'Старт!', link: '/participant/ctf' }];
+    }
+    actions.push([action, data]);
+  };
+  await deliverEvents(post, api, new Map(), origin);
+  assert.equal(payloads.length, 2);
+  assert.ok(payloads[0].reply_markup);
+  assert.equal(payloads[1].reply_markup, undefined);
+  assert.deepEqual(actions, [['ack-event', { id: 1, chatId: 99 }]]);
 });

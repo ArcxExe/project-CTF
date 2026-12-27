@@ -11,6 +11,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -18,8 +19,10 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.Set;
 import java.util.UUID;
@@ -32,14 +35,28 @@ public class NotificationService {
     private static final int MAX_TITLE_LENGTH = 255;
     private static final int MAX_LINK_LENGTH = 512;
     private static final int MAX_PAGE_SIZE = 100;
+    private static final Set<NotificationType> GRADE_TYPES = Set.of(
+            NotificationType.SCORE_ADJUSTMENT,
+            NotificationType.QUIZ_REVIEWED,
+            NotificationType.LAB_UPDATED
+    );
+
+    private record TelegramRecipient(UUID id, long chatId, boolean notifyGrades, boolean notifyEvents) {}
 
     private final NotificationRepository notificationRepository;
 
     @Autowired(required = false)
     private UserRepository userRepository;
 
+    @Autowired(required = false)
+    private JdbcClient jdbcClient;
+
     public void setUserRepository(UserRepository userRepository) {
         this.userRepository = userRepository;
+    }
+
+    public void setJdbcClient(JdbcClient jdbcClient) {
+        this.jdbcClient = jdbcClient;
     }
 
     @Transactional
@@ -54,7 +71,11 @@ public class NotificationService {
             return null;
         }
         Notification notification = buildNotification(userId, type, title, body, link);
-        return notificationRepository.save(notification);
+        Notification saved = notificationRepository.save(notification);
+        if (saved != null) {
+            enqueueTelegramNotifications(List.of(saved));
+        }
+        return saved;
     }
 
     @Transactional
@@ -82,7 +103,9 @@ public class NotificationService {
         for (UUID userId : uniqueUserIds) {
             entities.add(buildNotification(userId, type, title, body, link));
         }
-        return notificationRepository.saveAll(entities);
+        List<Notification> saved = notificationRepository.saveAll(entities);
+        enqueueTelegramNotifications(saved);
+        return saved;
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
@@ -187,5 +210,65 @@ public class NotificationService {
             return value;
         }
         return value.substring(0, maxLength - 1) + "…";
+    }
+
+    private void enqueueTelegramNotifications(List<Notification> saved) {
+        if (jdbcClient == null || saved == null || saved.isEmpty()) {
+            return;
+        }
+        Set<UUID> userIds = new LinkedHashSet<>();
+        for (Notification n : saved) {
+            if (n != null && n.getUserId() != null) {
+                userIds.add(n.getUserId());
+            }
+        }
+        if (userIds.isEmpty()) {
+            return;
+        }
+        Map<UUID, TelegramRecipient> recipients = new HashMap<>();
+        List<TelegramRecipient> rows = jdbcClient.sql("""
+                SELECT u.id, l.chat_id, l.notify_grades, l.notify_events
+                FROM users u
+                JOIN chat_telegram_links l ON l.teacher_id = u.id
+                WHERE u.id IN (:ids)
+                  AND u.role = 'STUDENT'
+                  AND u.status = 'ACTIVE'
+                  AND l.enabled
+                  AND l.chat_id IS NOT NULL
+                FOR SHARE OF l
+                """).param("ids", userIds).query(TelegramRecipient.class).list();
+        for (TelegramRecipient row : rows) {
+            recipients.put(row.id(), row);
+        }
+        if (recipients.isEmpty()) {
+            return;
+        }
+        for (Notification n : saved) {
+            if (n == null || n.getId() == null) {
+                continue;
+            }
+            TelegramRecipient recipient = recipients.get(n.getUserId());
+            if (recipient == null) {
+                continue;
+            }
+            NotificationType type = n.getType() != null ? n.getType() : NotificationType.SYSTEM;
+            boolean allowed = GRADE_TYPES.contains(type) ? recipient.notifyGrades() : recipient.notifyEvents();
+            if (!allowed) {
+                continue;
+            }
+            jdbcClient.sql("""
+                    INSERT INTO telegram_notification_queue(notification_id, user_id, chat_id, type, title, body, link)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT (notification_id) DO NOTHING
+                    """).params(
+                    n.getId(),
+                    n.getUserId(),
+                    recipient.chatId(),
+                    type.name(),
+                    n.getTitle(),
+                    n.getBody(),
+                    n.getLink()
+            ).update();
+        }
     }
 }

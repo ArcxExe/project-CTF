@@ -5,10 +5,11 @@ import { broadcastCallback, sendResponse } from './tgcloud/lib/broadcast.js';
 export class LocalError extends Error {}
 
 export class TelegramApiError extends Error {
-  constructor(message, code, retryAfter = 0) {
+  constructor(message, code, retryAfter = 0, permanentRecipient = false) {
     super(message);
     this.code = code;
     this.retryAfter = retryAfter;
+    this.permanentRecipient = permanentRecipient;
   }
 }
 
@@ -76,8 +77,13 @@ export function telegramClient(token, send = fetch) {
     if (result.error_code === 429) {
       throw new TelegramApiError('Превышен лимит запросов Telegram.', 429, Number(result.parameters?.retry_after) || 5);
     }
-    if (result.error_code === 403 || result.error_code === 400) {
-      throw new TelegramApiError('Telegram отклонил доставку сообщения.', result.error_code);
+    if (result.error_code === 403) {
+      throw new TelegramApiError('Telegram отклонил доставку сообщения.', 403, 0, true);
+    }
+    if (result.error_code === 400) {
+      const permanent = /chat not found|user is deactivated|chat_id is empty|bot can't initiate conversation/i
+        .test(String(result.description ?? ''));
+      throw new TelegramApiError('Telegram отклонил доставку сообщения.', 400, 0, permanent);
     }
     if (!result.ok) throw new TelegramApiError('Ошибка Telegram', result.error_code);
     return result.result;
@@ -116,11 +122,15 @@ export function bridgeClient(key, origin, send = fetch) {
       await response.body?.cancel().catch(() => {});
       throw new LocalError('Платформа отклонила ключ. Проверьте настройки Docker Compose.');
     }
+    if (action === 'reply' && response.status === 429) {
+      await response.body?.cancel().catch(() => {});
+      throw new LocalError('Слишком много сообщений. Подождите минуту.');
+    }
     if (!response.ok) {
       await response.body?.cancel().catch(() => {});
       throw new Error('Ошибка платформы');
     }
-    if (action === 'claim' || action === 'broadcast') return response.json();
+    if (action === 'claim' || action === 'claim-events' || action === 'broadcast') return response.json();
     await response.body?.cancel().catch(() => {});
   };
 }

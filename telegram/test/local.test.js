@@ -127,9 +127,18 @@ test('telegramClient maps 429, 403 and 400 into typed TelegramApiError and recei
   await assert.rejects(limited('sendMessage'), err => err instanceof TelegramApiError && err.code === 429 && err.retryAfter === 12);
 
   for (const code of [403, 400]) {
-    const failed = telegramClient(token, async () => ({ json: async () => ({ ok: false, error_code: code }) }));
-    await assert.rejects(failed('sendMessage'), err => err instanceof TelegramApiError && err.code === code);
+    const failed = telegramClient(token, async () => ({
+      json: async () => ({ ok: false, error_code: code, description: code === 400 ? 'Bad Request: chat not found' : 'Forbidden' }),
+    }));
+    await assert.rejects(failed('sendMessage'), err =>
+      err instanceof TelegramApiError && err.code === code && err.permanentRecipient === true);
   }
+
+  const badButton = telegramClient(token, async () => ({
+    json: async () => ({ ok: false, error_code: 400, description: 'Bad Request: BUTTON_URL_INVALID' }),
+  }));
+  await assert.rejects(badButton('sendMessage'), err =>
+    err instanceof TelegramApiError && err.code === 400 && err.permanentRecipient === false);
 
   const cache = createReceiptCache(2);
   cache.set('a', 1, { ttl: 60 });

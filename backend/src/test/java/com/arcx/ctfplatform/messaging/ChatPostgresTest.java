@@ -39,6 +39,7 @@ class ChatPostgresTest {
     @Autowired TelegramBridge bot;
     @Autowired TelegramBroadcast telegramBroadcast;
     @Autowired BroadcastService broadcasts;
+    @Autowired com.arcx.ctfplatform.notifications.service.NotificationService notifications;
     @Autowired tools.jackson.databind.ObjectMapper json;
     User teacher, student, other;
     UUID id, sid, group;
@@ -98,7 +99,7 @@ class ChatPostgresTest {
         mvc.perform(get("/api/messages/"+id+"/history?before=1&after=1").with(user(teacher))).andExpect(status().isBadRequest());
         mvc.perform(post("/api/messages/bridge/claim")).andExpect(status().isForbidden());
         mvc.perform(post("/api/messages/bridge/claim").header("X-Chat-Key",KEY)).andExpect(status().isOk());
-        mvc.perform(get("/api/messages/telegram").with(user(student))).andExpect(status().isForbidden());
+        mvc.perform(get("/api/messages/telegram").with(user(student))).andExpect(status().isOk());
         mvc.perform(post("/api/messages/"+id+"/send").with(user(student))
                 .contentType("application/json").content("{\"body\":\"Добрый день\"}")).andExpect(status().isOk());
         assertThat(chats.unread(teacher.getId())).isOne();
@@ -501,5 +502,100 @@ class ChatPostgresTest {
         assertThat(bot.claim(KEY)).isEmpty();
         assertThat(chats.contacts(other.getId()).getFirst().conversationId()).isNull();
         assertThatThrownBy(() -> bot.reply(KEY,reply)).isInstanceOf(ResponseStatusException.class);
+    }
+
+    @Test void studentReceivesTeacherRepliesBroadcastsAndEventsAndCanReplyFromTelegram() throws Exception {
+        // Link teacher and student Telegram accounts
+        db.sql("INSERT INTO chat_telegram_links(teacher_id,chat_id) VALUES (?,123)").param(teacher.getId()).update();
+        String link = mvc.perform(post("/api/messages/telegram/link").with(user(student)))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        var token = UUID.fromString(link.split("start=")[1].substring(0, 36));
+        bot.start(KEY, new TelegramBridge.Start(789, token));
+        mvc.perform(post("/api/messages/telegram/confirm").with(user(student)).contentType("application/json")
+                .content("{\"chatId\":789}")).andExpect(status().isOk());
+
+        // Teacher reply is queued for student with fromTeacher=true
+        chats.send(teacher.getId(), id, "Проверю завтра", null, null, null);
+        var replyJobs = bot.claim(KEY);
+        assertThat(replyJobs).singleElement().satisfies(job -> {
+            assertThat(job.chatId()).isEqualTo(789);
+            assertThat(job.fromTeacher()).isTrue();
+            assertThat(job.broadcast()).isFalse();
+            assertThat(job.body()).isEqualTo("Проверю завтра");
+        });
+        var teacherMsgJob = replyJobs.getFirst();
+        bot.acknowledge(KEY, new TelegramBridge.Receipt(teacherMsgJob.messageId(), 789, 50));
+
+        // Teacher broadcast is also queued for linked student
+        var people = broadcasts.roster(teacher.getId()).stream().map(BroadcastService.Row::recipient).toList();
+        broadcasts.send(teacher.getId(), UUID.randomUUID(), people, "Объявление для всех", false);
+        assertThat(bot.claim(KEY)).singleElement().satisfies(job -> {
+            assertThat(job.chatId()).isEqualTo(789);
+            assertThat(job.fromTeacher()).isTrue();
+            assertThat(job.broadcast()).isTrue();
+            assertThat(job.body()).isEqualTo("Объявление для всех");
+        });
+
+        // Student replies in Telegram -> saved in chat, marks teacher message read, queued for teacher
+        bot.reply(KEY, new TelegramBridge.Reply(789, 51, 50, "Спасибо, понял!"));
+        assertThat(chats.history(teacher.getId(), id, null, null).messages().getLast().body())
+                .isEqualTo("Спасибо, понял!");
+        assertThat(chats.unread(student.getId())).isOne(); // only unread broadcast remains
+        assertThat(bot.claim(KEY)).singleElement().satisfies(job -> {
+            assertThat(job.chatId()).isEqualTo(123);
+            assertThat(job.fromTeacher()).isFalse();
+            assertThat(job.body()).isEqualTo("Спасибо, понял!");
+        });
+
+        // Disabling student writing rejects Telegram reply from student
+        mvc.perform(put("/api/messages/writing").with(user(teacher)).contentType("application/json")
+                .content(json.writeValueAsString(new ChatPolicyController.Change(
+                        ChatPolicyController.Scope.STUDENT, sid, false))))
+                .andExpect(status().isOk());
+        assertThatThrownBy(() -> bot.reply(KEY, new TelegramBridge.Reply(789, 52, 50, "Нельзя")))
+                .isInstanceOf(ResponseStatusException.class);
+
+        // Platform notifications duplicate to student Telegram only (not to teachers)
+        notifications.notifyUser(
+                teacher.getId(),
+                com.arcx.ctfplatform.notifications.entity.NotificationType.LAB_UPDATED,
+                "ЛР 1",
+                "Обновлена преподавателю",
+                "/admin/progress"
+        );
+        notifications.notifyUser(
+                student.getId(),
+                com.arcx.ctfplatform.notifications.entity.NotificationType.LAB_UPDATED,
+                "ЛР 1 проверена",
+                "Зачтено, 15 баллов",
+                "/participant/profile"
+        );
+        notifications.notifyUser(
+                student.getId(),
+                com.arcx.ctfplatform.notifications.entity.NotificationType.MATERIAL_PUBLISHED,
+                "Новый материал",
+                "Методичка",
+                "/participant/materials"
+        );
+
+        var events = bot.claimEvents(KEY);
+        assertThat(events).hasSize(2);
+        assertThat(events).allMatch(e -> e.chatId() == 789L);
+        bot.ackEvent(KEY, new TelegramBridge.EventAck(events.getFirst().id(), 789));
+        assertThat(db.sql("SELECT sent_at IS NOT NULL FROM telegram_notification_queue WHERE id=?")
+                .param(events.getFirst().id()).query(Boolean.class).single()).isTrue();
+
+        // Disabling notifyGrades removes pending grade notifications without touching events
+        notifications.notifyUser(
+                student.getId(),
+                com.arcx.ctfplatform.notifications.entity.NotificationType.SCORE_ADJUSTMENT,
+                "Баллы изменены",
+                "+5",
+                "/participant/profile"
+        );
+        mvc.perform(put("/api/messages/telegram").with(user(student)).contentType("application/json")
+                .content("{\"notifyGrades\":false}")).andExpect(status().isOk());
+        assertThat(db.sql("SELECT count(*) FROM telegram_notification_queue WHERE user_id=? AND type='SCORE_ADJUSTMENT' AND sent_at IS NULL")
+                .param(student.getId()).query(Long.class).single()).isZero();
     }
 }

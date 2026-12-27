@@ -79,11 +79,22 @@ public class BroadcastService {
                   SELECT student_id,account_id,teacher_id FROM chat_roster
                   WHERE chat_is_staff(:teacher) AND student_id IN (:ids) ORDER BY student_id
                   ON CONFLICT (student_id,account_id,teacher_id) DO UPDATE SET student_id=excluded.student_id
-                  RETURNING id
+                  RETURNING id, account_id
+                ), sent AS (
+                  INSERT INTO chat_messages(conversation_id,from_teacher,body,broadcast_id,author_id)
+                  SELECT id,true,:body,:broadcast,:teacher FROM dialogs
+                  RETURNING id, conversation_id
+                ), queued AS (
+                  INSERT INTO chat_telegram_queue(message_id,chat_id)
+                  SELECT s.id, l.chat_id
+                  FROM sent s
+                  JOIN dialogs d ON d.id=s.conversation_id
+                  JOIN chat_telegram_links l ON l.teacher_id=d.account_id
+                    AND l.enabled AND l.notify_chat AND l.chat_id IS NOT NULL
                 )
-                INSERT INTO chat_messages(conversation_id,from_teacher,body,broadcast_id,author_id)
-                SELECT id,true,:body,:broadcast,:teacher FROM dialogs
-                """).param("teacher",teacher).param("ids",ids).param("body",body.strip()).param("broadcast",id).update();
+                SELECT count(*) FROM sent
+                """).param("teacher",teacher).param("ids",ids).param("body",body.strip()).param("broadcast",id)
+                .query(Integer.class).single();
         if (delivered != ids.size()) throw ChatService.denied();
         var accounts = new HashSet<UUID>();
         current.forEach(r -> accounts.add(r.accountId()));
