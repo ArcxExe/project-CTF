@@ -2,6 +2,8 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import { RouterProvider } from "react-router-dom";
 import { router } from "@/app/router";
+import { useSnowStore } from "@/features/snow/model/snowStore";
+import { SnowfallOverlay } from "@/features/snow/ui/SnowfallOverlay";
 import { useThemeStore } from "@/features/theme/model/themeStore";
 import "@/app/styles/variables.css";
 import "@/app/styles/tailwind.css";
@@ -9,11 +11,13 @@ import { ErrorBoundary } from "@/shared/ui/ErrorBoundary/ErrorBoundary";
 import { Toaster } from "@/shared/ui/Toaster/Toaster";
 
 useThemeStore.getState().syncTheme();
+useSnowStore.getState().syncSeason();
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <ErrorBoundary>
       <RouterProvider router={router} />
+      <SnowfallOverlay />
       <Toaster />
     </ErrorBoundary>
   </React.StrictMode>,

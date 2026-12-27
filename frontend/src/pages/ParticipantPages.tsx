@@ -21,6 +21,7 @@ import { Link, Navigate, useInRouterContext, useNavigate, useParams, useSearchPa
 import { cn } from "@/shared/lib/cn";
 import { useToastStore } from "@/entities/notification/model/toastStore";
 import { useAuthStore } from "@/features/auth/model/authStore";
+import { SnowToggle } from "@/features/snow/ui/SnowToggle";
 import { ThemeToggle } from "@/features/theme/ui/ThemeToggle";
 import { ApiError, authTokenStorage, connectSseStream } from "@/shared/api/client";
 import { attemptsApi } from "@/shared/api/services/attempts";
@@ -152,7 +153,10 @@ export const RegisterPage = () => {
               </span>
               <span className="text-sm font-bold text-foreground">CTF Платформа</span>
             </div>
-            <ThemeToggle compact />
+            <div className="flex items-center gap-1.5">
+              <ThemeToggle compact />
+              <SnowToggle variant="compact" />
+            </div>
           </div>
 
           <div className="mt-5">
