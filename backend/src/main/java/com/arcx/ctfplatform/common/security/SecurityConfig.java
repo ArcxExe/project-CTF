@@ -2,11 +2,13 @@ package com.arcx.ctfplatform.common.security;
 
 import com.arcx.ctfplatform.common.response.ApiErrorResponse;
 import com.arcx.ctfplatform.common.time.TimeProvider;
+import com.arcx.ctfplatform.messaging.BridgeAuthenticationFilter;
 import tools.jackson.databind.ObjectMapper;
 import jakarta.servlet.DispatcherType;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -38,7 +40,10 @@ public class SecurityConfig {
     private final TimeProvider timeProvider;
 
     @Bean
-    public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
+    public SecurityFilterChain securityFilterChain(
+            HttpSecurity http,
+            ObjectProvider<BridgeAuthenticationFilter> bridgeAuthFilterProvider
+    ) throws Exception {
         http
                 .csrf(AbstractHttpConfigurer::disable)
                 .httpBasic(AbstractHttpConfigurer::disable)
@@ -47,6 +52,7 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         .dispatcherTypeMatchers(DispatcherType.ASYNC, DispatcherType.ERROR).permitAll()
                         .requestMatchers("/api/auth/**").permitAll()
+                        .requestMatchers("/api/messages/bridge/**").hasRole("BRIDGE")
                         .requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
                         .requestMatchers("/actuator/**").hasRole("ADMIN")
                         .requestMatchers("/api/admin/**").hasAnyRole("ADMIN", "INSTRUCTOR")
@@ -66,7 +72,21 @@ public class SecurityConfig {
                 .addFilterBefore(authRateLimitFilter, JwtAuthenticationFilter.class)
                 .addFilterAfter(csrfProtectingFilter, JwtAuthenticationFilter.class);
 
+        BridgeAuthenticationFilter bridgeFilter = bridgeAuthFilterProvider.getIfAvailable();
+        if (bridgeFilter != null) {
+            http.addFilterBefore(bridgeFilter, JwtAuthenticationFilter.class);
+        }
+
         return http.build();
+    }
+
+    @Bean
+    public FilterRegistrationBean<BridgeAuthenticationFilter> bridgeAuthenticationFilterRegistration(
+            BridgeAuthenticationFilter filter
+    ) {
+        FilterRegistrationBean<BridgeAuthenticationFilter> registration = new FilterRegistrationBean<>(filter);
+        registration.setEnabled(false);
+        return registration;
     }
 
     @Bean

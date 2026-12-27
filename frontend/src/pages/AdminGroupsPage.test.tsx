@@ -5,6 +5,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { groupsApi } from "@/shared/api/services/groups";
 import { streamsApi } from "@/shared/api/services/streams";
 import { AdminGroupsPage } from "./AdminPages";
+import { useAuthStore } from "@/features/auth/model/authStore";
+import * as client from "@/shared/api/client";
 
 const mockPush = vi.fn();
 
@@ -39,6 +41,43 @@ describe("AdminGroupsPage", () => {
       maxLabs: 8,
       ctfNorm: 120,
     });
+  });
+
+  it("lets admin set the course of a specific group while keeping its assigned teacher", async () => {
+    useAuthStore.setState({ currentUser: {
+      id: "a", role: "admin", backendRole: "ADMIN", fullName: "Тест", email: "", isBlocked: false,
+    } });
+    const call = vi.spyOn(client, "apiRequest").mockResolvedValue({
+      groups: [{ id: "g1", name: "БИСТ-24-1", teacherId: "a", studyYear: null }],
+      teachers: [{ id: "a", username: "admin" }],
+    });
+    const view = render(<MemoryRouter><AdminGroupsPage /></MemoryRouter>);
+    try {
+      await userEvent.click((await screen.findAllByRole("button", { name: "Курс и чат" }))[0]);
+      await userEvent.type(await screen.findByLabelText("Курс"), "2");
+      await userEvent.click(screen.getByRole("button", { name: "Сохранить" }));
+      expect(call).toHaveBeenCalledWith("/api/messages/routing/g1", {
+        method: "PUT", body: JSON.stringify({ studyYear: 2, teacherId: "a" }),
+      });
+    } finally {
+      view.unmount();
+      useAuthStore.setState({ currentUser: null });
+      call.mockRestore();
+    }
+  });
+
+  it("hides group chat routing button from instructors", async () => {
+    useAuthStore.setState({ currentUser: {
+      id: "i", role: "admin", backendRole: "INSTRUCTOR", fullName: "Тест", email: "", isBlocked: false,
+    } });
+    const view = render(<MemoryRouter><AdminGroupsPage /></MemoryRouter>);
+    try {
+      await screen.findAllByText("БИСТ-24-1");
+      expect(screen.queryByRole("button", { name: "Курс и чат" })).toBeNull();
+    } finally {
+      view.unmount();
+      useAuthStore.setState({ currentUser: null });
+    }
   });
 
   it("renders per-group CTF norm column in groups table", async () => {

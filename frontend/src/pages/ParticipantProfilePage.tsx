@@ -513,7 +513,7 @@ export const ParticipantProfilePage = () => {
                 </dd>
               </div>
               <div className="flex flex-col gap-1 py-2.5 first:pt-0 last:pb-0 sm:flex-row sm:items-baseline sm:justify-between sm:gap-4">
-                <dt className="shrink-0 text-sm text-muted-foreground">Пара (подгруппа)</dt>
+                <dt className="shrink-0 text-sm text-muted-foreground">Пара</dt>
                 <dd className="min-w-0 text-sm font-semibold text-foreground tabular-nums sm:text-right">
                   {myGradebook?.pairNumber ?? "Индивидуально"}
                 </dd>

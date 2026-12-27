@@ -41,6 +41,8 @@ import {
 } from "@/shared/api/services/gradingSettings";
 import { streamsApi } from "@/shared/api/services/streams";
 import { AcademicResetModal } from "@/features/academic/ui/AcademicResetModal";
+import { useAuthStore } from "@/features/auth/model/authStore";
+import { GroupChatSettings } from "@/features/messaging/GroupChatSettings";
 import { AudienceScopeFields, formatAudienceScopeLabel } from "@/features/academic/ui/AudienceScopeFields";
 import { GradebookView } from "@/features/gradebook/GradebookView";
 import { AdminLabsCreditsTab } from "@/features/labs/AdminLabsCreditsTab";
@@ -2718,6 +2720,8 @@ const AdminTestsManagerPage = () => {
 
 export const AdminGroupsPage = () => {
   const { push } = useToastStore();
+  const admin = useAuthStore(s => s.currentUser?.backendRole === "ADMIN");
+  const [chatGroup, setChatGroup] = useState<Group | null>(null);
   const [groups, setGroups] = useState<any[]>([]);
   const [streams, setStreams] = useState<any[]>([]);
   const [search, setSearch] = useState("");
@@ -2905,6 +2909,9 @@ export const AdminGroupsPage = () => {
               >
                 Редактировать
               </Button>
+              {admin && <Button size="sm" variant="secondary" className="min-h-[40px] md:min-h-[34px]" onClick={() => setChatGroup(g)}>
+                Курс и чат
+              </Button>}
               <Button
                 size="sm"
                 className="min-h-[40px] md:min-h-[34px]"
@@ -2918,6 +2925,12 @@ export const AdminGroupsPage = () => {
         ]}
         rows={filtered}
       />
+      {chatGroup && <Modal open title={`Курс и чат · ${chatGroup.name}`} onClose={() => setChatGroup(null)}>
+        <GroupChatSettings groupId={chatGroup.id} onSaved={() => {
+          setChatGroup(null);
+          push({ title: "Настройки группы сохранены", variant: "success" });
+        }} />
+      </Modal>}
       <Modal
         open={isModalOpen}
         title={editingGroupId ? "Редактировать группу" : "Новая группа"}

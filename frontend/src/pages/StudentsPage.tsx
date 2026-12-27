@@ -683,7 +683,7 @@ export const StudentsPage = () => {
               required
             />
             <Input
-              label="Номер пары (подгруппы)"
+              label="Номер пары"
               type="number"
               min={1}
               placeholder="Пусто — индивидуально"
@@ -768,7 +768,7 @@ export const StudentsPage = () => {
               required
             />
             <Input
-              label="Номер пары (подгруппы)"
+              label="Номер пары"
               type="number"
               min={1}
               placeholder="Пусто — индивидуально"

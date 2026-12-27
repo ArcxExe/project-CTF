@@ -1,0 +1,5 @@
+{
+  "schedules": {
+    "chat-notifications": { "task": "deliver", "cron": "* * * * *" }
+  }
+}

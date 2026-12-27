@@ -1,5 +1,16 @@
 # Руководство по развертыванию (Deployment Guide) — VPS 1 ГБ ОЗУ
 
+## Бот Telegram на сервере платформы
+
+В комплект поставки входит контейнер `telegram` (`CHAT_SERVER_BOT=true` по умолчанию в `docker-compose.prod.yml`). При деплое через CD секрет `CHAT_BRIDGE_SECRET` генерируется автоматически в серверном `.env`, если его там ещё нет. Редактировать `.env` вручную для запуска бота больше не требуется.
+
+После развёртывания войдите под `ADMIN` по HTTPS и откройте **Сообщения → Настройки → Бот и прокси**:
+1. Выберите **Через прокси** (HTTP/HTTPS/SOCKS5) или **Прямое подключение**.
+2. Вставьте токен Bot API из BotFather — имя бота определится автоматически через `getMe`.
+3. При необходимости укажите HTTPS-адрес платформы для кнопок в Telegram-уведомлениях.
+
+Переменные `CHAT_BOT_USERNAME` и `CHAT_PLATFORM_URL` в `.env` остаются необязательными и могут использоваться для жёсткой фиксации имени бота и адреса по умолчанию. Дополнительные входящие порты открывать не нужно. [Подробная инструкция по смене прокси и подключению преподавателей](../telegram/README.md).
+
 Эта заметка описывает процесс развертывания и обновления платформы **project-CTF** на виртуальном сервере (VPS) с ограниченными ресурсами (**1 ГБ ОЗУ**, 1 vCPU, ~9 ГБ SSD).
 
 ---
@@ -38,6 +49,8 @@
   * Проброшены порты `80` (основной HTTP) и `3000`.
   * В [frontend/nginx.conf](file:///home/arcx/code/project-CTF/frontend/nginx.conf) и [frontend/40-enable-tls.sh](file:///home/arcx/code/project-CTF/frontend/40-enable-tls.sh) отключена буферизация для SSE (без query в access log). Лимиты: API 60 r/s (burst 120), auth 10 r/m, upload 12 r/m; CTF `submit-file` до 10 МБ, импорты (задания/студенты/лабы) до 15 МБ, материалы до 50 МБ.
   * Для prod-сессий (`HttpOnly` cookie + CSRF): `COOKIE_SECURE` по умолчанию `true` (требует HTTPS; для локального/plain HTTP нужно явно задать `COOKIE_SECURE=false`). Для HMAC-хеширования флагов в `prod` обязателен отдельный `FLAG_PEPPER` (отличный от `JWT_SECRET`).
+* **Telegram (`telegram`, `node:24-alpine`) — лимит 128 МБ:**
+  * Отдельный контейнер без опубликованных портов, с `read_only: true`, `cap_drop: [ALL]` и `init: true`.
 
 ---
 
@@ -106,6 +119,10 @@ rm -rf /tmp/ctf-deploy
 mkdir -p /tmp/ctf-deploy/backend/build/libs /tmp/ctf-deploy/frontend
 
 cp docker-compose.prod.yml /tmp/ctf-deploy/docker-compose.yml
+mkdir -p /tmp/ctf-deploy/telegram/tgcloud/lib
+cp telegram/{Dockerfile,.dockerignore,package.json,package-lock.json,local-adapter.mjs} /tmp/ctf-deploy/telegram/
+cp -r telegram/server /tmp/ctf-deploy/telegram/
+cp telegram/tgcloud/lib/{chat.js,broadcast.js} /tmp/ctf-deploy/telegram/tgcloud/lib/
 cp backend/Dockerfile.runtime /tmp/ctf-deploy/backend/Dockerfile.runtime
 cp backend/build/libs/ctf-platform-backend-0.1.0-SNAPSHOT.jar /tmp/ctf-deploy/backend/build/libs/
 cp frontend/Dockerfile.runtime frontend/nginx.conf /tmp/ctf-deploy/frontend/

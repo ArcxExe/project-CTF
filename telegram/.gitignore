@@ -1,0 +1,4 @@
+.tgcloud/
+tgcloud/lib/config.js
+node_modules/
+.local-status

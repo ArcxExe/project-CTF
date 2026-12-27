@@ -144,6 +144,10 @@ jobs:
           mkdir -p /tmp/ctf-deploy/backend/build/libs /tmp/ctf-deploy/frontend
 
           cp docker-compose.prod.yml /tmp/ctf-deploy/docker-compose.yml
+          mkdir -p /tmp/ctf-deploy/telegram/tgcloud/lib
+          cp telegram/{Dockerfile,.dockerignore,package.json,package-lock.json,local-adapter.mjs} /tmp/ctf-deploy/telegram/
+          cp -r telegram/server /tmp/ctf-deploy/telegram/
+          cp telegram/tgcloud/lib/{chat.js,broadcast.js} /tmp/ctf-deploy/telegram/tgcloud/lib/
           cp backend/Dockerfile.runtime /tmp/ctf-deploy/backend/Dockerfile.runtime
           cp backend/Dockerfile.runtime.dockerignore /tmp/ctf-deploy/backend/Dockerfile.runtime.dockerignore
 
@@ -271,8 +275,36 @@ jobs:
             echo "::warning::Generated missing FLAG_PEPPER in $DEPLOY_PATH/.env. Legacy plaintext flags will continue to work and re-hash automatically; any existing v1: hashes created with a previous derived pepper would need to be re-saved."
           fi
 
+          EXISTING_CHAT_BRIDGE_SECRET="$(grep -E '^[[:space:]]*CHAT_BRIDGE_SECRET=' .env 2>/dev/null | tail -n 1 | cut -d= -f2- | tr -d "\"'[:space:]\r" || true)"
+          if [ -z "$EXISTING_CHAT_BRIDGE_SECRET" ]; then
+            echo "CHAT_BRIDGE_SECRET is missing or empty in $DEPLOY_PATH/.env; generating a random value..."
+            if command -v openssl >/dev/null 2>&1; then
+              NEW_CHAT_BRIDGE_SECRET="$(openssl rand -hex 32 | tr -d '\n')"
+            else
+              NEW_CHAT_BRIDGE_SECRET="$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')"
+            fi
+            CURRENT_JWT_SECRET="$(grep -E '^[[:space:]]*JWT_SECRET=' .env 2>/dev/null | tail -n 1 | cut -d= -f2- | tr -d "\"'[:space:]\r" || true)"
+            CURRENT_FLAG_PEPPER="$(grep -E '^[[:space:]]*FLAG_PEPPER=' .env 2>/dev/null | tail -n 1 | cut -d= -f2- | tr -d "\"'[:space:]\r" || true)"
+            if { [ -n "$CURRENT_JWT_SECRET" ] && [ "$NEW_CHAT_BRIDGE_SECRET" = "$CURRENT_JWT_SECRET" ]; } || \
+               { [ -n "$CURRENT_FLAG_PEPPER" ] && [ "$NEW_CHAT_BRIDGE_SECRET" = "$CURRENT_FLAG_PEPPER" ]; }; then
+              echo "::error::Generated CHAT_BRIDGE_SECRET unexpectedly matched another secret"
+              exit 1
+            fi
+            (
+              umask 077
+              tmp_env="$(mktemp .env.tmp.XXXXXX)"
+              grep -Ev '^[[:space:]]*CHAT_BRIDGE_SECRET=' .env > "$tmp_env" || true
+              if [ -s "$tmp_env" ] && [ -n "$(tail -c 1 "$tmp_env")" ]; then
+                printf '\n' >> "$tmp_env"
+              fi
+              printf 'CHAT_BRIDGE_SECRET=%s\n' "$NEW_CHAT_BRIDGE_SECRET" >> "$tmp_env"
+              chmod 600 "$tmp_env"
+              mv "$tmp_env" .env
+            )
+          fi
+
           mkdir -p certs
-          rm -rf backend/build/libs frontend/dist
+          rm -rf backend/build/libs frontend/dist telegram
           tar -xzf deploy.tar.gz
           chmod +x frontend/40-enable-tls.sh
           rm -f deploy.tar.gz
@@ -286,6 +318,12 @@ jobs:
           for i in $(seq 1 30); do
             if curl -fsS "http://127.0.0.1:${BACKEND_HEALTH_PORT}/actuator/health" >/dev/null 2>&1; then
               echo "Health check passed!"
+              if ! docker compose ps --status running --services | grep -qx telegram; then
+                echo "::error::telegram container is not running"
+                docker compose ps
+                docker compose logs --tail=50 telegram
+                exit 1
+              fi
               docker compose ps
               exit 0
             fi

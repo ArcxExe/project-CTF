@@ -206,9 +206,9 @@ server {
         proxy_connect_timeout 10s;
     }
 
-    location ~ ^/api/leaderboard/(live|events)$ {
+    location ~ ^/api/(leaderboard/(live|events)|messages/events)$ {
         limit_conn perip 200;
-        limit_conn sse_perip 60;
+        limit_conn sse_perip 200;
         access_log /var/log/nginx/access.log main_no_query;
 
         proxy_pass http://ctf_backend;
