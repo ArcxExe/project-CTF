@@ -16,6 +16,7 @@ const eventIcons = {
   EXAM_GRADE_UPDATED: '🎓',
   MATERIAL_PUBLISHED: '📚',
   BINDING_STATUS: '✅',
+  WRAPPED_SUMMARY: '✨',
   SYSTEM: '🔔',
 };
 
@@ -34,6 +35,7 @@ const eventButtonLabels = {
   EXAM_GRADE_UPDATED: 'Открыть профиль',
   MATERIAL_PUBLISHED: 'Открыть материалы',
   BINDING_STATUS: 'Открыть профиль',
+  WRAPPED_SUMMARY: 'Открыть итоги семестра',
 };
 
 function escapeHtml(value) {

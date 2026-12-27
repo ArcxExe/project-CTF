@@ -149,4 +149,12 @@ test('teacher reply, broadcast and event notifications format cleanly and fallba
     id: 2, chatId: 99, type: 'EXAM_GRADE_UPDATED', title: 'Оценка за экзамен: 5', body: 'Обновлено', link: '/participant/profile',
   }, origin);
   assert.equal(examEvent.text, '<b>🎓 Оценка за экзамен: 5</b>\n\nОбновлено');
+
+  const wrappedEvent = eventNotification({
+    id: 7, chatId: 42, type: 'WRAPPED_SUMMARY', title: 'Итоги семестра — Осень 2026', body: '<b>test</b>', link: '/participant/wrapped',
+  }, origin);
+  assert.equal(wrappedEvent.parse_mode, 'HTML');
+  assert.equal(wrappedEvent.text, '<b>✨ Итоги семестра — Осень 2026</b>\n\n&lt;b&gt;test&lt;/b&gt;');
+  assert.equal(wrappedEvent.reply_markup.inline_keyboard[0][0].text, 'Открыть итоги семестра');
+  assert.equal(wrappedEvent.reply_markup.inline_keyboard[0][0].url, origin + '/participant/wrapped');
 });
