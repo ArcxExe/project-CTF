@@ -21,40 +21,55 @@ export function proxySettings({ type, ip, port, login, password, serverName }) {
   }
   if (!!login !== !!password || login.includes(':')) throw new LocalError('Укажите логин и пароль либо оставьте оба поля пустыми.');
   if (serverName && (type !== 'https' || typeof serverName !== 'string' ||
-      !/^(?:[a-z0-9-]{1,63}\.)+[a-z]{2,63}$/i.test(serverName) || serverName.length > 253)) {
+      !/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:[a-z]{2,63}|xn--[a-z0-9-]{2,59})$/i.test(serverName) || serverName.length > 253)) {
     throw new LocalError('Укажите имя сервера из сертификата HTTPS-прокси.');
   }
   return { type, ip, port, login, password, serverName };
 }
 
-export function proxyAgent(settings) {
+export function proxyAgent(settings, testing = false) {
   const { type, ip, port, login, password, serverName } = proxySettings(settings);
+  const timeout = testing ? 8500 : 40000;
   const url = new URL((type === 'socks5' ? 'socks5h' : type) + '://' + ip + ':' + port);
   // Both proxy agents decode the userinfo, including literal percent signs.
   url.username = encodeURIComponent(login);
   url.password = encodeURIComponent(password);
   // Resolve api.telegram.org at the proxy, including for SOCKS5.
-  return type === 'socks5' ? new SocksProxyAgent(url, { timeout: 40000 }) :
-    new HttpsProxyAgent(url, { timeout: 40000, ...(serverName ? { servername: serverName } : {}) });
+  return type === 'socks5'
+    ? new SocksProxyAgent(url, { timeout })
+    : new HttpsProxyAgent(url, { timeout, rejectUnauthorized: true, ...(serverName ? { servername: serverName } : {}) });
 }
 
 // No redirects, implicit agents, HTTP_PROXY/NO_PROXY or direct retries.
 export function transport(settings, lifetime, testing = false) {
-  const agent = proxyAgent(settings);
+  const agent = proxyAgent(settings, testing);
+  lifetime?.addEventListener('abort', () => agent.destroy(), { once: true });
   return (address, options = {}) => new Promise((resolve, reject) => {
+    let settled = false;
+    const done = fn => value => {
+      if (settled) return;
+      settled = true;
+      fn(value);
+    };
+    const safeResolve = done(resolve);
+    const safeReject = done(reject);
+
     const url = new URL(address);
     if (url.origin !== 'https://api.telegram.org' || url.username || url.password) {
-      reject(new Error('Unexpected API origin'));
+      safeReject(new Error('Unexpected API origin'));
       return;
     }
     const timeout = AbortSignal.timeout(testing ? 8500 : 40000);
     const signal = lifetime ? AbortSignal.any([lifetime, timeout]) : timeout;
+    const fail = () => safeReject(new Error('Telegram transport failed'));
     const req = request(url, {
       agent, signal, method: options.method ?? 'GET', headers: options.headers,
       rejectUnauthorized: true, servername: 'api.telegram.org',
     }, response => {
-      const fail = () => reject(new Error('Telegram transport failed'));
       response.on('error', fail);
+      response.on('close', () => {
+        if (!response.complete) fail();
+      });
       if (!response.socket?.authorized) {
         response.destroy();
         fail();
@@ -67,11 +82,11 @@ export function transport(settings, lifetime, testing = false) {
         if (length > 8 * 1024 * 1024) { response.destroy(); fail(); }
         else chunks.push(chunk);
       });
-      response.on('end', () => resolve({
+      response.on('end', () => safeResolve({
         status: response.statusCode, json: () => JSON.parse(Buffer.concat(chunks).toString('utf8')),
       }));
     });
-    req.on('error', () => reject(new Error('Telegram transport failed')));
+    req.on('error', fail);
     req.end(options.body);
   });
 }

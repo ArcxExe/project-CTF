@@ -1,5 +1,5 @@
 import { setTimeout as delay } from 'node:timers/promises';
-import { telegramClient, pollOnce, deliverLocal, LocalError } from '../local-adapter.mjs';
+import { createReceiptCache, telegramClient, pollOnce, deliverLocal, LocalError, TelegramApiError } from '../local-adapter.mjs';
 import { deliver } from '../tgcloud/lib/chat.js';
 import { publicStatus, candidate } from './settings.mjs';
 import { transport } from './transport.mjs';
@@ -8,32 +8,41 @@ export function worker({ store, username, post, origin, makeTransport = transpor
   let config = store.read();
   let active;
   let updating = false;
+  let stopped = false;
+  let runPromise;
+  const stopController = new AbortController();
   let offset;
-  let pollingError = '', deliveryError = '';
-  const cache = new Map();
-  const receipts = {
-    get: key => cache.get(key),
-    set(key, value, { ttl }) {
-      cache.set(key, value);
-      delay(ttl * 1000, null, { ref: false }).then(() => cache.delete(key));
-    },
-  };
-  function install(next) {
-    if (next.token && next.username !== username) throw new LocalError('Проверьте имя бота в настройках сервера.');
+  let pollingError = '', fatalPollingError = '', deliveryError = '';
+  const receipts = createReceiptCache();
+
+  const sleep = ms => delay(ms, null, { signal: stopController.signal }).catch(() => {});
+
+  function install(next, startup = false) {
+    if (next.token && next.username?.toLowerCase() !== username.toLowerCase()) {
+      if (startup) {
+        active?.lifetime.abort();
+        active = undefined;
+        config = { ...next, paused: true };
+        pollingError = fatalPollingError = 'Имя бота в настройках сервера изменилось. Удалите старый токен или подключите новый.';
+        deliveryError = '';
+        return;
+      }
+      throw new LocalError('Проверьте имя бота в настройках сервера.');
+    }
     const lifetime = new AbortController();
     const client = next.token && !next.paused ? {
       lifetime, call: telegramClient(next.token, makeTransport(next.proxy, lifetime.signal)), id: next.id,
     } : undefined;
     active?.lifetime.abort();
-    if (next.id !== config.id) { cache.clear(); offset = undefined; }
+    if (next.id !== config.id) { receipts.clear(); offset = undefined; }
     active = client;
     config = next;
-    pollingError = deliveryError = '';
+    pollingError = fatalPollingError = deliveryError = '';
   }
-  install(config);
+  install(config, true);
 
   function state() {
-    return { ...publicStatus(config,username), warning: pollingError || deliveryError };
+    return { ...publicStatus(config, username), warning: fatalPollingError || pollingError || deliveryError };
   }
   async function change(input) {
     if (updating) throw new LocalError('Дождитесь завершения проверки.');
@@ -42,7 +51,7 @@ export function worker({ store, username, post, origin, makeTransport = transpor
       const next = await candidate(config, input, username, makeTransport);
       if (input.action !== 'test') {
         store.write(next);
-        install(next);
+        install(next, false);
       }
       return state();
     } finally { updating = false; }
@@ -50,26 +59,60 @@ export function worker({ store, username, post, origin, makeTransport = transpor
 
   // Exactly one loop of each kind. A switch aborts the old long poll without creating competing getUpdates calls.
   async function loop(poll) {
-    for (;;) {
+    while (!stopped) {
       const client = active;
-      if (!client || (!poll && pollingError)) { await delay(1000); continue; }
+      if (!client || (!poll && fatalPollingError)) { await sleep(1000); continue; }
       try {
         if (poll) {
-          const next = await pollOnce(client.call, post, client.id, offset);
-          if (active === client) { offset = next; pollingError = ''; }
+          const next = await pollOnce(client.call, post, client.id, offset, val => {
+            if (active === client) offset = val;
+          });
+          if (active === client) {
+            offset = next;
+            pollingError = '';
+            fatalPollingError = '';
+          }
         } else {
-          if (origin) await deliver(post, { sendMessage: data => client.call('sendMessage',data) }, receipts, origin);
-          else await deliverLocal(post,client.call,receipts);
+          if (origin) await deliver(post, { sendMessage: data => client.call('sendMessage', data) }, receipts, origin);
+          else await deliverLocal(post, client.call, receipts);
           if (active === client) deliveryError = '';
-          await delay(3000);
+          await sleep(3000);
         }
       } catch (err) {
-        if (active !== client) continue;
-        if (poll) pollingError = err instanceof LocalError ? err.message : 'Нет связи с Telegram. Проверьте прокси.';
-        else deliveryError = 'Не удалось доставить уведомление. Проверьте платформу и прокси.';
-        await delay(5000);
+        if (stopped || active !== client) continue;
+        if (poll) {
+          if (err instanceof LocalError) {
+            fatalPollingError = err.message;
+            pollingError = err.message;
+          } else {
+            pollingError = 'Нет связи с Telegram. Проверьте прокси.';
+          }
+        } else {
+          deliveryError = err instanceof LocalError
+            ? err.message
+            : 'Не удалось доставить уведомление. Проверьте платформу и прокси.';
+        }
+        const waitMs = err instanceof TelegramApiError && err.code === 429
+          ? Math.min(Math.max(err.retryAfter || 5, 1), 300) * 1000
+          : 5000;
+        await sleep(waitMs);
       }
     }
   }
-  return { state, change, run: () => Promise.all([loop(true), loop(false)]) };
+
+  function run() {
+    if (!runPromise) {
+      runPromise = Promise.all([loop(true), loop(false)]);
+    }
+    return runPromise;
+  }
+
+  async function stop() {
+    stopped = true;
+    stopController.abort();
+    active?.lifetime.abort();
+    if (runPromise) await runPromise;
+  }
+
+  return { state, change, run, stop };
 }

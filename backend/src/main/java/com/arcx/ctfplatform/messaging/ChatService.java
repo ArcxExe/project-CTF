@@ -61,6 +61,7 @@ public class ChatService {
                 """).param("uid", user).query(Contact.class).list();
     }
 
+    @Transactional(readOnly = true)
     public long unread(UUID user) {
         return db.sql("""
                 SELECT count(*) FROM chat_roster r JOIN chat_messages m USING(conversation_id)
@@ -84,7 +85,8 @@ public class ChatService {
         return new ResponseStatusException(HttpStatus.FORBIDDEN, "Диалог недоступен");
     }
 
-    Members members(UUID user, UUID id) {
+    @Transactional(readOnly = true)
+    public Members members(UUID user, UUID id) {
         return db.sql("""
                 SELECT account_id,teacher_id,student_id,account_name,max_labs,notification_teacher FROM chat_roster
                 WHERE conversation_id=? AND (?=account_id OR chat_is_staff(?))
@@ -104,6 +106,9 @@ public class ChatService {
 
     @Transactional(readOnly = true)
     public History history(UUID user, UUID id, Long before, Long after) {
+        if (before != null && after != null) {
+            throw new IllegalArgumentException("Укажите только before или after");
+        }
         boolean teacher = !members(user, id).accountId().equals(user);
         var reads = db.sql("""
                 SELECT c.student_read,c.teacher_read,coalesce(st.read_through,0),
@@ -124,13 +129,14 @@ public class ChatService {
                     """).param("id", id).param("self", self).param("teacher", teacher)
                     .query(Long.class).optional().orElse(null);
         }
-        String range = after != null ? "id > ? ORDER BY id" : "id < ? ORDER BY id DESC";
+        String range = after != null ? "m.id > ? ORDER BY m.id" : "m.id < ? ORDER BY m.id DESC";
         var page = db.sql("""
-                SELECT id,from_teacher,body,sent_at,telegram_message IS NOT NULL OR EXISTS (
-                    SELECT FROM chat_broadcasts b WHERE b.id=broadcast_id AND via_telegram
-                ) AS telegram, broadcast_id IS NOT NULL AS broadcast,
-                    author_id, (SELECT coalesce(chat_display_name,username) FROM users WHERE id=author_id) AS author_name
-                FROM chat_messages WHERE conversation_id=? AND
+                SELECT m.id,m.from_teacher,m.body,m.sent_at,m.telegram_message IS NOT NULL OR EXISTS (
+                    SELECT FROM chat_broadcasts b WHERE b.id=m.broadcast_id AND via_telegram
+                ) AS telegram, m.broadcast_id IS NOT NULL AS broadcast,
+                    m.author_id, coalesce(u.chat_display_name,u.username) AS author_name
+                FROM chat_messages m LEFT JOIN users u ON u.id=m.author_id
+                WHERE m.conversation_id=? AND
                 """ + range + " LIMIT 60").params(id, after != null ? after : before == null ? Long.MAX_VALUE : before)
                 .query(Message.class).list();
         if (after == null) page = page.reversed();
@@ -179,7 +185,7 @@ public class ChatService {
         if (!teacher) {
             db.sql("""
                     INSERT INTO chat_telegram_queue(message_id,chat_id)
-                    SELECT ?,chat_id FROM chat_telegram_links WHERE teacher_id=? AND enabled AND chat_id IS NOT NULL
+                    SELECT ?,chat_id FROM chat_telegram_links WHERE teacher_id=? AND enabled AND chat_id IS NOT NULL FOR SHARE
                     """).param(inserted.get()).param(pair.notificationTeacher()).update();
         } else if (replyTo != null) {
             advance(id, user, replyTo);
@@ -225,13 +231,18 @@ public class ChatService {
                     ON CONFLICT (conversation_id,staff_id) DO UPDATE SET pinned=excluded.pinned
                     """).params(id,user,pinned).update();
         }
+        boolean resolvedUpdated = false;
         if (resolveThrough != null) {
-            db.sql("""
+            resolvedUpdated = db.sql("""
                     UPDATE chat_conversations SET resolved=true WHERE id=? AND
                     (SELECT max(id) FROM chat_messages WHERE conversation_id=?)=?
-                    """).params(id, id, resolveThrough).update();
+                    """).params(id, id, resolveThrough).update() > 0;
         }
-        changed(pair);
+        if (resolvedUpdated) {
+            changed(pair);
+        } else if (pinned != null) {
+            events.publishEvent(new ChatEvents.StaffOnly(user));
+        }
     }
 
     private void changed(Members pair) {

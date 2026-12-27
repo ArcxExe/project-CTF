@@ -57,7 +57,18 @@ export async function deliver(post, api, kv, origin) {
         await kv.set(receipt, telegramMessage, { ttl: 90000 });
       }
       await post('ack', { messageId, chatId, telegramMessage });
-    } catch {
+    } catch (err) {
+      if (err?.code === 429) {
+        throw err;
+      }
+      if (err?.code === 403 || err?.code === 400) {
+        await post('drop', {
+          messageId,
+          chatId,
+          reason: err.code === 403 ? 'blocked' : 'chat_not_found',
+        }).catch(() => {});
+        continue;
+      }
       failed++;
     }
   }

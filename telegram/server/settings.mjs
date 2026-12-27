@@ -1,10 +1,10 @@
 import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from 'node:crypto';
 import { readFileSync, writeFileSync, renameSync } from 'node:fs';
-import { LocalError, telegramClient, verifyBot } from '../local-adapter.mjs';
+import { BRIDGE_SECRET_PATTERN, LocalError, telegramClient, verifyBot } from '../local-adapter.mjs';
 import { proxySettings, transport } from './transport.mjs';
 
 export function settingsFile(file, secret) {
-  if (!/^[A-Za-z0-9_-]{32,128}$/.test(secret ?? '')) throw new LocalError('Проверьте CHAT_BRIDGE_SECRET.');
+  if (!BRIDGE_SECRET_PATTERN.test(secret ?? '')) throw new LocalError('Проверьте CHAT_BRIDGE_SECRET.');
   const key = hkdfSync('sha256', secret, '', 'ctf/telegram/settings/v1', 32);
   return {
     read() {

@@ -16,6 +16,7 @@ export function useChatUpdates(user?: string) {
     if (!user || !authTokenStorage.get()) return;
     let version = 0;
     let timer: number;
+    let fallbackTimer: number | undefined;
     const refresh = () => {
       const current = ++version;
       setRevision(n => n + 1);
@@ -27,18 +28,30 @@ export function useChatUpdates(user?: string) {
       window.clearTimeout(timer);
       timer = window.setTimeout(refresh, 100);
     };
+    const setPollInterval = (ms: number) => {
+      window.clearInterval(fallbackTimer);
+      fallbackTimer = window.setInterval(() => {
+        if (!document.hidden) refresh();
+      }, ms);
+    };
     window.addEventListener("chat:refresh", schedule);
     window.addEventListener("focus", schedule);
     const close = typeof EventSource === "undefined" ? undefined :
-      connectSseStream("/api/messages/events", { events: { refresh: schedule } });
-    const fallback = window.setInterval(() => {
-      if (!document.hidden) refresh();
-    }, close ? 60000 : 10000);
+      connectSseStream("/api/messages/events", {
+        events: {
+          refresh: () => {
+            setPollInterval(60000);
+            schedule();
+          },
+        },
+        onFallback: () => setPollInterval(10000),
+      });
+    setPollInterval(close ? 60000 : 10000);
     refresh();
     return () => {
       ++version;
       close?.();
-      window.clearInterval(fallback);
+      window.clearInterval(fallbackTimer);
       window.clearTimeout(timer);
       window.removeEventListener("chat:refresh", schedule);
       window.removeEventListener("focus", schedule);

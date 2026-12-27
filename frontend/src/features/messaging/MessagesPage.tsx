@@ -27,8 +27,8 @@ export default function MessagesPage() {
   }, [revision]);
 
   const active = teacher ? contacts?.find(c => c.studentId === params.get("student")) : contacts?.[0];
-  if (!contacts) return <div className="msg-empty">{error || "Загружаем диалоги…"}
-    {error && <button className="msg-link" onClick={refreshChat}>Обновить</button>}</div>;
+  if (!contacts) return <div className="msg-empty" role={error ? "alert" : undefined}>{error || "Загружаем диалоги…"}
+    {error && <button type="button" className="msg-link" onClick={refreshChat}>Обновить</button>}</div>;
   return <>
     {error && <div role="alert" className="msg-error">{error} <button onClick={refreshChat}>Повторить</button></div>}
     <div className={"msg-shell " + (teacher ? "staff" : "student") + (active ? " selected" : "")}>

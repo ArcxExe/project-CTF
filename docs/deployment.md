@@ -44,6 +44,8 @@
   * Проброшены порты `80` (основной HTTP) и `3000`.
   * В [frontend/nginx.conf](file:///home/arcx/code/project-CTF/frontend/nginx.conf) и [frontend/40-enable-tls.sh](file:///home/arcx/code/project-CTF/frontend/40-enable-tls.sh) отключена буферизация для SSE (без query в access log). Лимиты: API 60 r/s (burst 120), auth 10 r/m, upload 12 r/m; CTF `submit-file` до 10 МБ, импорты (задания/студенты/лабы) до 15 МБ, материалы до 50 МБ.
   * Для prod-сессий (`HttpOnly` cookie + CSRF): `COOKIE_SECURE` по умолчанию `true` (требует HTTPS; для локального/plain HTTP нужно явно задать `COOKIE_SECURE=false`). Для HMAC-хеширования флагов в `prod` обязателен отдельный `FLAG_PEPPER` (отличный от `JWT_SECRET`).
+* **Telegram (`telegram`, `node:24-alpine`) — лимит 128 МБ:**
+  * Отдельный контейнер без опубликованных портов, с `read_only: true`, `cap_drop: [ALL]` и `init: true`.
 
 ---
 

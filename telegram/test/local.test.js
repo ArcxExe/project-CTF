@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { deliverLocal, platformClient, pollOnce, telegramClient, verifyBot } from '../local-adapter.mjs';
+import { TelegramApiError, createReceiptCache, deliverLocal, platformClient, pollOnce, telegramClient, verifyBot } from '../local-adapter.mjs';
 import { promptToken } from '../prompt.mjs';
 
 test('loopback form rejects foreign requests, permits retries and closes after success', async () => {
@@ -112,4 +112,29 @@ test('local notification and native reply use the same IDs in both directions', 
   assert.deepEqual(log[1], ['ack', { messageId: 91, chatId: 35, telegramMessage: 400 }]);
   assert.deepEqual(log[2], ['reply', { chatId: 35, telegramMessage: 401, replyTo: 400, body: 'Ответ' }]);
   assert.match(log[3][1], /сохранён/);
+});
+
+test('telegramClient maps 429, 403 and 400 into typed TelegramApiError and receipt cache enforces maxSize', async () => {
+  const token = '123456:' + 'a'.repeat(35);
+  const limited = telegramClient(token, async () => ({
+    json: async () => ({ ok: false, error_code: 429, parameters: { retry_after: 12 } }),
+  }));
+  await assert.rejects(limited('sendMessage'), err => err instanceof TelegramApiError && err.code === 429 && err.retryAfter === 12);
+
+  for (const code of [403, 400]) {
+    const failed = telegramClient(token, async () => ({ json: async () => ({ ok: false, error_code: code }) }));
+    await assert.rejects(failed('sendMessage'), err => err instanceof TelegramApiError && err.code === code);
+  }
+
+  const cache = createReceiptCache(2);
+  cache.set('a', 1, { ttl: 60 });
+  cache.set('b', 2, { ttl: 60 });
+  cache.set('c', 3, { ttl: 60 });
+  assert.equal(cache.get('a'), undefined);
+  assert.equal(cache.get('b'), 2);
+  assert.equal(cache.get('c'), 3);
+  cache.set('expired', 4, { ttl: -1 });
+  assert.equal(cache.get('expired'), undefined);
+  cache.clear();
+  assert.equal(cache.size, 0);
 });

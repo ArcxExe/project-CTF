@@ -97,3 +97,36 @@ test('token verification refuses a wrong bot, an existing webhook and non-API er
   await assert.rejects(candidate({proxy},change,username,send({ username, url: 'https://example.org' })), /webhook/);
   await assert.rejects(telegramClient(token,async () => { throw Error(token); })('getUpdates'), /Telegram недоступен/);
 });
+
+test('unified secrets, punycode serverName, case-insensitive username, paused mismatch and graceful stop', async t => {
+  const folder = mkdtempSync(join(tmpdir(), 'ctf-telegram-unified-'));
+  t.after(() => rmSync(folder, { recursive: true }));
+  const path = join(folder, 'settings.bin');
+  const b64Secret = 'abc+def/ghi=0123456789-_ABCDEFGH';
+  const store = settingsFile(path, b64Secret);
+  store.write({ proxy, token, username: 'DEMO_BOT', id: 4 });
+  assert.equal(settingsFile(path, b64Secret).read().username, 'DEMO_BOT');
+
+  assert.equal(proxySettings({ ...proxy, serverName: 'proxy.xn--p1ai' }).serverName, 'proxy.xn--p1ai');
+  assert.throws(() => proxySettings({ ...proxy, serverName: '-bad.example.com' }));
+
+  const mismatchBot = worker({
+    store,
+    username: 'other_bot',
+    makeTransport: () => async () => ({ status: 200, json: () => ({ ok: true, result: { id: 4, username: 'other_bot', url: '' } }) }),
+  });
+  assert.equal(mismatchBot.state().paused, true);
+  assert.match(mismatchBot.state().warning, /Имя бота/);
+  mismatchBot.run();
+  await mismatchBot.stop();
+
+  const sameBot = worker({
+    store,
+    username: 'demo_bot',
+    post: async () => [],
+    makeTransport: () => async () => ({ status: 200, json: () => ({ ok: true, result: [] }) }),
+  });
+  assert.equal(sameBot.state().paused, false);
+  sameBot.run();
+  await sameBot.stop();
+});

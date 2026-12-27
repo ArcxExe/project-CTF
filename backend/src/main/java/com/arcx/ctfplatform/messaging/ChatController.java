@@ -1,9 +1,10 @@
 package com.arcx.ctfplatform.messaging;
 
 import com.arcx.ctfplatform.academic.gradebook.GradebookService;
+import com.arcx.ctfplatform.audit.service.AuditService;
 import com.arcx.ctfplatform.common.security.JwtAuthenticationFilter;
-import com.arcx.ctfplatform.users.entity.User;
 import com.arcx.ctfplatform.users.entity.Role;
+import com.arcx.ctfplatform.users.entity.User;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
@@ -20,6 +21,7 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.time.Instant;
+import java.util.HashSet;
 import java.util.List;
 import java.util.UUID;
 
@@ -33,6 +35,7 @@ public class ChatController {
     private final GradebookService gradebook;
     private final JdbcClient db;
     private final ApplicationEventPublisher events;
+    private final AuditService auditService;
 
     record Open(@NotNull UUID studentId, @NotNull UUID accountId, @NotNull UUID teacherId) {}
     record Text(String body) {}
@@ -48,19 +51,19 @@ public class ChatController {
     record Progress(int accepted, int maxLabs, int ctf, List<Double> kt) {}
 
     @GetMapping(value = "/events", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
-    SseEmitter events(@AuthenticationPrincipal User user, jakarta.servlet.http.HttpServletRequest request) {
+    public SseEmitter events(@AuthenticationPrincipal User user, jakarta.servlet.http.HttpServletRequest request) {
         Instant expiry = (Instant) request.getAttribute(JwtAuthenticationFilter.ATTR_TOKEN_EXPIRES_AT);
         return streams.subscribe(user.getId(), user.getRole() == Role.ADMIN ||
                 user.getRole() == Role.INSTRUCTOR, expiry);
     }
 
     @GetMapping("/unread")
-    long unread(@AuthenticationPrincipal User user) {
+    public long unread(@AuthenticationPrincipal User user) {
         return chats.unread(user.getId());
     }
 
     @GetMapping
-    List<ChatService.Contact> contacts(@AuthenticationPrincipal User user) {
+    public List<ChatService.Contact> contacts(@AuthenticationPrincipal User user) {
         return chats.contacts(user.getId());
     }
 
@@ -85,7 +88,13 @@ public class ChatController {
                 UPDATE users SET chat_display_name=nullif(?, '') WHERE id=? AND chat_is_staff(id)
                 RETURNING username,chat_display_name AS display_name
                 """).params(name,user.getId()).query(ChatName.class).optional().orElseThrow(ChatService::denied);
-        events.publishEvent(new ChatEvents.Changed(null,null));
+        var affectedAccounts = new HashSet<>(db.sql("""
+                SELECT DISTINCT c.account_id FROM chat_conversations c
+                WHERE c.teacher_id=? OR EXISTS (
+                    SELECT 1 FROM chat_messages m WHERE m.conversation_id=c.id AND m.author_id=?
+                )
+                """).params(user.getId(), user.getId()).query(UUID.class).list());
+        events.publishEvent(new ChatEvents.Broadcast(affectedAccounts));
         return saved;
     }
 
@@ -96,34 +105,34 @@ public class ChatController {
     }
 
     @PostMapping("/open")
-    UUID open(@AuthenticationPrincipal User user, @Valid @RequestBody Open request) {
+    public UUID open(@AuthenticationPrincipal User user, @Valid @RequestBody Open request) {
         return chats.open(user.getId(), request.studentId(), request.accountId(), request.teacherId());
     }
 
     @GetMapping("/{id}/history")
-    ChatService.History history(@AuthenticationPrincipal User user, @PathVariable UUID id,
-                                @RequestParam(required = false) Long before, @RequestParam(required = false) Long after) {
+    public ChatService.History history(@AuthenticationPrincipal User user, @PathVariable UUID id,
+                                       @RequestParam(required = false) Long before, @RequestParam(required = false) Long after) {
         return chats.history(user.getId(), id, before, after);
     }
 
     @PostMapping("/{id}/send")
-    void send(@AuthenticationPrincipal User user, @PathVariable UUID id, @RequestBody Text text) {
+    public void send(@AuthenticationPrincipal User user, @PathVariable UUID id, @RequestBody Text text) {
         chats.send(user.getId(), id, text.body(), null, null, null);
     }
 
     @PostMapping("/{id}/read")
-    void read(@AuthenticationPrincipal User user, @PathVariable UUID id, @RequestBody Read read) {
+    public void read(@AuthenticationPrincipal User user, @PathVariable UUID id, @RequestBody Read read) {
         chats.read(user.getId(), id, read.through());
     }
 
     @PostMapping("/{id}/preferences")
-    void preferences(@AuthenticationPrincipal User user, @PathVariable UUID id, @RequestBody Preferences prefs) {
+    public void preferences(@AuthenticationPrincipal User user, @PathVariable UUID id, @RequestBody Preferences prefs) {
         chats.preferences(user.getId(), id, prefs.pinned(), prefs.resolveThrough());
     }
 
     @GetMapping("/{id}/progress")
     @PreAuthorize("hasAnyRole('ADMIN','INSTRUCTOR')")
-    Progress progress(@AuthenticationPrincipal User user, @PathVariable UUID id) {
+    public Progress progress(@AuthenticationPrincipal User user, @PathVariable UUID id) {
         var pair = chats.members(user.getId(), id);
         var row = gradebook.getMyGradebookRow(pair.accountName())
                 .filter(r -> pair.studentId().equals(r.studentId())).orElseThrow(ChatService::denied);
@@ -144,9 +153,9 @@ public class ChatController {
     @PutMapping("/routing/{id}")
     @PreAuthorize("hasRole('ADMIN')")
     @Transactional
-    public void assign(@PathVariable UUID id, @Valid @RequestBody Assignment input) {
+    public void assign(@AuthenticationPrincipal User user, @PathVariable UUID id, @Valid @RequestBody Assignment input) {
         if (input.teacherId() != null && !db.sql("""
-                SELECT EXISTS(SELECT FROM users WHERE id=? AND role IN ('ADMIN','INSTRUCTOR') AND status='ACTIVE')
+                SELECT EXISTS(SELECT 1 FROM users WHERE id=? AND role IN ('ADMIN','INSTRUCTOR') AND status='ACTIVE' FOR SHARE)
                 """).param(input.teacherId()).query(Boolean.class).single()) {
             throw new IllegalArgumentException("Преподаватель недоступен");
         }
@@ -154,6 +163,16 @@ public class ChatController {
                 .param(input.studyYear()).param(input.teacherId()).param(id).update() == 0) {
             throw new IllegalArgumentException("Группа не найдена");
         }
+        auditService.logEvent(
+                user.getId(),
+                user.getUsername(),
+                user.getRole() != null ? user.getRole().name() : null,
+                "CHAT_GROUP_ROUTING_UPDATE",
+                "group:" + id,
+                null,
+                "studyYear=" + input.studyYear() + ",teacherId=" + input.teacherId(),
+                null
+        );
         events.publishEvent(new ChatEvents.Changed(null, null));
     }
 }

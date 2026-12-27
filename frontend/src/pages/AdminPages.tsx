@@ -2909,7 +2909,7 @@ export const AdminGroupsPage = () => {
               >
                 Редактировать
               </Button>
-              {admin && <Button size="sm" variant="secondary" onClick={() => setChatGroup(g)}>
+              {admin && <Button size="sm" variant="secondary" className="min-h-[40px] md:min-h-[34px]" onClick={() => setChatGroup(g)}>
                 Курс и чат
               </Button>}
               <Button

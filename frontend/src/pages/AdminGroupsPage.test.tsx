@@ -66,6 +66,20 @@ describe("AdminGroupsPage", () => {
     }
   });
 
+  it("hides group chat routing button from instructors", async () => {
+    useAuthStore.setState({ currentUser: {
+      id: "i", role: "admin", backendRole: "INSTRUCTOR", fullName: "Тест", email: "", isBlocked: false,
+    } });
+    const view = render(<MemoryRouter><AdminGroupsPage /></MemoryRouter>);
+    try {
+      await screen.findAllByText("БИСТ-24-1");
+      expect(screen.queryByRole("button", { name: "Курс и чат" })).toBeNull();
+    } finally {
+      view.unmount();
+      useAuthStore.setState({ currentUser: null });
+    }
+  });
+
   it("renders per-group CTF norm column in groups table", async () => {
     render(
       <MemoryRouter>

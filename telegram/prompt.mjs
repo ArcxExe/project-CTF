@@ -22,7 +22,8 @@ export function promptToken(username, connect, report) {
       if (req.method !== 'POST' || req.headers.origin !== origin || req.headers['x-form-key'] !== nonce) {
         return res.writeHead(403).end();
       }
-      if (busy) return res.writeHead(409).end('Подождите окончания проверки.');
+      if (req.method === 'POST') req.setEncoding('utf8');
+      if (busy) return res.writeHead(409, { 'Content-Type': 'text/plain; charset=utf-8', Connection: 'close' }).end('Подождите окончания проверки.');
       busy = true;
       try {
         let token = '';
@@ -31,12 +32,14 @@ export function promptToken(username, connect, report) {
           if (token.length > 200) throw new LocalError('Неверная длина токена.');
         }
         const bot = await connect(token);
-        res.writeHead(200).end('Бот подключён. Можно закрыть эту вкладку.');
+        res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', Connection: 'close' }).end('Бот подключён. Можно закрыть эту вкладку.');
         server.close();
+        server.closeIdleConnections?.();
         resolve(bot);
       } catch (err) {
         busy = false;
-        res.writeHead(400).end(err instanceof LocalError ? err.message : 'Нет связи с Telegram. Попробуйте ещё раз.');
+        res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8', Connection: 'close' })
+          .end(err instanceof LocalError ? err.message : 'Нет связи с Telegram. Попробуйте ещё раз.');
       }
     });
     server.on('error', reject);

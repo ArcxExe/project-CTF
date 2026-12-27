@@ -9,9 +9,15 @@ import { refreshChat, Revision } from "./updates";
 function Profile({ contact: c, id }: { contact: Contact; id: string }) {
   const [data, set] = useState<Progress>();
   const [error, fail] = useState("");
+  const [retry, setRetry] = useState(0);
   useEffect(() => {
-    request<Progress>("/" + id + "/progress").then(set).catch(e => fail(errorText(e)));
-  }, [id]);
+    let live = true;
+    fail("");
+    request<Progress>("/" + id + "/progress").then(value => {
+      if (live) set(value);
+    }).catch(e => { if (live) fail(errorText(e)); });
+    return () => { live = false; };
+  }, [id, retry]);
   return <div className="msg-controls">
     <div className="msg-identity"><Avatar name={c.fullName} /><div><strong>{c.fullName}</strong><p>{subtitle(c)}</p></div></div>
     <p>Код студента · {c.studentCode}<br />Поток · {c.flowName ?? "Не указан"}</p>
@@ -19,7 +25,7 @@ function Profile({ contact: c, id }: { contact: Contact; id: string }) {
       <div className="msg-stat">Лабораторные<strong>{data.accepted} / {data.maxLabs}</strong></div>
       <div className="msg-stat">Баллы CTF<strong>{data.ctf}</strong></div>
       {data.kt.map((v, i) => <div className="msg-stat" key={i}>КТ {i + 1}<strong>{v}</strong></div>)}
-    </div> : error || "Загружаем ведомость…"}
+    </div> : error ? <p role="alert">{error} <button type="button" className="msg-link" onClick={() => setRetry(n => n + 1)}>Повторить</button></p> : "Загружаем ведомость…"}
   </div>;
 }
 
@@ -82,7 +88,11 @@ export function Thread({ contact: c, teacher, close, showProfile, profile, pause
   const [draft, edit] = useState("");
   const [busy, wait] = useState(false);
   const [paging, page] = useState(false);
+  const pagingRef = useRef(false);
+  const loadMore = useRef(false);
+  const jumpToLatest = useRef(false);
   const [clearing, setClearing] = useState(false);
+  const [clearBusy, setClearBusy] = useState(false);
   const [divider, mark] = useState<number>();
   const revision = useContext(Revision);
   const box = useReadMarker(id ?? "", history, paused || showProfile || clearing);
@@ -103,9 +113,24 @@ export function Thread({ contact: c, teacher, close, showProfile, profile, pause
   }, [id, c.studentId, c.accountId, c.teacherId, revision]);
 
   useEffect(() => {
-    if (!id || paging) return;
+    if (!id || pagingRef.current) return;
     let live = true;
     const previous = current.current;
+    if (jumpToLatest.current) {
+      jumpToLatest.current = false;
+      request<History>("/" + id + "/history?before=" + Number.MAX_SAFE_INTEGER).then(next => {
+        if (!live) return;
+        scroll.current = "end";
+        current.current = next;
+        set(next);
+        fail("");
+      }).catch(e => { if (live) fail(errorText(e)); });
+      return () => { live = false; };
+    }
+    if (previous?.newer && !loadMore.current) {
+      return;
+    }
+    loadMore.current = false;
     const items = previous?.messages ?? [];
     const tail = items[items.length - 1]?.id;
     request<History>("/" + id + "/history" + (tail ? "?after=" + tail : "")).then(next => {
@@ -126,7 +151,7 @@ export function Thread({ contact: c, teacher, close, showProfile, profile, pause
       fail("");
     }).catch(e => { if (live) fail(errorText(e)); });
     return () => { live = false; };
-  }, [id, revision, teacher, paging, box]);
+  }, [id, revision, teacher, box]);
 
   useLayoutEffect(() => {
     const root = box.current;
@@ -135,12 +160,14 @@ export function Thread({ contact: c, teacher, close, showProfile, profile, pause
     if (mode === "initial" && divider) {
       const line = root.querySelector(".msg-divider");
       if (line) root.scrollTop += line.getBoundingClientRect().top - root.getBoundingClientRect().top - 12;
+      else root.scrollTop = root.scrollHeight;
     } else if (mode !== null) root.scrollTop = root.scrollHeight - (typeof mode === "number" ? mode : 0);
     scroll.current = null;
   }, [history, box, divider]);
 
   async function earlier() {
-    if (!id || !history || paging) return;
+    if (!id || !history || pagingRef.current) return;
+    pagingRef.current = true;
     page(true);
     try {
       const prev = await request<History>("/" + id + "/history?before=" + messages[0].id);
@@ -150,15 +177,26 @@ export function Thread({ contact: c, teacher, close, showProfile, profile, pause
       const updated = { ...prev, messages: prev.messages.concat(kept), newer: history.newer && kept.length > 0 };
       current.current = updated;
       set(updated);
-    } catch (e) { fail(errorText(e)); } finally { page(false); }
+    } catch (e) { fail(errorText(e)); } finally {
+      pagingRef.current = false;
+      page(false);
+    }
   }
 
   async function change(action: string, data: object) {
     if (!id || busy) return;
     wait(true);
+    fail("");
     try {
       await request("/" + id + "/" + action, data);
-      if (action === "send") { edit(""); scroll.current = "end"; }
+      if (action === "send") {
+        if (current.current?.newer) {
+          jumpToLatest.current = true;
+          mark(undefined);
+        }
+        edit("");
+        scroll.current = "end";
+      }
       refreshChat();
     } catch (e) { fail(errorText(e)); } finally { wait(false); }
   }
@@ -168,24 +206,31 @@ export function Thread({ contact: c, teacher, close, showProfile, profile, pause
 
   return <section className="msg-thread">
     <header>
-      {teacher && <button className="msg-icon msg-back" title="Назад к диалогам" onClick={close}><ArrowLeft /></button>}
+      {teacher && <button type="button" className="msg-icon msg-back" title="Назад к диалогам" aria-label="Назад к диалогам" onClick={close}>
+        <ArrowLeft aria-hidden="true" />
+      </button>}
       <Avatar name={title} />
       <div className="msg-text"><strong>{title}</strong><small>{teacher ? subtitle(c) : "Чат виден всем преподавателям"}</small></div>
       {teacher && <>
         {c.waiting && last && (!last.fromTeacher || last.broadcast) && !history?.newer &&
-          <button className="msg-icon" disabled={busy} title="Закрыть вопрос без ответа" onClick={() =>
-            change("preferences", { resolveThrough: last.id })}><CircleCheck /></button>}
-        <button className="msg-icon" disabled={!id || busy} title={c.pinned ? "Открепить" : "Закрепить"}
-          onClick={() => change("preferences", { pinned: !c.pinned })}>{c.pinned ? <PinOff /> : <Pin />}</button>
-        <button className="msg-icon" disabled={!id} title="Профиль и успеваемость" onClick={() => profile(true)}><Info /></button>
-        <button className="msg-icon msg-clear" disabled={!id || busy} title="Очистить историю студента"
-          onClick={() => setClearing(true)}><Trash2 /></button>
+          <button type="button" className="msg-icon" disabled={busy} title="Закрыть вопрос без ответа" aria-label="Закрыть вопрос без ответа" onClick={() =>
+            change("preferences", { resolveThrough: last.id })}><CircleCheck aria-hidden="true" /></button>}
+        <button type="button" className="msg-icon" disabled={!id || busy}
+          title={c.pinned ? "Открепить" : "Закрепить"} aria-label={c.pinned ? "Открепить" : "Закрепить"}
+          onClick={() => change("preferences", { pinned: !c.pinned })}>
+          {c.pinned ? <PinOff aria-hidden="true" /> : <Pin aria-hidden="true" />}
+        </button>
+        <button type="button" className="msg-icon" disabled={!id} title="Профиль и успеваемость" aria-label="Профиль и успеваемость" onClick={() => profile(true)}>
+          <Info aria-hidden="true" />
+        </button>
+        <button type="button" className="msg-icon msg-clear" disabled={!id || busy} title="Очистить историю студента" aria-label="Очистить историю студента"
+          onClick={() => setClearing(true)}><Trash2 aria-hidden="true" /></button>
       </>}
     </header>
-    {error && <div role="alert" className="msg-error">{error} <button onClick={refreshChat}>Обновить</button></div>}
+    {error && <div role="alert" className="msg-error">{error} <button type="button" onClick={refreshChat}>Обновить</button></div>}
     <div className="msg-timeline" ref={box} aria-label="История переписки">
-      {history?.older && <button className="msg-load" disabled={paging} onClick={earlier}>Загрузить предыдущие</button>}
-      {!messages.length && !error && <div className="msg-empty"><MessageSquareText size={34} />
+      {history?.older && <button type="button" className="msg-load" disabled={paging} onClick={earlier}>Загрузить предыдущие</button>}
+      {!messages.length && !error && <div className="msg-empty"><MessageSquareText size={34} aria-hidden="true" />
           {history ? (teacher || c.studentCanWrite !== false ? "Напишите первое сообщение" : "Пока нет сообщений") : "Загружаем переписку…"}</div>}
       {messages.map((m, i) => {
         const own = m.fromTeacher === teacher;
@@ -204,7 +249,9 @@ export function Thread({ contact: c, teacher, close, showProfile, profile, pause
           </article>
         </Fragment>;
       })}
-      {history?.newer && <button className="msg-load" onClick={refreshChat}>Ещё сообщения <ArrowDown size={14} /></button>}
+      {history?.newer && <button type="button" className="msg-load" onClick={() => { loadMore.current = true; refreshChat(); }}>
+        Ещё сообщения <ArrowDown size={14} aria-hidden="true" />
+      </button>}
     </div>
     {c.studentCanWrite === false && <div role="status" className="msg-readonly">
       {teacher ? "Студенту отключена отправка сообщений. Вы можете писать." :
@@ -220,10 +267,12 @@ export function Thread({ contact: c, teacher, close, showProfile, profile, pause
           }
         }} />
       {draft.length > 2800 && <small>{draft.length}/3000</small>}
-      <button className="msg-primary" disabled={!history || !draft.trim() || busy} title="Отправить" onClick={send}><Send size={19} /></button>
+      <button type="button" className="msg-primary" disabled={!history || !draft.trim() || busy} title="Отправить" aria-label="Отправить" onClick={send}>
+        <Send size={19} aria-hidden="true" />
+      </button>
     </div>}
-    {teacher && id && <Modal title="Очистить историю студента" open={clearing} onClose={() => setClearing(false)}>
-      <ClearHistory conversationId={id} name={c.fullName + " · " + c.groupName} close={() => setClearing(false)} />
+    {teacher && id && <Modal title="Очистить историю студента" open={clearing} onClose={() => setClearing(false)} closeDisabled={clearBusy}>
+      <ClearHistory conversationId={id} name={c.fullName + " · " + c.groupName} close={() => setClearing(false)} onBusyChange={setClearBusy} />
     </Modal>}
     {teacher && id && <Modal title="Профиль студента" open={showProfile} onClose={() => profile(false)}>
       <Profile contact={c} id={id} />

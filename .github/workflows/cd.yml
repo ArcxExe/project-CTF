@@ -276,7 +276,7 @@ jobs:
           fi
 
           mkdir -p certs
-          rm -rf backend/build/libs frontend/dist
+          rm -rf backend/build/libs frontend/dist telegram
           tar -xzf deploy.tar.gz
           chmod +x frontend/40-enable-tls.sh
           rm -f deploy.tar.gz
@@ -290,6 +290,12 @@ jobs:
           for i in $(seq 1 30); do
             if curl -fsS "http://127.0.0.1:${BACKEND_HEALTH_PORT}/actuator/health" >/dev/null 2>&1; then
               echo "Health check passed!"
+              if ! docker compose ps --status running --services | grep -qx telegram; then
+                echo "::error::telegram container is not running"
+                docker compose ps
+                docker compose logs --tail=50 telegram
+                exit 1
+              fi
               docker compose ps
               exit 0
             fi

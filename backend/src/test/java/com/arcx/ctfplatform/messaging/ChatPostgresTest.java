@@ -94,6 +94,8 @@ class ChatPostgresTest {
         mvc.perform(get("/api/messages/routing").with(user(other))).andExpect(status().isOk());
         mvc.perform(get("/api/messages/"+id+"/history").with(user(other))).andExpect(status().isOk());
         mvc.perform(get("/api/messages/"+id+"/progress").with(user(teacher))).andExpect(status().isOk());
+        mvc.perform(get("/api/messages/"+id+"/progress").with(user(student))).andExpect(status().isForbidden());
+        mvc.perform(get("/api/messages/"+id+"/history?before=1&after=1").with(user(teacher))).andExpect(status().isBadRequest());
         mvc.perform(post("/api/messages/bridge/claim")).andExpect(status().isForbidden());
         mvc.perform(post("/api/messages/bridge/claim").header("X-Chat-Key",KEY)).andExpect(status().isOk());
         mvc.perform(get("/api/messages/telegram").with(user(student))).andExpect(status().isForbidden());
@@ -218,6 +220,9 @@ class ChatPostgresTest {
                     .isInstanceOf(ResponseStatusException.class);
         }
         assertThat(chats.unread(student.getId())).isZero();
+        var prefs = db.sql("SELECT include_profile, include_text FROM chat_telegram_links WHERE teacher_id=?")
+                .param(teacher.getId()).query((rs, row) -> new boolean[]{rs.getBoolean(1), rs.getBoolean(2)}).single();
+        assertThat(prefs).containsExactly(true, true);
     }
 
     @Test void bothStaffShareConversationsButOnlyAssigneeReceivesNotifications() throws Exception {
@@ -400,12 +405,17 @@ class ChatPostgresTest {
         assertThat(bot.claim(KEY)).hasSize(1);
     }
 
-    @Test void clearAllRequiresExplicitConfirmationAndPreservesMessagesAfterPreview() throws Exception {
+    @Test void clearAllRequiresAdminAndExplicitConfirmationAndPreservesMessagesAfterPreview() throws Exception {
         var target = new ChatHistoryController.Target(ChatHistoryController.Scope.ALL,null);
         chats.send(student.getId(),id,"Очистить",null,null,null);
         long through = chats.history(teacher.getId(),id,null,null).firstId();
         mvc.perform(post("/api/messages/history/preview-clear").with(user(student)).contentType("application/json")
                 .content(json.writeValueAsString(target))).andExpect(status().isForbidden());
+        mvc.perform(post("/api/messages/history/preview-clear").with(user(teacher)).contentType("application/json")
+                .content(json.writeValueAsString(target))).andExpect(status().isForbidden());
+        mvc.perform(post("/api/messages/history/clear").with(user(teacher)).contentType("application/json")
+                .content(json.writeValueAsString(new ChatHistoryController.Clear(target,through,1,"УДАЛИТЬ"))))
+                .andExpect(status().isForbidden());
         mvc.perform(post("/api/messages/history/clear").with(user(other)).contentType("application/json")
                 .content(json.writeValueAsString(new ChatHistoryController.Clear(target,through,1,null))))
                 .andExpect(status().isBadRequest());
@@ -416,6 +426,38 @@ class ChatPostgresTest {
         var result = chats.history(student.getId(),id,null,through);
         assertThat(result.firstId()).isGreaterThan(through);
         assertThat(result.messages()).extracting(ChatService.Message::body).containsExactly("Новое");
+    }
+
+    @Test void confirmInvalidatesPendingLinkAfterFiveWrongAttemptsAndUnlinkedPreferencesFail() throws Exception {
+        mvc.perform(put("/api/messages/telegram").with(user(teacher)).contentType("application/json")
+                .content("{\"enabled\":false}")).andExpect(status().isBadRequest());
+        String link = mvc.perform(post("/api/messages/telegram/link").with(user(teacher)))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        var token = UUID.fromString(link.split("start=")[1].substring(0,36));
+        bot.start(KEY, new TelegramBridge.Start(567, token));
+        for (int i = 0; i < 5; i++) {
+            mvc.perform(post("/api/messages/telegram/confirm").with(user(teacher)).contentType("application/json")
+                    .content("{\"chatId\":999}")).andExpect(status().isBadRequest());
+        }
+        mvc.perform(post("/api/messages/telegram/confirm").with(user(teacher)).contentType("application/json")
+                .content("{\"chatId\":567}")).andExpect(status().isBadRequest());
+    }
+
+    @Test void bridgeDropRemovesPendingQueueItemAndDeletingBroadcasterDoesNotFail() throws Exception {
+        db.sql("INSERT INTO chat_telegram_links(teacher_id,chat_id) VALUES (?,123)").param(teacher.getId()).update();
+        chats.send(student.getId(),id,"Вопрос",null,null,null);
+        var job = bot.claim(KEY).getFirst();
+        mvc.perform(post("/api/messages/bridge/drop").header("X-Chat-Key",KEY).contentType("application/json")
+                .content(json.writeValueAsString(new TelegramBridge.Drop(job.messageId(),123,"blocked"))))
+                .andExpect(status().isOk());
+        assertThat(db.sql("SELECT count(*) FROM chat_telegram_queue WHERE message_id=?")
+                .param(job.messageId()).query(Long.class).single()).isZero();
+
+        var tempStaff = account(Role.INSTRUCTOR);
+        var recipient = broadcasts.roster(tempStaff.getId()).getFirst().recipient();
+        broadcasts.send(tempStaff.getId(), UUID.randomUUID(), List.of(recipient), "Рассылка", false);
+        assertThatNoException().isThrownBy(() ->
+                db.sql("DELETE FROM users WHERE id=?").param(tempStaff.getId()).update());
     }
 
     @Test void privacyPreferencesAndUnlinkApplyToPendingJobs() throws Exception {

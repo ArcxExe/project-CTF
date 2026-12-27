@@ -91,6 +91,7 @@ describe("AppLayout", () => {
     expect(lobby).toHaveAttribute("target", "_blank");
     expect(lobby).toHaveAttribute("rel", "noopener");
     expect(screen.getAllByRole("link", { name: /Поддержка/i }).length).toBeGreaterThan(0);
+    expect(screen.getAllByRole("link", { name: /Преподаватель/i })[0]).toHaveAttribute("href", "/participant/messages");
   });
 
   it("renders grouped admin navigation with all 5 sections and 18 links", () => {

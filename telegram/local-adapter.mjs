@@ -4,6 +4,55 @@ import { broadcastCallback, sendResponse } from './tgcloud/lib/broadcast.js';
 
 export class LocalError extends Error {}
 
+export class TelegramApiError extends Error {
+  constructor(message, code, retryAfter = 0) {
+    super(message);
+    this.code = code;
+    this.retryAfter = retryAfter;
+  }
+}
+
+export const BRIDGE_SECRET_PATTERN = /^[A-Za-z0-9_+=/.-]{32,128}$/;
+
+export function createReceiptCache(maxSize = 5000) {
+  const entries = new Map();
+  function sweep(now) {
+    for (const [k, entry] of entries) {
+      if (entry.expiresAt <= now) entries.delete(k);
+    }
+  }
+  return {
+    get(key) {
+      const now = Date.now();
+      const entry = entries.get(key);
+      if (!entry) return undefined;
+      if (entry.expiresAt <= now) {
+        entries.delete(key);
+        return undefined;
+      }
+      return entry.value;
+    },
+    set(key, value, { ttl = 90000 } = {}) {
+      const now = Date.now();
+      if (entries.size >= maxSize) {
+        sweep(now);
+      }
+      while (entries.size >= maxSize) {
+        const oldestKey = entries.keys().next().value;
+        if (oldestKey === undefined) break;
+        entries.delete(oldestKey);
+      }
+      entries.set(key, { value, expiresAt: now + ttl * 1000 });
+    },
+    clear() {
+      entries.clear();
+    },
+    get size() {
+      return entries.size;
+    },
+  };
+}
+
 // Never print a fetch error or a Telegram response. Both can contain secrets.
 export function telegramClient(token, send = fetch) {
   if (!/^\d+:[A-Za-z0-9_-]{25,}$/.test(token)) {
@@ -12,23 +61,31 @@ export function telegramClient(token, send = fetch) {
   return async (method, data = {}) => {
     let result;
     try {
-      const response = await send('https://api.telegram.org/bot' + token + '/' + method, {
+      const options = {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(data), redirect: 'error', signal: AbortSignal.timeout(40000),
-      });
+        body: JSON.stringify(data), redirect: 'error',
+      };
+      if (send === fetch) options.signal = AbortSignal.timeout(40000);
+      const response = await send('https://api.telegram.org/bot' + token + '/' + method, options);
       result = await response.json();
     } catch {
       throw new Error('Telegram недоступен');
     }
     if (result.error_code === 401 || result.error_code === 404) throw new LocalError('Telegram отклонил токен.');
     if (result.error_code === 409) throw new LocalError('Бот уже подключён к webhook или запущен в другом процессе.');
-    if (!result.ok) throw new Error('Ошибка Telegram');
+    if (result.error_code === 429) {
+      throw new TelegramApiError('Превышен лимит запросов Telegram.', 429, Number(result.parameters?.retry_after) || 5);
+    }
+    if (result.error_code === 403 || result.error_code === 400) {
+      throw new TelegramApiError('Telegram отклонил доставку сообщения.', result.error_code);
+    }
+    if (!result.ok) throw new TelegramApiError('Ошибка Telegram', result.error_code);
     return result.result;
   };
 }
 
 export function platformClient(key, port = '3000', send = fetch) {
-  if (!/^\d{1,5}$/.test(port) || !/^[a-zA-Z0-9_-]{32,128}$/.test(key ?? '')) {
+  if (!/^\d{1,5}$/.test(port) || !BRIDGE_SECRET_PATTERN.test(key ?? '')) {
     throw new LocalError('Проверьте номер порта и локальный ключ платформы.');
   }
   return bridgeClient(key, 'http://127.0.0.1:' + port, send);
@@ -48,7 +105,7 @@ export function bridgeClient(key, origin, send = fetch) {
         try {
           response = await request();
           if (attempt === 2 || ![502, 503, 504].includes(response.status)) break;
-          await response.body?.cancel();
+          await response.body?.cancel().catch(() => {});
         } catch (error) {
           if (attempt === 2) throw error;
         }
@@ -56,10 +113,15 @@ export function bridgeClient(key, origin, send = fetch) {
       }
     } else response = await request();
     if (action === 'claim' && response.status === 403) {
+      await response.body?.cancel().catch(() => {});
       throw new LocalError('Платформа отклонила ключ. Проверьте настройки Docker Compose.');
     }
-    if (!response.ok) throw new Error('Ошибка платформы');
+    if (!response.ok) {
+      await response.body?.cancel().catch(() => {});
+      throw new Error('Ошибка платформы');
+    }
     if (action === 'claim' || action === 'broadcast') return response.json();
+    await response.body?.cancel().catch(() => {});
   };
 }
 
@@ -74,7 +136,7 @@ export async function verifyBot(call, username) {
   return me.id;
 }
 
-export async function pollOnce(call, post, botId, offset) {
+export async function pollOnce(call, post, botId, offset, onOffset) {
   const api = {
     sendMessage: data => call('sendMessage', data),
     answerCallbackQuery: data => call('answerCallbackQuery', data),
@@ -93,6 +155,7 @@ export async function pollOnce(call, post, botId, offset) {
       console.warn('Не удалось отправить подтверждение в Telegram. Проверьте результат на платформе.');
     }
     offset = update_id + 1;
+    onOffset?.(offset);
   }
   return offset;
 }
@@ -105,14 +168,7 @@ export async function deliverLocal(post, call, receipts) {
 
 export async function run(call, post, botId, report) {
   let offset;
-  const cache = new Map();
-  const receipts = {
-    get: key => cache.get(key),
-    set(key, value, { ttl }) {
-      cache.set(key, value);
-      delay(ttl * 1000, null, { ref: false }).then(() => cache.delete(key));
-    },
-  };
+  const receipts = createReceiptCache();
   async function repeat(action, warning, interval) {
     let failed = false;
     for (;;) {
@@ -125,13 +181,17 @@ export async function run(call, post, botId, report) {
         if (error instanceof LocalError) throw error;
         if (!failed) report(warning);
         failed = true;
-        await delay(5000);
+        const waitMs = error instanceof TelegramApiError && error.code === 429
+          ? Math.min(Math.max(error.retryAfter || 5, 1), 300) * 1000
+          : 5000;
+        await delay(waitMs);
       }
     }
   }
   await Promise.all([
-    repeat(async () => { offset = await pollOnce(call, post, botId, offset); },
-      'Telegram недоступен. Повтор через 5 секунд.', 0),
+    repeat(async () => {
+      offset = await pollOnce(call, post, botId, offset, next => { offset = next; });
+    }, 'Telegram недоступен. Повтор через 5 секунд.', 0),
     repeat(() => deliverLocal(post, call, receipts),
       'Ошибка доставки. Проверьте платформу и доступ к Telegram.', 3000),
   ]);

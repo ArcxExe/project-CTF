@@ -12,6 +12,8 @@ import java.util.*;
 @RequiredArgsConstructor
 @Transactional
 public class BroadcastService {
+    static final int MAX_RECIPIENTS = 5000;
+
     private final JdbcClient db;
     private final ApplicationEventPublisher events;
 
@@ -24,7 +26,8 @@ public class BroadcastService {
     }
     record Receipt(int delivered) {}
 
-    List<Row> roster(UUID teacher) {
+    @Transactional(readOnly = true)
+    public List<Row> roster(UUID teacher) {
         return db.sql("""
                 SELECT r.student_id,r.account_id,r.group_id,r.study_year,r.flow_name,r.pair_number,r.group_name,g.flow_id
                 FROM chat_roster r JOIN academic_groups g ON g.id=r.group_id WHERE chat_is_staff(?)
@@ -36,6 +39,12 @@ public class BroadcastService {
         ChatService.validateText(body);
         if (id == null || recipients == null || recipients.isEmpty()) {
             throw new IllegalArgumentException("Выберите получателей");
+        }
+        if (recipients.size() > MAX_RECIPIENTS) {
+            throw new IllegalArgumentException("Слишком много получателей (максимум " + MAX_RECIPIENTS + ")");
+        }
+        if (!Boolean.TRUE.equals(db.sql("SELECT chat_is_staff(?)").param(teacher).query(Boolean.class).single())) {
+            throw new IllegalArgumentException("Рассылка доступна только преподавателям");
         }
         var ids = new HashSet<UUID>();
         for (var recipient : recipients) {

@@ -105,10 +105,18 @@ describe("Переписка", () => {
     });
   });
 
-  it("requires typing the confirmation before clearing all groups", async () => {
-    const call = mount();
+  it("requires ADMIN and typing the confirmation before clearing all groups", async () => {
+    useAuthStore.setState({ currentUser: {
+      id: "admin", role: "admin", backendRole: "ADMIN", fullName: "Тест", email: "", isBlocked: false,
+    } });
+    const call = vi.spyOn(api, "apiRequest").mockImplementation(async path => {
+      if (path === "/api/messages") return [other, base];
+      if (path === "/api/messages/telegram") return { configured: false };
+      if (path === "/api/messages/history/preview-clear") return { students: 2, messages: 14, through: 25 };
+      return undefined;
+    });
+    render(<MemoryRouter><MessagesPage /></MemoryRouter>);
     fireEvent.click(await screen.findByTitle("Настройки чата и Telegram"));
-    call.mockResolvedValueOnce({ students: 2, messages: 14, through: 25 });
     fireEvent.click(screen.getByText("Очистка истории"));
     const button = await screen.findByText("Удалить все переписки");
     expect(button).toBeDisabled();
@@ -118,6 +126,126 @@ describe("Переписка", () => {
     expect(call).toHaveBeenCalledWith("/api/messages/history/clear", {
       method: "POST", body: JSON.stringify({ target: { scope: "ALL" }, through: 25, messages: 14, confirmation: "УДАЛИТЬ" }),
     });
+  });
+
+  it("hides global history clearing from instructors", async () => {
+    useAuthStore.setState({ currentUser: {
+      id: "teacher", role: "admin", backendRole: "INSTRUCTOR", fullName: "Тест", email: "", isBlocked: false,
+    } });
+    vi.spyOn(api, "apiRequest").mockImplementation(async path =>
+      path === "/api/messages" ? [base] : { configured: false });
+    render(<MemoryRouter><MessagesPage /></MemoryRouter>);
+    fireEvent.click(await screen.findByTitle("Настройки чата и Telegram"));
+    expect(screen.queryByText("Очистка истории")).toBeNull();
+  });
+
+  it("works in non-secure HTTP contexts when crypto.randomUUID is unavailable", async () => {
+    const originalCrypto = globalThis.crypto;
+    Object.defineProperty(globalThis, "crypto", {
+      configurable: true,
+      value: {
+        getRandomValues: (arr: Uint8Array) => originalCrypto.getRandomValues(arr),
+      },
+    });
+    try {
+      const call = mount();
+      fireEvent.click(await screen.findByText("Рассылка"));
+      fireEvent.change(screen.getByLabelText("Текст рассылки"), { target: { value: "Объявление по HTTP" } });
+      fireEvent.click(screen.getByText("Проверить · 2"));
+      call.mockResolvedValueOnce({ delivered: 2 });
+      fireEvent.click(screen.getByText("Отправить · 2"));
+      await screen.findByText("Рассылка отправлена");
+      const sent = call.mock.calls.find(([path]) => path.endsWith("/broadcasts"));
+      const parsed = JSON.parse(String(sent?.[1]?.body));
+      expect(parsed.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    } finally {
+      Object.defineProperty(globalThis, "crypto", { configurable: true, value: originalCrypto });
+    }
+  });
+
+  it("handles Thread pagination without redundant after-fetches and jumps to latest on send", async () => {
+    useAuthStore.setState({ currentUser: {
+      id: "student", role: "participant", fullName: "Тест", email: "", isBlocked: false,
+    } });
+    const call = vi.spyOn(api, "apiRequest").mockImplementation(async path => {
+      if (path === "/api/messages") return [base];
+      if (path.endsWith("/history")) return {
+        messages: [{ id: 10, body: "Старое", sentAt: base.sentAt, fromTeacher: true }],
+        selfRead: 0, peerRead: 0, older: true, newer: true, firstId: 1,
+      };
+      if (path.includes("before=10")) return {
+        messages: [{ id: 5, body: "Ещё старше", sentAt: base.sentAt, fromTeacher: true }],
+        selfRead: 0, peerRead: 0, older: false, newer: true, firstId: 1,
+      };
+      if (path.includes("before=9007199254740991")) return {
+        messages: [{ id: 200, body: "Моё новое сообщение", sentAt: base.sentAt, fromTeacher: false }],
+        selfRead: 0, peerRead: 0, older: true, newer: false, firstId: 1,
+      };
+      return undefined;
+    });
+    const page = (n: number) => <MemoryRouter><Revision.Provider value={n}><MessagesPage /></Revision.Provider></MemoryRouter>;
+    const view = render(page(0));
+    await screen.findByText("Старое");
+
+    // Background revision when newer===true must not auto-load ?after=
+    view.rerender(page(1));
+    await new Promise(r => setTimeout(r, 20));
+    expect(call.mock.calls.some(([p]) => p.includes("after="))).toBe(false);
+
+    // Clicking earlier loads older page without triggering ?after=
+    fireEvent.click(screen.getByText("Загрузить предыдущие"));
+    await screen.findByText("Ещё старше");
+    await new Promise(r => setTimeout(r, 20));
+    expect(call.mock.calls.some(([p]) => p.includes("after="))).toBe(false);
+
+    // Sending while newer===true triggers jump to latest page
+    fireEvent.change(screen.getByLabelText("Сообщение"), { target: { value: "Моё новое сообщение" } });
+    fireEvent.click(screen.getByTitle("Отправить"));
+    await waitFor(() => expect(call).toHaveBeenCalledWith("/api/messages/c/send",
+      { method: "POST", body: JSON.stringify({ body: "Моё новое сообщение" }) }));
+    view.rerender(page(2));
+    await screen.findByText("Моё новое сообщение");
+    expect(call.mock.calls.some(([p]) => p.includes("before=9007199254740991"))).toBe(true);
+  });
+
+  it("renders a safe error instead of crashing on a malformed Telegram link URL", async () => {
+    useAuthStore.setState({ currentUser: {
+      id: "admin", role: "admin", backendRole: "ADMIN", fullName: "Тест", email: "", isBlocked: false,
+    } });
+    vi.spyOn(api, "apiRequest").mockImplementation(async path => {
+      if (path === "/api/messages") return [base];
+      if (path === "/api/messages/telegram/link") return { url: "not-a-valid-url" };
+      return { configured: true, linked: false, enabled: true, includeProfile: true, includeText: true };
+    });
+    render(<MemoryRouter><MessagesPage /></MemoryRouter>);
+    fireEvent.click(await screen.findByTitle("Настройки чата и Telegram"));
+    fireEvent.click(await screen.findByText("Подключить Telegram"));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/Некорректная ссылка бота/);
+  });
+
+  it("switches polling interval to 10s when SSE onFallback fires", async () => {
+    vi.useFakeTimers();
+    const disconnect = vi.fn();
+    vi.spyOn(api.authTokenStorage, "get").mockReturnValue("session");
+    vi.stubGlobal("EventSource", class {});
+    const stream = vi.spyOn(api, "connectSseStream").mockReturnValue(disconnect);
+    const call = vi.spyOn(api, "apiRequest").mockResolvedValue(0);
+    function Counter() {
+      const { unread } = useChatUpdates("teacher");
+      return <span>{unread}</span>;
+    }
+    try {
+      const view = render(<Counter />);
+      expect(call).toHaveBeenCalledTimes(1);
+      act(() => stream.mock.calls[0][1]?.onFallback?.());
+      await act(async () => { vi.advanceTimersByTime(10000); });
+      expect(call).toHaveBeenCalledTimes(2);
+      view.unmount();
+      expect(disconnect).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
   });
 
   it("drops cached messages after a staff clear and keeps new messages in a student tab", async () => {

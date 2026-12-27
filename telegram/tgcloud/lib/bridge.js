@@ -6,6 +6,7 @@ export async function post(action, data = {}) {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-Chat-Key': key },
     body: JSON.stringify(data),
+    redirect: 'error',
   });
   if (!response.ok) throw new Error('HTTP ' + response.status);
   if (action === 'claim' || action === 'broadcast') return response.json();

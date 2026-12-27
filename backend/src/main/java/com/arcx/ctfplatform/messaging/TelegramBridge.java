@@ -2,6 +2,7 @@ package com.arcx.ctfplatform.messaging;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
@@ -20,6 +21,7 @@ public class TelegramBridge {
     record Notification(long messageId, long chatId, UUID studentId, String fullName, Integer studyYear,
                         String groupName, Integer pairNumber, String body) {}
     record Receipt(long messageId, long chatId, long telegramMessage) {}
+    record Drop(long messageId, long chatId, String reason) {}
     record Reply(long chatId, long telegramMessage, long replyTo, String body) {}
     record Target(UUID teacherId, UUID conversationId, long messageId) {}
 
@@ -27,7 +29,7 @@ public class TelegramBridge {
     public void start(@RequestHeader(value="X-Chat-Key", required=false) String key, @RequestBody Start input) {
         config.authenticate(key);
         if (input.chatId() <= 0 || input.token() == null || db.sql("""
-                UPDATE chat_telegram_links SET pending_chat=?,token=null
+                UPDATE chat_telegram_links SET pending_chat=?,token=null,failed_confirm_attempts=0
                 WHERE token=? AND expires_at>now() AND chat_id IS NULL
                   AND NOT EXISTS (SELECT FROM chat_telegram_links WHERE chat_id=?)
                 """).params(input.chatId(), input.token(), input.chatId()).update() != 1) {
@@ -88,5 +90,21 @@ public class TelegramBridge {
                 .orElseThrow(ChatService::denied);
         chats.send(target.teacherId(), target.conversationId(), input.body(), input.chatId(),
                 input.telegramMessage(), target.messageId());
+    }
+
+    @PostMapping("/drop")
+    public void drop(@RequestHeader(value="X-Chat-Key", required=false) String key, @RequestBody Drop input) {
+        config.authenticate(key);
+        db.sql("DELETE FROM chat_telegram_queue WHERE message_id=? AND chat_id=? AND telegram_message IS NULL")
+                .params(input.messageId(), input.chatId()).update();
+    }
+
+    @Scheduled(fixedDelay = 3_600_000)
+    public void pruneExpiredQueue() {
+        db.sql("""
+                DELETE FROM chat_telegram_queue q USING chat_messages m
+                WHERE q.message_id=m.id AND q.telegram_message IS NULL
+                  AND m.sent_at<=now()-interval '24 hours'
+                """).update();
     }
 }

@@ -1,4 +1,4 @@
-import { useContext, useEffect, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { errorText, request } from "./model";
 import { refreshChat, Revision } from "./updates";
 
@@ -15,19 +15,21 @@ export function WritingSettings() {
   const revision = useContext(Revision);
   const [retry, reload] = useState(0);
   const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
   const [readError, setReadError] = useState("");
   useEffect(() => {
-    if (busy) return;
+    if (busyRef.current) return;
     let live = true;
     request<Policy>("/writing").then(next => {
       if (live) { setPolicy(next); setReadError(""); }
     }).catch(e => { if (live) setReadError(errorText(e)); });
     return () => { live = false; };
-  }, [revision, retry, busy]);
+  }, [revision, retry]);
 
   async function save(scope: "ALL" | "GROUP" | "STUDENT", allowed: boolean) {
+    busyRef.current = true;
     setBusy(true);
     setError("");
     setStatus("");
@@ -43,7 +45,10 @@ export function WritingSettings() {
       refreshChat();
       setStatus("Изменения сохранены");
     } catch (e) { setError(errorText(e)); }
-    finally { setBusy(false); }
+    finally {
+      busyRef.current = false;
+      setBusy(false);
+    }
   }
   const group = policy?.groups.find(g => g.id === groupId);
   const students = policy?.students.filter(s => !groupId || s.groupId === groupId) ?? [];

@@ -4,16 +4,21 @@ import { errorText, request } from "./model";
 import { refreshChat } from "./updates";
 
 type Preview = { students: number; messages: number; through: number };
-type Props = { conversationId: string; name: string; close: () => void } | { conversationId?: never };
+type BaseProps = { onBusyChange?: (busy: boolean) => void };
+type Props = ({ conversationId: string; name: string; close: () => void } | { conversationId?: never }) & BaseProps;
 
 export function ClearHistory(props: Props) {
-  const { conversationId } = props;
+  const { conversationId, onBusyChange } = props;
   const [preview, set] = useState<Preview>();
   const [confirmation, confirm] = useState("");
   const [retry, retryPreview] = useState(0);
   const [error, fail] = useState("");
   const [busy, wait] = useState(false);
   const [done, finish] = useState(false);
+
+  useEffect(() => {
+    onBusyChange?.(busy);
+  }, [busy, onBusyChange]);
 
   useEffect(() => {
     let live = true;

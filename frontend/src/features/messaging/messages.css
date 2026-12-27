@@ -12,7 +12,7 @@
   font-size: 14px;
 }
 .msg-shell.staff { grid-template-columns: clamp(315px, 34%, 405px) minmax(0, 1fr); }
-.msg-shell.student { max-width: 980px; margin: auto; }
+.msg-shell.student { max-width: 980px; margin: auto; height: calc(100dvh - 112px); }
 .msg-inbox, .msg-thread { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .msg-inbox { border-right: 1px solid var(--border); }
 .msg-inbox-head { padding: 14px 16px 12px; display: grid; gap: 10px; border-bottom: 1px solid var(--border); }
@@ -124,7 +124,7 @@
 .msg-stat strong { display: block; font-size: 20px; color: var(--text); }
 .msg-error, .msg-controls [role="alert"] { color: var(--danger); padding: 8px 12px; }
 @media (max-width: 1023px) {
-  .msg-shell { height: calc(100dvh - 104px); }
+  .msg-shell, .msg-shell.student { height: calc(100dvh - 104px); }
 }
 @media (max-width: 760px), (min-width: 1024px) and (max-width: 1090px) {
   .msg-shell.staff { grid-template-columns: minmax(0, 1fr); }
@@ -137,7 +137,7 @@
   .msg-inbox-head .msg-actions { gap: 4px; }
   .msg-inbox-head h1 { font-size: 18px; }
   .msg-announcement { font-size: 16px; }
-  .msg-shell { height: calc(100dvh - 72px); margin: -8px !important; }
+  .msg-shell, .msg-shell.student { height: calc(100dvh - 72px); margin: -8px !important; }
   .msg-thread > header { gap: 3px; padding: 10px 6px; }
   .msg-thread > header .msg-avatar { display: none; }
   .msg-thread > header .msg-text { padding: 0 6px; }

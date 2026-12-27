@@ -1,5 +1,7 @@
 package com.arcx.ctfplatform.messaging;
 
+import com.arcx.ctfplatform.audit.service.AuditService;
+import com.arcx.ctfplatform.users.entity.Role;
 import com.arcx.ctfplatform.users.entity.User;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
@@ -8,6 +10,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.transaction.annotation.Transactional;
@@ -24,6 +27,7 @@ public class ChatHistoryController {
     private final ChatService chats;
     private final JdbcClient db;
     private final ApplicationEventPublisher events;
+    private final AuditService auditService;
 
     enum Scope { STUDENT, ALL }
     record Target(@NotNull Scope scope, UUID conversationId) {}
@@ -39,6 +43,9 @@ public class ChatHistoryController {
     private ChatService.Members resolve(User user, Target target) {
         if ((target.scope == Scope.ALL) != (target.conversationId == null)) {
             throw new IllegalArgumentException("Проверьте область очистки");
+        }
+        if (target.scope == Scope.ALL && user.getRole() != Role.ADMIN) {
+            throw new AccessDeniedException("Только администратор может очистить всю историю переписок");
         }
         return target.scope == Scope.ALL ? null : chats.members(user.getId(),target.conversationId);
     }
@@ -70,6 +77,16 @@ public class ChatHistoryController {
         if (query.update() != input.messages) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "История изменилась. Повторите проверку.");
         }
+        auditService.logEvent(
+                user.getId(),
+                user.getUsername(),
+                user.getRole() != null ? user.getRole().name() : null,
+                pair == null ? "CHAT_HISTORY_CLEAR_ALL" : "CHAT_HISTORY_CLEAR_STUDENT",
+                pair == null ? "chat:all" : "student:" + pair.studentId(),
+                null,
+                "messages=" + input.messages + ",through=" + input.through,
+                null
+        );
         events.publishEvent(pair == null ? new ChatEvents.Changed(null,null) :
                 new ChatEvents.Changed(pair.accountId(),pair.teacherId()));
     }

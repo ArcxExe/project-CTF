@@ -61,3 +61,18 @@ test('lost platform receipt is retried without resending the Telegram notificati
   assert.equal(sent, 1);
   assert.equal(ack, 2);
 });
+
+test('deliver drops permanent 403/400 errors and rethrows 429 rate limits', async () => {
+  const actions = [];
+  const post = async (action, data) => {
+    if (action === 'claim') return [item];
+    actions.push([action, data]);
+  };
+  for (const [code, reason] of [[403, 'blocked'], [400, 'chat_not_found']]) {
+    const api = { sendMessage: async () => { throw Object.assign(new Error('err'), { code }); } };
+    await deliver(post, api, new Map(), origin);
+    assert.deepEqual(actions.pop(), ['drop', { messageId: item.messageId, chatId: item.chatId, reason }]);
+  }
+  const limited = { sendMessage: async () => { throw Object.assign(new Error('429'), { code: 429, retryAfter: 7 }); } };
+  await assert.rejects(deliver(post, limited, new Map(), origin), err => err.code === 429 && err.retryAfter === 7);
+});

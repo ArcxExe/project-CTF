@@ -62,7 +62,11 @@ services:
 
   telegram:
     build: ./telegram
+    init: true
     restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
     environment:
       CHAT_SERVER_BOT: ${CHAT_SERVER_BOT:-false}
       CHAT_BOT_USERNAME: ${CHAT_BOT_USERNAME:-}
