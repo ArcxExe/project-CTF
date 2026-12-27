@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
   ArrowRight,
+  Calculator,
   CalendarClock,
   ClipboardCheck,
   Flag,
@@ -13,6 +14,14 @@ import {
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { useToastStore } from "@/entities/notification/model/toastStore";
+import {
+  calculateWhatIf,
+  createInitialWhatIfInput,
+  isWhatIfModified,
+  resolveWhatIfContext,
+  type WhatIfInput,
+} from "@/features/grading/whatIfCalculator";
+import { WhatIfCalculator } from "@/features/grading/WhatIfCalculator";
 import {
   studentDashboardApi,
   type StudentDashboardGradeTarget,
@@ -113,11 +122,20 @@ function resolveGradeTargets(data: StudentDashboardResponse): StudentDashboardGr
   }));
 }
 
+const INACTIVE_BINDING_STATUSES = new Set([
+  "PENDING_BINDING_VERIFICATION",
+  "UNLINKED",
+  "BLOCKED",
+  "DISQUALIFIED",
+]);
+
 export const ParticipantDashboardPage = () => {
   const { push } = useToastStore();
   const [data, setData] = useState<StudentDashboardResponse | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [isCalculatorOpen, setIsCalculatorOpen] = useState(false);
+  const [whatIfInput, setWhatIfInput] = useState<WhatIfInput | null>(null);
 
   const loadDashboard = useCallback(async () => {
     setIsLoading(true);
@@ -125,6 +143,7 @@ export const ParticipantDashboardPage = () => {
     try {
       const response = await studentDashboardApi.getDashboard();
       setData(response);
+      setWhatIfInput(null);
     } catch (error: unknown) {
       const message =
         error instanceof Error && error.message.trim()
@@ -140,6 +159,20 @@ export const ParticipantDashboardPage = () => {
   useEffect(() => {
     void loadDashboard();
   }, [loadDashboard]);
+
+  const whatIfContext = useMemo(() => (data ? resolveWhatIfContext(data) : null), [data]);
+  const initialWhatIfInput = useMemo(
+    () => (data && whatIfContext ? createInitialWhatIfInput(data, whatIfContext) : null),
+    [data, whatIfContext],
+  );
+  const activeWhatIfInput = whatIfInput ?? initialWhatIfInput;
+  const whatIfResult = useMemo(
+    () =>
+      activeWhatIfInput && whatIfContext
+        ? calculateWhatIf(activeWhatIfInput, whatIfContext)
+        : null,
+    [activeWhatIfInput, whatIfContext],
+  );
 
   if (isLoading) {
     return <Loader label="Загружаем сводку..." />;
@@ -180,11 +213,38 @@ export const ParticipantDashboardPage = () => {
 
   const normalizedBinding = (data.bindingStatus ?? "").toUpperCase();
   const bindingBanner = BINDING_STATUS_BANNERS[normalizedBinding];
-  const progressPercent = Math.min(100, Math.max(0, Number(data.totalScore ?? 0)));
-  const gradeTargets = resolveGradeTargets(data);
+  const canUseCalculator = !INACTIVE_BINDING_STATUSES.has(normalizedBinding);
+  const isModified =
+    Boolean(activeWhatIfInput && initialWhatIfInput) &&
+    isWhatIfModified(activeWhatIfInput!, initialWhatIfInput!);
+  const isPreviewActive =
+    canUseCalculator && isCalculatorOpen && isModified && whatIfResult !== null;
+
+  const displayedTotalScore = isPreviewActive ? whatIfResult.sScore : Number(data.totalScore ?? 0);
+  const displayedGrade = isPreviewActive ? whatIfResult.finalGrade : data.currentGrade;
+  const displayedNextGrade = isPreviewActive ? whatIfResult.nextGrade : data.nextGrade;
+  const displayedPointsToNext = isPreviewActive
+    ? whatIfResult.pointsToNextGrade
+    : data.pointsToNextGrade;
+  const scoreDelta = isPreviewActive
+    ? Math.round((whatIfResult.sScore - Number(data.totalScore ?? 0) + Number.EPSILON) * 100) / 100
+    : 0;
+
+  const progressPercent = Math.min(100, Math.max(0, displayedTotalScore));
+  const gradeTargets = isPreviewActive ? whatIfResult.gradeTargets : resolveGradeTargets(data);
   const labsTotal = Math.max(1, data.labsSummary.totalCount || 8);
   const labsPercent = Math.min(100, Math.max(0, (data.labsSummary.completedCount / labsTotal) * 100));
   const subtitleParts = [data.fullName, data.groupName].filter(Boolean);
+
+  const handleToggleCalculator = () => {
+    setIsCalculatorOpen((prev) => {
+      const next = !prev;
+      if (next && initialWhatIfInput) {
+        setWhatIfInput(initialWhatIfInput);
+      }
+      return next;
+    });
+  };
 
   return (
     <div className="min-w-0 space-y-5">
@@ -237,24 +297,41 @@ export const ParticipantDashboardPage = () => {
                   Прогресс и цель до следующей оценки
                 </h2>
                 <p className="m-0 text-sm text-muted-foreground tabular-nums">
-                  {data.currentGrade === null
-                    ? "Оценка появится после подтверждения привязки и зачёта лабораторных работ."
-                    : data.nextGrade !== null && data.pointsToNextGrade !== null
-                      ? data.pointsToNextGrade > 0
-                        ? `До оценки «${data.nextGrade}» не хватает ${formatPoints(data.pointsToNextGrade)}`
-                        : data.nextGrade === 5
-                          ? "Баллов достаточно для «5», нужно также ЛР ≥ 60% и КТ ≥ 60%"
-                          : `Порог для оценки «${data.nextGrade}» набран`
-                      : "Достигнута максимальная оценка — отличная работа!"}
+                  {isPreviewActive && whatIfResult.cumulativeGrade === null && whatIfContext?.examScore === null
+                    ? "Недопуск: отметьте зачёт всех 8 ЛР, чтобы увидеть накопительную оценку."
+                    : displayedGrade === null
+                      ? "Оценка появится после подтверждения привязки и зачёта лабораторных работ."
+                      : displayedNextGrade !== null && displayedPointsToNext !== null
+                        ? displayedPointsToNext > 0
+                          ? `До оценки «${displayedNextGrade}» не хватает ${formatPoints(displayedPointsToNext)}`
+                          : displayedNextGrade === 5
+                            ? "Баллов достаточно для «5», нужно также ЛР ≥ 60% и КТ ≥ 60%"
+                            : `Порог для оценки «${displayedNextGrade}» набран`
+                        : "Достигнута максимальная оценка — отличная работа!"}
                 </p>
               </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              {data.currentGrade !== null && (
-                <Badge tone={data.currentGrade >= 4 ? "success" : data.currentGrade === 3 ? "warning" : "danger"}>
-                  Текущая оценка: {data.currentGrade}
+              {isPreviewActive && <Badge tone="info">Прогноз</Badge>}
+              {displayedGrade !== null ? (
+                <Badge tone={displayedGrade >= 4 ? "success" : displayedGrade === 3 ? "warning" : "danger"}>
+                  {isPreviewActive ? `Прогноз оценки: ${displayedGrade}` : `Текущая оценка: ${displayedGrade}`}
                 </Badge>
+              ) : isPreviewActive ? (
+                <Badge tone="danger">Прогноз: недопуск</Badge>
+              ) : null}
+              {canUseCalculator && (
+                <Button
+                  type="button"
+                  variant={isCalculatorOpen ? "primary" : "secondary"}
+                  size="sm"
+                  aria-expanded={isCalculatorOpen}
+                  onClick={handleToggleCalculator}
+                >
+                  <Calculator className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>Калькулятор «Что если?»</span>
+                </Button>
               )}
               <Link
                 to="/participant/rating"
@@ -269,8 +346,19 @@ export const ParticipantDashboardPage = () => {
           <div className="space-y-1.5">
             <div className="flex items-center justify-between text-xs font-medium text-muted-foreground tabular-nums">
               <span>Итоговый рейтинг (S)</span>
-              <span className="font-semibold text-foreground">
-                {formatScore(data.totalScore)} / 100 баллов
+              <span className="flex items-center gap-1.5 font-semibold text-foreground">
+                <span>{formatScore(displayedTotalScore)} / 100 баллов</span>
+                {isPreviewActive && Math.abs(scoreDelta) > 0 && (
+                  <span
+                    className={cn(
+                      "text-xs font-semibold",
+                      scoreDelta > 0 ? "text-success" : "text-danger",
+                    )}
+                  >
+                    ({scoreDelta > 0 ? "+" : ""}
+                    {formatScore(scoreDelta)})
+                  </span>
+                )}
               </span>
             </div>
             <div
@@ -304,7 +392,7 @@ export const ParticipantDashboardPage = () => {
 
           <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
             {gradeTargets.map((target) => {
-              const isNextTarget = data.currentGrade !== null && data.nextGrade === target.grade;
+              const isNextTarget = displayedGrade !== null && displayedNextGrade === target.grade;
               return (
                 <div
                   key={target.grade}
@@ -352,6 +440,23 @@ export const ParticipantDashboardPage = () => {
               );
             })}
           </div>
+
+          {canUseCalculator &&
+            isCalculatorOpen &&
+            activeWhatIfInput &&
+            initialWhatIfInput &&
+            whatIfContext &&
+            whatIfResult && (
+              <WhatIfCalculator
+                input={activeWhatIfInput}
+                initialInput={initialWhatIfInput}
+                context={whatIfContext}
+                result={whatIfResult}
+                actualCtfScore={data.ctfScore}
+                onChange={setWhatIfInput}
+                onReset={() => setWhatIfInput(initialWhatIfInput)}
+              />
+            )}
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <div className="rounded-sm border border-border bg-muted px-3.5 py-2.5">

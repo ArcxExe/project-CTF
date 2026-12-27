@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -32,6 +32,14 @@ const sampleDashboard: StudentDashboardResponse = {
   labMax: 143,
   ctfScore: 32,
   ktScore: 25,
+  ktMax: 40,
+  ctfNorm: 40,
+  isEligible: true,
+  lPercent: 62.94,
+  kPercent: 62.5,
+  cPercent: 80,
+  examScore: null,
+  gradingScale: [],
   activeCompetitions: [
     {
       id: "comp-1",
@@ -220,4 +228,134 @@ describe("ParticipantDashboardPage", () => {
     ).toBeInTheDocument();
     expect(screen.getByText("Нужно ЛР ≥ 60% и КТ ≥ 60%")).toBeInTheDocument();
   });
+
+  it("opens What-If calculator collapsed by default and recalculates grade live with reset", async () => {
+    const user = userEvent.setup();
+    vi.mocked(studentDashboardApi.getDashboard).mockResolvedValue(sampleDashboard);
+
+    render(
+      <MemoryRouter>
+        <ParticipantDashboardPage />
+      </MemoryRouter>,
+    );
+
+    const toggleButton = await screen.findByRole("button", { name: /Калькулятор «Что если\?»/i });
+    expect(screen.queryByLabelText("Лабораторные (ЛР)")).not.toBeInTheDocument();
+
+    await user.click(toggleButton);
+
+    const labSlider = screen.getByRole("slider", { name: "Лабораторные (ЛР)" });
+    const ktSlider = screen.getByRole("slider", { name: "Контрольные точки (КТ)" });
+    const ctfSlider = screen.getByRole("slider", { name: "CTF" });
+    const eligibleCheckbox = screen.getByRole("checkbox", { name: /Все 8 ЛР зачтены/i });
+    const resetButton = screen.getByRole("button", { name: /Сбросить/i });
+
+    expect(labSlider).toBeInTheDocument();
+    expect(ktSlider).toBeInTheDocument();
+    expect(ctfSlider).toBeInTheDocument();
+    expect(eligibleCheckbox).toBeChecked();
+    expect(resetButton).toBeDisabled();
+
+    // Raise KT from 25 to 35 (ktMax 40): K% = 87.5%, S = 31.47 + 21.875 + 20 = 73.35 -> grade 4
+    fireEvent.change(ktSlider, { target: { value: "35" } });
+
+    expect(await screen.findByText("Прогноз")).toBeInTheDocument();
+    expect(screen.getByText("73.35 / 100 баллов")).toBeInTheDocument();
+    expect(screen.getByText(/Прогноз оценки: 4/i)).toBeInTheDocument();
+    expect(resetButton).toBeEnabled();
+
+    await user.click(resetButton);
+    expect(screen.queryByText("Прогноз")).not.toBeInTheDocument();
+    expect(screen.getByText("67.1 / 100 баллов")).toBeInTheDocument();
+    expect(resetButton).toBeDisabled();
+  });
+
+  it("switches forecast to ineligible when unchecking mandatory 8 labs", async () => {
+    const user = userEvent.setup();
+    vi.mocked(studentDashboardApi.getDashboard).mockResolvedValue(sampleDashboard);
+
+    render(
+      <MemoryRouter>
+        <ParticipantDashboardPage />
+      </MemoryRouter>,
+    );
+
+    await user.click(await screen.findByRole("button", { name: /Калькулятор «Что если\?»/i }));
+    const checkbox = screen.getByRole("checkbox", { name: /Все 8 ЛР зачтены/i });
+
+    await user.click(checkbox);
+    expect(screen.getByText("Прогноз: недопуск")).toBeInTheDocument();
+    expect(screen.getByText(/Без зачёта всех 8 обязательных ЛР/i)).toBeInTheDocument();
+
+    await user.click(checkbox);
+    expect(screen.queryByText("Прогноз")).not.toBeInTheDocument();
+  });
+
+  it("shows honors condition note when score reaches grade 5 without L% or K% >= 60%", async () => {
+    const user = userEvent.setup();
+    vi.mocked(studentDashboardApi.getDashboard).mockResolvedValue(sampleDashboard);
+
+    render(
+      <MemoryRouter>
+        <ParticipantDashboardPage />
+      </MemoryRouter>,
+    );
+
+    await user.click(await screen.findByRole("button", { name: /Калькулятор «Что если\?»/i }));
+    fireEvent.change(screen.getByRole("slider", { name: "Лабораторные (ЛР)" }), {
+      target: { value: "143" },
+    });
+    fireEvent.change(screen.getByRole("slider", { name: "Контрольные точки (КТ)" }), {
+      target: { value: "20" },
+    });
+    fireEvent.change(screen.getByRole("slider", { name: "CTF" }), {
+      target: { value: "40" },
+    });
+
+    // L=100%, K=50%, C=100%, S=87.5 -> grade 4, missing K% >= 60%
+    expect(screen.getByText("87.5 / 100 баллов")).toBeInTheDocument();
+    expect(screen.getByText(/Не выполнено условие для «5»:.*КТ ≥ 60%/i)).toBeInTheDocument();
+  });
+
+  it("shows examScore override note and over-norm CTF note inside calculator", async () => {
+    const user = userEvent.setup();
+    vi.mocked(studentDashboardApi.getDashboard).mockResolvedValue({
+      ...sampleDashboard,
+      ctfScore: 60,
+      ctfNorm: 40,
+      examScore: 4,
+    });
+
+    render(
+      <MemoryRouter>
+        <ParticipantDashboardPage />
+      </MemoryRouter>,
+    );
+
+    await user.click(await screen.findByRole("button", { name: /Калькулятор «Что если\?»/i }));
+    expect(screen.getByText(/С учётом экзамена \(оценка 4\): итог 4/i)).toBeInTheDocument();
+    expect(screen.getByText(/уже 60 б\. при норме 40/i)).toBeInTheDocument();
+  });
+
+  it.each(["PENDING_BINDING_VERIFICATION", "UNLINKED", "BLOCKED", "DISQUALIFIED"])(
+    "hides calculator button when bindingStatus is %s",
+    async (bindingStatus) => {
+      vi.mocked(studentDashboardApi.getDashboard).mockResolvedValue({
+        ...sampleDashboard,
+        bindingStatus,
+        currentGrade: null,
+      });
+
+      render(
+        <MemoryRouter>
+          <ParticipantDashboardPage />
+        </MemoryRouter>,
+      );
+
+      expect(await screen.findByText("Прогресс и цель до следующей оценки")).toBeInTheDocument();
+      expect(
+        screen.queryByRole("button", { name: /Калькулятор «Что если\?»/i }),
+      ).not.toBeInTheDocument();
+    },
+  );
 });
