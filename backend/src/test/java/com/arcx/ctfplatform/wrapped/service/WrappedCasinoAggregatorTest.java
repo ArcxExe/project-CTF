@@ -463,7 +463,144 @@ class WrappedCasinoAggregatorTest {
         assertThat(wheel.highlights().get("examGradesWon")).isEqualTo(1);
         assertThat(wheel.highlights().get("bestExamGrade")).isEqualTo(4);
 
+        // Biggest loss highlights must not be polluted by winning DROP / WHEEL ticket prices
+        assertThat(result.biggestLossByCurrency().get("CTF").gameCode()).isEqualTo("ROULETTE");
+        assertThat(result.biggestLossByCurrency().get("CTF").amount()).isCloseTo(20.0, within(0.001));
+        assertThat(result.biggestLossByCurrency().get("LAB").gameCode()).isEqualTo("DROP");
+        assertThat(result.biggestLossByCurrency().get("LAB").amount()).isCloseTo(4.0, within(0.001));
+        assertThat(result.biggestLossByCurrency().get("KT").gameCode()).isEqualTo("DROP");
+        assertThat(result.biggestLossByCurrency().get("KT").amount()).isCloseTo(12.0, within(0.001));
+
+        assertThat(drop.byCurrency().get("CTF").biggestLoss().amount()).isCloseTo(10.0, within(0.001));
+        assertThat(drop.byCurrency().get("LAB").biggestLoss().amount()).isCloseTo(4.0, within(0.001));
+        assertThat(wheel.byCurrency().get("CTF").biggestWin().amount()).isCloseTo(15.0, within(0.001));
+        assertThat(wheel.byCurrency().get("CTF").biggestLoss()).isNull();
+        assertThat(wheel.byCurrency().get("LAB").biggestLoss().amount()).isCloseTo(3.0, within(0.001));
+
         assertThat(result.activityTimestamps()).hasSize(19);
+    }
+
+    @Test
+    void excludesWinningDropAndWheelTicketPricesFromLossHighlights() {
+        UUID studentId = UUID.randomUUID();
+        Instant t1 = Instant.parse("2026-10-02T10:00:00Z");
+        Instant t2 = Instant.parse("2026-10-03T10:00:00Z");
+        Instant t3 = Instant.parse("2026-10-04T10:00:00Z");
+
+        tableRows.put("roulette_spins", List.of(
+                row(
+                        "student_id", studentId,
+                        "stake_source", "CTF",
+                        "total_stake", bd("10.00"),
+                        "pocket", "0",
+                        "total_delta", bd("-10.00"),
+                        "transfers", "[]",
+                        "bets", "[]",
+                        "created_at", ts(t1)
+                )
+        ));
+        tableRows.put("blackjack_rounds", List.of(
+                row(
+                        "student_id", studentId,
+                        "stake_source", "LAB",
+                        "stake", bd("2.00"),
+                        "board", "{\"hands\":[{\"cards\":[1,2],\"multiplier\":1}]}",
+                        "finished_at", ts(t1),
+                        "delta", bd("-2.00"),
+                        "transfers", "[]"
+                )
+        ));
+        tableRows.put("ctf_drop_openings", List.of(
+                row(
+                        "student_id", studentId,
+                        "opened_at", ts(t2),
+                        "title", "Экзамен кейс",
+                        "source", "CTF",
+                        "price", bd("30.00"),
+                        "prize", "EXAM_5",
+                        "pending", false,
+                        "lost", bd("0.00"),
+                        "gained", bd("0.00"),
+                        "old_grade", 3,
+                        "new_grade", 5,
+                        "allocations", "[]"
+                ),
+                row(
+                        "student_id", studentId,
+                        "opened_at", ts(t2),
+                        "title", "CTF кейс",
+                        "source", "CTF",
+                        "price", bd("20.00"),
+                        "prize", "ADD_CTF",
+                        "pending", false,
+                        "lost", bd("0.00"),
+                        "gained", bd("50.00"),
+                        "old_grade", null,
+                        "new_grade", null,
+                        "allocations", "[]"
+                ),
+                row(
+                        "student_id", studentId,
+                        "opened_at", ts(t2),
+                        "title", "Кросс кейс",
+                        "source", "LAB",
+                        "price", bd("12.00"),
+                        "prize", "ADD_CTF",
+                        "pending", false,
+                        "lost", bd("0.00"),
+                        "gained", bd("25.00"),
+                        "old_grade", null,
+                        "new_grade", null,
+                        "allocations", "[]"
+                )
+        ));
+        tableRows.put("lottery_spins", List.of(
+                row(
+                        "student_id", studentId,
+                        "stake_source", "CTF",
+                        "stake_amount", bd("18.00"),
+                        "reward_type", "ADD_CTF",
+                        "reward_value", bd("40.00"),
+                        "applied_delta", bd("40.00"),
+                        "new_value", null,
+                        "allocations", "[]",
+                        "created_at", ts(t3)
+                ),
+                row(
+                        "student_id", studentId,
+                        "stake_source", "CTF",
+                        "stake_amount", bd("25.00"),
+                        "reward_type", "EXAM_GRADE",
+                        "reward_value", bd("5.00"),
+                        "applied_delta", null,
+                        "new_value", bd("5.00"),
+                        "allocations", "[]",
+                        "created_at", ts(t3)
+                )
+        ));
+
+        WrappedCasinoDto result = aggregator.aggregateForStudent(studentId, null, null);
+
+        // Accounting totals remain unchanged (ticket price/stake still counted in wagered/lost)
+        assertThat(result.byCurrency().get("CTF").wagered()).isCloseTo(103.0, within(0.001));
+        assertThat(result.byCurrency().get("CTF").won()).isCloseTo(115.0, within(0.001));
+        assertThat(result.byCurrency().get("CTF").lost()).isCloseTo(103.0, within(0.001));
+        assertThat(result.byCurrency().get("CTF").net()).isCloseTo(12.0, within(0.001));
+
+        // Genuine losses are preserved without being overwritten by winning DROP/WHEEL ticket prices
+        assertThat(result.biggestLossByCurrency().get("CTF").gameCode()).isEqualTo("ROULETTE");
+        assertThat(result.biggestLossByCurrency().get("CTF").amount()).isCloseTo(10.0, within(0.001));
+        assertThat(result.biggestLossByCurrency().get("LAB").gameCode()).isEqualTo("BLACKJACK");
+        assertThat(result.biggestLossByCurrency().get("LAB").amount()).isCloseTo(2.0, within(0.001));
+
+        CasinoGameDetailDto drop = findGame(result, CasinoGameCode.DROP);
+        assertThat(drop.byCurrency().get("CTF").biggestLoss()).isNull();
+        assertThat(drop.byCurrency().get("LAB").biggestLoss()).isNull();
+        assertThat(drop.byCurrency().get("CTF").biggestWin().amount()).isCloseTo(30.0, within(0.001));
+
+        CasinoGameDetailDto wheel = findGame(result, CasinoGameCode.WHEEL);
+        assertThat(wheel.byCurrency().get("CTF").biggestLoss()).isNull();
+        assertThat(wheel.byCurrency().get("CTF").biggestWin().amount()).isCloseTo(22.0, within(0.001));
     }
 
     @Test

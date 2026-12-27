@@ -638,6 +638,17 @@ public class WrappedCasinoAggregator {
                 Map<String, BigDecimal> roundLost,
                 Instant at
         ) {
+            recordRoundOutcome(code, roundWon, roundLost, roundWon, roundLost, at);
+        }
+
+        private void recordRoundOutcome(
+                CasinoGameCode code,
+                Map<String, BigDecimal> roundWon,
+                Map<String, BigDecimal> roundLost,
+                Map<String, BigDecimal> highlightWon,
+                Map<String, BigDecimal> highlightLost,
+                Instant at
+        ) {
             for (var entry : roundWon.entrySet()) {
                 String unit = entry.getKey();
                 BigDecimal amount = entry.getValue();
@@ -645,10 +656,7 @@ public class WrappedCasinoAggregator {
                     continue;
                 }
                 game(code).currency(unit).addWon(amount);
-                game(code).currency(unit).recordWinHighlight(code, unit, amount, at);
-                CurrencyAcc overall = overallCurrencies.computeIfAbsent(unit, k -> new CurrencyAcc());
-                overall.addWon(amount);
-                overall.recordWinHighlight(code, unit, amount, at);
+                overallCurrencies.computeIfAbsent(unit, k -> new CurrencyAcc()).addWon(amount);
             }
             for (var entry : roundLost.entrySet()) {
                 String unit = entry.getKey();
@@ -657,10 +665,25 @@ public class WrappedCasinoAggregator {
                     continue;
                 }
                 game(code).currency(unit).addLost(amount);
+                overallCurrencies.computeIfAbsent(unit, k -> new CurrencyAcc()).addLost(amount);
+            }
+            for (var entry : highlightWon.entrySet()) {
+                String unit = entry.getKey();
+                BigDecimal amount = entry.getValue();
+                if (amount == null || amount.signum() <= 0) {
+                    continue;
+                }
+                game(code).currency(unit).recordWinHighlight(code, unit, amount, at);
+                overallCurrencies.computeIfAbsent(unit, k -> new CurrencyAcc()).recordWinHighlight(code, unit, amount, at);
+            }
+            for (var entry : highlightLost.entrySet()) {
+                String unit = entry.getKey();
+                BigDecimal amount = entry.getValue();
+                if (amount == null || amount.signum() <= 0) {
+                    continue;
+                }
                 game(code).currency(unit).recordLossHighlight(code, unit, amount, at);
-                CurrencyAcc overall = overallCurrencies.computeIfAbsent(unit, k -> new CurrencyAcc());
-                overall.addLost(amount);
-                overall.recordLossHighlight(code, unit, amount, at);
+                overallCurrencies.computeIfAbsent(unit, k -> new CurrencyAcc()).recordLossHighlight(code, unit, amount, at);
             }
         }
 
@@ -736,6 +759,7 @@ public class WrappedCasinoAggregator {
 
             Map<String, BigDecimal> roundWon = new HashMap<>();
             Map<String, BigDecimal> roundLost = new HashMap<>();
+            Map<String, BigDecimal> penaltyLost = new HashMap<>();
             String stakeUnit = unitOf(stakeSource);
             if (stakeUnit != null && stakeAmount != null && stakeAmount.signum() > 0) {
                 recordWagered(CasinoGameCode.WHEEL, stakeUnit, stakeAmount);
@@ -769,7 +793,9 @@ public class WrappedCasinoAggregator {
                             addToMap(roundWon, unit, BigDecimal.valueOf(a.delta()));
                             rewardPositive = true;
                         } else {
-                            addToMap(roundLost, unit, BigDecimal.valueOf(Math.abs(a.delta())));
+                            BigDecimal absDelta = BigDecimal.valueOf(Math.abs(a.delta()));
+                            addToMap(roundLost, unit, absDelta);
+                            addToMap(penaltyLost, unit, absDelta);
                         }
                     }
                 } else if (appliedDelta != null && appliedDelta.signum() != 0) {
@@ -783,41 +809,64 @@ public class WrappedCasinoAggregator {
                         addToMap(roundWon, UNIT_KT, appliedDelta);
                         rewardPositive = true;
                     } else if (rewardType == LotteryRewardType.SUB_LAB && appliedDelta.signum() < 0) {
-                        addToMap(roundLost, UNIT_LAB, appliedDelta.abs());
+                        BigDecimal absDelta = appliedDelta.abs();
+                        addToMap(roundLost, UNIT_LAB, absDelta);
+                        addToMap(penaltyLost, UNIT_LAB, absDelta);
                     } else if (rewardType == LotteryRewardType.SUB_CTF && appliedDelta.signum() < 0) {
-                        addToMap(roundLost, UNIT_CTF, appliedDelta.abs());
+                        BigDecimal absDelta = appliedDelta.abs();
+                        addToMap(roundLost, UNIT_CTF, absDelta);
+                        addToMap(penaltyLost, UNIT_CTF, absDelta);
                     } else if (rewardType == LotteryRewardType.SUB_KT && appliedDelta.signum() < 0) {
-                        addToMap(roundLost, UNIT_KT, appliedDelta.abs());
+                        BigDecimal absDelta = appliedDelta.abs();
+                        addToMap(roundLost, UNIT_KT, absDelta);
+                        addToMap(penaltyLost, UNIT_KT, absDelta);
                     }
                 }
             }
 
-            recordRoundOutcome(CasinoGameCode.WHEEL, roundWon, roundLost, at);
+            boolean singleCurrency = stakeUnit != null
+                    && roundWon.keySet().stream().allMatch(stakeUnit::equals)
+                    && roundLost.keySet().stream().allMatch(stakeUnit::equals);
+            Map<String, BigDecimal> highlightWon = new HashMap<>();
+            Map<String, BigDecimal> highlightLost = new HashMap<>();
+            if (!examWon) {
+                if (singleCurrency) {
+                    BigDecimal net = roundWon.getOrDefault(stakeUnit, BigDecimal.ZERO)
+                            .subtract(roundLost.getOrDefault(stakeUnit, BigDecimal.ZERO));
+                    if (net.signum() > 0) {
+                        highlightWon.put(stakeUnit, net);
+                    } else if (net.signum() < 0) {
+                        highlightLost.put(stakeUnit, net.abs());
+                    }
+                } else if (rewardPositive) {
+                    highlightWon.putAll(roundWon);
+                    highlightLost.putAll(penaltyLost);
+                } else {
+                    highlightLost.putAll(roundLost);
+                }
+            }
+
+            recordRoundOutcome(CasinoGameCode.WHEEL, roundWon, roundLost, highlightWon, highlightLost, at);
             if (examWon || hasAnyMutation(roundWon, roundLost)) {
                 scoreChangesCount++;
             }
 
             if (examWon) {
                 g.winsCount++;
-            } else {
-                boolean singleCurrency = stakeUnit != null
-                        && roundWon.keySet().stream().allMatch(stakeUnit::equals)
-                        && roundLost.keySet().stream().allMatch(stakeUnit::equals);
-                if (singleCurrency) {
-                    BigDecimal net = roundWon.getOrDefault(stakeUnit, BigDecimal.ZERO)
-                            .subtract(roundLost.getOrDefault(stakeUnit, BigDecimal.ZERO));
-                    if (net.signum() > 0) {
-                        g.winsCount++;
-                    } else if (net.signum() < 0) {
-                        g.lossesCount++;
-                    } else {
-                        g.pushesCount++;
-                    }
-                } else if (rewardPositive) {
+            } else if (singleCurrency) {
+                BigDecimal net = roundWon.getOrDefault(stakeUnit, BigDecimal.ZERO)
+                        .subtract(roundLost.getOrDefault(stakeUnit, BigDecimal.ZERO));
+                if (net.signum() > 0) {
                     g.winsCount++;
-                } else {
+                } else if (net.signum() < 0) {
                     g.lossesCount++;
+                } else {
+                    g.pushesCount++;
                 }
+            } else if (rewardPositive) {
+                g.winsCount++;
+            } else {
+                g.lossesCount++;
             }
         }
 
@@ -1030,7 +1079,29 @@ public class WrappedCasinoAggregator {
                 addToMap(roundWon, prizeUnit, effectiveGained);
             }
 
-            recordRoundOutcome(CasinoGameCode.DROP, roundWon, roundLost, at);
+            Map<String, BigDecimal> highlightWon = new HashMap<>();
+            Map<String, BigDecimal> highlightLost = new HashMap<>();
+            if (!gradeImproved) {
+                if (effectiveLost.signum() > 0) {
+                    highlightWon.putAll(roundWon);
+                    highlightLost.putAll(roundLost);
+                } else if (effectiveGained.signum() > 0) {
+                    if (Objects.equals(prizeUnit, sourceUnit) && price != null) {
+                        BigDecimal net = effectiveGained.subtract(price);
+                        if (net.signum() > 0) {
+                            highlightWon.put(prizeUnit, net);
+                        } else if (net.signum() < 0) {
+                            highlightLost.put(sourceUnit, net.abs());
+                        }
+                    } else {
+                        highlightWon.putAll(roundWon);
+                    }
+                } else {
+                    highlightLost.putAll(roundLost);
+                }
+            }
+
+            recordRoundOutcome(CasinoGameCode.DROP, roundWon, roundLost, highlightWon, highlightLost, at);
             if (gradeImproved || hasAnyMutation(roundWon, roundLost)) {
                 scoreChangesCount++;
             }
