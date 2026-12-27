@@ -333,8 +333,62 @@ describe("ParticipantDashboardPage", () => {
     );
 
     await user.click(await screen.findByRole("button", { name: /Калькулятор «Что если\?»/i }));
-    expect(screen.getByText(/С учётом экзамена \(оценка 4\): итог 4/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Накопительная: 4 · С учётом экзамена \(оценка 4\): итог 4/i),
+    ).toBeInTheDocument();
     expect(screen.getByText(/уже 60 б\. при норме 40/i)).toBeInTheDocument();
+
+    // Lower KT so cumulative drops to 2 while exam stays 4 -> headline and targets stay consistent with finalGrade 4
+    fireEvent.change(screen.getByRole("slider", { name: "Контрольные точки (КТ)" }), {
+      target: { value: "0" },
+    });
+    expect(
+      screen.getByText(/Накопительная: 3 · С учётом экзамена \(оценка 4\): итог 4/i),
+    ).toBeInTheDocument();
+    fireEvent.change(screen.getByRole("slider", { name: "Лабораторные (ЛР)" }), {
+      target: { value: "0" },
+    });
+    expect(
+      screen.getByText(/Накопительная: 2 · С учётом экзамена \(оценка 4\): итог 4/i),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Прогноз оценки: 4/i)).toBeInTheDocument();
+    expect(screen.getByText(/До оценки «5» не хватает/i)).toBeInTheDocument();
+  });
+
+  it("allows clearing and typing decimal values in numeric inputs and preserves fractional range step", async () => {
+    const user = userEvent.setup();
+    vi.mocked(studentDashboardApi.getDashboard).mockResolvedValue({
+      ...sampleDashboard,
+      ktScore: 25.5,
+      ktMax: 100,
+    });
+
+    render(
+      <MemoryRouter>
+        <ParticipantDashboardPage />
+      </MemoryRouter>,
+    );
+
+    await user.click(await screen.findByRole("button", { name: /Калькулятор «Что если\?»/i }));
+    const ktNumberInput = screen.getByRole("spinbutton", {
+      name: "Контрольные точки (КТ) (значение)",
+    }) as HTMLInputElement;
+    const ktSlider = screen.getByRole("slider", {
+      name: "Контрольные точки (КТ)",
+    }) as HTMLInputElement;
+
+    // Fractional actual score keeps fine slider step so thumb does not snap to integer
+    expect(ktSlider.getAttribute("step")).toBe("0.01");
+
+    await user.clear(ktNumberInput);
+    expect(ktNumberInput.value).toBe("");
+
+    await user.type(ktNumberInput, "12.5");
+    expect(ktNumberInput.value).toBe("12.5");
+    expect(ktSlider.value).toBe("12.5");
+
+    await user.tab();
+    expect(ktNumberInput.value).toBe("12.5");
   });
 
   it.each(["PENDING_BINDING_VERIFICATION", "UNLINKED", "BLOCKED", "DISQUALIFIED"])(

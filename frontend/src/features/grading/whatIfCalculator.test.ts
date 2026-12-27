@@ -174,5 +174,9 @@ describe("whatIfCalculator", () => {
     const ineligible = calculateWhatIf({ labScore: 143, ktScore: 100, ctfScore: 40, isEligible: false }, context);
     expect(ineligible.cumulativeGrade).toBeNull();
     expect(ineligible.finalGrade).toBe(4);
+    expect(ineligible.nextGrade).toBe(5);
+    expect(ineligible.gradeTargets.map((t) => t.achieved)).toEqual([true, true, false]);
+    expect(low.nextGrade).toBe(5);
+    expect(low.gradeTargets.map((t) => t.achieved)).toEqual([true, true, false]);
   });
 });

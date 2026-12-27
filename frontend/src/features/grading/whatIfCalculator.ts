@@ -174,7 +174,7 @@ export function calculateWhatIf(input: WhatIfInput, context: WhatIfContext): Wha
       ? Math.max(cumulativeGrade ?? 2, context.examScore)
       : cumulativeGrade;
 
-  const effectiveForTarget = cumulativeGrade ?? 2;
+  const effectiveForTarget = finalGrade ?? 2;
   const nextGrade = effectiveForTarget >= 5 ? null : Math.max(3, effectiveForTarget + 1);
   const pointsToNextGrade =
     nextGrade === null
@@ -187,7 +187,7 @@ export function calculateWhatIf(input: WhatIfInput, context: WhatIfContext): Wha
       grade,
       threshold,
       pointsRemaining: round2(Math.max(0, threshold - sScore)),
-      achieved: cumulativeGrade !== null && cumulativeGrade >= grade,
+      achieved: finalGrade !== null && finalGrade >= grade,
     };
   });
 

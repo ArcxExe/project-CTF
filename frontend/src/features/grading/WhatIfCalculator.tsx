@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { RotateCcw } from "lucide-react";
 import { Button } from "@/shared/ui/Button/Button";
 import {
@@ -37,8 +38,26 @@ export const WhatIfCalculator = ({
   onChange,
   onReset,
 }: WhatIfCalculatorProps) => {
+  const [drafts, setDrafts] = useState<Partial<Record<string, string>>>({});
   const modified = isWhatIfModified(input, initialInput);
   const ktStep = context.ktMax <= 50 ? 0.5 : 1;
+
+  const setDraftValue = (key: string, value: string | undefined) => {
+    setDrafts((prev) => {
+      if (value === undefined) {
+        if (!(key in prev)) return prev;
+        const next = { ...prev };
+        delete next[key];
+        return next;
+      }
+      return { ...prev, [key]: value };
+    });
+  };
+
+  const handleReset = () => {
+    setDrafts({});
+    onReset();
+  };
 
   const missingConditions: string[] = [];
   if (result.missingHonorsLabs) {
@@ -100,7 +119,7 @@ export const WhatIfCalculator = ({
           variant="secondary"
           size="sm"
           disabled={!modified}
-          onClick={onReset}
+          onClick={handleReset}
         >
           <RotateCcw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           <span>Сбросить</span>
@@ -129,10 +148,31 @@ export const WhatIfCalculator = ({
                     type="number"
                     min={0}
                     max={row.max}
-                    step={row.step}
-                    value={row.value}
+                    step="any"
+                    value={drafts[row.key] ?? String(row.value)}
                     aria-label={`${row.label} (значение)`}
-                    onChange={(e) => row.update(clampValue(e.target.value, 0, row.max))}
+                    onFocus={(e) => setDraftValue(row.key, e.target.value)}
+                    onChange={(e) => {
+                      const raw = e.target.value;
+                      setDraftValue(row.key, raw);
+                      if (raw.trim() === "") return;
+                      const parsed = Number(raw.replace(",", "."));
+                      if (Number.isFinite(parsed)) {
+                        row.update(Math.max(0, Math.min(row.max, parsed)));
+                      }
+                    }}
+                    onBlur={() => {
+                      const raw = drafts[row.key];
+                      if (raw !== undefined) {
+                        row.update(raw.trim() === "" ? 0 : clampValue(raw, 0, row.max));
+                        setDraftValue(row.key, undefined);
+                      }
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        (e.currentTarget as HTMLInputElement).blur();
+                      }
+                    }}
                     className="h-7 w-16 rounded-sm border border-border bg-background px-1.5 text-right text-xs font-semibold text-foreground tabular-nums focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
                   />
                   <span>/ {formatNum(row.max)}</span>
@@ -144,10 +184,13 @@ export const WhatIfCalculator = ({
               type="range"
               min={0}
               max={row.max}
-              step={row.step}
+              step={Number.isInteger(row.value) ? row.step : 0.01}
               value={row.value}
               aria-label={row.label}
-              onChange={(e) => row.update(clampValue(e.target.value, 0, row.max))}
+              onChange={(e) => {
+                setDraftValue(row.key, undefined);
+                row.update(clampValue(e.target.value, 0, row.max));
+              }}
               className="h-2 w-full cursor-pointer appearance-none rounded-full bg-muted accent-primary"
             />
 
@@ -185,7 +228,7 @@ export const WhatIfCalculator = ({
 
         {context.examScore !== null && (
           <p className="m-0 text-xs text-muted-foreground tabular-nums">
-            С учётом экзамена (оценка {context.examScore}): итог {result.finalGrade}.
+            Накопительная: {result.cumulativeGrade ?? "недопуск"} · С учётом экзамена (оценка {context.examScore}): итог {result.finalGrade}.
           </p>
         )}
       </div>
