@@ -1,0 +1,102 @@
+import { apiRequest } from "@/shared/api/client";
+
+export interface Contact {
+  studentId: string;
+  accountId: string;
+  teacherId: string;
+  fullName: string;
+  studentCode: string;
+  teacherName: string;
+  groupId: string;
+  groupName: string;
+  studyYear: number | null;
+  flowName: string | null;
+  pairNumber: number | null;
+  conversationId: string | null;
+  pinned: boolean;
+  waiting: boolean;
+  unread: number;
+  preview: string | null;
+  previewAuthor?: string | null;
+  ownPreview?: boolean;
+  sentAt: string | null;
+  fromTeacher: boolean | null;
+  studentCanWrite?: boolean;
+}
+export interface Message {
+  id: number;
+  fromTeacher: boolean;
+  body: string;
+  sentAt: string;
+  telegram: boolean;
+  broadcast?: boolean;
+  authorId?: string | null;
+  authorName?: string | null;
+}
+export interface History {
+  messages: Message[];
+  authors?: Record<string, string>;
+  firstId?: number;
+  selfRead: number;
+  peerRead: number;
+  older: boolean;
+  newer: boolean;
+}
+export interface Progress { accepted: number; maxLabs: number; ctf: number; kt: number[] }
+export interface Group { id: string; name: string; teacherId: string | null; studyYear: number | null }
+export interface Routing { groups: Group[]; teachers: { id: string; username: string }[] }
+export interface Telegram {
+  configured: boolean;
+  linked: boolean;
+  enabled: boolean;
+  includeProfile: boolean;
+  includeText: boolean;
+}
+
+export function request<T = void>(path: string, data?: unknown, method = data ? "POST" : "GET") {
+  return apiRequest<T>("/api/messages" + path, { method, body: data ? JSON.stringify(data) : undefined });
+}
+
+export const defaultFilters = {
+  search: "", tab: "all", year: "", flow: "", groups: [] as string[], pair: "",
+  read: "", answer: "", activity: "", start: "", end: "", sort: "time", pinned: false,
+};
+export type Filters = typeof defaultFilters;
+
+export function filterContacts(contacts: Contact[], f: Filters, sort = true) {
+  const text = f.search.trim().toLocaleLowerCase("ru");
+  const start = f.start && Date.parse(f.start + "T00:00:00");
+  const end = f.end && Date.parse(f.end + "T23:59:59.999");
+  const priority = (c: Contact) => c.unread > 0 ? 0 : c.pinned ? 1 : c.sentAt ? 2 : 3;
+  const time = (c: Contact) => c.sentAt ? Date.parse(c.sentAt) : 0;
+
+  const matches = contacts.filter(c => {
+    if (f.tab === "unread" && !c.unread || f.tab === "waiting" && !c.waiting ||
+        f.tab === "pinned" && !c.pinned || f.tab === "new" && c.sentAt) return false;
+    if (f.year && String(c.studyYear) !== f.year || f.flow && c.flowName !== f.flow ||
+        f.pair && String(c.pairNumber) !== f.pair || f.groups.length && !f.groups.includes(c.groupId)) return false;
+    if (f.read && (f.read === "unread") !== !!c.unread || f.pinned && !c.pinned) return false;
+    if (f.answer && (!c.sentAt || (f.answer === "waiting") !== c.waiting)) return false;
+    if (f.activity && (f.activity === "active") !== !!c.sentAt) return false;
+    if (start && time(c) < start || end && (!c.sentAt || time(c) > end)) return false;
+    const haystack = [c.fullName, c.studentCode, c.groupName].join(" ").toLocaleLowerCase("ru");
+    return text.split(/\s+/).every(word => haystack.includes(word));
+  });
+  if (!sort) return matches;
+  return matches.sort((a, b) => {
+    const name = a.fullName.localeCompare(b.fullName, "ru");
+    const recent = time(b) - time(a) || name;
+    if (f.sort === "name") return name;
+    if (f.sort === "group") return a.groupName.localeCompare(b.groupName, "ru", { numeric: true }) || name;
+    if (f.sort === "unread") return b.unread - a.unread || recent;
+    return priority(a) - priority(b) || recent;
+  });
+}
+
+export function subtitle(c: Contact) {
+  return [c.studyYear && c.studyYear + " курс", c.groupName, c.pairNumber && "Пара " + c.pairNumber]
+    .filter(Boolean).join(" · ");
+}
+export const clock = (d: Date) => d.toLocaleTimeString("ru", { hour: "2-digit", minute: "2-digit" });
+export const day = (d: Date) => d.toLocaleDateString("ru", { day: "numeric", month: "short" });
+export const errorText = (e: unknown) => e instanceof Error ? e.message : "Не удалось обновить данные";

@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Подключение Telegram · CTF Platform</title>
+<style nonce="NONCE">
+*{box-sizing:border-box}body{margin:0;background:#f1f5fb;color:#142238;font:16px/1.5 system-ui;display:grid;place-items:center;min-height:100vh;padding:16px}
+main{width:min(100%,486px);padding:32px;background:white;border:1px solid #dbe4ee;border-radius:20px;box-shadow:0 10px 40px #0f285009}
+h1{font-size:24px;margin:18px 0 6px}p{color:#485b74}b{color:#205ad5;font-size:14px}
+input,button{display:block;width:100%;font:inherit;border-radius:10px;padding:12px 14px}
+input{margin-top:6px;border:1px solid #b6c6dc}button{border:none;background:#245bd8;color:white;font-weight:600;cursor:pointer}
+button:disabled{opacity:.5;cursor:default}small{display:block;color:#526782;margin-top:18px}#status{font-size:14px;min-height:22px}
+</style>
+<main>
+<b>CTF Platform · Локальная проверка</b>
+<h1>Подключить Telegram</h1>
+<p>@BOT_NAME</p>
+<label for="token">Токен Bot API из BotFather</label>
+<input id="token" autofocus type="password" autocomplete="off" placeholder="Вставьте сюда через Ctrl+V">
+<p id="status" role="status">Можно вставить целиком сообщение BotFather с токеном.</p>
+<button disabled>Подключить бота</button>
+<small>Токен будет передан локальному процессу и использован для связи с Telegram. Оставьте консоль бота открытой.</small>
+</main>
+<script nonce="NONCE">
+const input = document.querySelector('input');
+const button = document.querySelector('button');
+const statusLine = document.getElementById('status');
+const extract = value => value.match(/[0-9]{5,}:[A-Za-z0-9_-]{25,}/)?.[0];
+input.oninput = () => {
+  const token = extract(input.value);
+  button.disabled = !token;
+  statusLine.textContent = token ? 'Токен распознан. Можно подключаться.' :
+    input.value ? 'Вставлено символов — ' + input.value.length + '. Проверьте, что это токен Bot API.' : 'Поле пустое. Скопируйте токен из BotFather.';
+};
+input.onpaste = event => {
+  const text = event.clipboardData.getData('text');
+  const token = extract(text);
+  if (token) { event.preventDefault(); input.value = token; input.oninput(); }
+};
+button.onclick = async () => {
+  const token = extract(input.value);
+  if (!token) return;
+  input.value = '';
+  input.disabled = button.disabled = true;
+  statusLine.textContent = 'Проверяем подключение…';
+  try {
+    const response = await fetch('/', { method: 'POST', body: token, headers: { 'X-Form-Key': 'NONCE' }, redirect: 'error' });
+    statusLine.textContent = await response.text();
+    if (response.ok) { button.textContent = 'Подключено'; return; }
+  } catch { statusLine.textContent = 'Нет связи с локальным процессом. Проверьте консоль.'; }
+  input.disabled = false;
+  input.focus();
+};
+</script>
+</html>

@@ -71,7 +71,7 @@ public class Student {
     private UUID createdBy;
 
     /**
-     * Student's number in the pair (subgroup) the university splits the group into.
+     * Number of the pair the student belongs to within the academic group.
      * May be {@code null} when the student works individually.
      */
     @Column(name = "pair_number")

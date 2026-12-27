@@ -48,6 +48,9 @@ services:
       DB_NAME: ${DB_NAME:-ctf_platform}
       DB_USER: ${DB_USER:-ctf_user}
       DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD must be set}
+      CHAT_SERVER_BOT: ${CHAT_SERVER_BOT:-true}
+      CHAT_BOT_USERNAME: ${CHAT_BOT_USERNAME:-}
+      CHAT_BRIDGE_SECRET: ${CHAT_BRIDGE_SECRET:-}
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set}
       JWT_ACCESS_TOKEN_TTL: ${JWT_ACCESS_TOKEN_TTL:-1800000}
       JWT_REFRESH_TOKEN_TTL: ${JWT_REFRESH_TOKEN_TTL:-2592000000}
@@ -79,6 +82,23 @@ services:
       - "0.0.0.0:${HTTP_PORT:-80}:80"
       - "0.0.0.0:${HTTPS_PORT:-443}:443"
 
+  telegram:
+    build: ./telegram
+    restart: unless-stopped
+    environment:
+      CHAT_SERVER_BOT: ${CHAT_SERVER_BOT:-true}
+      CHAT_BOT_USERNAME: ${CHAT_BOT_USERNAME:-}
+      CHAT_BRIDGE_SECRET: ${CHAT_BRIDGE_SECRET:-}
+      CHAT_PLATFORM_URL: ${CHAT_PLATFORM_URL:-}
+    volumes:
+      - telegram_data:/data
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 128m
+
 volumes:
+  telegram_data:
   postgres_data:
   uploads_data:

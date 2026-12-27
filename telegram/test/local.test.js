@@ -1,0 +1,115 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { deliverLocal, platformClient, pollOnce, telegramClient, verifyBot } from '../local-adapter.mjs';
+import { promptToken } from '../prompt.mjs';
+
+test('loopback form rejects foreign requests, permits retries and closes after success', async () => {
+  const address = Promise.withResolvers();
+  let calls = 0;
+  const result = promptToken('demo_bot', async value => {
+    calls++;
+    if (value !== 'test-value') throw Error('sensitive upstream error');
+    return 'connected';
+  }, address.resolve);
+  const url = await address.promise;
+  const page = await fetch(url);
+  assert.equal(page.headers.get('cache-control'), 'no-store');
+  const html = await page.text();
+  assert.match(html, /@demo_bot/);
+  const key = html.match(/'X-Form-Key': '([a-f0-9]+)'/)[1];
+  const send = (origin, body, formKey = key) => fetch(url, {
+    method: 'POST', headers: { origin, 'X-Form-Key': formKey, connection: 'close' }, body,
+  });
+  const origin = new URL(url).origin;
+  assert.equal((await send('https://elsewhere.test', 'test-value')).status, 403);
+  assert.equal((await send(origin, 'test-value', 'bad-key')).status, 403);
+  assert.equal(calls, 0);
+  const invalid = await send(origin, 'bad-value');
+  assert.equal(invalid.status, 400);
+  assert.doesNotMatch(await invalid.text(), /sensitive|bad-value/);
+  assert.equal((await send(origin, 'test-value')).status, 200);
+  assert.equal(await result, 'connected');
+  assert.equal(calls, 2);
+  await assert.rejects(fetch(url));
+});
+
+test('checks identity and refuses an active webhook without modifying it', async () => {
+  const methods = [];
+  const call = async method => {
+    methods.push(method);
+    return method === 'getMe' ? { id: 9, username: 'demo_bot' } : { url: 'https://example.test' };
+  };
+  await assert.rejects(verifyBot(call, 'other_bot'), /другому/);
+  await assert.rejects(verifyBot(call, 'Demo_Bot'), /webhook/);
+  assert.deepEqual(methods, ['getMe', 'getMe', 'getWebhookInfo']);
+  assert.equal(await verifyBot(async method => method === 'getMe' ? { id: 9, username: 'demo_bot' } : { url: '' }, 'demo_bot'), 9);
+});
+
+test('local platform transport is loopback-only, authenticated and refuses redirects', async () => {
+  const key = 'a'.repeat(43);
+  assert.throws(() => platformClient(key, '3000@elsewhere.test'));
+  const post = platformClient(key, '3000', async (url, options) => {
+    assert.equal(url, 'http://127.0.0.1:3000/api/messages/bridge/claim');
+    assert.equal(options.headers['X-Chat-Key'], key);
+    assert.equal(options.redirect, 'error');
+    return Response.json([]);
+  });
+  assert.deepEqual(await post('claim'), []);
+});
+
+test('a brief platform outage retries only the idempotent reply with the same Telegram IDs', async () => {
+  const attempts = [];
+  const post = platformClient('a'.repeat(43), '3000', async (url, options) => {
+    attempts.push([url,options.body]);
+    return new Response(null, {status: attempts.length === 1 ? 503 : 200});
+  });
+  const data = { chatId: 1, telegramMessage: 2, replyTo: 3, body: 'Ответ' };
+  await post('reply',data);
+  assert.equal(attempts.length,2);
+  assert.deepEqual(attempts[0],attempts[1]);
+  for (const [action,status] of [['reply',403],['broadcast',503],['start',503]]) {
+    let count = 0;
+    const denied = platformClient('a'.repeat(43),'3000',async () => { count++; return new Response(null,{status}); });
+    await assert.rejects(denied(action,data));
+    assert.equal(count,1);
+  }
+});
+
+test('Telegram errors cannot leak token-bearing request URLs', async () => {
+  const token = '123456:' + 'a'.repeat(35);
+  const call = telegramClient(token, async url => { throw new Error(url); });
+  await assert.rejects(call('getMe'), { message: 'Telegram недоступен' });
+});
+
+test('local notification and native reply use the same IDs in both directions', async () => {
+  const chat = { id: 35, type: 'private' };
+  const log = [];
+  const post = async (action, body) => {
+    if (action === 'claim') return [{ messageId: 91, chatId: chat.id, studentId: 's', fullName: 'Иванов Иван',
+      groupName: 'CHAT-LOCAL', studyYear: 2, body: 'Вопрос' }];
+    log.push([action, body]);
+  };
+  const call = async (method, data) => {
+    if (method === 'getUpdates') {
+      assert.equal(data.offset, 15);
+      assert.equal(data.timeout, 25);
+      const message = { chat, from: { id: 35 }, text: 'Ответ', message_id: 401 };
+      return [
+        { update_id: 15, message: { ...message, reply_to_message: { chat, message_id: 400, from: { id: 8, is_bot: true } } } },
+        { update_id: 16, message: { ...message, reply_to_message: { chat, message_id: 400, from: { id: 9, is_bot: true } } } },
+      ];
+    }
+    assert.equal(method, 'sendMessage');
+    assert.equal(data.chat_id, 35);
+    assert.equal(data.reply_markup, undefined);
+    log.push(['send', data.text]);
+    return { message_id: 400 };
+  };
+  await deliverLocal(post, call, new Map());
+  assert.equal(await pollOnce(call, post, 9, 15), 17);
+  assert.equal(log.length, 4);
+  assert.match(log[0][1], /Иванов Иван · 2 курс · CHAT-LOCAL\n\nВопрос/);
+  assert.deepEqual(log[1], ['ack', { messageId: 91, chatId: 35, telegramMessage: 400 }]);
+  assert.deepEqual(log[2], ['reply', { chatId: 35, telegramMessage: 401, replyTo: 400, body: 'Ответ' }]);
+  assert.match(log[3][1], /сохранён/);
+});

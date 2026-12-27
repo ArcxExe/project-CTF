@@ -44,6 +44,7 @@ const AdminGradingScalePage = lazy(() =>
 const AdminAnalyticsPage = lazy(() =>
   import("@/pages/AdminAnalyticsPage").then((m) => ({ default: m.AdminAnalyticsPage })),
 );
+const MessagesPage = lazy(() => import("@/features/messaging/MessagesPage"));
 const AdminAiSupportPage = lazy(() =>
   import("@/pages/AdminAiSupportPage").then((m) => ({ default: m.AdminAiSupportPage })),
 );
@@ -154,6 +155,7 @@ export const router = createBrowserRouter([
           { path: "audit", element: withSuspense(<AdminAuditPage />) },
           { path: "progress", element: withSuspense(<AdminProgressPage />) },
           { path: "students", element: withSuspense(<StudentsPage />) },
+          { path: "messages", element: withSuspense(<MessagesPage />) },
           { path: "attendance", element: withSuspense(<AdminAttendancePage />) },
           { path: "groups", element: withSuspense(<AdminGroupsPage />) },
           { path: "streams", element: withSuspense(<AdminStreamsPage />) },
@@ -204,6 +206,7 @@ export const router = createBrowserRouter([
           { path: "materials", element: withSuspense(<ParticipantMaterialsPage />) },
           { path: "promo-code", element: withSuspense(<PromoCodePage />) },
           { path: "support", element: withSuspense(<ParticipantSupportPage />) },
+          { path: "messages", element: withSuspense(<MessagesPage />) },
         ],
       },
       {

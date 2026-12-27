@@ -144,6 +144,10 @@ jobs:
           mkdir -p /tmp/ctf-deploy/backend/build/libs /tmp/ctf-deploy/frontend
 
           cp docker-compose.prod.yml /tmp/ctf-deploy/docker-compose.yml
+          mkdir -p /tmp/ctf-deploy/telegram/tgcloud/lib
+          cp telegram/{Dockerfile,.dockerignore,package.json,package-lock.json,local-adapter.mjs} /tmp/ctf-deploy/telegram/
+          cp -r telegram/server /tmp/ctf-deploy/telegram/
+          cp telegram/tgcloud/lib/{chat.js,broadcast.js} /tmp/ctf-deploy/telegram/tgcloud/lib/
           cp backend/Dockerfile.runtime /tmp/ctf-deploy/backend/Dockerfile.runtime
           cp backend/Dockerfile.runtime.dockerignore /tmp/ctf-deploy/backend/Dockerfile.runtime.dockerignore
 

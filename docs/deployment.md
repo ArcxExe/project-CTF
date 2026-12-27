@@ -1,5 +1,11 @@
 # Руководство по развертыванию (Deployment Guide) — VPS 1 ГБ ОЗУ
 
+## Бот Telegram на сервере платформы
+
+В комплект поставки входит контейнер `telegram`. Перед обновлением задайте в серверном `.env` параметры `CHAT_SERVER_BOT=true`, `CHAT_BOT_USERNAME` без @ и отдельный случайный `CHAT_BRIDGE_SECRET`. Для кнопок перехода на сайт задайте `CHAT_PLATFORM_URL` с HTTPS-адресом платформы. Если используете CD с секретом `VPS_ENV_FILE`, обновите и его. При отсутствии имени или ключа бот остаётся выключенным.
+
+После обновления войдите под ADMIN по HTTPS и откройте **Сообщения → Настройки → Бот и прокси**. Сначала проверьте прокси, затем введите токен. Дополнительные входящие порты открывать не нужно. [Подробная инструкция по смене прокси и подключению преподавателей](../telegram/README.md).
+
 Эта заметка описывает процесс развертывания и обновления платформы **project-CTF** на виртуальном сервере (VPS) с ограниченными ресурсами (**1 ГБ ОЗУ**, 1 vCPU, ~9 ГБ SSD).
 
 ---
@@ -106,6 +112,10 @@ rm -rf /tmp/ctf-deploy
 mkdir -p /tmp/ctf-deploy/backend/build/libs /tmp/ctf-deploy/frontend
 
 cp docker-compose.prod.yml /tmp/ctf-deploy/docker-compose.yml
+mkdir -p /tmp/ctf-deploy/telegram/tgcloud/lib
+cp telegram/{Dockerfile,.dockerignore,package.json,package-lock.json,local-adapter.mjs} /tmp/ctf-deploy/telegram/
+cp -r telegram/server /tmp/ctf-deploy/telegram/
+cp telegram/tgcloud/lib/{chat.js,broadcast.js} /tmp/ctf-deploy/telegram/tgcloud/lib/
 cp backend/Dockerfile.runtime /tmp/ctf-deploy/backend/Dockerfile.runtime
 cp backend/build/libs/ctf-platform-backend-0.1.0-SNAPSHOT.jar /tmp/ctf-deploy/backend/build/libs/
 cp frontend/Dockerfile.runtime frontend/nginx.conf /tmp/ctf-deploy/frontend/

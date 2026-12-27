@@ -34,6 +34,7 @@ import {
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { useToastStore } from "@/entities/notification/model/toastStore";
 import { useAuthStore } from "@/features/auth/model/authStore";
+import { Revision, useChatUpdates } from "@/features/messaging/updates";
 import { useDodepAccess } from "@/features/lottery/model/useDodepAccess";
 import { NotificationBell } from "@/features/notifications/NotificationBell";
 import { ThemeToggle } from "@/features/theme/ui/ThemeToggle";
@@ -71,6 +72,7 @@ const adminGroups: NavGroup[] = [
     title: "Учебный процесс",
     items: [
       { to: "/admin/students", label: "Студенты", icon: Users },
+      { to: "/admin/messages", label: "Сообщения", icon: MessageSquare },
       { to: "/admin/attendance", label: "Посещаемость", icon: CalendarCheck },
       { to: "/admin/groups", label: "Группы", icon: UsersRound },
       { to: "/admin/streams", label: "Потоки", icon: Layers },
@@ -116,7 +118,8 @@ const participantGroups = (showDodep: boolean): NavGroup[] => [
       { to: "/participant/materials", label: "Материалы", icon: FolderOpen },
       { to: "/participant/promo-code", label: "Промокод", icon: Ticket },
       ...(showDodep ? [{ to: "/participant/lottery", label: "Додеп", icon: Dices, newWindow: true }] : []),
-      { to: "/participant/support", label: "Поддержка", icon: MessageSquare },
+      { to: "/participant/messages", label: "Преподаватель", icon: MessageSquare },
+      { to: "/participant/support", label: "Поддержка", icon: Bot },
     ],
   },
 ];
@@ -173,9 +176,11 @@ const BrandHeader = ({ roleLabel }: { roleLabel: string }) => (
 
 const NavGroups = ({
   groups,
+  unread,
   onNavigate,
 }: {
   groups: NavGroup[];
+  unread: number;
   onNavigate?: () => void;
 }) => (
   <div className="space-y-5">
@@ -214,6 +219,10 @@ const NavGroups = ({
                       aria-hidden="true"
                     />
                     <span className="truncate">{item.label}</span>
+                    {item.to.endsWith("/messages") && unread > 0 && (
+                      <span className="ml-auto min-w-5 rounded-full bg-red-600 px-1.5 text-center text-xs leading-5 text-white"
+                            aria-label={`Непрочитанных сообщений: ${unread}`}>{unread}</span>
+                    )}
                     {item.newWindow && <ExternalLink className="ml-auto h-3.5 w-3.5" aria-hidden="true" />}
                   </>
                 )}
@@ -294,6 +303,7 @@ interface RoleLayoutProps {
 
 const RoleLayout = ({ groups, navTitle, roleLabel, showNotifications = false }: RoleLayoutProps) => {
   const { currentUser, logout } = useAuthStore();
+  const { revision, unread } = useChatUpdates(currentUser?.id);
   const { push } = useToastStore();
   const location = useLocation();
   const [isMobileNavOpen, setIsMobileNavOpen] = useState(false);
@@ -366,7 +376,7 @@ const RoleLayout = ({ groups, navTitle, roleLabel, showNotifications = false }: 
         </div>
 
         <nav aria-label={navTitle} className="app-nav-scroll flex-1 overflow-y-auto px-3 py-4">
-          <NavGroups groups={groups} />
+          <NavGroups groups={groups} unread={unread} />
         </nav>
 
         <div className="shrink-0 space-y-2.5 border-t border-border p-3">
@@ -455,7 +465,7 @@ const RoleLayout = ({ groups, navTitle, roleLabel, showNotifications = false }: 
         </header>
 
         <main className="min-w-0 flex-1 px-4 py-4 sm:px-6 sm:py-6 lg:px-8 lg:py-7">
-          <Outlet />
+          <Revision.Provider value={revision}><Outlet /></Revision.Provider>
         </main>
       </div>
 
@@ -485,7 +495,7 @@ const RoleLayout = ({ groups, navTitle, roleLabel, showNotifications = false }: 
               aria-label="Мобильная навигация"
               className="app-nav-scroll flex-1 overflow-y-auto px-3 py-4"
             >
-              <NavGroups groups={groups} onNavigate={() => setIsMobileNavOpen(false)} />
+              <NavGroups groups={groups} unread={unread} onNavigate={() => setIsMobileNavOpen(false)} />
             </nav>
 
             <div className="shrink-0 border-t border-border p-3">

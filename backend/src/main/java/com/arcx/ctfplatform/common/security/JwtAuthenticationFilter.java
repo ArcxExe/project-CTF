@@ -172,7 +172,8 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                     ? uri.substring(contextPath.length())
                     : uri;
         }
-        return "/api/leaderboard/live".equals(path) || "/api/leaderboard/events".equals(path);
+        return "/api/leaderboard/live".equals(path) || "/api/leaderboard/events".equals(path)
+                || "/api/messages/events".equals(path);
     }
 
     private static String extractQueryParam(String queryString, String paramName) {

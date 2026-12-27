@@ -1,0 +1,12 @@
+*
+!Dockerfile
+!package.json
+!package-lock.json
+!local-adapter.mjs
+!server/
+!tgcloud/
+tgcloud/*
+!tgcloud/lib/
+tgcloud/lib/*
+!tgcloud/lib/chat.js
+!tgcloud/lib/broadcast.js

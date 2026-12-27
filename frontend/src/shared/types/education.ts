@@ -35,7 +35,7 @@ export interface Student {
   group: string;
   streamId?: Identifier;
   stream: string;
-  /** Student number in the pair (subgroup), null when the student works individually. */
+  /** Number of the pair the student belongs to, null for individual work. */
   pairNumber?: number | null;
   status: "active" | "blocked" | "out_of_rating" | "disqualified" | "pending_binding_verification";
   createdBy?: string;

@@ -1,0 +1,18 @@
+{
+  "name": "ctf-teacher-bot",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "configure": "node configure.mjs",
+    "test": "node --test test/*.test.js",
+    "deploy": "node configure.mjs && tgcloud push"
+  },
+  "devDependencies": {
+    "@tgcloud/cli": "0.3.0"
+  },
+  "dependencies": {
+    "https-proxy-agent": "9.1.1",
+    "ipaddr.js": "2.5.0",
+    "socks-proxy-agent": "10.1.1"
+  }
+}
