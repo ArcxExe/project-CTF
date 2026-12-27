@@ -31,6 +31,7 @@ import java.util.NoSuchElementException;
 import java.util.UUID;
 
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -162,5 +163,20 @@ class NotificationControllerTest {
 
         mockMvc.perform(get("/api/notifications/unread-count"))
                 .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void deleteAndClearReadEndpointsWork() throws Exception {
+        UUID id = UUID.randomUUID();
+        when(notificationService.clearRead(currentUser.getId()))
+                .thenReturn(new com.arcx.ctfplatform.notifications.dto.ClearReadResponse(2, 1L));
+
+        mockMvc.perform(delete("/api/notifications/{id}", id))
+                .andExpect(status().isNoContent());
+
+        mockMvc.perform(delete("/api/notifications/read"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.deleted").value(2))
+                .andExpect(jsonPath("$.unreadCount").value(1));
     }
 }

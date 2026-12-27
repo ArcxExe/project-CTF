@@ -220,4 +220,22 @@ class NotificationServiceTest {
         assertThat(captor.getAllValues().get(0).telegramQueued()).isFalse();
         assertThat(captor.getAllValues().get(1).userIds()).containsExactlyInAnyOrder(u1, u2);
     }
+
+    @Test
+    void deleteNotificationAndClearReadAreScopedToUser() {
+        UUID userId = UUID.randomUUID();
+        UUID notifId = UUID.randomUUID();
+        when(notificationRepository.deleteByIdAndUserId(notifId, userId)).thenReturn(0L);
+        assertThatThrownBy(() -> notificationService.deleteNotification(userId, notifId))
+                .isInstanceOf(NoSuchElementException.class);
+
+        when(notificationRepository.deleteByIdAndUserId(notifId, userId)).thenReturn(1L);
+        notificationService.deleteNotification(userId, notifId);
+
+        when(notificationRepository.deleteReadByUserId(userId)).thenReturn(3);
+        when(notificationRepository.countByUserIdAndReadFalse(userId)).thenReturn(1L);
+        var cleared = notificationService.clearRead(userId);
+        assertThat(cleared.deleted()).isEqualTo(3);
+        assertThat(cleared.unreadCount()).isEqualTo(1L);
+    }
 }

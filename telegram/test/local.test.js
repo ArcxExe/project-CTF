@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { TelegramApiError, createReceiptCache, deliverLocal, inspectBot, platformClient, pollOnce, telegramClient, verifyBot } from '../local-adapter.mjs';
+import { TelegramApiError, createReceiptCache, deliverEventsLocal, deliverLocal, inspectBot, platformClient, pollOnce, telegramClient, verifyBot } from '../local-adapter.mjs';
 import { promptToken } from '../prompt.mjs';
 
 test('loopback form rejects foreign requests, permits retries and closes after success', async () => {
@@ -151,4 +151,25 @@ test('telegramClient maps 429, 403 and 400 into typed TelegramApiError and recei
   assert.equal(cache.get('expired'), undefined);
   cache.clear();
   assert.equal(cache.size, 0);
+});
+
+test('deliverEventsLocal strips reply_markup and acknowledges events', async () => {
+  const sent = [];
+  const acks = [];
+  const post = async (action, data) => {
+    if (action === 'claim-events') {
+      return [{ id: 10, chatId: 42, type: 'TEST_OPENED', title: 'Новый тест', body: '45 мин', link: '/participant/test/1' }];
+    }
+    acks.push([action, data]);
+  };
+  const call = async (method, data) => {
+    assert.equal(method, 'sendMessage');
+    sent.push(data);
+    return { message_id: 77 };
+  };
+  const count = await deliverEventsLocal(post, call, new Map());
+  assert.equal(count, 1);
+  assert.equal(sent[0].reply_markup, undefined);
+  assert.equal(sent[0].parse_mode, 'HTML');
+  assert.deepEqual(acks, [['ack-event', { id: 10, chatId: 42 }]]);
 });

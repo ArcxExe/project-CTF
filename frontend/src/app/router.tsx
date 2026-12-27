@@ -121,6 +121,11 @@ const ParticipantLotteryPage = lazy(() =>
 const ParticipantSupportPage = lazy(() =>
   import("@/pages/ParticipantSupportPage").then((m) => ({ default: m.ParticipantSupportPage })),
 );
+const ParticipantNotificationsPage = lazy(() =>
+  import("@/pages/ParticipantNotificationsPage").then((m) => ({
+    default: m.ParticipantNotificationsPage,
+  })),
+);
 
 const withSuspense = (element: ReactNode) => (
   <Suspense fallback={<Loader label="Загрузка..." />}>{element}</Suspense>
@@ -207,6 +212,7 @@ export const router = createBrowserRouter([
           { path: "promo-code", element: withSuspense(<PromoCodePage />) },
           { path: "support", element: withSuspense(<ParticipantSupportPage />) },
           { path: "messages", element: withSuspense(<MessagesPage />) },
+          { path: "notifications", element: withSuspense(<ParticipantNotificationsPage />) },
         ],
       },
       {

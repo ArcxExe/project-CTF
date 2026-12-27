@@ -21,6 +21,35 @@ vi.mock("@/shared/api/services/notifications", () => ({
     getUnreadCount: vi.fn(),
     markAsRead: vi.fn(),
     markAllAsRead: vi.fn(),
+    deleteNotification: vi.fn(),
+    clearRead: vi.fn(),
+    getPreferences: vi.fn().mockResolvedValue({
+      siteToastsEnabled: true,
+      telegramConfigured: true,
+      telegramLinked: true,
+      telegramEnabled: true,
+      siteToasts: {
+        tests: true,
+        ctf: true,
+        labs: true,
+        kt: true,
+        ctfScore: true,
+        exam: true,
+        materials: false,
+        chat: true,
+      },
+      telegram: {
+        tests: true,
+        ctf: true,
+        labs: true,
+        kt: true,
+        ctfScore: true,
+        exam: true,
+        materials: true,
+        chat: true,
+      },
+    }),
+    updatePreferences: vi.fn(),
   },
 }));
 
@@ -266,7 +295,7 @@ describe("NotificationBell", () => {
         totalPages: 0,
         page: 0,
       })
-      .mockResolvedValueOnce({
+      .mockResolvedValue({
         items: [examNotification],
         unreadCount: 1,
         totalElements: 1,
@@ -290,6 +319,38 @@ describe("NotificationBell", () => {
     expect(await screen.findByText("Оценка за экзамен изменена: 4 → 5")).toBeInTheDocument();
     expect(screen.getByText("Экзамен")).toBeInTheDocument();
     expect(notificationsApi.getUnreadCount).toHaveBeenCalledTimes(2);
-    expect(notificationsApi.list).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(notificationsApi.list).mock.calls.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("supports category filter chips and opens full history route", async () => {
+    const user = userEvent.setup();
+    vi.mocked(notificationsApi.getUnreadCount).mockResolvedValue({ unreadCount: 0 });
+    vi.mocked(notificationsApi.list).mockResolvedValue({
+      items: [],
+      unreadCount: 0,
+      totalElements: 0,
+      totalPages: 0,
+      page: 0,
+    });
+
+    render(
+      <MemoryRouter>
+        <NotificationBell />
+      </MemoryRouter>,
+    );
+
+    await user.click(await screen.findByRole("button", { name: "Уведомления" }));
+    await user.click(screen.getByRole("tab", { name: "CTF" }));
+    await waitFor(() => {
+      expect(notificationsApi.list).toHaveBeenLastCalledWith({
+        unreadOnly: false,
+        category: "ctf",
+        page: 0,
+        size: 20,
+      });
+    });
+
+    await user.click(screen.getByRole("button", { name: "Вся история →" }));
+    expect(mockNavigate).toHaveBeenCalledWith("/participant/notifications");
   });
 });

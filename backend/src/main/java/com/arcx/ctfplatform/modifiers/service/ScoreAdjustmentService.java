@@ -13,6 +13,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import com.arcx.ctfplatform.academic.entity.Student;
 import com.arcx.ctfplatform.academic.repository.StudentRepository;
+import com.arcx.ctfplatform.competitions.entity.Competition;
+import com.arcx.ctfplatform.competitions.repository.CompetitionRepository;
 import com.arcx.ctfplatform.modifiers.entity.ScoreAdjustment;
 import com.arcx.ctfplatform.modifiers.repository.ScoreAdjustmentRepository;
 import com.arcx.ctfplatform.leaderboard.service.LeaderboardService;
@@ -33,8 +35,15 @@ public class ScoreAdjustmentService {
     @Autowired(required = false)
     private ApplicationEventPublisher eventPublisher;
 
+    @Autowired(required = false)
+    private CompetitionRepository competitionRepository;
+
     public void setEventPublisher(ApplicationEventPublisher eventPublisher) {
         this.eventPublisher = eventPublisher;
+    }
+
+    public void setCompetitionRepository(CompetitionRepository competitionRepository) {
+        this.competitionRepository = competitionRepository;
     }
 
     public ScoreAdjustmentService(
@@ -93,13 +102,26 @@ public class ScoreAdjustmentService {
                     .map(Student::getUserId)
                     .ifPresent(userId -> {
                         int pts = saved.getPoints() != null ? saved.getPoints() : 0;
-                        String title = "Изменение баллов: " + (pts >= 0 ? "+" + pts : String.valueOf(pts));
+                        String ptsLabel = pts >= 0 ? "+" + pts : String.valueOf(pts);
+                        String compTitle = null;
+                        if (saved.getCompetitionId() != null && competitionRepository != null) {
+                            compTitle = competitionRepository.findById(saved.getCompetitionId())
+                                    .map(Competition::getTitle)
+                                    .filter(t -> !t.isBlank())
+                                    .orElse(null);
+                        }
+                        String title = compTitle != null
+                                ? "Баллы CTF: " + ptsLabel + " (" + compTitle + ")"
+                                : "Баллы CTF: " + ptsLabel;
+                        String link = saved.getCompetitionId() != null
+                                ? "/participant/competitions/" + saved.getCompetitionId()
+                                : "/participant/profile";
                         eventPublisher.publishEvent(NotificationEvent.forUser(
                                 userId,
-                                NotificationType.SCORE_ADJUSTMENT,
+                                NotificationType.CTF_SCORE_UPDATED,
                                 title,
                                 saved.getReason(),
-                                "/participant/profile"
+                                link
                         ));
                     });
         } catch (RuntimeException ignored) {

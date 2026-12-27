@@ -139,6 +139,7 @@ public class TelegramBridge {
                   SELECT q.id, q.chat_id, q.type, q.title, q.body, q.link
                   FROM telegram_notification_queue q
                   JOIN chat_telegram_links l ON l.teacher_id=q.user_id AND l.chat_id=q.chat_id
+                  LEFT JOIN student_notification_preferences p ON p.user_id=q.user_id
                   JOIN users u ON u.id=q.user_id
                   WHERE q.sent_at IS NULL
                     AND l.enabled
@@ -146,9 +147,21 @@ public class TelegramBridge {
                     AND u.role='STUDENT'
                     AND q.available_at<=now()
                     AND q.created_at>now()-interval '24 hours'
-                    AND CASE
-                      WHEN q.type IN ('SCORE_ADJUSTMENT','QUIZ_REVIEWED','LAB_UPDATED','EXAM_GRADE_UPDATED') THEN l.notify_grades
-                      ELSE l.notify_events
+                    AND CASE q.type
+                      WHEN 'TEST_OPENED' THEN COALESCE(p.tg_tests, l.notify_grades)
+                      WHEN 'TEST_ATTEMPT_GRANTED' THEN COALESCE(p.tg_tests, l.notify_grades)
+                      WHEN 'QUIZ_REVIEWED' THEN COALESCE(p.tg_tests, l.notify_grades)
+                      WHEN 'COMPETITION_SCHEDULED' THEN COALESCE(p.tg_ctf, l.notify_events)
+                      WHEN 'COMPETITION_STARTING_SOON' THEN COALESCE(p.tg_ctf, l.notify_events)
+                      WHEN 'COMPETITION_OPENED' THEN COALESCE(p.tg_ctf, l.notify_events)
+                      WHEN 'COMPETITION_ENDING_SOON' THEN COALESCE(p.tg_ctf, l.notify_events)
+                      WHEN 'LAB_UPDATED' THEN COALESCE(p.tg_labs, l.notify_grades)
+                      WHEN 'KT_SCORE_UPDATED' THEN COALESCE(p.tg_kt, l.notify_grades)
+                      WHEN 'CTF_SCORE_UPDATED' THEN COALESCE(p.tg_ctf_score, l.notify_grades)
+                      WHEN 'SCORE_ADJUSTMENT' THEN COALESCE(p.tg_ctf_score, l.notify_grades)
+                      WHEN 'EXAM_GRADE_UPDATED' THEN COALESCE(p.tg_exam, l.notify_grades)
+                      WHEN 'MATERIAL_PUBLISHED' THEN COALESCE(p.tg_materials, l.notify_events)
+                      ELSE true
                     END
                   ORDER BY q.available_at, q.id
                   LIMIT 20

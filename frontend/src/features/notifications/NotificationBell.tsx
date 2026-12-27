@@ -1,112 +1,47 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  Bell,
-  CheckCheck,
-  ClipboardCheck,
-  FlaskConical,
-  FolderOpen,
-  GraduationCap,
-  Info,
-  Loader2,
-  TrendingUp,
-  Trophy,
-  UserCheck,
-  type LucideIcon,
-} from "lucide-react";
+import { Bell, CheckCheck, Loader2, Settings, Trash2 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
+import { useToastStore } from "@/entities/notification/model/toastStore";
 import {
   notificationsApi,
+  type NotificationCategoryFilter,
   type NotificationItem,
-  type NotificationType,
+  type NotificationPreferences,
 } from "@/shared/api/services/notifications";
 import { cn } from "@/shared/lib/cn";
+import {
+  formatNotificationTime,
+  getPreferenceCategoryKey,
+  TYPE_META,
+} from "./notificationMeta";
+import { PREFERENCES_CHANGED_EVENT } from "./NotificationPreferencesPanel";
+import { NotificationSettingsModal } from "./NotificationSettingsModal";
 
 const POLL_INTERVAL_MS = 30_000;
 const PAGE_SIZE = 20;
 
-interface TypeMeta {
-  label: string;
-  Icon: LucideIcon;
-  badgeClass: string;
-}
+type FilterTab = "all" | "unread" | "tests" | "ctf" | "grades";
 
-const TYPE_META: Record<NotificationType, TypeMeta> = {
-  SCORE_ADJUSTMENT: {
-    label: "Баллы",
-    Icon: TrendingUp,
-    badgeClass: "bg-primary/10 text-primary",
-  },
-  QUIZ_REVIEWED: {
-    label: "Тест",
-    Icon: ClipboardCheck,
-    badgeClass: "bg-success/10 text-success",
-  },
-  LAB_UPDATED: {
-    label: "ЛР",
-    Icon: FlaskConical,
-    badgeClass: "bg-warning/15 text-warning",
-  },
-  EXAM_GRADE_UPDATED: {
-    label: "Экзамен",
-    Icon: GraduationCap,
-    badgeClass: "bg-primary/10 text-primary",
-  },
-  MATERIAL_PUBLISHED: {
-    label: "Материал",
-    Icon: FolderOpen,
-    badgeClass: "bg-primary/10 text-primary",
-  },
-  COMPETITION_OPENED: {
-    label: "CTF",
-    Icon: Trophy,
-    badgeClass: "bg-danger/10 text-danger",
-  },
-  BINDING_STATUS: {
-    label: "Привязка",
-    Icon: UserCheck,
-    badgeClass: "bg-success/10 text-success",
-  },
-  SYSTEM: {
-    label: "Система",
-    Icon: Info,
-    badgeClass: "bg-muted text-muted-foreground",
-  },
-};
-
-function formatNotificationTime(iso: string): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) {
-    return "";
-  }
-  const diffMs = Date.now() - date.getTime();
-  const diffMin = Math.floor(diffMs / 60_000);
-  if (diffMs >= 0 && diffMin < 1) {
-    return "только что";
-  }
-  if (diffMs >= 0 && diffMin < 60) {
-    return `${diffMin} мин. назад`;
-  }
-  const diffHours = Math.floor(diffMin / 60);
-  if (diffMs >= 0 && diffHours < 24) {
-    return `${diffHours} ч. назад`;
-  }
-  return new Intl.DateTimeFormat("ru-RU", {
-    day: "2-digit",
-    month: "short",
-    hour: "2-digit",
-    minute: "2-digit",
-  }).format(date);
-}
-
-type FilterTab = "all" | "unread";
+const FILTER_TABS: Array<{ id: FilterTab; label: string; category?: NotificationCategoryFilter; unreadOnly?: boolean }> = [
+  { id: "all", label: "Все" },
+  { id: "unread", label: "Непрочитанные", unreadOnly: true },
+  { id: "tests", label: "Тесты", category: "tests" },
+  { id: "ctf", label: "CTF", category: "ctf" },
+  { id: "grades", label: "Оценки", category: "grades" },
+];
 
 export const NotificationBell = () => {
   const navigate = useNavigate();
+  const pushToast = useToastStore((state) => state.push);
   const containerRef = useRef<HTMLDivElement>(null);
   const requestSeqRef = useRef(0);
   const mountedRef = useRef(true);
+  const mountedAtRef = useRef(Date.now());
+  const seenIdsRef = useRef<Set<string>>(new Set());
+  const prefsRef = useRef<NotificationPreferences | null>(null);
 
   const [isOpen, setIsOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [filter, setFilter] = useState<FilterTab>("all");
   const [unreadCount, setUnreadCount] = useState(0);
   const [items, setItems] = useState<NotificationItem[]>([]);
@@ -115,12 +50,41 @@ export const NotificationBell = () => {
   const [isLoading, setIsLoading] = useState(false);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [isMarkingAll, setIsMarkingAll] = useState(false);
+  const [isClearingRead, setIsClearingRead] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     mountedRef.current = true;
+    mountedAtRef.current = Date.now();
     return () => {
       mountedRef.current = false;
+    };
+  }, []);
+
+  // Load preferences once for live SSE toast filtering
+  useEffect(() => {
+    let active = true;
+    notificationsApi
+      .getPreferences?.()
+      ?.then((data) => {
+        if (active && data) {
+          prefsRef.current = data;
+        }
+      })
+      .catch(() => {
+        // Fallback to silent defaults when preferences endpoint is unavailable
+      });
+
+    const handlePrefsChanged = (event: Event) => {
+      const detail = (event as CustomEvent<NotificationPreferences>).detail;
+      if (detail) {
+        prefsRef.current = detail;
+      }
+    };
+    window.addEventListener(PREFERENCES_CHANGED_EVENT, handlePrefsChanged);
+    return () => {
+      active = false;
+      window.removeEventListener(PREFERENCES_CHANGED_EVENT, handlePrefsChanged);
     };
   }, []);
 
@@ -135,6 +99,14 @@ export const NotificationBell = () => {
     }
   }, []);
 
+  const resolveFilterParams = (targetFilter: FilterTab) => {
+    const def = FILTER_TABS.find((t) => t.id === targetFilter);
+    return {
+      unreadOnly: Boolean(def?.unreadOnly),
+      category: def?.category,
+    };
+  };
+
   const fetchList = useCallback(
     async (targetFilter: FilterTab, targetPage: number, append: boolean) => {
       const seq = ++requestSeqRef.current;
@@ -146,24 +118,38 @@ export const NotificationBell = () => {
       }
 
       try {
-        const response = await notificationsApi.list({
-          unreadOnly: targetFilter === "unread",
+        const params = resolveFilterParams(targetFilter);
+        const query: {
+          unreadOnly: boolean;
+          category?: NotificationCategoryFilter;
+          page: number;
+          size: number;
+        } = {
+          unreadOnly: params.unreadOnly,
           page: targetPage,
           size: PAGE_SIZE,
-        });
+        };
+        if (params.category) {
+          query.category = params.category;
+        }
+        const response = await notificationsApi.list(query);
         if (!mountedRef.current || seq !== requestSeqRef.current) {
           return;
         }
         setUnreadCount(Math.max(0, Number(response.unreadCount ?? 0)));
         setPage(response.page ?? targetPage);
         setTotalPages(response.totalPages ?? 0);
+        const nextItems = response.items ?? [];
+        for (const item of nextItems) {
+          seenIdsRef.current.add(item.id);
+        }
         setItems((prev) => {
           if (!append) {
-            return response.items ?? [];
+            return nextItems;
           }
           const seen = new Set(prev.map((item) => item.id));
           const merged = [...prev];
-          for (const next of response.items ?? []) {
+          for (const next of nextItems) {
             if (!seen.has(next.id)) {
               merged.push(next);
             }
@@ -215,19 +201,57 @@ export const NotificationBell = () => {
     };
   }, [fetchUnreadCount]);
 
-  // Instant refresh pushed over the shared SSE stream
+  // Instant refresh pushed over the shared SSE stream + live clickable toasts
   useEffect(() => {
     const handleRefresh = () => {
       void fetchUnreadCount();
       if (isOpen) {
         void fetchList(filter, 0, false);
       }
+      const prefs = prefsRef.current;
+      if (prefs && !prefs.siteToastsEnabled) {
+        return;
+      }
+      void notificationsApi
+        .list({ unreadOnly: true, page: 0, size: 5 })
+        .then((res) => {
+          if (!mountedRef.current) return;
+          const fresh = (res.items ?? []).filter((item) => {
+            if (seenIdsRef.current.has(item.id)) return false;
+            const createdMs = Date.parse(item.createdAt);
+            return !Number.isNaN(createdMs) && createdMs >= mountedAtRef.current - 5_000;
+          });
+          for (const item of fresh) {
+            seenIdsRef.current.add(item.id);
+            const activePrefs = prefsRef.current;
+            const prefKey = getPreferenceCategoryKey(item.type);
+            if (activePrefs) {
+              if (!activePrefs.siteToastsEnabled) continue;
+              if (prefKey && !activePrefs.siteToasts[prefKey]) continue;
+            }
+            pushToast({
+              title: item.title,
+              description: item.body ?? undefined,
+              actionLabel: item.link ? "Открыть →" : undefined,
+              variant: "info",
+              onClick: item.link
+                ? () => {
+                    void notificationsApi.markAsRead(item.id).catch(() => {});
+                    if (item.link?.startsWith("/")) {
+                      navigate(item.link);
+                    }
+                  }
+                : undefined,
+            });
+          }
+        })
+        .catch(() => {});
     };
     window.addEventListener("notifications:refresh", handleRefresh);
     return () => {
       window.removeEventListener("notifications:refresh", handleRefresh);
     };
-  }, [fetchUnreadCount, fetchList, isOpen, filter]);
+  }, [fetchUnreadCount, fetchList, isOpen, filter, pushToast, navigate]);
 
   // Fetch list when popover opens or filter changes
   useEffect(() => {
@@ -311,6 +335,25 @@ export const NotificationBell = () => {
     }
   };
 
+  const handleClearRead = async () => {
+    if (isClearingRead) return;
+    setIsClearingRead(true);
+    try {
+      await notificationsApi.clearRead();
+      if (mountedRef.current) {
+        setItems((prev) => prev.filter((entry) => !entry.read));
+      }
+    } catch (err) {
+      if (mountedRef.current) {
+        setError(err instanceof Error ? err.message : "Не удалось очистить прочитанные");
+      }
+    } finally {
+      if (mountedRef.current) {
+        setIsClearingRead(false);
+      }
+    }
+  };
+
   const handleLoadMore = () => {
     if (!isLoadingMore && page + 1 < totalPages) {
       void fetchList(filter, page + 1, true);
@@ -321,6 +364,7 @@ export const NotificationBell = () => {
   const triggerAriaLabel =
     unreadCount > 0 ? `Уведомления (${unreadCount} непрочитанных)` : "Уведомления";
   const hasMore = page + 1 < totalPages;
+  const hasReadItems = items.some((item) => item.read);
 
   return (
     <div ref={containerRef} className="relative">
@@ -347,54 +391,57 @@ export const NotificationBell = () => {
         <div
           role="dialog"
           aria-label="Уведомления"
-          className="fixed inset-x-3 top-16 z-50 flex max-h-[min(75vh,520px)] flex-col overflow-hidden rounded-md border border-border bg-surface text-foreground shadow-soft sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-2 sm:w-[380px]"
+          className="fixed inset-x-3 top-16 z-50 flex max-h-[min(75vh,560px)] flex-col overflow-hidden rounded-md border border-border bg-surface text-foreground shadow-soft sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-2 sm:w-[400px]"
         >
           <div className="flex items-center justify-between gap-2 border-b border-border px-3.5 py-2.5">
             <h2 className="text-sm font-semibold text-foreground">Уведомления</h2>
-            <button
-              type="button"
-              disabled={unreadCount === 0 || isMarkingAll}
-              onClick={() => void handleMarkAllAsRead()}
-              className="inline-flex items-center gap-1 rounded-sm px-2 py-1 text-xs font-medium text-primary transition-colors hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              <CheckCheck className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Прочитать всё</span>
-            </button>
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                disabled={unreadCount === 0 || isMarkingAll}
+                onClick={() => void handleMarkAllAsRead()}
+                className="inline-flex items-center gap-1 rounded-sm px-2 py-1 text-xs font-medium text-primary transition-colors hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <CheckCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Прочитать всё</span>
+              </button>
+              <button
+                type="button"
+                aria-label="Настройки уведомлений"
+                onClick={() => {
+                  setIsOpen(false);
+                  setSettingsOpen(true);
+                }}
+                className="inline-flex h-7 w-7 items-center justify-center rounded-sm border border-border text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground"
+              >
+                <Settings className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            </div>
           </div>
 
           <div
             role="tablist"
             aria-label="Фильтр уведомлений"
-            className="grid grid-cols-2 gap-1 border-b border-border bg-muted/40 p-1.5"
+            className="flex gap-1 overflow-x-auto border-b border-border bg-muted/40 p-1.5"
           >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={filter === "all"}
-              onClick={() => setFilter("all")}
-              className={cn(
-                "rounded-sm px-2.5 py-1.5 text-xs font-medium transition-colors",
-                filter === "all"
-                  ? "bg-surface text-foreground shadow-sm"
-                  : "text-muted-foreground hover:text-foreground",
-              )}
-            >
-              Все
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={filter === "unread"}
-              onClick={() => setFilter("unread")}
-              className={cn(
-                "rounded-sm px-2.5 py-1.5 text-xs font-medium transition-colors",
-                filter === "unread"
-                  ? "bg-surface text-foreground shadow-sm"
-                  : "text-muted-foreground hover:text-foreground",
-              )}
-            >
-              Непрочитанные{unreadCount > 0 ? ` (${badgeLabel})` : ""}
-            </button>
+            {FILTER_TABS.map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={filter === tab.id}
+                onClick={() => setFilter(tab.id)}
+                className={cn(
+                  "whitespace-nowrap rounded-sm px-2.5 py-1 text-xs font-medium transition-colors",
+                  filter === tab.id
+                    ? "bg-surface text-foreground shadow-sm"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                {tab.label}
+                {tab.id === "unread" && unreadCount > 0 ? ` (${badgeLabel})` : ""}
+              </button>
+            ))}
           </div>
 
           <div className="flex-1 overflow-y-auto">
@@ -502,8 +549,32 @@ export const NotificationBell = () => {
               </div>
             )}
           </div>
+
+          <div className="flex items-center justify-between gap-2 border-t border-border bg-muted/30 px-3.5 py-2 text-xs">
+            <button
+              type="button"
+              disabled={!hasReadItems || isClearingRead}
+              onClick={() => void handleClearRead()}
+              className="inline-flex items-center gap-1 text-muted-foreground transition-colors hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Очистить прочитанные</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setIsOpen(false);
+                navigate("/participant/notifications");
+              }}
+              className="font-medium text-primary hover:underline"
+            >
+              Вся история →
+            </button>
+          </div>
         </div>
       )}
+
+      <NotificationSettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />
     </div>
   );
 };

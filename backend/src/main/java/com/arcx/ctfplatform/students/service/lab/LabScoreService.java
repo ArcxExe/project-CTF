@@ -80,7 +80,7 @@ public class LabScoreService {
                 com.arcx.ctfplatform.notifications.entity.NotificationType.LAB_UPDATED,
                 title,
                 body,
-                "/participant/labs"
+                "/participant/rating?tab=labs"
         ));
     }
 
@@ -386,6 +386,12 @@ public class LabScoreService {
     @Transactional
     public void recordLab(UUID studentId, int labNumber, double rawScore, double maxRawScore,
                           double defenseScore, double maxDefenseScore, double penaltyCoefficient, boolean recordHistory) {
+        recordLab(studentId, labNumber, rawScore, maxRawScore, defenseScore, maxDefenseScore, penaltyCoefficient, recordHistory, true);
+    }
+
+    @Transactional
+    public void recordLab(UUID studentId, int labNumber, double rawScore, double maxRawScore,
+                          double defenseScore, double maxDefenseScore, double penaltyCoefficient, boolean recordHistory, boolean notify) {
         LabSpec spec = getLabSpec(labNumber);
         Student student = studentRepository.findById(studentId)
                 .orElseThrow(() -> new IllegalArgumentException("Student not found"));
@@ -458,7 +464,7 @@ public class LabScoreService {
                     actor.displayName()
             );
         }
-        if (scoreChanged || acceptedChanged) {
+        if (notify && (scoreChanged || acceptedChanged)) {
             String title = "Обновлена лабораторная №" + labNumber + ": " + formatLabScore(calculatedScore)
                     + (accepted ? " (зачтена)" : "");
             String body = scoreChanged
@@ -479,8 +485,14 @@ public class LabScoreService {
     @Transactional
     public void recordLab(UUID studentId, int labNumber, double rawScore, double defenseScore,
                           double penaltyCoefficient, boolean recordHistory) {
+        recordLab(studentId, labNumber, rawScore, defenseScore, penaltyCoefficient, recordHistory, true);
+    }
+
+    @Transactional
+    public void recordLab(UUID studentId, int labNumber, double rawScore, double defenseScore,
+                          double penaltyCoefficient, boolean recordHistory, boolean notify) {
         LabSpec spec = getLabSpec(labNumber);
-        recordLab(studentId, labNumber, rawScore, spec.maxRawScore(), defenseScore, spec.maxDefenseScore(), penaltyCoefficient, recordHistory);
+        recordLab(studentId, labNumber, rawScore, spec.maxRawScore(), defenseScore, spec.maxDefenseScore(), penaltyCoefficient, recordHistory, notify);
     }
 
     public static boolean isSummaryScoreAccepted(double clampedScore, LabSpec spec) {

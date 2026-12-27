@@ -91,10 +91,36 @@ test('teacher reply, broadcast and event notifications format cleanly and fallba
   assert.equal(broadcastMsg.reply_markup, undefined);
 
   const event = eventNotification({
-    id: 1, chatId: 99, type: 'LAB_UPDATED', title: 'ЛР 1 проверена', body: 'Зачтено', link: '/participant/profile',
+    id: 1, chatId: 99, type: 'LAB_UPDATED', title: 'ЛР 1 проверена <ok>', body: 'Зачтено & 14 из 15', link: '/participant/rating?tab=labs',
   }, origin);
-  assert.match(event.text, /🧪 ЛР 1 проверена\n\nЗачтено/);
-  assert.equal(event.reply_markup.inline_keyboard[0][0].url, origin + '/participant/profile');
+  assert.equal(event.parse_mode, 'HTML');
+  assert.equal(event.text, '<b>🧪 ЛР 1 проверена &lt;ok&gt;</b>\n\nЗачтено &amp; 14 из 15');
+  assert.equal(event.reply_markup.inline_keyboard[0][0].text, 'Открыть лабораторные');
+  assert.equal(event.reply_markup.inline_keyboard[0][0].url, origin + '/participant/rating?tab=labs');
+
+  const testOpened = eventNotification({
+    id: 3, chatId: 99, type: 'TEST_OPENED', title: 'Открыт тест: КТ-2', body: 'Лимит 45 мин', link: '/participant/test/t1',
+  }, origin);
+  assert.equal(testOpened.text, '<b>📝 Открыт тест: КТ-2</b>\n\nЛимит 45 мин');
+  assert.equal(testOpened.reply_markup.inline_keyboard[0][0].text, 'Перейти к тесту');
+
+  const quizReviewed = eventNotification({
+    id: 4, chatId: 99, type: 'QUIZ_REVIEWED', title: 'Тест проверен: КТ-2', body: '22 из 25', link: '/participant/test/t1',
+  }, origin);
+  assert.equal(quizReviewed.text, '<b>✅ Тест проверен: КТ-2</b>\n\n22 из 25');
+  assert.equal(quizReviewed.reply_markup.inline_keyboard[0][0].text, 'Посмотреть разбор');
+
+  const ctfSoon = eventNotification({
+    id: 5, chatId: 99, type: 'COMPETITION_STARTING_SOON', title: 'Через 1 час старт CTF', body: 'Начало: 18:00', link: '/participant/competitions/c1',
+  }, origin);
+  assert.equal(ctfSoon.text, '<b>⏰ Через 1 час старт CTF</b>\n\nНачало: 18:00');
+  assert.equal(ctfSoon.reply_markup.inline_keyboard[0][0].text, 'Открыть соревнование');
+
+  const ktEvent = eventNotification({
+    id: 6, chatId: 99, type: 'KT_SCORE_UPDATED', title: 'КТ1: 18 → 21', body: '', link: '/participant/profile',
+  }, origin);
+  assert.equal(ktEvent.text, '<b>📊 КТ1: 18 → 21</b>');
+  assert.equal(ktEvent.reply_markup.inline_keyboard[0][0].text, 'Открыть профиль');
 
   // Non-recipient 400 (e.g. BUTTON_URL_INVALID) retries once without reply_markup
   const payloads = [];
@@ -122,5 +148,5 @@ test('teacher reply, broadcast and event notifications format cleanly and fallba
   const examEvent = eventNotification({
     id: 2, chatId: 99, type: 'EXAM_GRADE_UPDATED', title: 'Оценка за экзамен: 5', body: 'Обновлено', link: '/participant/profile',
   }, origin);
-  assert.match(examEvent.text, /^🎓 Оценка за экзамен: 5\n\nОбновлено$/);
+  assert.equal(examEvent.text, '<b>🎓 Оценка за экзамен: 5</b>\n\nОбновлено');
 });

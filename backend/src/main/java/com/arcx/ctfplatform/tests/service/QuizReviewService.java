@@ -504,6 +504,9 @@ public class QuizReviewService {
         answerRepository.saveAll(answersByQuestion.values());
 
         String oldSummary = attempt.getStatus() + " (score=" + (attempt.getScore() != null ? attempt.getScore() : 0.0) + ")";
+        QuizAttemptStatus previousStatus = attempt.getStatus();
+        Double previousScore = attempt.getScore();
+        String previousComment = attempt.getReviewComment();
         if (request.reviewComment() != null) {
             attempt.setReviewComment(trimOrNull(request.reviewComment()));
         }
@@ -515,6 +518,11 @@ public class QuizReviewService {
                     .mapToDouble(a -> a.getAwardedPoints() != null ? a.getAwardedPoints() : 0.0)
                     .sum();
             double roundedTotal = KtScoreCalculator.roundToTwoDecimals(totalScore);
+            double maxScore = KtScoreCalculator.roundToTwoDecimals(
+                    questions.stream()
+                            .mapToDouble(q -> q.getPoints() != null ? Math.max(0, q.getPoints()) : 0.0)
+                            .sum()
+            );
 
             attempt.setStatus(QuizAttemptStatus.COMPLETED);
             attempt.setScore(roundedTotal);
@@ -537,7 +545,7 @@ public class QuizReviewService {
                         null
                 );
             }
-            publishQuizReviewedNotification(attempt, roundedTotal);
+            publishQuizReviewedNotification(attempt, previousStatus, previousScore, previousComment, roundedTotal, maxScore);
         } else {
             attempt.setStatus(QuizAttemptStatus.PENDING_REVIEW);
             attempt.setScore(0.0);
@@ -791,6 +799,21 @@ public class QuizReviewService {
             );
         }
 
+        if (newExtra > oldExtra && eventPublisher != null && student.getUserId() != null) {
+            try {
+                String testTitle = test.getTitle() != null && !test.getTitle().isBlank() ? test.getTitle() : "Тест";
+                eventPublisher.publishEvent(NotificationEvent.forUser(
+                        student.getUserId(),
+                        NotificationType.TEST_ATTEMPT_GRANTED,
+                        "Открыта доп. попытка: " + testTitle,
+                        "Доступно попыток: " + (baseMax + newExtra) + " (использовано " + used + ")",
+                        "/participant/test/" + testId
+                ));
+            } catch (RuntimeException ignored) {
+                // Notification failures must not disrupt attempt grants
+            }
+        }
+
         AcademicGroup group = student.getAcademicGroup();
         return new TestStudentAttemptGrantResponse(
                 student.getId(),
@@ -952,11 +975,25 @@ public class QuizReviewService {
         return trimmed.isEmpty() ? null : trimmed;
     }
 
-    private void publishQuizReviewedNotification(QuizAttempt attempt, double roundedTotal) {
+    private void publishQuizReviewedNotification(
+            QuizAttempt attempt,
+            QuizAttemptStatus previousStatus,
+            Double previousScore,
+            String previousComment,
+            double roundedTotal,
+            double maxScore
+    ) {
         if (eventPublisher == null || attempt == null || attempt.getStudentId() == null) {
             return;
         }
         try {
+            boolean isReReview = previousStatus == QuizAttemptStatus.COMPLETED;
+            double oldVal = KtScoreCalculator.roundToTwoDecimals(previousScore != null ? previousScore : 0.0);
+            if (isReReview
+                    && Math.abs(oldVal - roundedTotal) < 0.005
+                    && Objects.equals(previousComment, attempt.getReviewComment())) {
+                return;
+            }
             Student student = studentRepository.findById(attempt.getStudentId()).orElse(null);
             if (student == null || student.getUserId() == null) {
                 return;
@@ -965,20 +1002,35 @@ public class QuizReviewService {
                     .map(Test::getTitle)
                     .filter(t -> !t.isBlank())
                     .orElse(null);
-            String title = testTitle != null ? "Тест проверен: " + testTitle : "Тест проверен";
-            String body = "Итоговый балл: " + roundedTotal;
+            String title = isReReview
+                    ? (testTitle != null ? "Баллы за тест обновлены: " + testTitle : "Баллы за тест обновлены")
+                    : (testTitle != null ? "Тест проверен: " + testTitle : "Тест проверен");
+            String maxSuffix = maxScore > 0 ? " из " + formatScore(maxScore) : "";
+            String body = isReReview
+                    ? "Балл: " + formatScore(oldVal) + " → " + formatScore(roundedTotal) + maxSuffix
+                    : "Итоговый балл: " + formatScore(roundedTotal) + maxSuffix;
             if (attempt.getReviewComment() != null && !attempt.getReviewComment().isBlank()) {
                 body = body + ". Комментарий: " + attempt.getReviewComment().trim();
             }
+            String link = attempt.getQuizId() != null ? "/participant/test/" + attempt.getQuizId() : "/participant/test";
             eventPublisher.publishEvent(NotificationEvent.forUser(
                     student.getUserId(),
                     NotificationType.QUIZ_REVIEWED,
                     title,
                     body,
-                    "/participant/test"
+                    link
             ));
         } catch (RuntimeException ignored) {
             // Notification failures must not disrupt quiz review
         }
+    }
+
+    private static String formatScore(double value) {
+        double rounded = KtScoreCalculator.roundToTwoDecimals(value);
+        if (Math.abs(rounded - Math.rint(rounded)) < 1e-9) {
+            return String.format(Locale.US, "%.0f", rounded);
+        }
+        String formatted = String.format(Locale.US, "%.2f", rounded);
+        return formatted.endsWith("0") ? formatted.substring(0, formatted.length() - 1) : formatted;
     }
 }

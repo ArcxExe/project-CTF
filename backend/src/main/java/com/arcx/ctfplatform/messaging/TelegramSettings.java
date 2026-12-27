@@ -148,16 +148,53 @@ public class TelegramSettings {
                       AND l.teacher_id=? AND m.from_teacher AND q.telegram_message IS NULL
                     """).param(user.getId()).update();
         }
+        if (prefs.notifyChat() != null || prefs.notifyGrades() != null || prefs.notifyEvents() != null) {
+            db.sql("""
+                    UPDATE student_notification_preferences
+                    SET tg_chat = COALESCE(?, tg_chat),
+                        tg_tests = COALESCE(?, tg_tests),
+                        tg_labs = COALESCE(?, tg_labs),
+                        tg_kt = COALESCE(?, tg_kt),
+                        tg_ctf_score = COALESCE(?, tg_ctf_score),
+                        tg_exam = COALESCE(?, tg_exam),
+                        tg_ctf = COALESCE(?, tg_ctf),
+                        tg_materials = COALESCE(?, tg_materials),
+                        updated_at = now()
+                    WHERE user_id = ?
+                    """).params(
+                    prefs.notifyChat(),
+                    prefs.notifyGrades(),
+                    prefs.notifyGrades(),
+                    prefs.notifyGrades(),
+                    prefs.notifyGrades(),
+                    prefs.notifyGrades(),
+                    prefs.notifyEvents(),
+                    prefs.notifyEvents(),
+                    user.getId()
+            ).update();
+        }
         if (Boolean.FALSE.equals(prefs.notifyGrades())) {
             db.sql("""
                     DELETE FROM telegram_notification_queue
-                    WHERE user_id=? AND type IN ('SCORE_ADJUSTMENT','QUIZ_REVIEWED','LAB_UPDATED','EXAM_GRADE_UPDATED') AND sent_at IS NULL
+                    WHERE user_id=?
+                      AND type IN (
+                        'TEST_OPENED','TEST_ATTEMPT_GRANTED','QUIZ_REVIEWED',
+                        'LAB_UPDATED','KT_SCORE_UPDATED','CTF_SCORE_UPDATED',
+                        'SCORE_ADJUSTMENT','EXAM_GRADE_UPDATED'
+                      )
+                      AND sent_at IS NULL
                     """).param(user.getId()).update();
         }
         if (Boolean.FALSE.equals(prefs.notifyEvents())) {
             db.sql("""
                     DELETE FROM telegram_notification_queue
-                    WHERE user_id=? AND type NOT IN ('SCORE_ADJUSTMENT','QUIZ_REVIEWED','LAB_UPDATED','EXAM_GRADE_UPDATED') AND sent_at IS NULL
+                    WHERE user_id=?
+                      AND type IN (
+                        'COMPETITION_SCHEDULED','COMPETITION_STARTING_SOON',
+                        'COMPETITION_OPENED','COMPETITION_ENDING_SOON',
+                        'MATERIAL_PUBLISHED'
+                      )
+                      AND sent_at IS NULL
                     """).param(user.getId()).update();
         }
     }

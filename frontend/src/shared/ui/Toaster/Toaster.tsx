@@ -167,7 +167,26 @@ export const Toaster = () => {
             )}
           >
             <Icon className={cn("mt-0.5 h-4 w-4 shrink-0", iconClass)} aria-hidden="true" />
-            <span className="min-w-0 flex-1 leading-snug break-words">{item.title}</span>
+            <div className="min-w-0 flex-1 space-y-1">
+              <div className="leading-snug font-medium break-words">{item.title}</div>
+              {item.description && (
+                <p className="line-clamp-2 text-xs leading-snug text-muted-foreground break-words">
+                  {item.description}
+                </p>
+              )}
+              {item.onClick && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    item.onClick?.();
+                    remove(item.id);
+                  }}
+                  className="inline-flex items-center text-xs font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  {item.actionLabel ?? "Открыть →"}
+                </button>
+              )}
+            </div>
             <button
               type="button"
               aria-label="Закрыть уведомление"

@@ -2,14 +2,46 @@ import { broadcastMessage } from './broadcast.js';
 import { LocalError } from '../../local-adapter.mjs';
 
 const eventIcons = {
-  SCORE_ADJUSTMENT: '🏆',
-  QUIZ_REVIEWED: '📝',
+  TEST_OPENED: '📝',
+  TEST_ATTEMPT_GRANTED: '🔄',
+  QUIZ_REVIEWED: '✅',
+  COMPETITION_SCHEDULED: '📅',
+  COMPETITION_STARTING_SOON: '⏰',
+  COMPETITION_OPENED: '🚩',
+  COMPETITION_ENDING_SOON: '⏳',
   LAB_UPDATED: '🧪',
+  KT_SCORE_UPDATED: '📊',
+  CTF_SCORE_UPDATED: '🏆',
+  SCORE_ADJUSTMENT: '🏆',
   EXAM_GRADE_UPDATED: '🎓',
   MATERIAL_PUBLISHED: '📚',
-  COMPETITION_OPENED: '🚩',
   BINDING_STATUS: '✅',
+  SYSTEM: '🔔',
 };
+
+const eventButtonLabels = {
+  TEST_OPENED: 'Перейти к тесту',
+  TEST_ATTEMPT_GRANTED: 'Перейти к тесту',
+  QUIZ_REVIEWED: 'Посмотреть разбор',
+  COMPETITION_SCHEDULED: 'Открыть соревнование',
+  COMPETITION_STARTING_SOON: 'Открыть соревнование',
+  COMPETITION_OPENED: 'Открыть соревнование',
+  COMPETITION_ENDING_SOON: 'Открыть соревнование',
+  LAB_UPDATED: 'Открыть лабораторные',
+  KT_SCORE_UPDATED: 'Открыть профиль',
+  CTF_SCORE_UPDATED: 'Открыть профиль',
+  SCORE_ADJUSTMENT: 'Открыть профиль',
+  EXAM_GRADE_UPDATED: 'Открыть профиль',
+  MATERIAL_PUBLISHED: 'Открыть материалы',
+  BINDING_STATUS: 'Открыть профиль',
+};
+
+function escapeHtml(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
 
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -94,15 +126,20 @@ export function notification(item, origin) {
 
 export function eventNotification(item, origin) {
   const icon = eventIcons[item.type] ?? '🔔';
-  const text = clampText([icon + ' ' + item.title, item.body].filter(Boolean).join('\n\n'));
+  const safeTitle = escapeHtml(clampText(String(item.title ?? ''), 400));
+  const rawBody = typeof item.body === 'string' && item.body.trim() ? item.body.trim() : '';
+  const safeBody = rawBody ? escapeHtml(clampText(rawBody, 3000)) : '';
+  const text = ['<b>' + icon + ' ' + safeTitle + '</b>', safeBody].filter(Boolean).join('\n\n');
   const payload = {
     chat_id: item.chatId,
     text,
+    parse_mode: 'HTML',
     link_preview_options: { is_disabled: true },
   };
   if (origin && typeof item.link === 'string' && item.link.startsWith('/')) {
+    const buttonText = eventButtonLabels[item.type] ?? 'Открыть на платформе';
     payload.reply_markup = {
-      inline_keyboard: [[{ text: 'Открыть на платформе', url: origin + item.link }]],
+      inline_keyboard: [[{ text: buttonText, url: origin + item.link }]],
     };
   }
   return payload;

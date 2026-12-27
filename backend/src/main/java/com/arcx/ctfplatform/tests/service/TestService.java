@@ -9,10 +9,12 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -38,6 +40,8 @@ import com.arcx.ctfplatform.competitions.entity.Competition;
 import com.arcx.ctfplatform.competitions.entity.CompetitionStatus;
 import com.arcx.ctfplatform.competitions.repository.CompetitionRepository;
 import com.arcx.ctfplatform.leaderboard.service.LeaderboardService;
+import com.arcx.ctfplatform.notifications.entity.NotificationType;
+import com.arcx.ctfplatform.notifications.event.NotificationEvent;
 import com.arcx.ctfplatform.tests.dto.QuizOptionAdminResponse;
 import com.arcx.ctfplatform.tests.dto.QuizQuestionAdminResponse;
 import com.arcx.ctfplatform.tests.dto.QuizQuestionWithOptionsAdminResponse;
@@ -84,6 +88,12 @@ public class TestService {
     private AcademicFlowRepository academicFlowRepository;
     @Autowired(required = false)
     private AcademicGroupRepository academicGroupRepository;
+    @Autowired(required = false)
+    private ApplicationEventPublisher eventPublisher;
+
+    public void setEventPublisher(ApplicationEventPublisher eventPublisher) {
+        this.eventPublisher = eventPublisher;
+    }
 
     public void setAcademicFlowRepository(AcademicFlowRepository academicFlowRepository) {
         this.academicFlowRepository = academicFlowRepository;
@@ -421,6 +431,9 @@ public class TestService {
                 .targetGroups(targets.groups())
                 .build();
         Test saved = testRepository.save(test);
+        if (saved.getStatus() == TestStatus.PUBLISHED) {
+            publishTestOpenedNotification(saved, resolveVisibleStudentUserIds(saved));
+        }
         broadcastLeaderboard();
         logStaffAudit(
                 "TEST_CREATE",
@@ -453,6 +466,11 @@ public class TestService {
                 academicFlowRepository,
                 academicGroupRepository
         );
+
+        TestStatus previousStatus = test.getStatus();
+        Set<UUID> previousRecipients = previousStatus == TestStatus.PUBLISHED
+                ? new LinkedHashSet<>(resolveVisibleStudentUserIds(test))
+                : Collections.emptySet();
 
         String oldSummary = "status=" + test.getStatus() + ", type=" + test.getType()
                 + ", ktNumber=" + test.getKtNumber() + ", passingScore=" + test.getPassingScore()
@@ -497,6 +515,16 @@ public class TestService {
         test.setTargetGroups(targets.groups());
 
         Test saved = testRepository.save(test);
+        if (previousStatus != TestStatus.PUBLISHED && saved.getStatus() == TestStatus.PUBLISHED) {
+            publishTestOpenedNotification(saved, resolveVisibleStudentUserIds(saved));
+        } else if (previousStatus == TestStatus.PUBLISHED && saved.getStatus() == TestStatus.PUBLISHED) {
+            List<UUID> addedRecipients = resolveVisibleStudentUserIds(saved).stream()
+                    .filter(uid -> !previousRecipients.contains(uid))
+                    .toList();
+            if (!addedRecipients.isEmpty()) {
+                publishTestOpenedNotification(saved, addedRecipients);
+            }
+        }
         broadcastLeaderboard();
         logStaffAudit(
                 "TEST_UPDATE",
@@ -941,6 +969,59 @@ public class TestService {
                 .map(QuizOptionAdminResponse::from)
                 .toList();
         return new QuizQuestionWithOptionsAdminResponse(QuizQuestionAdminResponse.from(savedQ), optionDtos);
+    }
+
+    private List<UUID> resolveVisibleStudentUserIds(Test test) {
+        if (studentRepository == null || test == null) {
+            return Collections.emptyList();
+        }
+        List<Student> students = studentRepository.findAllWithAcademicGroup();
+        if (students == null || students.isEmpty()) {
+            return Collections.emptyList();
+        }
+        return students.stream()
+                .filter(s -> s != null && s.getUserId() != null)
+                .filter(s -> s.getStatus() != StudentStatus.BLOCKED
+                        && s.getStatus() != StudentStatus.PENDING_BINDING_VERIFICATION)
+                .filter(s -> AudienceScope.isTestVisibleToStudent(test, AudienceScope.resolveFromStudent(s, null)))
+                .map(Student::getUserId)
+                .distinct()
+                .toList();
+    }
+
+    private void publishTestOpenedNotification(Test test, Collection<UUID> recipientIds) {
+        if (eventPublisher == null || test == null || recipientIds == null || recipientIds.isEmpty()) {
+            return;
+        }
+        try {
+            Integer ktNum = test.isControlPoint() ? test.getEffectiveKtNumber() : null;
+            String title = ktNum != null
+                    ? "Открыт тест КТ №" + ktNum + ": " + test.getTitle()
+                    : "Открыт тест: " + test.getTitle();
+            List<String> parts = new ArrayList<>();
+            if (test.getTimeLimitMinutes() != null && test.getTimeLimitMinutes() > 0) {
+                parts.add("Лимит: " + test.getTimeLimitMinutes() + " мин");
+            }
+            int attempts = test.getMaxAttempts() != null && test.getMaxAttempts() >= 1 ? test.getMaxAttempts() : 1;
+            parts.add("Попыток: " + attempts);
+            if (test.getPassingScore() != null) {
+                parts.add("Проходной балл: " + test.getPassingScore() + "%");
+            }
+            if (test.isRequiredForCtfAccess()) {
+                parts.add("Обязателен для доступа к CTF");
+            }
+            String body = String.join(" · ", parts);
+            String link = test.getId() != null ? "/participant/test/" + test.getId() : "/participant/test";
+            eventPublisher.publishEvent(NotificationEvent.forUsers(
+                    recipientIds,
+                    NotificationType.TEST_OPENED,
+                    title,
+                    body,
+                    link
+            ));
+        } catch (RuntimeException ignored) {
+            // Notification failures must not disrupt test publishing
+        }
     }
 
     private static String appendTestCopySuffix(String title, int maxLength) {

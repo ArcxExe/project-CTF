@@ -2,9 +2,12 @@ import { create } from "zustand";
 
 type ToastVariant = "success" | "error" | "info";
 
-interface ToastItem {
+export interface ToastItem {
   id: string;
   title: string;
+  description?: string;
+  actionLabel?: string;
+  onClick?: () => void;
   variant: ToastVariant;
 }
 

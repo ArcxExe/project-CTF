@@ -68,3 +68,5 @@ app:
       secure: ${COOKIE_SECURE:false}
   ai:
     encryption-key: ${AI_SETTINGS_ENCRYPTION_KEY:}
+  notifications:
+    timezone: ${APP_TIMEZONE:}

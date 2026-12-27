@@ -2,15 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import { ExternalLink, Send } from "lucide-react";
 import { Button } from "@/shared/ui/Button/Button";
 import { Card } from "@/shared/ui/Card/Card";
+import { NotificationPreferencesPanel } from "@/features/notifications/NotificationPreferencesPanel";
 import { errorText, request, type Telegram } from "./model";
 import { parseTelegramBotUsername } from "./Settings";
-
-const PREF_LABELS = [
-  ["enabled", "Получать уведомления в Telegram"],
-  ["notifyChat", "Ответы и рассылки преподавателя (можно отвечать прямо из Telegram)"],
-  ["notifyGrades", "Баллы, лабораторные, тесты и оценки за экзамен"],
-  ["notifyEvents", "Новые материалы, соревнования и системные события"],
-] as const;
 
 export function StudentTelegramCard() {
   const [state, setState] = useState<Telegram>();
@@ -164,44 +158,12 @@ export function StudentTelegramCard() {
         )}
 
         {state?.linked && (
-          <div className="space-y-3 text-sm">
+          <div className="space-y-4 text-sm">
             <p className="text-muted-foreground">
               Личный чат привязан. Чтобы ответить преподавателю, используйте «Ответить» на его
               сообщении в Telegram.
             </p>
-            <div className="space-y-2.5">
-              {PREF_LABELS.map(([key, label]) => {
-                const checked = key === "enabled" ? state.enabled : (state[key] ?? true);
-                return (
-                  <label key={key} className="flex cursor-pointer items-start gap-2.5">
-                    <input
-                      type="checkbox"
-                      className="mt-0.5 h-4 w-4 accent-primary"
-                      checked={checked}
-                      disabled={busy}
-                      onChange={(e) =>
-                        void run(() =>
-                          request(
-                            "/telegram",
-                            {
-                              enabled: state.enabled,
-                              includeProfile: state.includeProfile,
-                              includeText: state.includeText,
-                              notifyChat: state.notifyChat ?? true,
-                              notifyGrades: state.notifyGrades ?? true,
-                              notifyEvents: state.notifyEvents ?? true,
-                              [key]: e.target.checked,
-                            },
-                            "PUT",
-                          ),
-                        )
-                      }
-                    />
-                    <span className="text-foreground">{label}</span>
-                  </label>
-                );
-              })}
-            </div>
+            <NotificationPreferencesPanel />
             <div>
               <Button
                 type="button"

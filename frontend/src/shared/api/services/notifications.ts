@@ -1,14 +1,23 @@
 import { apiRequest } from "@/shared/api/client";
 
 export type NotificationType =
-  | "SCORE_ADJUSTMENT"
+  | "TEST_OPENED"
+  | "TEST_ATTEMPT_GRANTED"
   | "QUIZ_REVIEWED"
+  | "COMPETITION_SCHEDULED"
+  | "COMPETITION_STARTING_SOON"
+  | "COMPETITION_OPENED"
+  | "COMPETITION_ENDING_SOON"
   | "LAB_UPDATED"
+  | "KT_SCORE_UPDATED"
+  | "CTF_SCORE_UPDATED"
+  | "SCORE_ADJUSTMENT"
   | "EXAM_GRADE_UPDATED"
   | "MATERIAL_PUBLISHED"
-  | "COMPETITION_OPENED"
   | "BINDING_STATUS"
   | "SYSTEM";
+
+export type NotificationCategoryFilter = "all" | "tests" | "ctf" | "grades" | "other";
 
 export interface NotificationItem {
   id: string;
@@ -37,10 +46,52 @@ export interface MarkAllReadResponse {
   unreadCount: number;
 }
 
+export interface ClearReadResponse {
+  deleted: number;
+  unreadCount: number;
+}
+
+export interface NotificationCategoryPrefs {
+  tests: boolean;
+  ctf: boolean;
+  labs: boolean;
+  kt: boolean;
+  ctfScore: boolean;
+  exam: boolean;
+  materials: boolean;
+  chat: boolean;
+}
+
+export interface NotificationPreferences {
+  siteToastsEnabled: boolean;
+  telegramConfigured: boolean;
+  telegramLinked: boolean;
+  telegramEnabled: boolean;
+  siteToasts: NotificationCategoryPrefs;
+  telegram: NotificationCategoryPrefs;
+}
+
+export interface NotificationPreferencesPatch {
+  siteToastsEnabled?: boolean;
+  telegramEnabled?: boolean;
+  siteToasts?: Partial<NotificationCategoryPrefs>;
+  telegram?: Partial<NotificationCategoryPrefs>;
+}
+
 export const notificationsApi = {
-  async list(params: { unreadOnly?: boolean; page?: number; size?: number } = {}): Promise<NotificationPageResponse> {
+  async list(
+    params: {
+      unreadOnly?: boolean;
+      category?: NotificationCategoryFilter;
+      page?: number;
+      size?: number;
+    } = {},
+  ): Promise<NotificationPageResponse> {
     const query = new URLSearchParams();
     query.set("unreadOnly", String(Boolean(params.unreadOnly)));
+    if (params.category && params.category !== "all") {
+      query.set("category", params.category);
+    }
     query.set("page", String(params.page ?? 0));
     query.set("size", String(params.size ?? 20));
     return apiRequest<NotificationPageResponse>(`/api/notifications?${query.toString()}`);
@@ -59,6 +110,29 @@ export const notificationsApi = {
   async markAllAsRead(): Promise<MarkAllReadResponse> {
     return apiRequest<MarkAllReadResponse>("/api/notifications/read-all", {
       method: "POST",
+    });
+  },
+
+  async deleteNotification(id: string): Promise<void> {
+    await apiRequest<void>(`/api/notifications/${id}`, {
+      method: "DELETE",
+    });
+  },
+
+  async clearRead(): Promise<ClearReadResponse> {
+    return apiRequest<ClearReadResponse>("/api/notifications/read", {
+      method: "DELETE",
+    });
+  },
+
+  async getPreferences(): Promise<NotificationPreferences> {
+    return apiRequest<NotificationPreferences>("/api/notifications/preferences");
+  },
+
+  async updatePreferences(patch: NotificationPreferencesPatch): Promise<NotificationPreferences> {
+    return apiRequest<NotificationPreferences>("/api/notifications/preferences", {
+      method: "PUT",
+      body: JSON.stringify(patch),
     });
   },
 };

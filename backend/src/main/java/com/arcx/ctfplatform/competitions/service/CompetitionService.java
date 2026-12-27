@@ -48,6 +48,8 @@ import com.arcx.ctfplatform.leaderboard.service.LeaderboardService;
 import com.arcx.ctfplatform.modifiers.repository.ScoreAdjustmentRepository;
 import com.arcx.ctfplatform.notifications.entity.NotificationType;
 import com.arcx.ctfplatform.notifications.event.NotificationEvent;
+import com.arcx.ctfplatform.notifications.service.NotificationTimeFormatter;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import com.arcx.ctfplatform.tests.entity.Test;
 import com.arcx.ctfplatform.tests.repository.QuizAttemptRepository;
 import com.arcx.ctfplatform.tests.repository.TestRepository;
@@ -79,9 +81,21 @@ public class CompetitionService {
     private AcademicGroupRepository academicGroupRepository;
     @Autowired(required = false)
     private ApplicationEventPublisher eventPublisher;
+    @Autowired(required = false)
+    private JdbcClient jdbcClient;
+    @Autowired(required = false)
+    private NotificationTimeFormatter timeFormatter;
 
     public void setEventPublisher(ApplicationEventPublisher eventPublisher) {
         this.eventPublisher = eventPublisher;
+    }
+
+    public void setJdbcClient(JdbcClient jdbcClient) {
+        this.jdbcClient = jdbcClient;
+    }
+
+    public void setTimeFormatter(NotificationTimeFormatter timeFormatter) {
+        this.timeFormatter = timeFormatter;
     }
 
     public void setAcademicFlowRepository(AcademicFlowRepository academicFlowRepository) {
@@ -497,7 +511,7 @@ public class CompetitionService {
 
         Competition saved = competitionRepository.save(competition);
         if (saved.getStatus() == CompetitionStatus.ACTIVE) {
-            publishCompetitionOpenedNotification(saved);
+            publishCompetitionStageOnActivation(saved, Instant.now());
         }
         broadcastLeaderboard();
         return competitionMapper.mapping(saved);
@@ -518,6 +532,11 @@ public class CompetitionService {
         );
 
         CompetitionStatus previousStatus = competition.getStatus();
+        Instant previousStartDate = competition.getStartDate();
+        Set<UUID> previousRecipients = previousStatus == CompetitionStatus.ACTIVE
+                ? new LinkedHashSet<>(resolveCompetitionRecipients(competition))
+                : Collections.emptySet();
+
         competition.setTitle(request.title());
         competition.setDescription(request.description());
         competition.setStartDate(request.startDate());
@@ -536,8 +555,23 @@ public class CompetitionService {
         }
 
         Competition updated = competitionRepository.save(competition);
+        Instant now = Instant.now();
         if (previousStatus != CompetitionStatus.ACTIVE && updated.getStatus() == CompetitionStatus.ACTIVE) {
-            publishCompetitionOpenedNotification(updated);
+            publishCompetitionStageOnActivation(updated, now);
+        } else if (previousStatus == CompetitionStatus.ACTIVE && updated.getStatus() == CompetitionStatus.ACTIVE) {
+            boolean startDateChangedToFuture = updated.getStartDate() != null
+                    && !Objects.equals(previousStartDate, updated.getStartDate())
+                    && updated.getStartDate().isAfter(now);
+            if (startDateChangedToFuture) {
+                publishCompetitionStageOnActivation(updated, now);
+            } else {
+                List<UUID> addedRecipients = resolveCompetitionRecipients(updated).stream()
+                        .filter(uid -> !previousRecipients.contains(uid))
+                        .toList();
+                if (!addedRecipients.isEmpty()) {
+                    publishCompetitionStageForRecipients(updated, addedRecipients, now, false);
+                }
+            }
         }
         broadcastLeaderboard();
         return competitionMapper.mapping(updated);
@@ -831,38 +865,147 @@ public class CompetitionService {
         }
     }
 
-    private void publishCompetitionOpenedNotification(Competition competition) {
+    List<UUID> resolveCompetitionRecipients(Competition competition) {
+        if (studentRepository == null || competition == null) {
+            return Collections.emptyList();
+        }
+        List<Student> students = studentRepository.findAllWithAcademicGroup();
+        if (students == null || students.isEmpty()) {
+            return Collections.emptyList();
+        }
+        return students.stream()
+                .filter(s -> s != null && s.getUserId() != null)
+                .filter(s -> s.getStatus() != StudentStatus.BLOCKED
+                        && s.getStatus() != StudentStatus.PENDING_BINDING_VERIFICATION)
+                .filter(s -> AudienceScope.isCompetitionVisibleToStudent(
+                        competition,
+                        AudienceScope.resolveFromStudent(s, null)
+                ))
+                .map(Student::getUserId)
+                .distinct()
+                .toList();
+    }
+
+    boolean recordDispatchIfAbsent(UUID competitionId, NotificationType eventType, Instant targetTime) {
+        if (jdbcClient == null || competitionId == null || eventType == null || targetTime == null) {
+            return true;
+        }
+        int updated = jdbcClient.sql("""
+                INSERT INTO competition_notification_dispatches(competition_id, event_type, target_time)
+                VALUES (?, ?, ?)
+                ON CONFLICT (competition_id, event_type, target_time) DO NOTHING
+                """).params(
+                competitionId,
+                eventType.name(),
+                java.sql.Timestamp.from(targetTime)
+        ).update();
+        return updated > 0;
+    }
+
+    String buildCompetitionLink(Competition competition) {
+        return competition != null && competition.getId() != null
+                ? "/participant/competitions/" + competition.getId()
+                : "/participant/ctf";
+    }
+
+    String formatTime(Instant instant) {
+        return timeFormatter != null
+                ? timeFormatter.format(instant)
+                : NotificationTimeFormatter.formatDefault(instant);
+    }
+
+    void publishCompetitionEvent(
+            Competition competition,
+            Collection<UUID> recipientIds,
+            NotificationType type,
+            String title,
+            String body
+    ) {
+        if (eventPublisher == null || competition == null || recipientIds == null || recipientIds.isEmpty()) {
+            return;
+        }
+        try {
+            eventPublisher.publishEvent(NotificationEvent.forUsers(
+                    recipientIds,
+                    type,
+                    title,
+                    body,
+                    buildCompetitionLink(competition)
+            ));
+        } catch (RuntimeException ignored) {
+            // Notification failures must not disrupt competition lifecycle
+        }
+    }
+
+    private void publishCompetitionStageOnActivation(Competition competition, Instant now) {
         if (eventPublisher == null || studentRepository == null || competition == null) {
             return;
         }
         try {
-            List<Student> students = studentRepository.findAllWithAcademicGroup();
-            if (students == null || students.isEmpty()) {
+            List<UUID> recipients = resolveCompetitionRecipients(competition);
+            if (recipients.isEmpty()) {
                 return;
             }
-            List<UUID> recipientIds = students.stream()
-                    .filter(s -> s != null && s.getUserId() != null)
-                    .filter(s -> s.getStatus() != StudentStatus.BLOCKED
-                            && s.getStatus() != StudentStatus.PENDING_BINDING_VERIFICATION)
-                    .filter(s -> AudienceScope.isCompetitionVisibleToStudent(
-                            competition,
-                            AudienceScope.resolveFromStudent(s, null)
-                    ))
-                    .map(Student::getUserId)
-                    .distinct()
-                    .toList();
-            if (recipientIds.isEmpty()) {
-                return;
-            }
-            eventPublisher.publishEvent(NotificationEvent.forUsers(
-                    recipientIds,
-                    NotificationType.COMPETITION_OPENED,
-                    "Открыто соревнование: " + competition.getTitle(),
-                    competition.getDescription(),
-                    "/participant/ctf"
-            ));
+            publishCompetitionStageForRecipients(competition, recipients, now, true);
         } catch (RuntimeException ignored) {
             // Notification failures must not disrupt competition creation/update
         }
+    }
+
+    private void publishCompetitionStageForRecipients(
+            Competition competition,
+            List<UUID> recipients,
+            Instant now,
+            boolean deduplicate
+    ) {
+        Instant start = competition.getStartDate();
+        Instant end = competition.getEndDate();
+        if (end != null && !end.isAfter(now)) {
+            return;
+        }
+        NotificationType type;
+        String title;
+        String body;
+        Instant targetTime;
+        if (start == null || !start.isAfter(now)) {
+            type = NotificationType.COMPETITION_OPENED;
+            targetTime = start != null ? start : (competition.getCreatedAt() != null ? competition.getCreatedAt() : now);
+            title = "Открыто соревнование: " + competition.getTitle();
+            if (end != null) {
+                body = "Окончание: " + formatTime(end)
+                        + (competition.getDescription() != null && !competition.getDescription().isBlank()
+                        ? " · " + competition.getDescription().trim() : "");
+            } else {
+                body = competition.getDescription();
+            }
+        } else if (!start.isAfter(now.plusSeconds(3600))) {
+            type = NotificationType.COMPETITION_STARTING_SOON;
+            targetTime = start;
+            title = "Скоро старт CTF: " + competition.getTitle();
+            body = formatCompetitionScheduleBody(start, end);
+        } else {
+            type = NotificationType.COMPETITION_SCHEDULED;
+            targetTime = start;
+            title = "Запланирован CTF: " + competition.getTitle();
+            body = formatCompetitionScheduleBody(start, end);
+        }
+        if (deduplicate && !recordDispatchIfAbsent(competition.getId(), type, targetTime)) {
+            return;
+        }
+        publishCompetitionEvent(competition, recipients, type, title, body);
+    }
+
+    String formatCompetitionScheduleBody(Instant start, Instant end) {
+        StringBuilder sb = new StringBuilder();
+        if (start != null) {
+            sb.append("Начало: ").append(formatTime(start));
+        }
+        if (end != null) {
+            if (!sb.isEmpty()) {
+                sb.append(" · ");
+            }
+            sb.append("Окончание: ").append(formatTime(end));
+        }
+        return sb.toString();
     }
 }

@@ -560,11 +560,11 @@ public class GradebookService {
                 title = "Оценка за экзамен снята";
                 body = "Предыдущая оценка: " + oldExamScore;
             } else if (oldExamScore == null) {
-                title = "Выставлена оценка за экзамен: " + newExamScore;
+                title = "Выставлена оценка за экзамен: " + formatExamGrade(newExamScore);
                 body = "Оценка обновлена в ведомости";
             } else {
                 title = "Оценка за экзамен изменена: " + oldExamScore + " → " + newExamScore;
-                body = "Оценка обновлена в ведомости";
+                body = "Итоговая оценка: " + formatExamGrade(newExamScore);
             }
             eventPublisher.publishEvent(NotificationEvent.forUser(
                     userId, NotificationType.EXAM_GRADE_UPDATED, title, body, "/participant/profile"
@@ -575,7 +575,7 @@ public class GradebookService {
                     ? "Изменены баллы " + ktChanges.getFirst()
                     : "Изменены баллы по контрольным точкам";
             eventPublisher.publishEvent(NotificationEvent.forUser(
-                    userId, NotificationType.SCORE_ADJUSTMENT, title, String.join("; ", ktChanges), "/participant/profile"
+                    userId, NotificationType.KT_SCORE_UPDATED, title, String.join("; ", ktChanges), "/participant/profile"
             ));
         }
         if (!labChanges.isEmpty()) {
@@ -583,9 +583,19 @@ public class GradebookService {
                     ? "Обновлена " + labChanges.getFirst()
                     : "Обновлены лабораторные работы (" + labChanges.size() + ")";
             eventPublisher.publishEvent(NotificationEvent.forUser(
-                    userId, NotificationType.LAB_UPDATED, title, String.join("; ", labChanges), "/participant/labs"
+                    userId, NotificationType.LAB_UPDATED, title, String.join("; ", labChanges), "/participant/rating?tab=labs"
             ));
         }
+    }
+
+    private static String formatExamGrade(int grade) {
+        return switch (grade) {
+            case 5 -> "5 (Отлично)";
+            case 4 -> "4 (Хорошо)";
+            case 3 -> "3 (Удовлетворительно)";
+            case 2 -> "2 (Неудовлетворительно)";
+            default -> String.valueOf(grade);
+        };
     }
 
     private String formatScore(double value) {
@@ -656,7 +666,7 @@ public class GradebookService {
         double oldScore = existingBefore.map(StudentLab::getScore).orElse(0.0);
         boolean oldAccepted = existingBefore.map(StudentLab::isAccepted).orElse(false);
 
-        labScoreService.recordLab(req.studentId(), req.labNumber(), req.rawScore(), req.defenseScore(), penalty, false);
+        labScoreService.recordLab(req.studentId(), req.labNumber(), req.rawScore(), req.defenseScore(), penalty, false, false);
         Student student = studentRepository.findById(req.studentId()).orElseThrow();
         Optional<StudentLab> updatedLabOpt = studentLabRepository.findByStudentIdAndLabNumber(req.studentId(), req.labNumber());
         if (req.acceptedOverride() != null && updatedLabOpt.isPresent()) {
@@ -704,6 +714,21 @@ public class GradebookService {
                 actor.userId(),
                 actor.displayName()
         );
+        if (eventPublisher != null && student.getUserId() != null
+                && (existingBefore.isEmpty() || Math.abs(oldScore - newScore) >= 0.005 || oldAccepted != newAccepted)) {
+            String title = "Обновлена лабораторная №" + req.labNumber() + ": "
+                    + formatScore(newScore) + " из " + formatScore(spec.maxTotal())
+                    + (newAccepted ? " (зачтена)" : "");
+            String body = "Было " + formatScore(oldScore) + " → стало " + formatScore(newScore)
+                    + (reason != null && !reason.isBlank() ? " · " + reason : "");
+            eventPublisher.publishEvent(NotificationEvent.forUser(
+                    student.getUserId(),
+                    NotificationType.LAB_UPDATED,
+                    title,
+                    body,
+                    "/participant/rating?tab=labs"
+            ));
+        }
         logGradebookAudit(
                 "GRADEBOOK_LAB_DETAIL_UPDATE",
                 "STUDENT:" + req.studentId() + ":LAB:" + req.labNumber(),

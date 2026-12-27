@@ -1,8 +1,10 @@
 package com.arcx.ctfplatform.notifications.service;
 
+import com.arcx.ctfplatform.notifications.dto.ClearReadResponse;
 import com.arcx.ctfplatform.notifications.dto.NotificationDto;
 import com.arcx.ctfplatform.notifications.dto.NotificationPageResponse;
 import com.arcx.ctfplatform.notifications.entity.Notification;
+import com.arcx.ctfplatform.notifications.entity.NotificationCategory;
 import com.arcx.ctfplatform.notifications.entity.NotificationType;
 import com.arcx.ctfplatform.notifications.event.NotificationsPersistedEvent;
 import com.arcx.ctfplatform.notifications.repository.NotificationRepository;
@@ -37,14 +39,31 @@ public class NotificationService {
     private static final int MAX_TITLE_LENGTH = 255;
     private static final int MAX_LINK_LENGTH = 512;
     private static final int MAX_PAGE_SIZE = 100;
-    private static final Set<NotificationType> GRADE_TYPES = Set.of(
-            NotificationType.SCORE_ADJUSTMENT,
-            NotificationType.QUIZ_REVIEWED,
-            NotificationType.LAB_UPDATED,
-            NotificationType.EXAM_GRADE_UPDATED
-    );
 
-    private record TelegramRecipient(UUID id, long chatId, boolean notifyGrades, boolean notifyEvents) {}
+    private record TelegramRecipient(
+            UUID id,
+            long chatId,
+            boolean tgTests,
+            boolean tgCtf,
+            boolean tgLabs,
+            boolean tgKt,
+            boolean tgCtfScore,
+            boolean tgExam,
+            boolean tgMaterials
+    ) {
+        boolean allows(NotificationType type) {
+            return switch (NotificationCategory.fromType(type)) {
+                case TESTS -> tgTests;
+                case CTF -> tgCtf;
+                case LABS -> tgLabs;
+                case KT -> tgKt;
+                case CTF_SCORE -> tgCtfScore;
+                case EXAM -> tgExam;
+                case MATERIALS -> tgMaterials;
+                case CHAT, SYSTEM -> true;
+            };
+        }
+    }
 
     private final NotificationRepository notificationRepository;
 
@@ -156,13 +175,26 @@ public class NotificationService {
 
     @Transactional(readOnly = true)
     public NotificationPageResponse getForUser(UUID userId, boolean unreadOnly, int page, int size) {
+        return getForUser(userId, unreadOnly, null, page, size);
+    }
+
+    @Transactional(readOnly = true)
+    public NotificationPageResponse getForUser(UUID userId, boolean unreadOnly, String category, int page, int size) {
         int safePage = Math.max(0, page);
         int safeSize = Math.clamp(size, 1, MAX_PAGE_SIZE);
         PageRequest pageable = PageRequest.of(safePage, safeSize);
+        Collection<NotificationType> types = NotificationCategory.typesForFilterGroup(category);
 
-        Page<Notification> result = unreadOnly
-                ? notificationRepository.findByUserIdAndReadFalseOrderByCreatedAtDesc(userId, pageable)
-                : notificationRepository.findByUserIdOrderByCreatedAtDesc(userId, pageable);
+        Page<Notification> result;
+        if (types.isEmpty()) {
+            result = unreadOnly
+                    ? notificationRepository.findByUserIdAndReadFalseOrderByCreatedAtDesc(userId, pageable)
+                    : notificationRepository.findByUserIdOrderByCreatedAtDesc(userId, pageable);
+        } else {
+            result = unreadOnly
+                    ? notificationRepository.findByUserIdAndReadFalseAndTypeInOrderByCreatedAtDesc(userId, types, pageable)
+                    : notificationRepository.findByUserIdAndTypeInOrderByCreatedAtDesc(userId, types, pageable);
+        }
 
         long unreadCount = notificationRepository.countByUserIdAndReadFalse(userId);
         List<NotificationDto> items = result.getContent().stream()
@@ -197,6 +229,21 @@ public class NotificationService {
     @Transactional
     public int markAllAsRead(UUID userId) {
         return notificationRepository.markAllReadByUserId(userId);
+    }
+
+    @Transactional
+    public void deleteNotification(UUID userId, UUID notificationId) {
+        long deleted = notificationRepository.deleteByIdAndUserId(notificationId, userId);
+        if (deleted == 0) {
+            throw new NoSuchElementException("Notification not found");
+        }
+    }
+
+    @Transactional
+    public ClearReadResponse clearRead(UUID userId) {
+        int deleted = notificationRepository.deleteReadByUserId(userId);
+        long unreadCount = notificationRepository.countByUserIdAndReadFalse(userId);
+        return new ClearReadResponse(deleted, unreadCount);
     }
 
     private Notification buildNotification(
@@ -256,9 +303,18 @@ public class NotificationService {
         }
         Map<UUID, TelegramRecipient> recipients = new HashMap<>();
         List<TelegramRecipient> rows = jdbcClient.sql("""
-                SELECT u.id, l.chat_id, l.notify_grades, l.notify_events
+                SELECT u.id,
+                       l.chat_id,
+                       COALESCE(p.tg_tests, l.notify_grades) AS tg_tests,
+                       COALESCE(p.tg_ctf, l.notify_events) AS tg_ctf,
+                       COALESCE(p.tg_labs, l.notify_grades) AS tg_labs,
+                       COALESCE(p.tg_kt, l.notify_grades) AS tg_kt,
+                       COALESCE(p.tg_ctf_score, l.notify_grades) AS tg_ctf_score,
+                       COALESCE(p.tg_exam, l.notify_grades) AS tg_exam,
+                       COALESCE(p.tg_materials, l.notify_events) AS tg_materials
                 FROM users u
                 JOIN chat_telegram_links l ON l.teacher_id = u.id
+                LEFT JOIN student_notification_preferences p ON p.user_id = u.id
                 WHERE u.id IN (:ids)
                   AND u.role = 'STUDENT'
                   AND u.status = 'ACTIVE'
@@ -282,8 +338,7 @@ public class NotificationService {
                 continue;
             }
             NotificationType type = n.getType() != null ? n.getType() : NotificationType.SYSTEM;
-            boolean allowed = GRADE_TYPES.contains(type) ? recipient.notifyGrades() : recipient.notifyEvents();
-            if (!allowed) {
+            if (!recipient.allows(type)) {
                 continue;
             }
             int inserted = jdbcClient.sql("""

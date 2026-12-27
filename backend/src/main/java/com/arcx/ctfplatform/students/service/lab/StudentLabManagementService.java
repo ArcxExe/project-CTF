@@ -510,7 +510,7 @@ public class StudentLabManagementService {
                     NotificationType.LAB_UPDATED,
                     title,
                     body,
-                    "/participant/labs"
+                    "/participant/rating?tab=labs"
             ));
         } catch (RuntimeException ignored) {
             // Notification failures must not disrupt lab credit updates

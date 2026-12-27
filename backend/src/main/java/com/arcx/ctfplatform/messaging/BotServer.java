@@ -191,6 +191,10 @@ public class BotServer {
         return next;
     }
 
+    public boolean isBotReady() {
+        return ready();
+    }
+
     boolean ready() {
         if (!managed) return config.configured();
         return loadState().ready();

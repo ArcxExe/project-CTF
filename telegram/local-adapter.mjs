@@ -1,5 +1,5 @@
 import { setTimeout as delay } from 'node:timers/promises';
-import { receive, deliver } from './tgcloud/lib/chat.js';
+import { receive, deliver, deliverEvents } from './tgcloud/lib/chat.js';
 import { broadcastCallback, sendResponse } from './tgcloud/lib/broadcast.js';
 
 export class LocalError extends Error {}
@@ -183,6 +183,11 @@ export async function deliverLocal(post, call, receipts) {
   return deliver(post, api, receipts, '');
 }
 
+export async function deliverEventsLocal(post, call, receipts) {
+  const api = { sendMessage: ({ reply_markup, ...notification }) => call('sendMessage', notification) };
+  return deliverEvents(post, api, receipts, '');
+}
+
 export async function run(call, post, botId, report) {
   let offset;
   const receipts = createReceiptCache();
@@ -209,7 +214,9 @@ export async function run(call, post, botId, report) {
     repeat(async () => {
       offset = await pollOnce(call, post, botId, offset, next => { offset = next; });
     }, 'Telegram недоступен. Повтор через 5 секунд.', 0),
-    repeat(() => deliverLocal(post, call, receipts),
-      'Ошибка доставки. Проверьте платформу и доступ к Telegram.', 1000),
+    repeat(async () => {
+      await deliverLocal(post, call, receipts);
+      await deliverEventsLocal(post, call, receipts);
+    }, 'Ошибка доставки. Проверьте платформу и доступ к Telegram.', 1000),
   ]);
 }
