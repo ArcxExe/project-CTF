@@ -125,15 +125,22 @@ export function bridgeClient(key, origin, send = fetch) {
   };
 }
 
-export async function verifyBot(call, username) {
+export async function inspectBot(call, username = '') {
   const me = await call('getMe');
-  if (me.username?.toLowerCase() !== username.toLowerCase()) {
+  if (username && me.username?.toLowerCase() !== username.toLowerCase()) {
     throw new LocalError('Этот токен принадлежит другому боту.');
+  }
+  if (!me.username || !/^[a-z0-9_]{2,29}bot$/i.test(me.username)) {
+    throw new LocalError('Telegram не вернул корректное имя бота.');
   }
   if ((await call('getWebhookInfo')).url) {
     throw new LocalError('У бота активен webhook. Отключите его перед запуском через getUpdates.');
   }
-  return me.id;
+  return { id: me.id, username: me.username };
+}
+
+export async function verifyBot(call, username) {
+  return (await inspectBot(call, username)).id;
 }
 
 export async function pollOnce(call, post, botId, offset, onOffset) {

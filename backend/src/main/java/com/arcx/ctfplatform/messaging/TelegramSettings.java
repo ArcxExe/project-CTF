@@ -37,7 +37,10 @@ public class TelegramSettings {
 
     @PostMapping("/link")
     public Link link(@AuthenticationPrincipal User user) {
-        if (!bot.ready()) throw new IllegalStateException("Telegram не настроен");
+        String botUsername = bot.botUsername();
+        if (!bot.ready() || botUsername == null || botUsername.isBlank()) {
+            throw new IllegalStateException("Telegram не настроен");
+        }
         UUID token = UUID.randomUUID();
         int count = db.sql("""
                 INSERT INTO chat_telegram_links(teacher_id,token,expires_at,failed_confirm_attempts)
@@ -46,7 +49,7 @@ public class TelegramSettings {
                   pending_chat=null,failed_confirm_attempts=0 WHERE chat_telegram_links.chat_id IS NULL
                 """).params(user.getId(), token).update();
         if (count == 0) throw new IllegalStateException("Сначала отключите текущий аккаунт");
-        return new Link("https://t.me/" + config.username() + "?start=" + token);
+        return new Link("https://t.me/" + botUsername + "?start=" + token);
     }
 
     @PostMapping("/confirm")

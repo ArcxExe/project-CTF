@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { TelegramApiError, createReceiptCache, deliverLocal, platformClient, pollOnce, telegramClient, verifyBot } from '../local-adapter.mjs';
+import { TelegramApiError, createReceiptCache, deliverLocal, inspectBot, platformClient, pollOnce, telegramClient, verifyBot } from '../local-adapter.mjs';
 import { promptToken } from '../prompt.mjs';
 
 test('loopback form rejects foreign requests, permits retries and closes after success', async () => {
@@ -43,6 +43,11 @@ test('checks identity and refuses an active webhook without modifying it', async
   await assert.rejects(verifyBot(call, 'Demo_Bot'), /webhook/);
   assert.deepEqual(methods, ['getMe', 'getMe', 'getWebhookInfo']);
   assert.equal(await verifyBot(async method => method === 'getMe' ? { id: 9, username: 'demo_bot' } : { url: '' }, 'demo_bot'), 9);
+  assert.deepEqual(await inspectBot(async method => method === 'getMe' ? { id: 12, username: 'auto_teacher_bot' } : { url: '' }, ''), {
+    id: 12,
+    username: 'auto_teacher_bot',
+  });
+  await assert.rejects(inspectBot(async () => ({ id: 12, username: 'invalid' }), ''), /корректное имя бота/);
 });
 
 test('local platform transport is loopback-only, authenticated and refuses redirects', async () => {

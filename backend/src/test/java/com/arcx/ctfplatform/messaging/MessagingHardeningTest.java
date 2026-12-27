@@ -64,6 +64,16 @@ class MessagingHardeningTest {
         assertThat(configuredBridge("  " + "a".repeat(32) + "  ", "test_bot").configured()).isFalse();
         assertThat(configuredBridge("a".repeat(32), null).configured()).isFalse();
         assertThat(configuredBridge("a".repeat(32), "notabotname").configured()).isFalse();
+
+        // In managed server-bot mode, CHAT_BOT_USERNAME is optional (auto-discovered via getMe)
+        BridgeConfig managedEmpty = configuredBridge("a".repeat(32), "");
+        ReflectionTestUtils.setField(managedEmpty, "managed", true);
+        assertThat(managedEmpty.configured()).isTrue();
+        assertThat(managedEmpty.hasPinnedUsername()).isFalse();
+
+        BridgeConfig managedInvalid = configuredBridge("a".repeat(32), "notabotname");
+        ReflectionTestUtils.setField(managedInvalid, "managed", true);
+        assertThat(managedInvalid.configured()).isFalse();
     }
 
     @Test
@@ -176,7 +186,7 @@ class MessagingHardeningTest {
 
             // 413 response returns localized message and invalidates cache
             responseStatus.set(413);
-            var tooLarge = bot.update(admin, new BotServer.Input("proxy", "https", "1.1.1.1", 443, "secret-login", "secret-pass", "", "secret-token"));
+            var tooLarge = bot.update(admin, new BotServer.Input("proxy", "https", "1.1.1.1", 443, "secret-login", "secret-pass", "", "secret-token", "https://ctf.example.edu"));
             assertThat(tooLarge.status().error()).contains("Слишком большой запрос");
             verify(audit).logEvent(
                     eq(admin.getId()),
@@ -202,6 +212,44 @@ class MessagingHardeningTest {
             responseBody.set("{\"username\":\"TEST_BOT\",\"connected\":true,\"paused\":false}");
             assertThat(bot.ready()).isTrue();
             assertThat(getCalls.get()).isEqualTo(2);
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void botServerSupportsZeroConfigAutoDiscoveredUsernameAndPlatformUrl() throws Exception {
+        AtomicReference<String> responseBody = new AtomicReference<>("{\"username\":\"\",\"usernamePinned\":false,\"direct\":true,\"platformUrl\":\"https://ctf.example.edu\",\"connected\":false,\"paused\":false}");
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/settings", exchange -> {
+            byte[] bytes = responseBody.get().getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, bytes.length);
+            exchange.getResponseBody().write(bytes);
+            exchange.close();
+        });
+        server.start();
+        try {
+            String baseUrl = "http://127.0.0.1:" + server.getAddress().getPort();
+            BridgeConfig config = configuredBridge(VALID_KEY, "");
+            ReflectionTestUtils.setField(config, "managed", true);
+            AuditService audit = mock(AuditService.class);
+            BotServer bot = new BotServer(config, audit, true, VALID_KEY, baseUrl);
+
+            // Before token is connected, empty username is valid in response and ready() is false
+            assertThat(bot.settings().status().username()).isEmpty();
+            assertThat(bot.ready()).isFalse();
+
+            // Once bot connects and returns auto-discovered username, invalidate cache via update()
+            responseBody.set("{\"username\":\"auto_teacher_bot\",\"usernamePinned\":false,\"direct\":true,\"platformUrl\":\"https://ctf.example.edu\",\"connected\":true,\"paused\":false}");
+            User admin = User.builder().id(UUID.randomUUID()).username("admin").email("a@t.invalid").passwordHash("h").role(Role.ADMIN).status(UserStatus.ACTIVE).build();
+            bot.update(admin, new BotServer.Input("platform", null, null, null, null, null, null, null, "https://ctf.example.edu"));
+            assertThat(bot.ready()).isTrue();
+            assertThat(bot.botUsername()).isEqualTo("auto_teacher_bot");
+            verify(audit).logEvent(
+                    eq(admin.getId()), eq("admin"), eq("ADMIN"), eq("CHAT_BOT_SETTINGS_UPDATE"),
+                    eq("telegram-bot"), eq(null), contains("platformUrl=https://ctf.example.edu"), eq(null)
+            );
         } finally {
             server.stop(0);
         }

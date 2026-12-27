@@ -354,6 +354,43 @@ describe("Переписка", () => {
     });
   });
 
+  it("supports zero-config direct connection, auto-discovered bot username and platform URL in admin panel", async () => {
+    useAuthStore.setState({ currentUser: {
+      id: "admin", role: "admin", backendRole: "ADMIN", fullName: "Тест", email: "", isBlocked: false,
+    } });
+    let status = {
+      username: "", usernamePinned: false, direct: false, proxy: null, platformUrl: "", connected: false, paused: false,
+    };
+    const call = vi.spyOn(api, "apiRequest").mockImplementation(async (path, options) => {
+      if (path === "/api/messages") return [base];
+      if (path === "/api/messages/telegram/server") {
+        if (options?.method === "PUT") {
+          const payload = JSON.parse(String(options.body));
+          if (payload.action === "direct") status = { ...status, direct: true, proxy: null };
+          if (payload.action === "connect") status = { ...status, connected: true, username: "auto_bot" };
+          if (payload.action === "platform") status = { ...status, platformUrl: payload.platformUrl };
+        }
+        return { managed: true, status };
+      }
+      return { configured: false };
+    });
+    render(<MemoryRouter><MessagesPage /></MemoryRouter>);
+    fireEvent.click(await screen.findByTitle("Настройки чата и Telegram"));
+    fireEvent.click(screen.getByText("Бот и прокси"));
+    fireEvent.click(await screen.findByRole("button", { name: "Прямое подключение" }));
+    fireEvent.click(screen.getByRole("button", { name: "Проверить и включить прямое подключение" }));
+    expect(await screen.findByText(/Имя бота определится автоматически/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Токен Bot API из BotFather"), { target: { value: "123456:" + "a".repeat(35) } });
+    fireEvent.click(screen.getByRole("button", { name: "Подключить бота" }));
+    expect(await screen.findByText(/2\. Бот @auto_bot/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Адрес платформы (HTTPS)"), { target: { value: "https://ctf.example.edu" } });
+    fireEvent.click(screen.getByRole("button", { name: "Сохранить адрес" }));
+    await screen.findByText("Адрес платформы сохранён");
+    expect(call).toHaveBeenCalledWith("/api/messages/telegram/server", {
+      method: "PUT", body: JSON.stringify({ action: "platform", platformUrl: "https://ctf.example.edu" }),
+    });
+  });
+
   it("lets admin connect their personal Telegram chat without managing groups", async () => {
     useAuthStore.setState({ currentUser: {
       id: "admin", role: "admin", backendRole: "ADMIN", fullName: "Тест", email: "", isBlocked: false,

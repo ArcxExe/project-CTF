@@ -4,7 +4,7 @@ import { deliver } from '../tgcloud/lib/chat.js';
 import { publicStatus, candidate } from './settings.mjs';
 import { transport } from './transport.mjs';
 
-export function worker({ store, username, post, origin, makeTransport = transport }) {
+export function worker({ store, username = '', post, origin = '', makeTransport = transport }) {
   let config = store.read();
   let active;
   let updating = false;
@@ -18,7 +18,7 @@ export function worker({ store, username, post, origin, makeTransport = transpor
   const sleep = ms => delay(ms, null, { signal: stopController.signal }).catch(() => {});
 
   function install(next, startup = false) {
-    if (next.token && next.username?.toLowerCase() !== username.toLowerCase()) {
+    if (username && next.token && next.username?.toLowerCase() !== username.toLowerCase()) {
       if (startup) {
         active?.lifetime.abort();
         active = undefined;
@@ -30,8 +30,10 @@ export function worker({ store, username, post, origin, makeTransport = transpor
       throw new LocalError('Проверьте имя бота в настройках сервера.');
     }
     const lifetime = new AbortController();
-    const client = next.token && !next.paused ? {
-      lifetime, call: telegramClient(next.token, makeTransport(next.proxy, lifetime.signal)), id: next.id,
+    const client = next.token && !next.paused && (next.direct || next.proxy) ? {
+      lifetime,
+      call: telegramClient(next.token, makeTransport(next.direct ? { direct: true } : next.proxy, lifetime.signal)),
+      id: next.id,
     } : undefined;
     active?.lifetime.abort();
     if (next.id !== config.id) { receipts.clear(); offset = undefined; }
@@ -42,7 +44,7 @@ export function worker({ store, username, post, origin, makeTransport = transpor
   install(config, true);
 
   function state() {
-    return { ...publicStatus(config, username), warning: fatalPollingError || pollingError || deliveryError };
+    return { ...publicStatus(config, username, origin), warning: fatalPollingError || pollingError || deliveryError };
   }
   async function change(input) {
     if (updating) throw new LocalError('Дождитесь завершения проверки.');
@@ -73,8 +75,12 @@ export function worker({ store, username, post, origin, makeTransport = transpor
             fatalPollingError = '';
           }
         } else {
-          if (origin) await deliver(post, { sendMessage: data => client.call('sendMessage', data) }, receipts, origin);
-          else await deliverLocal(post, client.call, receipts);
+          const effectiveOrigin = config.platformUrl || origin;
+          if (effectiveOrigin) {
+            await deliver(post, { sendMessage: data => client.call('sendMessage', data) }, receipts, effectiveOrigin);
+          } else {
+            await deliverLocal(post, client.call, receipts);
+          }
           if (active === client) deliveryError = '';
           await sleep(3000);
         }

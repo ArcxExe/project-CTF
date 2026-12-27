@@ -130,3 +130,47 @@ test('unified secrets, punycode serverName, case-insensitive username, paused mi
   sameBot.run();
   await sameBot.stop();
 });
+
+test('zero-config mode supports direct connection, auto-discovered bot username and platformUrl', async () => {
+  let saved = {};
+  const store = { read: () => saved, write: config => { saved = config; } };
+  let botInfo = { id: 101, username: 'auto_first_bot', url: '' };
+  const modes = [];
+  const makeTransport = settings => {
+    modes.push(settings);
+    return async url => {
+      if (url === 'https://api.telegram.org/') return { status: 200 };
+      return { status: 200, json: () => ({ ok: true, result: botInfo }) };
+    };
+  };
+  const bot = worker({ store, makeTransport });
+  assert.equal(bot.state().username, '');
+  assert.equal(bot.state().usernamePinned, false);
+  assert.equal(bot.state().direct, false);
+
+  await assert.rejects(bot.change({ action: 'connect', token }), /прямое подключение или настройте прокси/);
+  await bot.change({ action: 'direct' });
+  assert.equal(bot.state().direct, true);
+  assert.equal(bot.state().proxy, null);
+  assert.deepEqual(modes.at(-1), { direct: true });
+
+  await bot.change({ action: 'connect', token });
+  assert.equal(bot.state().connected, true);
+  assert.equal(bot.state().username, 'auto_first_bot');
+
+  await assert.rejects(bot.change({ action: 'platform', platformUrl: 'http://school.example' }), /HTTPS/);
+  await assert.rejects(bot.change({ action: 'platform', platformUrl: 'https://localhost' }), /HTTPS/);
+  await bot.change({ action: 'platform', platformUrl: 'https://school.example/' });
+  assert.equal(bot.state().platformUrl, 'https://school.example');
+
+  await bot.change({ action: 'disconnect' });
+  assert.equal(bot.state().connected, false);
+  assert.equal(bot.state().username, '');
+  assert.equal(bot.state().direct, true);
+  assert.equal(bot.state().platformUrl, 'https://school.example');
+
+  botInfo = { id: 202, username: 'auto_second_bot', url: '' };
+  await bot.change({ action: 'connect', token });
+  assert.equal(bot.state().username, 'auto_second_bot');
+  await assert.rejects(transport({ direct: true })('https://example.org/'));
+});

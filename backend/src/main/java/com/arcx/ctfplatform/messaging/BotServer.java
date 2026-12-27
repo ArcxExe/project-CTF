@@ -28,9 +28,9 @@ public class BotServer {
     private final AuditService auditService;
     private final RestClient statusClient;
     private final RestClient updateClient;
-    private volatile CachedReady cachedReady;
+    private volatile CachedState cachedState;
 
-    private record CachedReady(boolean value, long expiresAtNanos) {}
+    private record CachedState(boolean ready, String username, long expiresAtNanos) {}
 
     public BotServer(
             BridgeConfig config,
@@ -64,27 +64,48 @@ public class BotServer {
             @Size(max = 255) String login,
             @Size(max = 255) String password,
             @Size(max = 255) String serverName,
-            @Size(max = 200) String token
+            @Size(max = 200) String token,
+            @Size(max = 255) String platformUrl
     ) {
         @Override public String toString() { return "BotServer.Input[redacted]"; }
     }
     record Proxy(String type, String ip, int port, String serverName, boolean authenticated) {}
-    record Status(String username, Proxy proxy, boolean connected, boolean paused, String warning, String error) {}
+    record Status(
+            String username,
+            Boolean usernamePinned,
+            Boolean direct,
+            Proxy proxy,
+            String platformUrl,
+            boolean connected,
+            boolean paused,
+            String warning,
+            String error
+    ) {}
     record Settings(boolean managed, Status status) {}
 
     private Status unavailable(String error) {
-        return new Status(config.username(),null,false,false,null,error);
+        return new Status(config.username(), config.hasPinnedUsername(), false, null, "", false, false, null, error);
     }
 
     private Status call(Input input) {
-        if (!config.configured()) return unavailable("Задайте CHAT_BOT_USERNAME и CHAT_BRIDGE_SECRET на сервере.");
+        if (!config.configured()) {
+            return unavailable("Задайте CHAT_BRIDGE_SECRET на сервере.");
+        }
         try {
             var request = input == null
                     ? statusClient.get().uri("/settings")
                     : updateClient.put().uri("/settings").body(input);
             var result = request.retrieve().body(Status.class);
-            if (result != null && config.username() != null && config.username().equalsIgnoreCase(result.username())) {
-                return result;
+            if (result != null) {
+                if (config.hasPinnedUsername()) {
+                    if (config.username().equalsIgnoreCase(result.username())) {
+                        return result;
+                    }
+                } else if (result.username() == null
+                        || result.username().isEmpty()
+                        || result.username().matches(BridgeConfig.USERNAME_PATTERN)) {
+                    return result;
+                }
             }
         } catch (HttpClientErrorException e) {
             if (e.getStatusCode().value() == 413) {
@@ -97,17 +118,31 @@ public class BotServer {
         return unavailable("Сервис бота недоступен. Проверьте контейнер telegram и настройки сервера.");
     }
 
-    boolean ready() {
-        if (!managed) return config.configured();
-        CachedReady existing = cachedReady;
+    private CachedState loadState() {
+        CachedState existing = cachedState;
         long now = System.nanoTime();
         if (existing != null && now < existing.expiresAtNanos()) {
-            return existing.value();
+            return existing;
         }
         Status state = call(null);
-        boolean ready = state.connected && !state.paused && state.error == null;
-        cachedReady = new CachedReady(ready, now + READY_CACHE_TTL_NANOS);
-        return ready;
+        String resolvedUsername = state.username() != null && !state.username().isBlank()
+                ? state.username()
+                : config.username();
+        boolean validUsername = resolvedUsername != null && resolvedUsername.matches(BridgeConfig.USERNAME_PATTERN);
+        boolean ready = state.connected() && !state.paused() && state.error() == null && validUsername;
+        CachedState next = new CachedState(ready, validUsername ? resolvedUsername : null, now + READY_CACHE_TTL_NANOS);
+        cachedState = next;
+        return next;
+    }
+
+    boolean ready() {
+        if (!managed) return config.configured();
+        return loadState().ready();
+    }
+
+    String botUsername() {
+        if (!managed) return config.username();
+        return loadState().username();
     }
 
     @GetMapping
@@ -120,9 +155,9 @@ public class BotServer {
     @PreAuthorize("hasRole('ADMIN')")
     public Settings update(@AuthenticationPrincipal User user, @Valid @RequestBody Input input) {
         if (!managed) throw new IllegalStateException("Серверный бот выключен");
-        cachedReady = null;
+        cachedState = null;
         Status status = call(input);
-        cachedReady = null;
+        cachedState = null;
         if (auditService != null && user != null) {
             auditService.logEvent(
                     user.getId(),
@@ -135,6 +170,7 @@ public class BotServer {
                             + ",type=" + input.type()
                             + ",ip=" + input.ip()
                             + ",port=" + input.port()
+                            + ",platformUrl=" + input.platformUrl()
                             + ",ok=" + (status.error() == null),
                     null
             );

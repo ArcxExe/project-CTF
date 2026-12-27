@@ -1,32 +1,14 @@
 import { timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
-import { isIPv4 } from 'node:net';
-import ipaddr from 'ipaddr.js';
 import { LocalError, bridgeClient } from '../local-adapter.mjs';
 import { worker } from './worker.mjs';
 import { settingsFile } from './settings.mjs';
+import { parsePlatformOrigin } from './transport.mjs';
 
-export function parsePlatformOrigin(raw) {
-  if (!raw) return '';
-  let url;
-  try { url = new URL(raw); } catch { return null; }
-  if (url.protocol !== 'https:' || url.pathname !== '/' || url.search || url.hash || url.username || url.password) {
-    return null;
-  }
-  const host = url.hostname.toLowerCase();
-  if (!host || host === 'localhost' || host.endsWith('.localhost') || host.includes(':')) {
-    return null;
-  }
-  if (isIPv4(host)) {
-    if (ipaddr.parse(host).range() !== 'unicast') return null;
-  } else if (!/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:[a-z]{2,63}|xn--[a-z0-9-]{2,59})$/i.test(host)) {
-    return null;
-  }
-  return url.origin;
-}
+export { parsePlatformOrigin };
 
 const { CHAT_BRIDGE_SECRET: secret, CHAT_BOT_USERNAME: username, CHAT_PLATFORM_URL: rawOrigin } = process.env;
-if (process.env.CHAT_SERVER_BOT !== 'true' || !secret || !username) {
+if (process.env.CHAT_SERVER_BOT !== 'true' || !secret) {
   console.log('Серверный бот не настроен.');
   // Stay idle in installations without Telegram (restart policy is unless-stopped).
   const idle = setInterval(() => {}, 3600000);
@@ -39,12 +21,12 @@ if (process.env.CHAT_SERVER_BOT !== 'true' || !secret || !username) {
   await new Promise(() => {});
 }
 const origin = parsePlatformOrigin(rawOrigin);
-if (!/^[a-z0-9_]{2,29}bot$/i.test(username) || origin === null) {
+if ((username && !/^[a-z0-9_]{2,29}bot$/i.test(username)) || origin === null) {
   throw new Error('Проверьте CHAT_BOT_USERNAME и CHAT_PLATFORM_URL.');
 }
 let bot;
 try {
-  bot = worker({ store: settingsFile('/data/settings.bin', secret), username, origin,
+  bot = worker({ store: settingsFile('/data/settings.bin', secret), username: username || '', origin,
     post: bridgeClient(secret, 'http://backend:8080') });
 } catch (err) {
   throw new Error(err instanceof LocalError
