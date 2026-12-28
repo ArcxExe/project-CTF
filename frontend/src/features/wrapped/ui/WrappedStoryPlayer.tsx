@@ -172,7 +172,10 @@ export const WrappedStoryPlayer = ({
             quote={report.quotes.rhythm}
           >
             <div className="space-y-4">
-              <div className="grid grid-cols-3 gap-2.5 sm:gap-3">
+              <div
+                data-testid="rhythm-metrics-grid"
+                className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-3"
+              >
                 <MetricPill
                   label="Пиковый час"
                   value={formatHour(report.rhythm.peakHour)}
@@ -181,6 +184,7 @@ export const WrappedStoryPlayer = ({
                 <MetricPill
                   label="Пиковый день"
                   value={report.rhythm.peakDayName || "—"}
+                  className="order-last col-span-2 sm:order-none sm:col-span-1"
                 />
                 <MetricPill
                   label="Ночная смена"
@@ -833,7 +837,8 @@ export const WrappedStoryPlayer = ({
         (target.tagName === "INPUT" ||
           target.tagName === "TEXTAREA" ||
           target.tagName === "SELECT" ||
-          target.isContentEditable)
+          target.isContentEditable ||
+          (target instanceof Element && target.closest('[role="tablist"]')))
       ) {
         return;
       }
@@ -956,9 +961,13 @@ export const WrappedStoryPlayer = ({
         </header>
 
         {/* Active slide content */}
-        <main className="relative z-10 flex flex-1 flex-col" key={currentSlide.id}>
+        <section
+          aria-label={currentSlide.label}
+          className="relative z-10 flex flex-1 flex-col"
+          key={currentSlide.id}
+        >
           {currentSlide.render()}
-        </main>
+        </section>
 
         {/* Navigation footer */}
         <footer className="relative z-10 mt-5 flex items-center justify-between gap-3 border-t border-white/15 pt-4">

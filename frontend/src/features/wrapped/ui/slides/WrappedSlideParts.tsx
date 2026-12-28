@@ -217,7 +217,7 @@ export const MetricPill = ({
       </div>
       <div
         className={cn(
-          "wrapped-tabular mt-1.5 text-xl font-extrabold leading-tight sm:text-2xl",
+          "wrapped-tabular mt-1.5 break-words text-xl font-extrabold leading-tight sm:text-2xl",
           valueToneClass,
         )}
       >

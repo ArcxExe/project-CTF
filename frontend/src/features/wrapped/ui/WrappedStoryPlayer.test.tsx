@@ -695,4 +695,62 @@ describe("WrappedStoryPlayer", () => {
     await user.click(screen.getByRole("button", { name: "Закрыть" }));
     expect(onClose).toHaveBeenCalledTimes(1);
   });
+
+  it("does not render a nested main landmark inside WrappedStoryPlayer", () => {
+    const { container } = renderPlayer({ report: createFullReport() });
+    expect(container.querySelector("main")).toBeNull();
+    expect(screen.getByRole("region", { name: "Интро" })).toBeInTheDocument();
+  });
+
+  it("uses responsive grid-cols-2 sm:grid-cols-3 on rhythm slide with full-width weekday on mobile", async () => {
+    const user = userEvent.setup();
+    renderPlayer({ report: createFullReport() });
+
+    await user.click(screen.getByRole("button", { name: "Следующий слайд" }));
+    const grid = screen.getByTestId("rhythm-metrics-grid");
+    expect(grid.className).toContain("grid-cols-2");
+    expect(grid.className).toContain("sm:grid-cols-3");
+
+    const dayLabel = screen.getByText("Пиковый день");
+    const dayPill = dayLabel.parentElement;
+    expect(dayPill?.className).toContain("col-span-2");
+    expect(dayPill?.className).toContain("sm:col-span-1");
+  });
+
+  it("switches casino game tabs with ArrowRight/ArrowLeft/Home/End without changing story slide", async () => {
+    const user = userEvent.setup();
+    renderPlayer({ report: createFullReport() });
+
+    const segments = screen.getAllByRole("button", { name: /^Слайд \d+ из 11:/i });
+    await user.click(segments[7]); // Slide 8
+    expect(screen.getByText("8 / 11")).toBeInTheDocument();
+
+    const tabs = screen.getAllByRole("tab");
+    expect(tabs).toHaveLength(7);
+    expect(tabs[0]).toHaveAttribute("tabindex", "0");
+    expect(tabs[1]).toHaveAttribute("tabindex", "-1");
+
+    tabs[0].focus();
+    fireEvent.keyDown(tabs[0], { key: "ArrowRight" });
+    expect(screen.getByText("8 / 11")).toBeInTheDocument();
+    expect(tabs[1]).toHaveAttribute("aria-selected", "true");
+    expect(tabs[1]).toHaveAttribute("tabindex", "0");
+    expect(tabs[0]).toHaveAttribute("tabindex", "-1");
+    expect(tabs[1]).toHaveFocus();
+
+    fireEvent.keyDown(tabs[1], { key: "ArrowLeft" });
+    expect(screen.getByText("8 / 11")).toBeInTheDocument();
+    expect(tabs[0]).toHaveAttribute("aria-selected", "true");
+    expect(tabs[0]).toHaveFocus();
+
+    fireEvent.keyDown(tabs[0], { key: "End" });
+    expect(tabs[6]).toHaveAttribute("aria-selected", "true");
+    expect(tabs[6]).toHaveFocus();
+    expect(screen.getByText("8 / 11")).toBeInTheDocument();
+
+    fireEvent.keyDown(tabs[6], { key: "Home" });
+    expect(tabs[0]).toHaveAttribute("aria-selected", "true");
+    expect(tabs[0]).toHaveFocus();
+    expect(screen.getByText("8 / 11")).toBeInTheDocument();
+  });
 });

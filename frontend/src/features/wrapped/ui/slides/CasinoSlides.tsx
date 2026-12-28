@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { Dices, Gamepad2, ShieldCheck } from "lucide-react";
 import type {
   CasinoGameCode,
@@ -344,6 +344,7 @@ export interface CasinoGamesSlideProps {
 
 export const CasinoGamesSlide = ({ casino }: CasinoGamesSlideProps) => {
   const games = casino.gamesBreakdown ?? [];
+  const tabRefs = useRef<Partial<Record<CasinoGameCode, HTMLButtonElement | null>>>({});
   const [selectedCode, setSelectedCode] = useState<CasinoGameCode | null>(
     games[0]?.code ?? null,
   );
@@ -359,6 +360,40 @@ export const CasinoGamesSlide = ({ casino }: CasinoGamesSlideProps) => {
   }, [games, selectedCode]);
 
   const activeGame = games.find((g) => g.code === selectedCode) ?? games[0] ?? null;
+
+  const handleTabKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (games.length === 0 || !activeGame) {
+      return;
+    }
+    const currentIndex = games.findIndex((g) => g.code === activeGame.code);
+    if (currentIndex === -1) {
+      return;
+    }
+
+    let nextIndex = -1;
+    switch (event.key) {
+      case "ArrowRight":
+        nextIndex = (currentIndex + 1) % games.length;
+        break;
+      case "ArrowLeft":
+        nextIndex = (currentIndex - 1 + games.length) % games.length;
+        break;
+      case "Home":
+        nextIndex = 0;
+        break;
+      case "End":
+        nextIndex = games.length - 1;
+        break;
+      default:
+        return;
+    }
+
+    event.preventDefault();
+    event.stopPropagation();
+    const nextGame = games[nextIndex];
+    setSelectedCode(nextGame.code);
+    tabRefs.current[nextGame.code]?.focus();
+  };
 
   return (
     <SlideShell
@@ -376,6 +411,7 @@ export const CasinoGamesSlide = ({ casino }: CasinoGamesSlideProps) => {
           <div
             role="tablist"
             aria-label="Игры казино Додеп"
+            onKeyDown={handleTabKeyDown}
             className="wrapped-tabs-scroll flex gap-2 overflow-x-auto pb-1"
           >
             {games.map((game) => {
@@ -385,9 +421,13 @@ export const CasinoGamesSlide = ({ casino }: CasinoGamesSlideProps) => {
               return (
                 <button
                   key={game.code}
+                  ref={(el) => {
+                    tabRefs.current[game.code] = el;
+                  }}
                   type="button"
                   role="tab"
                   aria-selected={isSelected}
+                  tabIndex={isSelected ? 0 : -1}
                   id={`casino-tab-${game.code}`}
                   aria-controls={`casino-panel-${game.code}`}
                   onClick={() => setSelectedCode(game.code)}
