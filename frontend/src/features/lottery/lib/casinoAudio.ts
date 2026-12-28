@@ -6,7 +6,7 @@ const SOUND_MUTED_KEY = "lottery_sound_muted";
 
 let sharedAudioCtx: AudioContext | null = null;
 
-function getAudioContext(): AudioContext | null {
+export function getAudioContext(): AudioContext | null {
   if (typeof window === "undefined") {
     return null;
   }
