@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="180" height="180" viewBox="0 0 180 180">
+  <filter id="grit" x="-5%" y="-5%" width="110%" height="110%">
+    <feTurbulence baseFrequency=".46" numOctaves="3" seed="12" result="dust"/>
+    <feDisplacementMap in="SourceGraphic" in2="dust" scale="4" xChannelSelector="R" yChannelSelector="G"/>
+    <feComposite in2="dust" operator="in"/>
+  </filter>
+  <path fill="none" stroke="#fffde7" opacity=".86" stroke-width="3.6" filter="url(#grit)"
+    d="M1 6 L176 5 L175 179 M179 174 L5 175 L6 1 M4 9 L4 120 M55 4 L174 4 M177 62 L176 155 M8 173 L98 173"/>
+</svg>
