@@ -18,7 +18,6 @@ import java.sql.ResultSet;
 import java.sql.Timestamp;
 import java.sql.Types;
 import java.time.Instant;
-import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
@@ -219,7 +218,7 @@ class WrappedScoreSwingsAggregatorTest {
         assertThat(modernLabQuery.paramTypes().get("to")).isEqualTo(Types.TIMESTAMP_WITH_TIMEZONE);
 
         // Verify fallback query requested both system-only and legacy-only students (and NOT modern)
-        // and bound legacy TIMESTAMP WITHOUT TIME ZONE parameters as UTC LocalDateTime with Types.TIMESTAMP
+        // and bound V26-migrated TIMESTAMPTZ parameters as UTC OffsetDateTime with Types.TIMESTAMP_WITH_TIMEZONE
         CapturedQuery legacyQuery = capturedQueries.stream()
                 .filter(q -> q.sql().contains("lab_score_history"))
                 .findFirst()
@@ -227,10 +226,10 @@ class WrappedScoreSwingsAggregatorTest {
         @SuppressWarnings("unchecked")
         Collection<UUID> queriedFallbackIds = (Collection<UUID>) legacyQuery.params().get("studentIds");
         assertThat(queriedFallbackIds).containsExactlyInAnyOrder(studentWithSystemOnlyModern, studentWithLegacyOnly);
-        assertThat(legacyQuery.params().get("from")).isEqualTo(LocalDateTime.ofInstant(from, ZoneOffset.UTC));
-        assertThat(legacyQuery.paramTypes().get("from")).isEqualTo(Types.TIMESTAMP);
-        assertThat(legacyQuery.params().get("to")).isEqualTo(LocalDateTime.ofInstant(to, ZoneOffset.UTC));
-        assertThat(legacyQuery.paramTypes().get("to")).isEqualTo(Types.TIMESTAMP);
+        assertThat(legacyQuery.params().get("from")).isEqualTo(OffsetDateTime.ofInstant(from, ZoneOffset.UTC));
+        assertThat(legacyQuery.paramTypes().get("from")).isEqualTo(Types.TIMESTAMP_WITH_TIMEZONE);
+        assertThat(legacyQuery.params().get("to")).isEqualTo(OffsetDateTime.ofInstant(to, ZoneOffset.UTC));
+        assertThat(legacyQuery.paramTypes().get("to")).isEqualTo(Types.TIMESTAMP_WITH_TIMEZONE);
     }
 
     @Test
@@ -277,15 +276,15 @@ class WrappedScoreSwingsAggregatorTest {
         assertThat(tc.biggestPenalty().label()).isEqualTo("КТ №2");
         assertThat(tc.biggestPenalty().delta()).isCloseTo(-2.5, within(1e-6));
 
-        // Verify legacy TIMESTAMP WITHOUT TIME ZONE audit_logs.timestamp is bound as UTC LocalDateTime with Types.TIMESTAMP
+        // Verify V26-migrated TIMESTAMPTZ audit_logs.timestamp is bound as UTC OffsetDateTime with Types.TIMESTAMP_WITH_TIMEZONE
         CapturedQuery auditQuery = capturedQueries.stream()
                 .filter(q -> q.sql().contains("audit_logs"))
                 .findFirst()
                 .orElseThrow();
-        assertThat(auditQuery.params().get("from")).isEqualTo(LocalDateTime.ofInstant(from, ZoneOffset.UTC));
-        assertThat(auditQuery.paramTypes().get("from")).isEqualTo(Types.TIMESTAMP);
-        assertThat(auditQuery.params().get("to")).isEqualTo(LocalDateTime.ofInstant(to, ZoneOffset.UTC));
-        assertThat(auditQuery.paramTypes().get("to")).isEqualTo(Types.TIMESTAMP);
+        assertThat(auditQuery.params().get("from")).isEqualTo(OffsetDateTime.ofInstant(from, ZoneOffset.UTC));
+        assertThat(auditQuery.paramTypes().get("from")).isEqualTo(Types.TIMESTAMP_WITH_TIMEZONE);
+        assertThat(auditQuery.params().get("to")).isEqualTo(OffsetDateTime.ofInstant(to, ZoneOffset.UTC));
+        assertThat(auditQuery.paramTypes().get("to")).isEqualTo(Types.TIMESTAMP_WITH_TIMEZONE);
     }
 
     @Test

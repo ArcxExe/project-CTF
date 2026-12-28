@@ -19,7 +19,6 @@ import java.math.RoundingMode;
 import java.sql.Timestamp;
 import java.sql.Types;
 import java.time.Instant;
-import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
@@ -227,7 +226,7 @@ public class WrappedScoreSwingsAggregator {
         appendTimeRange(sql, "created_at", from, to);
 
         var spec = db.sql(sql.toString()).param("studentIds", fallbackStudentIds);
-        spec = bindLocalTimeRange(spec, from, to);
+        spec = bindTimeRange(spec, from, to);
 
         List<LegacyLabHistoryRow> rows = spec.query((rs, rowNum) -> new LegacyLabHistoryRow(
                 rs.getObject("student_id", UUID.class),
@@ -278,7 +277,7 @@ public class WrappedScoreSwingsAggregator {
         appendTimeRange(sql, "timestamp", from, to);
 
         var spec = db.sql(sql.toString()).param("targetObjects", targetObjects);
-        spec = bindLocalTimeRange(spec, from, to);
+        spec = bindTimeRange(spec, from, to);
 
         List<AuditLogRow> rows = spec.query((rs, rowNum) -> new AuditLogRow(
                 rs.getString("target_object"),
@@ -525,17 +524,6 @@ public class WrappedScoreSwingsAggregator {
         }
         if (to != null) {
             bound = bound.param("to", OffsetDateTime.ofInstant(to, ZoneOffset.UTC), Types.TIMESTAMP_WITH_TIMEZONE);
-        }
-        return bound;
-    }
-
-    private static JdbcClient.StatementSpec bindLocalTimeRange(JdbcClient.StatementSpec spec, Instant from, Instant to) {
-        JdbcClient.StatementSpec bound = spec;
-        if (from != null) {
-            bound = bound.param("from", LocalDateTime.ofInstant(from, ZoneOffset.UTC), Types.TIMESTAMP);
-        }
-        if (to != null) {
-            bound = bound.param("to", LocalDateTime.ofInstant(to, ZoneOffset.UTC), Types.TIMESTAMP);
         }
         return bound;
     }
