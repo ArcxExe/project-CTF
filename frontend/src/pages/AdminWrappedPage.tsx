@@ -7,6 +7,7 @@ import {
   type FormEvent,
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
+import * as Dialog from "@radix-ui/react-dialog";
 import {
   Eye,
   RefreshCw,
@@ -179,6 +180,8 @@ export const AdminWrappedPage = () => {
   const mountedRef = useRef(true);
   const hofRequestIdRef = useRef(0);
   const previewRequestIdRef = useRef(0);
+  const previewTriggerRef = useRef<HTMLElement | null>(null);
+  const tabRefs = useRef<Partial<Record<AdminWrappedTab, HTMLButtonElement | null>>>({});
 
   const [activeTab, setActiveTab] = useState<AdminWrappedTab>("settings");
 
@@ -236,17 +239,6 @@ export const AdminWrappedPage = () => {
   }, []);
 
   const isPreviewOpen = previewStudent !== null || previewReport !== null;
-
-  useEffect(() => {
-    if (!previewReport) {
-      return;
-    }
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.body.style.overflow = previousOverflow;
-    };
-  }, [previewReport]);
 
   const loadConfigAndScopes = useCallback(async () => {
     setIsLoadingConfig(true);
@@ -366,6 +358,10 @@ export const AdminWrappedPage = () => {
   }, []);
 
   const openStudentPreview = useCallback(async (studentId: string, fullName: string) => {
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && !active.closest('[role="dialog"]')) {
+      previewTriggerRef.current = active;
+    }
     const requestId = previewRequestIdRef.current + 1;
     previewRequestIdRef.current = requestId;
     setPreviewStudent({ id: studentId, fullName });
@@ -486,7 +482,9 @@ export const AdminWrappedPage = () => {
 
     if (nextIndex !== -1) {
       event.preventDefault();
-      setActiveTab(TABS[nextIndex].id);
+      const nextTabId = TABS[nextIndex].id;
+      setActiveTab(nextTabId);
+      tabRefs.current[nextTabId]?.focus();
     }
   };
 
@@ -573,6 +571,9 @@ export const AdminWrappedPage = () => {
           return (
             <button
               key={tab.id}
+              ref={(element) => {
+                tabRefs.current[tab.id] = element;
+              }}
               id={`wrapped-tab-${tab.id}`}
               type="button"
               role="tab"
@@ -987,7 +988,7 @@ export const AdminWrappedPage = () => {
                                     onClick={() =>
                                       void openStudentPreview(leader.studentId, leader.fullName)
                                     }
-                                    className="truncate text-left text-sm font-medium text-foreground underline-offset-2 hover:text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                    className="block max-w-full truncate text-left text-sm font-medium text-foreground underline-offset-2 hover:text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                                   >
                                     {leader.fullName}
                                   </button>
@@ -1218,28 +1219,42 @@ export const AdminWrappedPage = () => {
         ) : null}
       </Modal>
 
-      {/* Fullscreen overlay for WrappedStoryPlayer preview */}
-      {previewReport && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label={`Предпросмотр Wrapped: ${previewReport.fullName}`}
-          className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/80 p-3 backdrop-blur-sm sm:items-center sm:p-6"
-          onClick={(event) => {
-            if (event.target === event.currentTarget) {
-              closePreview();
-            }
-          }}
-        >
-          <div className="w-full max-w-4xl">
-            <WrappedStoryPlayer
-              report={previewReport}
-              isAdminPreview
-              onClose={closePreview}
-            />
-          </div>
-        </div>
-      )}
+      {/* Fullscreen Radix Dialog overlay for WrappedStoryPlayer preview */}
+      <Dialog.Root
+        open={previewReport !== null}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) {
+            closePreview();
+          }
+        }}
+      >
+        <Dialog.Portal>
+          <Dialog.Overlay className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm" />
+          <Dialog.Content
+            aria-describedby={undefined}
+            onCloseAutoFocus={(event) => {
+              const trigger = previewTriggerRef.current;
+              previewTriggerRef.current = null;
+              if (trigger && trigger.isConnected) {
+                event.preventDefault();
+                trigger.focus();
+              }
+            }}
+            className="fixed left-1/2 top-1/2 z-50 max-h-[95dvh] w-[calc(100vw-24px)] max-w-4xl -translate-x-1/2 -translate-y-1/2 overflow-y-auto focus:outline-none sm:w-[calc(100vw-48px)]"
+          >
+            <Dialog.Title className="sr-only">
+              {previewReport ? `Предпросмотр Wrapped: ${previewReport.fullName}` : "Предпросмотр Wrapped"}
+            </Dialog.Title>
+            {previewReport && (
+              <WrappedStoryPlayer
+                report={previewReport}
+                isAdminPreview
+                onClose={closePreview}
+              />
+            )}
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
     </div>
   );
 };

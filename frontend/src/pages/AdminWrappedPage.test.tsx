@@ -441,14 +441,17 @@ describe("AdminWrappedPage", () => {
     expect(wrappedApi.updateConfig).not.toHaveBeenCalled();
   });
 
-  it("opens preview when clicking a leader name in Hall of Fame", async () => {
+  it("opens preview when clicking a leader name in Hall of Fame and restores focus on close", async () => {
     const user = userEvent.setup();
     renderPage();
 
     await screen.findByLabelText(/Название периода/i);
     await user.click(screen.getByRole("tab", { name: /Зал славы/i }));
 
-    await user.click(await screen.findByRole("button", { name: "Иван Петров" }));
+    const leaderButton = await screen.findByRole("button", { name: "Иван Петров" });
+    expect(leaderButton).toHaveClass("block", "max-w-full", "truncate");
+
+    await user.click(leaderButton);
 
     await waitFor(() => {
       expect(wrappedApi.getStudentWrapped).toHaveBeenCalledWith("student-1");
@@ -457,5 +460,48 @@ describe("AdminWrappedPage", () => {
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByText("Предпросмотр")).toBeInTheDocument();
     expect(within(dialog).getByText("Иван Петров")).toBeInTheDocument();
+    expect(dialog.contains(document.activeElement)).toBe(true);
+
+    await user.click(within(dialog).getByRole("button", { name: "Закрыть" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+    await waitFor(() => {
+      expect(leaderButton).toHaveFocus();
+    });
+  });
+
+  it("moves DOM focus across tabs on ArrowRight, ArrowLeft, Home, and End", async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    await screen.findByLabelText(/Название периода/i);
+
+    const settingsTab = screen.getByRole("tab", { name: /Настройки запуска/i });
+    const hofTab = screen.getByRole("tab", { name: /Зал славы/i });
+    const studentsTab = screen.getByRole("tab", { name: /Просмотр по студентам/i });
+
+    settingsTab.focus();
+    expect(settingsTab).toHaveFocus();
+
+    await user.keyboard("{ArrowRight}");
+    expect(hofTab).toHaveAttribute("aria-selected", "true");
+    expect(hofTab).toHaveFocus();
+
+    await user.keyboard("{ArrowRight}");
+    expect(studentsTab).toHaveAttribute("aria-selected", "true");
+    expect(studentsTab).toHaveFocus();
+
+    await user.keyboard("{ArrowLeft}");
+    expect(hofTab).toHaveAttribute("aria-selected", "true");
+    expect(hofTab).toHaveFocus();
+
+    await user.keyboard("{End}");
+    expect(studentsTab).toHaveAttribute("aria-selected", "true");
+    expect(studentsTab).toHaveFocus();
+
+    await user.keyboard("{Home}");
+    expect(settingsTab).toHaveAttribute("aria-selected", "true");
+    expect(settingsTab).toHaveFocus();
   });
 });
