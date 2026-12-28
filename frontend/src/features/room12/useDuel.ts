@@ -8,7 +8,7 @@ export function useDuel() {
   const [game, setGame] = useState<Game>();
   const [raised, setRaised] = useState(false);
   const [pending, setPending] = useState(false);
-  const [failure, setFailure] = useState<{ action: Command; stale: boolean }>();
+  const [failure, setFailure] = useState<{ action: Command; stale: boolean; forbidden?: boolean; message?: string }>();
   const request = useRef<AbortController>();
   const cursor = useRef<string>();
   const queue = useRef<Game[]>([]);
@@ -42,7 +42,13 @@ export function useDuel() {
       setGame(first);
     } catch (error) {
       if (request.current === controller) {
-        setFailure({ action, stale: error instanceof ApiError && error.status === 409 });
+        const apiError = error instanceof ApiError ? error : undefined;
+        setFailure({
+          action,
+          stale: apiError?.status === 409,
+          forbidden: apiError?.status === 403,
+          message: apiError && apiError.status !== 409 ? apiError.message : undefined,
+        });
       }
     } finally {
       clearTimeout(timeout);

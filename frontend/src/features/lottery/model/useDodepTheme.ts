@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { ApiError } from "@/shared/api/client";
 import { dodepApi, type DodepTheme } from "@/shared/api/services/dodep";
 
 export function useDodepTheme(user?: string) {
@@ -22,9 +23,9 @@ export function useDodepTheme(user?: string) {
       if (pending.current?.controller !== controller) return;
       setTheme(result);
       retry.current = undefined;
-    } catch {
+    } catch (err) {
       if (pending.current?.controller !== controller) return;
-      retry.current = write;
+      retry.current = err instanceof ApiError && err.status === 403 ? undefined : write;
       setError(write ? "Не удалось сохранить тему в аккаунте." : "Не удалось загрузить тему аккаунта.");
     } finally {
       clearTimeout(timeout);

@@ -103,10 +103,11 @@ function Kit({ side, game, onUse }: { side: Side; game: Game; onUse?: (slot: num
       const image = <img src={sprite(item)} alt={name} data-fresh={fresh} draggable={false} />;
       if (side === "keeper") return <span key={i} title={name}>{image}</span>;
       const enabled = onUse && canUse(game, item);
+      const tipId = "r12-tip-" + i;
       return <button key={i} disabled={!onUse} aria-disabled={!enabled} aria-label={name}
-        onClick={() => enabled && onUse(i)}>
+        aria-describedby={tipId} onClick={() => enabled && onUse(i)}>
         {image}
-        <span className="r12-tip">{name} · {description}{!enabled && " Недоступно."}</span>
+        <span id={tipId} className="r12-tip">{name} · {description}{!enabled && " Недоступно."}</span>
       </button>;
     })}
   </div>;
@@ -223,6 +224,17 @@ export default function Room12({ exit }: { exit: () => void }) {
     for (const src of Object.values(sprites)) new Image().src = src;
   }, []);
 
+  useEffect(() => {
+    if (busy) return;
+    function onKey(e: KeyboardEvent) {
+      if (e.key !== "Escape") return;
+      if (rules) setRules(false);
+      else setRaised(false);
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [busy, rules, setRaised]);
+
   function move(action: Action) {
     if (!busy) void send(typeof action === "number" ? `${action}` : action);
   }
@@ -231,7 +243,7 @@ export default function Room12({ exit }: { exit: () => void }) {
     void send(game && !loss && !victory ? "next" : "start");
   }
 
-  return <main className="r12" aria-busy={pending} onKeyDown={e => { if (!busy && e.key === "Escape") setRaised(false); }} data-view={preview ? "ammo" : health ? "health" : leaning ? "table" : "keeper"}>
+  return <main className="r12" aria-busy={pending} data-view={preview ? "ammo" : health ? "health" : leaning ? "table" : "keeper"}>
     <div className="r12-room" {...(busy ? { inert: "" } : {})} data-hit={!!hit} data-impact={impact}>
       <div className="r12-scene">
         <div className="r12-operator" data-active={game?.turn === "keeper"} data-face={face} data-fallen={!!fallen} />
@@ -263,9 +275,9 @@ export default function Room12({ exit }: { exit: () => void }) {
       </section>}
     </div>
     {failure && <div className="r12-error" role="alert">
-      <p>{failure.stale ? "Дуэль изменилась в другой вкладке." : "Нет ответа от сервера."}</p>
-      <button onClick={() => void send(failure.stale ? "start" : failure.action)}>
-        {failure.stale ? "[ Начать заново ]" : "[ Повторить запрос ]"}
+      <p>{failure.stale ? "Дуэль изменилась в другой вкладке." : failure.message || "Нет ответа от сервера."}</p>
+      <button onClick={failure.forbidden ? exit : () => void send(failure.stale ? "start" : failure.action)}>
+        {failure.forbidden ? "[ В меню Додепа ]" : failure.stale ? "[ Начать заново ]" : "[ Повторить запрос ]"}
       </button>
     </div>}
     <header>

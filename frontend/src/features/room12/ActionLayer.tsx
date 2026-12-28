@@ -19,8 +19,10 @@ function createLayer(canvas: HTMLCanvasElement, sprite: Props["sprite"]) {
   const camera = new T.PerspectiveCamera(2 * Math.atan(.5) * 180 / Math.PI, 1, 1, 400);
   camera.position.z = 100;
   const loader = new T.TextureLoader();
+  let refresh = () => {};
+  let lost = false;
   const textures = new Map(["pump", "live_shell", "blank_shell"].map(id => {
-    const texture = loader.load(sprite(id));
+    const texture = loader.load(sprite(id), () => refresh());
     texture.colorSpace = T.SRGBColorSpace;
     return [id, texture];
   }));
@@ -54,10 +56,18 @@ function createLayer(canvas: HTMLCanvasElement, sprite: Props["sprite"]) {
   }
   let lastView: string | undefined;
   let cameraUntil = 0;
-  let refresh = () => {};
   const observer = new ResizeObserver(() => refresh());
   observer.observe(room);
+  const onContextLost = (e: Event) => {
+    e.preventDefault();
+    lost = true;
+    cancelAnimationFrame(frame);
+    canvas.hidden = true;
+    refresh = () => {};
+  };
+  canvas.addEventListener("webglcontextlost", onContextLost);
   function draw({ game, raised, leaning, paused }: Props) {
+    if (lost) return;
     cancelAnimationFrame(frame);
     const phase = game?.phase ?? { kind: "turn" as const };
     const actor = phase.kind === "eject" ? phase.actor : game?.turn;
@@ -105,9 +115,14 @@ function createLayer(canvas: HTMLCanvasElement, sprite: Props["sprite"]) {
     for (const h of hands) h.palm.visible = h.arm.visible = false;
     shell.visible = false;
     if (phase.kind === "eject" && firing) shell.material.map = textures.get(phase.shell + "_shell")!;
+    // An already held gun interpolates from its last pose, independent of the slot.
+    let tracking = !reduced.matches && start < cameraUntil && (!!item || raised || lowering || (aiming && !previous));
     // Draw only while the pose changes. Camera/viewport changes invalidate the still frame.
-    const until = firing ? duration : aiming ? 900 : prop === "cuffs" ? 1100 : item ? duration :
-      phase.kind === "skip" ? 800 : raised || lowering ? 420 : 0;
+    const until = Math.max(
+      firing ? duration : aiming ? 900 : prop === "cuffs" ? 1100 : item ? duration :
+        phase.kind === "skip" ? 800 : raised || lowering ? 420 : 0,
+      tracking ? Math.max(0, cameraUntil - start) : 0,
+    );
     // Only the slot moves with the camera. The canvas and table layout stay fixed.
     let x: number, y: number, edge: number, box: DOMRect, rect: DOMRect;
     function projectSlot() {
@@ -117,6 +132,7 @@ function createLayer(canvas: HTMLCanvasElement, sprite: Props["sprite"]) {
     }
     const measure = () => {
       rect = canvas.getBoundingClientRect();
+      if (!rect.width || !rect.height) return false;
       if (width !== rect.width || height !== rect.height) {
         width = rect.width;
         height = rect.height;
@@ -127,9 +143,8 @@ function createLayer(canvas: HTMLCanvasElement, sprite: Props["sprite"]) {
         camera.updateProjectionMatrix();
       }
       edge = 50 - (board.parentElement!.offsetTop / height) * 100;
+      return true;
     };
-    // An already held gun interpolates from its last pose, independent of the slot.
-    let tracking = !reduced.matches && start < cameraUntil && (!!item || ((raised || aiming) && !previous));
     const tick = () => {
       const ms = performance.now() - start;
       if (tracking) {
@@ -240,13 +255,14 @@ function createLayer(canvas: HTMLCanvasElement, sprite: Props["sprite"]) {
     }
     refresh = () => {
       cancelAnimationFrame(frame);
-      measure();
+      if (!measure()) return;
       if (!tracking) projectSlot();
       tick();
     };
     refresh();
   }
   function dispose() {
+    canvas.removeEventListener("webglcontextlost", onContextLost);
     observer.disconnect();
     cancelAnimationFrame(frame);
     for (const texture of textures.values()) texture.dispose();

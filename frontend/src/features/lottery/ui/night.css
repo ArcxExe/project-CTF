@@ -81,7 +81,7 @@
 .casino-theme[aria-pressed="true"] .casino-theme-track::before { transform: translateX(16px); }
 
 .dodep-night .casino {
-  background: #02020b url("./night.webp") center / 100% 100% no-repeat;
+  background: #02020b url("./night.webp") center / cover no-repeat;
 }
 .dodep-night .casino-sign h1 {
   filter: grayscale(1) sepia(1) hue-rotate(204deg) saturate(2.2) drop-shadow(0 0 18px #997bff66);

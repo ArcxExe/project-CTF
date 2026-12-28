@@ -5,6 +5,7 @@ import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -190,5 +191,18 @@ class BasementDuelTest {
         var read = play("opponent").get(3);
         assertThat(read.phase()).containsEntry("item","radio").doesNotContainKeys("reading","position");
         assertThat(state.memory).containsExactly("blank");
+    }
+
+    @Test
+    void corruptedSessionReturnsConflictSoPlayerCanRestart() {
+        var db = mock(JdbcTemplate.class);
+        var user = UUID.randomUUID();
+        var service = new DuelService(db, new ObjectMapper(), new TimeProvider(Clock.systemUTC()),
+                mock(DodepThemeService.class));
+        when(db.queryForList(anyString(), eq(String.class), eq(user))).thenReturn(List.of("{not-valid-json"));
+        assertThatThrownBy(() -> service.play(user, UUID.randomUUID(), "self"))
+                .isInstanceOf(ResponseStatusException.class)
+                .satisfies(ex -> assertThat(((ResponseStatusException) ex).getStatusCode())
+                        .isEqualTo(HttpStatus.CONFLICT));
     }
 }

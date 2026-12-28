@@ -7,6 +7,9 @@ import { useAuthStore } from "@/features/auth/model/authStore";
 import { DodepGuard } from "@/features/lottery/ui/DodepGuard";
 import { ParticipantGames } from "@/features/lottery/ui/ParticipantGames";
 import { dodepApi, type DodepTheme } from "@/shared/api/services/dodep";
+import { ApiError } from "@/shared/api/client";
+import * as casinoAudio from "@/features/lottery/lib/casinoAudio";
+import { sound } from "./sound";
 import Room12 from "./Room12";
 
 vi.mock("@/features/lottery/model/useDodepAccess", () => ({
@@ -336,4 +339,40 @@ it("follows the turn and allows manual camera control without resetting timers",
   expect(view()).toBe("ammo");
   await tick(3500);
   expect(view()).toBe("table");
+});
+
+it("shows server message for 403 and exits to the lobby instead of retrying", async () => {
+  vi.mocked(duel.play).mockRejectedValueOnce(new ApiError("Аккаунт изменился", 403));
+  const exit = vi.fn();
+  render(<Room12 exit={exit} />);
+  fireEvent.click(screen.getByText(/Начать дуэль/));
+  const alert = await screen.findByRole("alert");
+  expect(alert).toHaveTextContent("Аккаунт изменился");
+  fireEvent.click(screen.getByText("[ В меню Додепа ]"));
+  expect(exit).toHaveBeenCalledTimes(1);
+});
+
+it("shows server message for 429 and keeps retry button", async () => {
+  vi.mocked(duel.play).mockRejectedValueOnce(new ApiError("Ещё не ваш ход", 429));
+  render(<Room12 exit={vi.fn()} />);
+  fireEvent.click(screen.getByText(/Начать дуэль/));
+  const alert = await screen.findByRole("alert");
+  expect(alert).toHaveTextContent("Ещё не ваш ход");
+  expect(screen.getByText("[ Повторить запрос ]")).toBeVisible();
+});
+
+it("closes rules overlay on Escape pressed on window", () => {
+  render(<Room12 exit={vi.fn()} />);
+  fireEvent.click(screen.getByText("[ Правила и предметы ]"));
+  expect(screen.getByText("Порядок дуэли")).toBeVisible();
+  fireEvent.keyDown(window, { key: "Escape" });
+  expect(screen.queryByText("Порядок дуэли")).toBeNull();
+});
+
+it("swallows Web Audio errors in sound()", () => {
+  vi.spyOn(casinoAudio, "getAudioContext").mockReturnValue({
+    createBuffer: () => { throw new Error("audio unavailable"); },
+  } as unknown as AudioContext);
+  expect(() => sound({ kind: "show", size: 2, live: 1 })).not.toThrow();
+  expect(() => sound({ kind: "health", target: "player", damage: 1 })).not.toThrow();
 });

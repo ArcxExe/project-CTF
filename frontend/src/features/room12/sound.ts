@@ -34,30 +34,34 @@ export function sound(phase: Game["phase"]) {
     osc.start(time);
     osc.stop(time + duration);
   };
-  if (phase.kind === "eject" && phase.target) {
-    burst(.51, .16, 1160, .42);
-    burst(.75, .12, 2450, .36);
-    burst(.81, .09, 460, .65);
-  }
-  if ((phase.kind === "use" && phase.item === "cuffs") || phase.kind === "skip") {
-    const click = phase.kind === "skip" ? .35 : .81;
-    for (const offset of [0, .08, .31, .37]) {
-      burst(click + offset, .1, 3100, .34);
-      tone(2460, 1820, .045, .09, click + offset);
+  try {
+    if (phase.kind === "eject" && phase.target) {
+      burst(.51, .16, 1160, .42);
+      burst(.75, .12, 2450, .36);
+      burst(.81, .09, 460, .65);
     }
-  } else if (phase.kind === "health") {
-    tone(890, 320, .12, .36, .55);
-  } else if (phase.kind === "use" || phase.kind === "end" || phase.kind === "show") {
-    tone(1600, 1450, .06, .16);
-  } else if (phase.kind === "eject" && phase.target && phase.shell === "live") {
-    tone(135, 36, .45, .4);
-    burst(0, .32, 1200, .54);
-    burst(.01, .85, 160, 1.25);
-  } else if (phase.kind === "eject" && phase.target) {
-    burst(0, .055, 3200, .22);
-    tone(2380, 1760, .08, .065);
-  } else {
-    burst(0, .17, 540, .36);
-    burst(.13, .12, 2200, .21);
+    if ((phase.kind === "use" && phase.item === "cuffs") || phase.kind === "skip") {
+      const click = phase.kind === "skip" ? .35 : .81;
+      for (const offset of [0, .08, .31, .37]) {
+        burst(click + offset, .1, 3100, .34);
+        tone(2460, 1820, .045, .09, click + offset);
+      }
+    } else if (phase.kind === "health") {
+      tone(890, 320, .12, .36, .55);
+    } else if (phase.kind === "use" || phase.kind === "end" || phase.kind === "show") {
+      tone(1600, 1450, .06, .16);
+    } else if (phase.kind === "eject" && phase.target && phase.shell === "live") {
+      tone(135, 36, .45, .4);
+      burst(0, .32, 1200, .54);
+      burst(.01, .85, 160, 1.25);
+    } else if (phase.kind === "eject" && phase.target) {
+      burst(0, .055, 3200, .22);
+      tone(2380, 1760, .08, .065);
+    } else {
+      burst(0, .17, 540, .36);
+      burst(.13, .12, 2200, .21);
+    }
+  } catch {
+    // ignore audio errors
   }
 }
