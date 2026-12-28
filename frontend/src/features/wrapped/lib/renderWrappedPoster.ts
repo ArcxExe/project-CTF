@@ -166,8 +166,8 @@ function applyEllipsis(
   }
   const result = [...lines];
   let last = result[result.length - 1];
-  while (last.length > 1 && ctx.measureText(`${last}…`).width > maxWidth) {
-    last = last.slice(0, -1).trimEnd();
+  while (Array.from(last).length > 1 && ctx.measureText(`${last}…`).width > maxWidth) {
+    last = Array.from(last).slice(0, -1).join("").trimEnd();
   }
   result[result.length - 1] = `${last}…`;
   return result;
@@ -384,7 +384,12 @@ export function renderWrappedPoster(
   ctx.textAlign = "right";
   ctx.font = `600 22px ${FONT_FAMILY}`;
   ctx.fillStyle = "rgba(255, 255, 255, 0.78)";
-  ctx.fillText(periodTitle, POSTER_WIDTH - PAD_X, 99);
+  const headerPeriodMaxWidth = Math.max(0, POSTER_WIDTH - PAD_X * 2 - pillWidth - 24);
+  const headerPeriodText =
+    wrapText(ctx, periodTitle, headerPeriodMaxWidth, 1)[0] ?? "";
+  if (headerPeriodText) {
+    ctx.fillText(headerPeriodText, POSTER_WIDTH - PAD_X, 99);
+  }
 
   // Student name & group
   ctx.textAlign = "left";
@@ -521,17 +526,29 @@ export function renderWrappedPoster(
   ctx.stroke();
   ctx.restore();
 
-  ctx.textAlign = "left";
-  ctx.textBaseline = "middle";
-  ctx.font = `600 22px ${FONT_FAMILY}`;
-  ctx.fillStyle = "rgba(255, 255, 255, 0.74)";
-  ctx.fillText(`CTF Платформа · ${periodTitle}`, PAD_X, 1274);
-
   const badgeEmojis = report.badges
     .map((badge) => badge.emoji?.trim())
     .filter(Boolean)
     .slice(0, 4)
     .join(" ");
+
+  let badgeReservedWidth = 0;
+  if (badgeEmojis) {
+    ctx.font = `400 24px ${FONT_FAMILY}`;
+    badgeReservedWidth = Math.ceil(ctx.measureText(badgeEmojis).width) + 24;
+  }
+
+  ctx.textAlign = "left";
+  ctx.textBaseline = "middle";
+  ctx.font = `600 22px ${FONT_FAMILY}`;
+  ctx.fillStyle = "rgba(255, 255, 255, 0.74)";
+  const footerMaxWidth = Math.max(0, CONTENT_WIDTH - badgeReservedWidth);
+  const footerText =
+    wrapText(ctx, `CTF Платформа · ${periodTitle}`, footerMaxWidth, 1)[0] ?? "";
+  if (footerText) {
+    ctx.fillText(footerText, PAD_X, 1274);
+  }
+
   if (badgeEmojis) {
     ctx.textAlign = "right";
     ctx.font = `400 24px ${FONT_FAMILY}`;

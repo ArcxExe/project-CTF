@@ -458,6 +458,103 @@ describe("renderWrappedPoster", () => {
     assertNoNaN(mockState.numericCalls, mockState.drawnTexts);
   });
 
+  it("shows АКТИВНЫЕ ДНИ instead of ДОДЕП when casino is non-null with totalRounds = 0", () => {
+    const canvas = document.createElement("canvas");
+    const sample = createSampleReport();
+    const reportWithZeroRounds = createSampleReport({
+      casino: {
+        ...sample.casino!,
+        totalRounds: 0,
+        totalWins: 0,
+        totalLosses: 0,
+        overallWinRatePercent: 0,
+        favoriteGame: null,
+      },
+    });
+
+    renderWrappedPoster(canvas, reportWithZeroRounds, "neon");
+
+    const allText = mockState.drawnTexts.join(" ");
+    expect(allText).toContain("АКТИВНЫЕ ДНИ");
+    expect(allText).not.toContain("ДОДЕП");
+    expect(allText).toContain("48");
+    assertNoNaN(mockState.numericCalls, mockState.drawnTexts);
+  });
+
+  it("truncates a 120-char periodTitle in header and footer within available bounds without splitting emojis", () => {
+    const canvas = document.createElement("canvas");
+    const longPeriodTitle =
+      "Осенний семестр 2026 🚀 Очень длинное название периода итогов курса по информационной безопасности и CTF дисциплине!🔥";
+    expect(Array.from(longPeriodTitle).length).toBeGreaterThanOrEqual(115);
+    const paddedTitle = longPeriodTitle.padEnd(120, "!");
+    expect(paddedTitle.length).toBeGreaterThanOrEqual(120);
+
+    const report = createSampleReport({ periodTitle: paddedTitle });
+    renderWrappedPoster(canvas, report, "aurora");
+
+    const pillWidth = Math.max(170, Math.ceil(mockState.ctx.measureText("CTF WRAPPED").width) + 44);
+    const headerMaxWidth = 1080 - 72 * 2 - pillWidth - 24;
+
+    const headerDrawCall = mockState.numericCalls.find(
+      (call) =>
+        call.method === "fillText" &&
+        call.args[1] === 1080 - 72 &&
+        call.args[2] === 99,
+    );
+    expect(headerDrawCall).toBeDefined();
+    const drawnHeaderPeriod = String(headerDrawCall?.args[0] ?? "");
+    expect(drawnHeaderPeriod.endsWith("…")).toBe(true);
+    expect(mockState.ctx.measureText(drawnHeaderPeriod).width).toBeLessThanOrEqual(headerMaxWidth);
+    expect(drawnHeaderPeriod).not.toMatch(
+      /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/,
+    );
+
+    const badgeEmojis = report.badges.map((b) => b.emoji).join(" ");
+    const badgeReservedWidth = Math.ceil(mockState.ctx.measureText(badgeEmojis).width) + 24;
+    const footerMaxWidth = 1080 - 72 * 2 - badgeReservedWidth;
+
+    const footerDrawCall = mockState.numericCalls.find(
+      (call) =>
+        call.method === "fillText" &&
+        call.args[1] === 72 &&
+        call.args[2] === 1274,
+    );
+    expect(footerDrawCall).toBeDefined();
+    const drawnFooterWatermark = String(footerDrawCall?.args[0] ?? "");
+    expect(drawnFooterWatermark.startsWith("CTF Платформа · ")).toBe(true);
+    expect(drawnFooterWatermark.endsWith("…")).toBe(true);
+    expect(mockState.ctx.measureText(drawnFooterWatermark).width).toBeLessThanOrEqual(
+      footerMaxWidth,
+    );
+    expect(drawnFooterWatermark).not.toMatch(
+      /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/,
+    );
+
+    assertNoNaN(mockState.numericCalls, mockState.drawnTexts);
+  });
+
+  it("never splits surrogate-pair emojis when truncating an unspaced periodTitle", () => {
+    const canvas = document.createElement("canvas");
+    // 50 rocket emojis (each is 2 UTF-16 code units, 100 chars total) without spaces
+    const emojiTitle = "🚀".repeat(60);
+    const report = createSampleReport({ periodTitle: emojiTitle });
+
+    renderWrappedPoster(canvas, report, "ice");
+
+    const headerDrawCall = mockState.numericCalls.find(
+      (call) =>
+        call.method === "fillText" &&
+        call.args[1] === 1080 - 72 &&
+        call.args[2] === 99,
+    );
+    const drawnHeaderPeriod = String(headerDrawCall?.args[0] ?? "");
+    expect(drawnHeaderPeriod.endsWith("…")).toBe(true);
+    expect(drawnHeaderPeriod).not.toMatch(
+      /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/,
+    );
+    assertNoNaN(mockState.numericCalls, mockState.drawnTexts);
+  });
+
   it("handles a zero-activity student report without throwing or passing NaN", () => {
     const canvas = document.createElement("canvas");
     const zeroReport = createZeroActivityReport();
