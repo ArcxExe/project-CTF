@@ -101,7 +101,7 @@ CREATE TABLE IF NOT EXISTS wrapped_telegram_sends (
   - `groupRank` / `groupTotal` / `groupPercentile` — вычисляются по `GradebookService.getGradebook(groupId, null)` с использованием standard competition ranking (`1, 1, 3`) по убыванию `sScore`. `groupPercentile = groupTotal > 0 ? round(groupRank * 100.0 / groupTotal, 1) : 100` (например, «Топ 8% группы»).
   - `flowRank` / `flowTotal` — аналогично по `GradebookService.getGradebook(null, flowId)` (если поток задан).
 - Тесты (`quiz_attempts` со статусом `COMPLETED` в окне дат): `quizzesCompleted`, `quizAvgPercent`, `quizBestPercent`, `perfectQuizzesCount` (где результат ≥ `99.95%`).
-- Посещаемость (`student_attendance`): `presentCount`, `absentCount`, `excusedCount`, `attendancePercent = total > 0 ? round(presentCount * 100.0 / total, 1) : null`, где `total = presentCount + absentCount + excusedCount`.
+- Посещаемость (`student_attendance`): `presentCount`, `absentCount`, `excusedCount`, `attendancePercent = total > 0 ? round(presentCount * 100.0 / total, 1) : null`, где `total = presentCount + absentCount` (уважительные пропуски `EXCUSED` исключаются из знаменателя, как в `AttendanceService`).
 
 ### 5.5. «Качели баллов» (строго без задвоения)
 Все изменения разделяются на **3 непересекающиеся категории**:

@@ -203,7 +203,6 @@ function createSampleReport(overrides: Partial<WrappedReport> = {}): WrappedRepo
       casesOpened: 5,
       examGradesWon: 0,
       scoreChangesCount: 3,
-      activityTimestamps: [],
     },
     social: {
       messagesToTeacher: 7,

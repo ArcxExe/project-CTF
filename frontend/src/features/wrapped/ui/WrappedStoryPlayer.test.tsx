@@ -338,7 +338,6 @@ function createFullReport(overrides: Partial<WrappedReport> = {}): WrappedReport
       casesOpened: 6,
       examGradesWon: 3,
       scoreChangesCount: 19,
-      activityTimestamps: [],
     },
     social: {
       messagesToTeacher: 16,
@@ -464,7 +463,6 @@ function createZeroActivityReport(): WrappedReport {
       casesOpened: 0,
       examGradesWon: 0,
       scoreChangesCount: 0,
-      activityTimestamps: [],
     },
     social: {
       messagesToTeacher: 0,
@@ -619,7 +617,6 @@ describe("WrappedStoryPlayer", () => {
           casesOpened: 0,
           examGradesWon: 0,
           scoreChangesCount: 0,
-          activityTimestamps: [],
         },
       }),
     });

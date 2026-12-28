@@ -1,6 +1,5 @@
 package com.arcx.ctfplatform.wrapped.service;
 
-import com.arcx.ctfplatform.academic.attendance.entity.AttendanceStatus;
 import com.arcx.ctfplatform.academic.attendance.entity.StudentAttendance;
 import com.arcx.ctfplatform.academic.attendance.repository.StudentAttendanceRepository;
 import com.arcx.ctfplatform.academic.entity.AcademicGroup;
@@ -18,7 +17,6 @@ import com.arcx.ctfplatform.students.entity.lab.StudentLab;
 import com.arcx.ctfplatform.students.repository.lab.StudentLabRepository;
 import com.arcx.ctfplatform.tests.entity.QuizAttempt;
 import com.arcx.ctfplatform.tests.entity.QuizAttemptStatus;
-import com.arcx.ctfplatform.tests.entity.QuizQuestion;
 import com.arcx.ctfplatform.tests.repository.QuizAttemptRepository;
 import com.arcx.ctfplatform.tests.repository.QuizQuestionRepository;
 import com.arcx.ctfplatform.tests.service.KtScoreCalculator;
@@ -63,7 +61,6 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.Objects;
@@ -324,9 +321,7 @@ public class WrappedService {
                 .filter(a -> a != null && a.getStudentId() != null)
                 .collect(Collectors.groupingBy(StudentAttendance::getStudentId));
 
-        List<QuizAttempt> rawQuizAttempts = targetIds.size() == 1
-                ? quizAttemptRepository.findAllByStudentId(targetIds.get(0))
-                : quizAttemptRepository.findAll();
+        List<QuizAttempt> rawQuizAttempts = quizAttemptRepository.findAllByStudentIdIn(targetIds);
         List<QuizAttempt> completedAttemptsInWindow = (rawQuizAttempts == null ? List.<QuizAttempt>of() : rawQuizAttempts)
                 .stream()
                 .filter(qa -> qa != null && qa.getStudentId() != null && targetIdSet.contains(qa.getStudentId()))
@@ -713,7 +708,7 @@ public class WrappedService {
             String gradeText = report.study().finalGrade() != null && report.study().finalGrade() > 0
                     ? String.valueOf(report.study().finalGrade())
                     : formatNumber(report.study().cumulativeGrade());
-            lines.add("🎓 Итоговая оценка: " + gradeText + " · S-балл: " + formatPercent(report.study().sScore()));
+            lines.add("🎓 Итоговая оценка: " + gradeText + " · S-балл: " + formatNumber(round1(report.study().sScore())));
             lines.add("🧪 Лабораторные: " + report.study().acceptedLabsCount() + "/" + report.study().labsTotalCount()
                     + " (" + formatNumber(report.study().labScore()) + "/" + formatNumber(report.study().labMax()) + ")");
         }

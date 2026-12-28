@@ -101,7 +101,6 @@ export interface WrappedCasino {
   casesOpened: number;
   examGradesWon: number;
   scoreChangesCount: number;
-  activityTimestamps: string[];
 }
 
 export interface WrappedRhythm {

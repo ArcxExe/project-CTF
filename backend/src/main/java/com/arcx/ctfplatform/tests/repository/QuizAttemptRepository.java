@@ -20,6 +20,7 @@ public interface QuizAttemptRepository extends JpaRepository<QuizAttempt, UUID> 
     boolean existsByQuizIdAndStatusIn(UUID quizId, java.util.Collection<QuizAttemptStatus> statuses);
     List<QuizAttempt> findAllByQuizIdAndStudentId(UUID quizId, UUID studentId);
     List<QuizAttempt> findAllByStudentId(UUID studentId);
+    List<QuizAttempt> findAllByStudentIdIn(java.util.Collection<UUID> studentIds);
     List<QuizAttempt> findAllByStatus(QuizAttemptStatus status);
     long countByStatus(QuizAttemptStatus status);
 

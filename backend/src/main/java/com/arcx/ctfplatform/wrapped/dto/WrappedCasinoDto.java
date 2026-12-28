@@ -1,5 +1,7 @@
 package com.arcx.ctfplatform.wrapped.dto;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
+
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -21,7 +23,7 @@ public record WrappedCasinoDto(
         int casesOpened,
         int examGradesWon,
         int scoreChangesCount,
-        List<Instant> activityTimestamps
+        @JsonIgnore List<Instant> activityTimestamps
 ) {
     public enum CasinoGameCode {
         ROULETTE,

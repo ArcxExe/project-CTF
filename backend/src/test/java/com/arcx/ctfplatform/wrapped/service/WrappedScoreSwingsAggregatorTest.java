@@ -18,6 +18,7 @@ import java.sql.ResultSet;
 import java.sql.Timestamp;
 import java.sql.Types;
 import java.time.Instant;
+import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
@@ -171,10 +172,12 @@ class WrappedScoreSwingsAggregatorTest {
                 legacyLabRow(studentWithLegacyOnly, 14, 14, "Без изменения", t3)
         ));
 
+        Instant from = Instant.parse("2026-09-01T00:00:00Z");
+        Instant to = Instant.parse("2026-12-31T23:59:59Z");
         Map<UUID, ScoreSwingsDto> results = aggregator.aggregateForStudents(
                 List.of(studentWithModernHistory, studentWithSystemOnlyModern, studentWithLegacyOnly),
-                null,
-                null,
+                from,
+                to,
                 Map.of()
         );
 
@@ -206,7 +209,17 @@ class WrappedScoreSwingsAggregatorTest {
         assertThat(legacy.teacherChanges().biggestBonus().label()).isEqualTo("ЛР (общий балл)");
         assertThat(legacy.labActivityTimestamps()).containsExactly(t3);
 
+        CapturedQuery modernLabQuery = capturedQueries.stream()
+                .filter(q -> q.sql().contains("student_lab_history"))
+                .findFirst()
+                .orElseThrow();
+        assertThat(modernLabQuery.params().get("from")).isEqualTo(OffsetDateTime.ofInstant(from, ZoneOffset.UTC));
+        assertThat(modernLabQuery.paramTypes().get("from")).isEqualTo(Types.TIMESTAMP_WITH_TIMEZONE);
+        assertThat(modernLabQuery.params().get("to")).isEqualTo(OffsetDateTime.ofInstant(to, ZoneOffset.UTC));
+        assertThat(modernLabQuery.paramTypes().get("to")).isEqualTo(Types.TIMESTAMP_WITH_TIMEZONE);
+
         // Verify fallback query requested both system-only and legacy-only students (and NOT modern)
+        // and bound legacy TIMESTAMP WITHOUT TIME ZONE parameters as UTC LocalDateTime with Types.TIMESTAMP
         CapturedQuery legacyQuery = capturedQueries.stream()
                 .filter(q -> q.sql().contains("lab_score_history"))
                 .findFirst()
@@ -214,6 +227,10 @@ class WrappedScoreSwingsAggregatorTest {
         @SuppressWarnings("unchecked")
         Collection<UUID> queriedFallbackIds = (Collection<UUID>) legacyQuery.params().get("studentIds");
         assertThat(queriedFallbackIds).containsExactlyInAnyOrder(studentWithSystemOnlyModern, studentWithLegacyOnly);
+        assertThat(legacyQuery.params().get("from")).isEqualTo(LocalDateTime.ofInstant(from, ZoneOffset.UTC));
+        assertThat(legacyQuery.paramTypes().get("from")).isEqualTo(Types.TIMESTAMP);
+        assertThat(legacyQuery.params().get("to")).isEqualTo(LocalDateTime.ofInstant(to, ZoneOffset.UTC));
+        assertThat(legacyQuery.paramTypes().get("to")).isEqualTo(Types.TIMESTAMP);
     }
 
     @Test
@@ -241,7 +258,9 @@ class WrappedScoreSwingsAggregatorTest {
                         t3)
         ));
 
-        ScoreSwingsDto result = aggregator.aggregateForStudent(studentId, null, null, 0);
+        Instant from = Instant.parse("2026-09-01T00:00:00Z");
+        Instant to = Instant.parse("2026-12-31T23:59:59Z");
+        ScoreSwingsDto result = aggregator.aggregateForStudent(studentId, from, to, 0);
         TeacherChangesDto tc = result.teacherChanges();
 
         assertThat(tc.ktChangesCount()).isEqualTo(2);
@@ -257,6 +276,16 @@ class WrappedScoreSwingsAggregatorTest {
         assertThat(tc.biggestPenalty()).isNotNull();
         assertThat(tc.biggestPenalty().label()).isEqualTo("КТ №2");
         assertThat(tc.biggestPenalty().delta()).isCloseTo(-2.5, within(1e-6));
+
+        // Verify legacy TIMESTAMP WITHOUT TIME ZONE audit_logs.timestamp is bound as UTC LocalDateTime with Types.TIMESTAMP
+        CapturedQuery auditQuery = capturedQueries.stream()
+                .filter(q -> q.sql().contains("audit_logs"))
+                .findFirst()
+                .orElseThrow();
+        assertThat(auditQuery.params().get("from")).isEqualTo(LocalDateTime.ofInstant(from, ZoneOffset.UTC));
+        assertThat(auditQuery.paramTypes().get("from")).isEqualTo(Types.TIMESTAMP);
+        assertThat(auditQuery.params().get("to")).isEqualTo(LocalDateTime.ofInstant(to, ZoneOffset.UTC));
+        assertThat(auditQuery.paramTypes().get("to")).isEqualTo(Types.TIMESTAMP);
     }
 
     @Test
@@ -350,6 +379,15 @@ class WrappedScoreSwingsAggregatorTest {
         assertThat(promo.bonusSummaries().get(0)).contains("CTF10").contains("CTF");
         assertThat(result.casinoChangesCount()).isEqualTo(14);
         assertThat(result.totalScoreSwingEvents()).isEqualTo(1 + 3 + 14);
+
+        CapturedQuery promoQuery = capturedQueries.stream()
+                .filter(q -> q.sql().contains("promo_code_claims"))
+                .findFirst()
+                .orElseThrow();
+        assertThat(promoQuery.params().get("from")).isEqualTo(OffsetDateTime.ofInstant(from, ZoneOffset.UTC));
+        assertThat(promoQuery.paramTypes().get("from")).isEqualTo(Types.TIMESTAMP_WITH_TIMEZONE);
+        assertThat(promoQuery.params().get("to")).isEqualTo(OffsetDateTime.ofInstant(to, ZoneOffset.UTC));
+        assertThat(promoQuery.paramTypes().get("to")).isEqualTo(Types.TIMESTAMP_WITH_TIMEZONE);
     }
 
     private List<Map<String, Object>> rowsForSql(String sql, Map<String, Object> params) {

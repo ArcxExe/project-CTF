@@ -287,6 +287,7 @@ class WrappedServiceTest {
 
         String body = String.valueOf(bodyCaptor.getValue());
         assertThat(body).contains("Отличная работа! <A & B>");
+        assertThat(body).contains("S-балл: 82.5").doesNotContain("S-балл: 82.5%");
         assertThat(body).doesNotContain("<b>", "</b>", "<i>", "</i>", "<a ", "</a>", "<br>", "<code>");
         assertThat(String.valueOf(titleCaptor.getValue())).contains("Осень 2026");
 
@@ -331,7 +332,11 @@ class WrappedServiceTest {
                 gradebookRow(otherGroupActive, 80.0, 4, 100.0, 6)
         ));
         when(attendanceRepository.findByStudentIdIn(anyCollection())).thenReturn(List.of());
-        when(quizAttemptRepository.findAll()).thenReturn(List.of());
+        when(quizAttemptRepository.findAllByStudentIdIn(anyCollection())).thenAnswer(inv -> {
+            Collection<UUID> ids = inv.getArgument(0);
+            assertThat(ids).containsExactlyInAnyOrder(active1.getId(), active2.getId());
+            return List.of();
+        });
         when(studentLabRepository.findAllByStudentIdIn(anyCollection())).thenReturn(List.of());
 
         when(casinoAggregator.aggregateForStudents(anyCollection(), any(), any())).thenAnswer(inv -> {
@@ -379,6 +384,7 @@ class WrappedServiceTest {
         assertThat(hof.nominations().get(4).leaders().get(0).studentId()).isEqualTo(active1.getId());
         assertThat(hof.nominations().get(5).leaders().get(0).studentId()).isEqualTo(active2.getId());
         verify(configService, never()).isStudentEligible(any(), any(), any());
+        verify(quizAttemptRepository, never()).findAll();
     }
 
     @Test
@@ -402,7 +408,7 @@ class WrappedServiceTest {
                 StudentAttendance.builder().student(student).status(AttendanceStatus.ABSENT).build()
         ));
         UUID quizId = UUID.randomUUID();
-        when(quizAttemptRepository.findAllByStudentId(studentId)).thenReturn(List.of(
+        when(quizAttemptRepository.findAllByStudentIdIn(List.of(studentId))).thenReturn(List.of(
                 QuizAttempt.builder()
                         .id(UUID.randomUUID())
                         .quizId(quizId)
@@ -461,7 +467,7 @@ class WrappedServiceTest {
                 gradebookRow(student, sScore, finalGrade, 100.0, 6)
         ));
         when(attendanceRepository.findByStudentIdIn(anyCollection())).thenReturn(List.of());
-        when(quizAttemptRepository.findAllByStudentId(studentId)).thenReturn(List.of());
+        when(quizAttemptRepository.findAllByStudentIdIn(List.of(studentId))).thenReturn(List.of());
         when(studentLabRepository.findAllByStudentIdIn(anyCollection())).thenReturn(List.of());
         when(casinoAggregator.aggregateForStudents(anyCollection(), any(), any()))
                 .thenReturn(Map.of(studentId, casinoDto(casinoRounds, netByUnit, 2)));
