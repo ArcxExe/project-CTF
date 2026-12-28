@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useAuthStore } from "@/features/auth/model/authStore";
 import * as searchIndex from "@/features/command-palette/model/searchIndex";
 import { dodepApi } from "@/shared/api/services/dodep";
+import { wrappedApi } from "@/shared/api/services/wrapped";
 import { AdminLayout, ParticipantLayout } from "./AppLayout";
 
 describe("AppLayout", () => {
@@ -13,6 +14,12 @@ describe("AppLayout", () => {
   beforeEach(() => {
     logout.mockReset();
     vi.spyOn(dodepApi, "status").mockResolvedValue({ enabled: true });
+    vi.spyOn(wrappedApi, "getStatus").mockResolvedValue({
+      available: false,
+      showBanner: false,
+      periodTitle: "",
+      telegramLinked: false,
+    });
     useAuthStore.setState({
       currentUser: {
         id: "u1",
@@ -95,7 +102,27 @@ describe("AppLayout", () => {
     expect(screen.getAllByRole("link", { name: /Преподаватель/i })[0]).toHaveAttribute("href", "/participant/messages");
   });
 
-  it("renders grouped admin navigation with all 5 sections and 18 links", () => {
+  it("shows the student Wrapped link only when wrapped status reports available", async () => {
+    const wrappedStatus = vi.mocked(wrappedApi.getStatus);
+    const { unmount } = render(<MemoryRouter><ParticipantLayout /></MemoryRouter>);
+
+    await waitFor(() => expect(wrappedStatus).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole("link", { name: "Итоги семестра" })).not.toBeInTheDocument();
+    unmount();
+
+    wrappedStatus.mockResolvedValue({
+      available: true,
+      showBanner: true,
+      periodTitle: "Осень 2026",
+      telegramLinked: false,
+    });
+    render(<MemoryRouter><ParticipantLayout /></MemoryRouter>);
+
+    const wrappedLink = await screen.findByRole("link", { name: "Итоги семестра" });
+    expect(wrappedLink).toHaveAttribute("href", "/participant/wrapped");
+  });
+
+  it("renders grouped admin navigation with all 5 sections and 19 links", () => {
     useAuthStore.setState({
       currentUser: {
         id: "a1",
@@ -123,13 +150,15 @@ describe("AppLayout", () => {
     expect(screen.getByText("Настройки")).toBeInTheDocument();
 
     const nav = screen.getByRole("navigation", { name: "Администрирование" });
-    expect(nav.querySelectorAll("a")).toHaveLength(18);
+    expect(nav.querySelectorAll("a")).toHaveLength(19);
     expect(within(nav).getByRole("link", { name: "Сообщения" })).toHaveAttribute("href", "/admin/messages");
     expect(screen.getByRole("link", { name: /Журнал аудита/i })).toHaveAttribute("href", "/admin/audit");
     expect(nav.querySelector('a[href="/admin/labs"]')).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Материалы/i })).toBeInTheDocument();
+    expect(within(nav).getByRole("link", { name: "Итоги семестра" })).toHaveAttribute("href", "/admin/wrapped");
     expect(screen.getByRole("link", { name: /Додеп \/ Лотерея/i })).not.toHaveAttribute("target");
     expect(dodepApi.status).not.toHaveBeenCalled();
+    expect(wrappedApi.getStatus).not.toHaveBeenCalled();
     expect(screen.getByRole("link", { name: /ИИ-поддержка/i })).toBeInTheDocument();
   });
 
@@ -190,7 +219,7 @@ describe("AppLayout", () => {
     expect(document.title).toBe("Студенты — CTF Платформа");
   });
 
-  it("opens command palette on Ctrl+K with all 18 admin sections and keeps nav link count intact", async () => {
+  it("opens command palette on Ctrl+K with all 19 admin sections and keeps nav link count intact", async () => {
     const loadSpy = vi.spyOn(searchIndex, "loadCommandSearchIndex").mockResolvedValue({
       items: [],
       errors: [],
@@ -218,11 +247,11 @@ describe("AppLayout", () => {
 
     expect(screen.getAllByRole("button", { name: "Открыть быстрый поиск" }).length).toBeGreaterThan(0);
     const nav = screen.getByRole("navigation", { name: "Администрирование" });
-    expect(nav.querySelectorAll("a")).toHaveLength(18);
+    expect(nav.querySelectorAll("a")).toHaveLength(19);
 
     fireEvent.keyDown(window, { ctrlKey: true, code: "KeyK", key: "k" });
     const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getAllByRole("option")).toHaveLength(18);
+    expect(within(dialog).getAllByRole("option")).toHaveLength(19);
     expect(loadSpy).toHaveBeenCalledWith({ userId: "a1", role: "admin" });
   });
 

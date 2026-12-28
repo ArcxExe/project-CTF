@@ -44,6 +44,9 @@ const AdminGradingScalePage = lazy(() =>
 const AdminAnalyticsPage = lazy(() =>
   import("@/pages/AdminAnalyticsPage").then((m) => ({ default: m.AdminAnalyticsPage })),
 );
+const AdminWrappedPage = lazy(() =>
+  import("@/pages/AdminWrappedPage").then((m) => ({ default: m.AdminWrappedPage })),
+);
 const MessagesPage = lazy(() => import("@/features/messaging/MessagesPage"));
 const AdminAiSupportPage = lazy(() =>
   import("@/pages/AdminAiSupportPage").then((m) => ({ default: m.AdminAiSupportPage })),
@@ -126,6 +129,11 @@ const ParticipantNotificationsPage = lazy(() =>
     default: m.ParticipantNotificationsPage,
   })),
 );
+const ParticipantWrappedPage = lazy(() =>
+  import("@/pages/ParticipantWrappedPage").then((m) => ({
+    default: m.ParticipantWrappedPage,
+  })),
+);
 
 const withSuspense = (element: ReactNode) => (
   <Suspense fallback={<Loader label="Загрузка..." />}>{element}</Suspense>
@@ -177,6 +185,7 @@ export const router = createBrowserRouter([
           { path: "materials", element: withSuspense(<AdminMaterialsPage />) },
           { path: "grading-scales", element: withSuspense(<AdminGradingScalePage />) },
           { path: "analytics", element: withSuspense(<AdminAnalyticsPage />) },
+          { path: "wrapped", element: withSuspense(<AdminWrappedPage />) },
           { path: "ai-support", element: withSuspense(<AdminAiSupportPage />) },
         ],
       },
@@ -213,6 +222,7 @@ export const router = createBrowserRouter([
           { path: "support", element: withSuspense(<ParticipantSupportPage />) },
           { path: "messages", element: withSuspense(<MessagesPage />) },
           { path: "notifications", element: withSuspense(<ParticipantNotificationsPage />) },
+          { path: "wrapped", element: withSuspense(<ParticipantWrappedPage />) },
         ],
       },
       {

@@ -21,6 +21,7 @@ import {
   Menu,
   MessageSquare,
   SlidersHorizontal,
+  Sparkles,
   Ticket,
   TrendingUp,
   Trophy,
@@ -44,6 +45,7 @@ import { NotificationBell } from "@/features/notifications/NotificationBell";
 import { SeasonalBrandIcon } from "@/features/seasonal/ui/SeasonalBrandIcon";
 import { SeasonalToggle } from "@/features/seasonal/ui/SeasonalToggle";
 import { ThemeToggle } from "@/features/theme/ui/ThemeToggle";
+import { useWrappedStatus } from "@/features/wrapped/model/useWrappedStatus";
 import { authApi } from "@/shared/api/services/auth";
 import { cn } from "@/shared/lib/cn";
 import { Button } from "@/shared/ui/Button/Button";
@@ -101,6 +103,7 @@ const adminGroups: NavGroup[] = [
       { to: "/admin/promo-codes", label: "Промокоды", icon: Ticket },
       { to: "/admin/lottery", label: "Додеп / Лотерея", icon: Dices },
       { to: "/admin/analytics", label: "Аналитика", icon: BarChart3 },
+      { to: "/admin/wrapped", label: "Итоги семестра", icon: Sparkles },
     ],
   },
   {
@@ -111,11 +114,12 @@ const adminGroups: NavGroup[] = [
   },
 ];
 
-const participantGroups = (showDodep: boolean): NavGroup[] => [
+const participantGroups = (showDodep: boolean, showWrapped: boolean): NavGroup[] => [
   {
     title: "Участник",
     items: [
       { to: "/participant/dashboard", label: "Главная", icon: LayoutDashboard },
+      ...(showWrapped ? [{ to: "/participant/wrapped", label: "Итоги семестра", icon: Sparkles }] : []),
       { to: "/participant/profile", label: "Профиль", icon: User },
       { to: "/participant/competition", label: "Соревнование", icon: Trophy },
       { to: "/participant/test", label: "Тест", icon: ClipboardCheck },
@@ -631,7 +635,8 @@ export const AdminLayout = () => (
 
 export const ParticipantLayout = () => {
   const { status } = useDodepAccess();
-  const groups = participantGroups(status === "open");
+  const { status: wrappedStatus } = useWrappedStatus(true);
+  const groups = participantGroups(status === "open", wrappedStatus?.available === true);
   return (
     <RoleLayout
       role="participant"

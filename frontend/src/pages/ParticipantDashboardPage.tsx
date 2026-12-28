@@ -9,6 +9,7 @@ import {
   FlaskConical,
   FolderOpen,
   RefreshCw,
+  Sparkles,
   Target,
   Trophy,
 } from "lucide-react";
@@ -22,6 +23,7 @@ import {
   type WhatIfInput,
 } from "@/features/grading/whatIfCalculator";
 import { WhatIfCalculator } from "@/features/grading/WhatIfCalculator";
+import { useWrappedStatus } from "@/features/wrapped/model/useWrappedStatus";
 import {
   studentDashboardApi,
   type StudentDashboardGradeTarget,
@@ -131,6 +133,7 @@ const INACTIVE_BINDING_STATUSES = new Set([
 
 export const ParticipantDashboardPage = () => {
   const { push } = useToastStore();
+  const { status: wrappedStatus } = useWrappedStatus(true);
   const [data, setData] = useState<StudentDashboardResponse | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -282,6 +285,36 @@ export const ParticipantDashboardPage = () => {
             <div>{bindingBanner.description}</div>
           </div>
         </div>
+      )}
+
+      {wrappedStatus?.available && wrappedStatus.showBanner && (
+        <Link
+          to="/participant/wrapped"
+          className="group relative flex flex-col gap-3 overflow-hidden rounded-md border border-indigo-400/30 bg-gradient-to-r from-[#0d4b52] via-[#1e1b4b] to-[#4a1942] px-4 py-3.5 text-white shadow-sm transition-transform hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:flex-row sm:items-center sm:justify-between"
+        >
+          <div className="flex min-w-0 items-center gap-3">
+            <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-sm bg-white/15 text-teal-200 backdrop-blur-sm">
+              <Sparkles className="h-4 w-4" aria-hidden="true" />
+            </span>
+            <div className="min-w-0">
+              <div className="text-sm font-semibold leading-tight text-white">
+                {wrappedStatus.periodTitle.trim()
+                  ? `${wrappedStatus.periodTitle.trim()} — итоги готовы!`
+                  : "Ваши итоги семестра готовы!"}
+              </div>
+              <div className="mt-0.5 text-xs text-white/80">
+                Откройте персональную историю CTF Wrapped: статистика, архетип и постер.
+              </div>
+            </div>
+          </div>
+          <span className="inline-flex shrink-0 items-center gap-1.5 self-start rounded-sm bg-white/15 px-3 py-1.5 text-xs font-semibold text-white transition-colors group-hover:bg-white/25 sm:self-center">
+            <span>Открыть итоги</span>
+            <ArrowRight
+              className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5"
+              aria-hidden="true"
+            />
+          </span>
+        </Link>
       )}
 
       {/* 1. Прогресс и цель до следующей оценки */}

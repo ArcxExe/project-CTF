@@ -7,11 +7,18 @@ import {
   studentDashboardApi,
   type StudentDashboardResponse,
 } from "@/shared/api/services/studentDashboard";
+import { wrappedApi } from "@/shared/api/services/wrapped";
 import { ParticipantDashboardPage } from "./ParticipantDashboardPage";
 
 vi.mock("@/shared/api/services/studentDashboard", () => ({
   studentDashboardApi: {
     getDashboard: vi.fn(),
+  },
+}));
+
+vi.mock("@/shared/api/services/wrapped", () => ({
+  wrappedApi: {
+    getStatus: vi.fn(),
   },
 }));
 
@@ -93,6 +100,12 @@ describe("ParticipantDashboardPage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     useToastStore.setState({ items: [] });
+    vi.mocked(wrappedApi.getStatus).mockResolvedValue({
+      available: false,
+      showBanner: false,
+      periodTitle: "",
+      telegramLinked: false,
+    });
   });
 
   it("renders all five dashboard cards with progress, competitions, tests, labs, and materials", async () => {
@@ -410,6 +423,72 @@ describe("ParticipantDashboardPage", () => {
       expect(
         screen.queryByRole("button", { name: /Калькулятор «Что если\?»/i }),
       ).not.toBeInTheDocument();
+    },
+  );
+
+  it("renders CTF Wrapped banner when available and showBanner are true", async () => {
+    vi.mocked(studentDashboardApi.getDashboard).mockResolvedValue(sampleDashboard);
+    vi.mocked(wrappedApi.getStatus).mockResolvedValue({
+      available: true,
+      showBanner: true,
+      periodTitle: "Осень 2026",
+      telegramLinked: true,
+    });
+
+    render(
+      <MemoryRouter>
+        <ParticipantDashboardPage />
+      </MemoryRouter>,
+    );
+
+    const bannerLink = await screen.findByRole("link", { name: /Осень 2026 — итоги готовы!/i });
+    expect(bannerLink).toHaveAttribute("href", "/participant/wrapped");
+    expect(screen.getByText(/Открыть итоги/i)).toBeInTheDocument();
+  });
+
+  it("falls back to default heading when wrapped periodTitle is blank", async () => {
+    vi.mocked(studentDashboardApi.getDashboard).mockResolvedValue(sampleDashboard);
+    vi.mocked(wrappedApi.getStatus).mockResolvedValue({
+      available: true,
+      showBanner: true,
+      periodTitle: "   ",
+      telegramLinked: false,
+    });
+
+    render(
+      <MemoryRouter>
+        <ParticipantDashboardPage />
+      </MemoryRouter>,
+    );
+
+    const bannerLink = await screen.findByRole("link", { name: /Ваши итоги семестра готовы!/i });
+    expect(bannerLink).toHaveAttribute("href", "/participant/wrapped");
+  });
+
+  it.each([
+    { available: false, showBanner: true },
+    { available: true, showBanner: false },
+    { available: false, showBanner: false },
+  ])(
+    "hides CTF Wrapped banner when available=$available and showBanner=$showBanner",
+    async ({ available, showBanner }) => {
+      vi.mocked(studentDashboardApi.getDashboard).mockResolvedValue(sampleDashboard);
+      vi.mocked(wrappedApi.getStatus).mockResolvedValue({
+        available,
+        showBanner,
+        periodTitle: "Осень 2026",
+        telegramLinked: false,
+      });
+
+      render(
+        <MemoryRouter>
+          <ParticipantDashboardPage />
+        </MemoryRouter>,
+      );
+
+      expect(await screen.findByText("Что делать сейчас")).toBeInTheDocument();
+      expect(screen.queryByRole("link", { name: /итоги готовы!/i })).not.toBeInTheDocument();
+      expect(screen.queryByText(/Открыть итоги/i)).not.toBeInTheDocument();
     },
   );
 });
