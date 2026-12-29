@@ -50,7 +50,7 @@ describe("AppLayout", () => {
     status.mockResolvedValue({ enabled: false });
     await act(async () => { await vi.advanceTimersByTimeAsync(15000); });
     expect(link()).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Поддержка" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "ИИ-помощник" })).toBeInTheDocument();
   });
 
   it("updates an open mobile drawer on focus and retries after a failed access check", async () => {
@@ -92,14 +92,14 @@ describe("AppLayout", () => {
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     });
     expect(screen.getByText("CTF экран")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Рейтинг" })).toHaveAttribute("href", "/participant/rating");
+    expect(screen.getByRole("link", { name: "Ведомость и ЛР" })).toHaveAttribute("href", "/participant/rating");
     expect(screen.queryByRole("link", { name: "Лабораторные" })).not.toBeInTheDocument();
     const lobby = screen.getByRole("link", { name: "Додеп" });
     expect(lobby).toHaveAttribute("href", "/participant/lottery");
     expect(lobby).toHaveAttribute("target", "_blank");
     expect(lobby).toHaveAttribute("rel", "noopener");
-    expect(screen.getAllByRole("link", { name: /Поддержка/i }).length).toBeGreaterThan(0);
-    expect(screen.getAllByRole("link", { name: /Преподаватель/i })[0]).toHaveAttribute("href", "/participant/messages");
+    expect(screen.getAllByRole("link", { name: /ИИ-помощник/i }).length).toBeGreaterThan(0);
+    expect(screen.getAllByRole("link", { name: /Чат с преподавателем/i })[0]).toHaveAttribute("href", "/participant/messages");
   });
 
   it("shows the student Wrapped link only when wrapped status reports available", async () => {
@@ -212,7 +212,8 @@ describe("AppLayout", () => {
 
     expect(screen.getByText("Панель администратора")).toBeInTheDocument();
     expect(screen.getAllByText("CTF Платформа").length).toBeGreaterThan(0);
-    expect(screen.getByRole("link", { name: /Панель управления/i })).toHaveAttribute(
+    const nav = screen.getByRole("navigation", { name: "Администрирование" });
+    expect(within(nav).getByRole("link", { name: /Панель управления/i })).toHaveAttribute(
       "href",
       "/admin/dashboard",
     );

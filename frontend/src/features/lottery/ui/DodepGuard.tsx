@@ -27,7 +27,7 @@ function AccessCheck() {
         </h1>
         <p>{status === "closed" ? "Меню и все игры временно недоступны." : "Проверьте соединение и попробуйте снова."}</p>
         <div className="flex flex-wrap items-center justify-center gap-5">
-          <Link className="font-medium text-amber-200 underline" to="/participant/profile">На платформу</Link>
+          <Link className="font-medium text-amber-200 underline" to="/participant/dashboard">На платформу</Link>
           <Button variant="secondary" disabled={checking} onClick={check}>
             {checking ? "Проверяем…" : "Проверить снова"}
           </Button>
