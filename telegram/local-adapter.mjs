@@ -97,16 +97,34 @@ export function platformClient(key, port = '3000', send = fetch) {
   return bridgeClient(key, 'http://127.0.0.1:' + port, send);
 }
 
+const RETRYABLE_ACTIONS = new Set(['reply', 'ack', 'ack-event', 'drop', 'drop-event']);
+const MESSAGE_ERROR_ACTIONS = new Set(['reply', 'start', 'broadcast']);
+
+async function readSafePlatformMessage(response) {
+  try {
+    const contentType = response.headers?.get?.('content-type') ?? '';
+    if (!contentType.includes('json')) {
+      await response.body?.cancel().catch(() => {});
+      return '';
+    }
+    const payload = await response.json();
+    const message = typeof payload?.message === 'string' ? payload.message.trim() : '';
+    if (!message || message.length > 300) return '';
+    return message;
+  } catch {
+    return '';
+  }
+}
+
 export function bridgeClient(key, origin, send = fetch) {
   return async (action, data = {}) => {
     const request = () => send(origin + '/api/messages/bridge/' + action, {
       method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Chat-Key': key },
       body: JSON.stringify(data), redirect: 'error', signal: AbortSignal.timeout(10000),
     });
-    // A reply is deduplicated by (telegram_chat, telegram_message) on the platform.
-    // Retrying a menu action or a one-time link could consume the wrong state.
+    // Retry idempotent reply/ack/drop actions on transient network/502-504 errors.
     let response;
-    if (action === 'reply') {
+    if (RETRYABLE_ACTIONS.has(action)) {
       for (let attempt = 0; ; attempt++) {
         try {
           response = await request();
@@ -127,10 +145,17 @@ export function bridgeClient(key, origin, send = fetch) {
       throw new LocalError('Слишком много сообщений. Подождите минуту.');
     }
     if (!response.ok) {
-      await response.body?.cancel().catch(() => {});
+      if (MESSAGE_ERROR_ACTIONS.has(action) && [400, 403, 409].includes(response.status)) {
+        const message = await readSafePlatformMessage(response);
+        if (message) throw new LocalError(message);
+      } else {
+        await response.body?.cancel().catch(() => {});
+      }
       throw new Error('Ошибка платформы');
     }
-    if (action === 'claim' || action === 'claim-events' || action === 'broadcast') return response.json();
+    if (action === 'claim' || action === 'claim-events' || action === 'broadcast' || action === 'status') {
+      return response.json();
+    }
     await response.body?.cancel().catch(() => {});
   };
 }
@@ -161,6 +186,7 @@ export async function pollOnce(call, post, botId, offset, onOffset) {
   };
   const updates = await call('getUpdates', { offset, timeout: 25, allowed_updates: ['message', 'callback_query'] });
   for (const { update_id, message, callback_query: query } of updates) {
+    let shouldAdvance = true;
     try {
       if (query?.message?.from?.id === botId) {
         await broadcastCallback(query, post, api);
@@ -169,8 +195,14 @@ export async function pollOnce(call, post, botId, offset, onOffset) {
       }
     } catch (error) {
       if (error instanceof LocalError) throw error;
-      console.warn('Не удалось отправить подтверждение в Telegram. Проверьте результат на платформе.');
+      if (error instanceof TelegramApiError && error.permanentRecipient) {
+        shouldAdvance = true;
+      } else {
+        shouldAdvance = false;
+        console.warn('Не удалось отправить подтверждение в Telegram. Повторим при следующем опросе.');
+      }
     }
+    if (!shouldAdvance) break;
     offset = update_id + 1;
     onOffset?.(offset);
   }

@@ -13,6 +13,18 @@ public interface ScoreAdjustmentRepository extends JpaRepository<ScoreAdjustment
     List<ScoreAdjustment> findAllByStudentIdOrderByCreatedAtDesc(UUID studentId);
 
     @Query("""
+            SELECT s FROM ScoreAdjustment s
+            WHERE (:fromTime IS NULL OR s.createdAt >= :fromTime)
+              AND (:toTime IS NULL OR s.createdAt <= :toTime)
+            ORDER BY s.createdAt DESC
+            """)
+    List<ScoreAdjustment> findForReport(
+            @org.springframework.data.repository.query.Param("fromTime") java.time.Instant fromTime,
+            @org.springframework.data.repository.query.Param("toTime") java.time.Instant toTime,
+            org.springframework.data.domain.Pageable pageable
+    );
+
+    @Query("""
             select new com.arcx.ctfplatform.lottery.dto.AdminHistory$Player(s.id,
                 trim(concat(s.lastName, ' ', s.firstName, ' ', coalesce(s.middleName, ''))), g.id, g.name)
             from Student s left join s.academicGroup g

@@ -8,13 +8,17 @@ import com.arcx.ctfplatform.academic.repository.AcademicGroupRepository;
 import com.arcx.ctfplatform.academic.repository.StudentRepository;
 import com.arcx.ctfplatform.attempts.entity.Attempt;
 import com.arcx.ctfplatform.attempts.repository.AttemptRepository;
+import com.arcx.ctfplatform.audit.entity.AuditLog;
+import com.arcx.ctfplatform.audit.repository.AuditLogRepository;
 import com.arcx.ctfplatform.challenges.entity.CtfTask;
 import com.arcx.ctfplatform.challenges.repository.CtfTaskRepository;
 import com.arcx.ctfplatform.common.util.SimpleXlsxUtil;
 import com.arcx.ctfplatform.modifiers.entity.ScoreAdjustment;
 import com.arcx.ctfplatform.modifiers.repository.ScoreAdjustmentRepository;
 import com.arcx.ctfplatform.students.entity.lab.LabScoreHistory;
+import com.arcx.ctfplatform.students.entity.lab.StudentLabHistory;
 import com.arcx.ctfplatform.students.repository.lab.LabScoreHistoryRepository;
+import com.arcx.ctfplatform.students.repository.lab.StudentLabHistoryRepository;
 import com.arcx.ctfplatform.users.entity.User;
 import com.arcx.ctfplatform.users.repository.UserRepository;
 import java.nio.charset.StandardCharsets;
@@ -27,6 +31,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -43,6 +48,8 @@ import org.springframework.web.bind.annotation.RestController;
 @RequiredArgsConstructor
 public class ReportController {
 
+    private static final int REPORT_MAX_ROWS = 20_000;
+
     private final GradebookService gradebookService;
     private final StudentRepository studentRepository;
     private final AcademicGroupRepository academicGroupRepository;
@@ -50,6 +57,8 @@ public class ReportController {
     private final CtfTaskRepository ctfTaskRepository;
     private final ScoreAdjustmentRepository scoreAdjustmentRepository;
     private final LabScoreHistoryRepository labScoreHistoryRepository;
+    private final StudentLabHistoryRepository studentLabHistoryRepository;
+    private final AuditLogRepository auditLogRepository;
     private final UserRepository userRepository;
 
     public record FinalStudentReportRow(
@@ -104,7 +113,7 @@ public class ReportController {
             UUID studentId,
             String studentName,
             String groupName,
-            int deltaOrNewScore,
+            double deltaOrNewScore,
             String reason,
             String author,
             Instant timestamp
@@ -225,6 +234,11 @@ public class ReportController {
             @RequestParam(required = false) UUID taskId,
             @RequestParam(required = false) UUID studentId,
             @RequestParam(required = false) Boolean correct,
+            @RequestParam(required = false) UUID competitionId,
+            @RequestParam(required = false) UUID groupId,
+            @RequestParam(required = false) UUID flowId,
+            @RequestParam(required = false) Instant from,
+            @RequestParam(required = false) Instant to,
             @RequestParam(required = false) String format
     ) {
         Map<UUID, Student> studentMap = studentRepository.findAllWithAcademicGroup().stream()
@@ -232,11 +246,18 @@ public class ReportController {
         Map<UUID, CtfTask> taskMap = ctfTaskRepository.findAll().stream()
                 .collect(Collectors.toMap(CtfTask::getId, t -> t));
 
-        List<SolutionReportRow> rows = attemptRepository.findAll().stream()
-                .filter(a -> taskId == null || taskId.equals(a.getTaskId()))
-                .filter(a -> studentId == null || studentId.equals(a.getStudentId()))
-                .filter(a -> correct == null || correct.booleanValue() == a.isCorrect())
-                .sorted(Comparator.comparing(Attempt::getSubmittedAt, Comparator.nullsLast(Comparator.reverseOrder())))
+        List<Attempt> attempts = attemptRepository.findForSolutionsReport(
+                taskId,
+                studentId,
+                correct,
+                competitionId,
+                from,
+                to,
+                PageRequest.of(0, REPORT_MAX_ROWS)
+        );
+
+        List<SolutionReportRow> rows = attempts.stream()
+                .filter(a -> matchesStudentScope(studentMap.get(a.getStudentId()), groupId, flowId))
                 .map(a -> {
                     Student st = studentMap.get(a.getStudentId());
                     CtfTask task = taskMap.get(a.getTaskId());
@@ -264,8 +285,34 @@ public class ReportController {
             return ResponseEntity.ok(rows);
         }
 
+        List<String> headers = List.of(
+                "ID Попытки", "ФИО Студента", "Группа", "Задача", "Категория",
+                "Ответ/Флаг", "Верно", "Баллы", "Время сдачи"
+        );
+        if ("xlsx".equalsIgnoreCase(format)) {
+            List<List<Object>> sheetRows = new ArrayList<>(rows.size());
+            for (SolutionReportRow r : rows) {
+                List<Object> cols = new ArrayList<>(9);
+                cols.add(String.valueOf(r.attemptId()));
+                cols.add(r.studentName());
+                cols.add(r.groupName());
+                cols.add(r.taskTitle());
+                cols.add(r.category());
+                cols.add(r.submittedFlag() != null ? r.submittedFlag() : "");
+                cols.add(r.correct() ? "Да" : "Нет");
+                cols.add(r.scoreAwarded());
+                cols.add(r.submittedAt() != null ? r.submittedAt().toString() : "");
+                sheetRows.add(cols);
+            }
+            byte[] xlsxBytes = SimpleXlsxUtil.writeSheet("Лог решений", headers, sheetRows);
+            return ResponseEntity.ok()
+                    .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"solutions-log.xlsx\"")
+                    .contentType(MediaType.parseMediaType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+                    .body(xlsxBytes);
+        }
+
         StringBuilder sb = new StringBuilder("\uFEFF");
-        sb.append("ID Попытки,ФИО Студента,Группа,Задача,Категория,Ответ/Флаг,Верно,Баллы,Время сдачи\n");
+        sb.append(String.join(",", headers)).append("\n");
         for (SolutionReportRow r : rows) {
             sb.append(String.join(",",
                     String.valueOf(r.attemptId()),
@@ -295,9 +342,7 @@ public class ReportController {
         Map<UUID, CtfTask> taskMap = ctfTaskRepository.findAll().stream()
                 .collect(Collectors.toMap(CtfTask::getId, t -> t));
 
-        List<ManualReviewReportRow> rows = attemptRepository.findAll().stream()
-                .filter(a -> a.getFilePath() != null && !a.getFilePath().isBlank())
-                .sorted(Comparator.comparing(Attempt::getSubmittedAt, Comparator.nullsLast(Comparator.reverseOrder())))
+        List<ManualReviewReportRow> rows = attemptRepository.findFileAttempts(PageRequest.of(0, REPORT_MAX_ROWS)).stream()
                 .map(a -> {
                     Student st = studentMap.get(a.getStudentId());
                     CtfTask task = taskMap.get(a.getTaskId());
@@ -346,6 +391,10 @@ public class ReportController {
     @GetMapping("/admin-adjustments")
     @Transactional(readOnly = true)
     public ResponseEntity<?> getAdminAdjustmentsReport(
+            @RequestParam(required = false) UUID groupId,
+            @RequestParam(required = false) UUID flowId,
+            @RequestParam(required = false) Instant from,
+            @RequestParam(required = false) Instant to,
             @RequestParam(required = false) String format
     ) {
         Map<UUID, Student> studentMap = studentRepository.findAllWithAcademicGroup().stream()
@@ -354,9 +403,13 @@ public class ReportController {
                 .collect(Collectors.toMap(User::getId, User::getUsername));
 
         List<AdminAdjustmentReportRow> rows = new ArrayList<>();
+        PageRequest limit = PageRequest.of(0, REPORT_MAX_ROWS);
 
-        for (ScoreAdjustment sa : scoreAdjustmentRepository.findAll()) {
+        for (ScoreAdjustment sa : scoreAdjustmentRepository.findForReport(from, to, limit)) {
             Student st = studentMap.get(sa.getStudentId());
+            if (!matchesStudentScope(st, groupId, flowId)) {
+                continue;
+            }
             String studentName = st != null ? st.getFullName() : "";
             String groupName = (st != null && st.getAcademicGroup() != null) ? st.getAcademicGroup().getName() : "Без группы";
             String author = sa.getCreatedByUserId() != null
@@ -375,10 +428,45 @@ public class ReportController {
             ));
         }
 
-        for (LabScoreHistory lh : labScoreHistoryRepository.findAll()) {
+        for (StudentLabHistory slh : studentLabHistoryRepository.findForReport(from, to, limit)) {
+            Student st = slh.getStudent();
+            UUID stId = st != null ? st.getId() : null;
+            Student mappedSt = stId != null ? studentMap.getOrDefault(stId, st) : null;
+            if (!matchesStudentScope(mappedSt, groupId, flowId)) {
+                continue;
+            }
+            String studentName = mappedSt != null ? mappedSt.getFullName() : "";
+            String groupName = (mappedSt != null && mappedSt.getAcademicGroup() != null)
+                    ? mappedSt.getAcademicGroup().getName()
+                    : "Без группы";
+            String author = (slh.getActorName() != null && !slh.getActorName().isBlank())
+                    ? slh.getActorName()
+                    : (slh.getActorUserId() != null
+                        ? userMap.getOrDefault(slh.getActorUserId(), slh.getActorUserId().toString())
+                        : "ADMIN");
+            String source = slh.getSource() != null ? slh.getSource().name() : "GRADEBOOK";
+            double value = slh.getDelta() != null ? slh.getDelta().doubleValue() : 0.0;
+            String reason = "ЛР №" + slh.getLabNumber() + (slh.getReason() != null && !slh.getReason().isBlank() ? ": " + slh.getReason() : "");
+            rows.add(new AdminAdjustmentReportRow(
+                    slh.getId(),
+                    "STUDENT_LAB_HISTORY:" + source,
+                    stId,
+                    studentName,
+                    groupName,
+                    value,
+                    reason,
+                    author,
+                    slh.getCreatedAt()
+            ));
+        }
+
+        for (LabScoreHistory lh : labScoreHistoryRepository.findForReport(from, to, limit)) {
             Student st = lh.getStudent();
             UUID stId = st != null ? st.getId() : null;
             Student mappedSt = stId != null ? studentMap.getOrDefault(stId, st) : null;
+            if (!matchesStudentScope(mappedSt, groupId, flowId)) {
+                continue;
+            }
             String studentName = mappedSt != null ? mappedSt.getFullName() : "";
             String groupName = (mappedSt != null && mappedSt.getAcademicGroup() != null)
                     ? mappedSt.getAcademicGroup().getName()
@@ -399,21 +487,71 @@ public class ReportController {
             ));
         }
 
+        for (AuditLog log : auditLogRepository.findByActionTypeForReport("GRADEBOOK_UPDATE", from, to, limit)) {
+            UUID stId = parseStudentIdFromAuditTarget(log.getTargetObject());
+            Student mappedSt = stId != null ? studentMap.get(stId) : null;
+            if (!matchesStudentScope(mappedSt, groupId, flowId)) {
+                continue;
+            }
+            String studentName = mappedSt != null ? mappedSt.getFullName() : (log.getTargetObject() != null ? log.getTargetObject() : "");
+            String groupName = (mappedSt != null && mappedSt.getAcademicGroup() != null)
+                    ? mappedSt.getAcademicGroup().getName()
+                    : "Без группы";
+            String author = log.getUsername() != null && !log.getUsername().isBlank() ? log.getUsername() : "ADMIN";
+            String reason = buildAuditReason(log.getOldValue(), log.getNewValue());
+            rows.add(new AdminAdjustmentReportRow(
+                    log.getId(),
+                    "GRADEBOOK_UPDATE",
+                    stId,
+                    studentName,
+                    groupName,
+                    0.0,
+                    reason,
+                    author,
+                    log.getTimestamp()
+            ));
+        }
+
         rows.sort(Comparator.comparing(AdminAdjustmentReportRow::timestamp, Comparator.nullsLast(Comparator.reverseOrder())));
 
         if ("json".equalsIgnoreCase(format)) {
             return ResponseEntity.ok(rows);
         }
 
+        List<String> headers = List.of(
+                "ID", "Тип изменения", "ФИО Студента", "Группа",
+                "Значение", "Причина", "Автор", "Время"
+        );
+        if ("xlsx".equalsIgnoreCase(format)) {
+            List<List<Object>> sheetRows = new ArrayList<>(rows.size());
+            for (AdminAdjustmentReportRow r : rows) {
+                List<Object> cols = new ArrayList<>(8);
+                cols.add(String.valueOf(r.id()));
+                cols.add(r.adjustmentType());
+                cols.add(r.studentName());
+                cols.add(r.groupName());
+                cols.add(r.deltaOrNewScore());
+                cols.add(r.reason() != null ? r.reason() : "");
+                cols.add(r.author());
+                cols.add(r.timestamp() != null ? r.timestamp().toString() : "");
+                sheetRows.add(cols);
+            }
+            byte[] xlsxBytes = SimpleXlsxUtil.writeSheet("Корректировки", headers, sheetRows);
+            return ResponseEntity.ok()
+                    .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"admin-adjustments.xlsx\"")
+                    .contentType(MediaType.parseMediaType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+                    .body(xlsxBytes);
+        }
+
         StringBuilder sb = new StringBuilder("\uFEFF");
-        sb.append("ID,Тип изменения,ФИО Студента,Группа,Значение,Причина,Автор,Время\n");
+        sb.append(String.join(",", headers)).append("\n");
         for (AdminAdjustmentReportRow r : rows) {
             sb.append(String.join(",",
                     String.valueOf(r.id()),
                     escapeCsv(r.adjustmentType()),
                     escapeCsv(r.studentName()),
                     escapeCsv(r.groupName()),
-                    String.valueOf(r.deltaOrNewScore()),
+                    String.format(Locale.US, "%.2f", r.deltaOrNewScore()),
                     escapeCsv(r.reason() != null ? r.reason() : ""),
                     escapeCsv(r.author()),
                     r.timestamp() != null ? r.timestamp().toString() : ""
@@ -423,6 +561,54 @@ public class ReportController {
                 .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"admin-adjustments.csv\"")
                 .contentType(MediaType.parseMediaType("text/csv; charset=UTF-8"))
                 .body(sb.toString().getBytes(StandardCharsets.UTF_8));
+    }
+
+    private boolean matchesStudentScope(Student student, UUID groupId, UUID flowId) {
+        if (groupId == null && flowId == null) {
+            return true;
+        }
+        if (student == null) {
+            return false;
+        }
+        if (groupId != null && !groupId.equals(student.getGroupId())) {
+            return false;
+        }
+        if (flowId != null) {
+            AcademicGroup grp = student.getAcademicGroup();
+            if (grp == null || !flowId.equals(grp.getStreamId())) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private UUID parseStudentIdFromAuditTarget(String targetObject) {
+        if (targetObject == null || !targetObject.startsWith("STUDENT:")) {
+            return null;
+        }
+        String rest = targetObject.substring("STUDENT:".length());
+        int colon = rest.indexOf(':');
+        String candidate = colon >= 0 ? rest.substring(0, colon) : rest;
+        try {
+            return UUID.fromString(candidate.trim());
+        } catch (IllegalArgumentException ignored) {
+            return null;
+        }
+    }
+
+    private String buildAuditReason(String oldVal, String newVal) {
+        boolean hasOld = oldVal != null && !oldVal.isBlank();
+        boolean hasNew = newVal != null && !newVal.isBlank();
+        if (hasOld && hasNew) {
+            return oldVal + " -> " + newVal;
+        }
+        if (hasNew) {
+            return newVal;
+        }
+        if (hasOld) {
+            return oldVal;
+        }
+        return "";
     }
 
     private String escapeCsv(String val) {

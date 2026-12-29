@@ -1412,6 +1412,12 @@ const AdminTestsManagerPage = () => {
   };
 
   const handleStatusChange = async (test: CtfTest, newStatus: CtfTest["status"]) => {
+    if (test.status === "published" && newStatus === "archived") {
+      const confirmed = window.confirm(
+        `Архивировать опубликованный тест «${test.title}»? Студенты потеряют к нему доступ.`,
+      );
+      if (!confirmed) return;
+    }
     try {
       const updated = await adminTestsApi.update(test.id, {
         title: test.title,

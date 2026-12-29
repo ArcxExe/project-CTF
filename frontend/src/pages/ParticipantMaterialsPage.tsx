@@ -132,6 +132,7 @@ export const ParticipantMaterialsPage = () => {
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
+            aria-pressed={activeCategory === "ALL"}
             onClick={() => setActiveCategory("ALL")}
             className={cn(
               "inline-flex min-h-[36px] items-center gap-1.5 rounded-sm border px-3 py-1.5 text-xs font-medium transition-colors",
@@ -148,6 +149,7 @@ export const ParticipantMaterialsPage = () => {
             <button
               key={category}
               type="button"
+              aria-pressed={activeCategory === category}
               onClick={() => setActiveCategory(category)}
               className={cn(
                 "inline-flex min-h-[36px] items-center gap-1.5 rounded-sm border px-3 py-1.5 text-xs font-medium transition-colors",

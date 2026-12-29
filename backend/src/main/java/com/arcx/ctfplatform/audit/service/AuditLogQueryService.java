@@ -37,6 +37,8 @@ public class AuditLogQueryService {
 
     public static final int DEFAULT_PAGE_SIZE = 100;
     public static final int MAX_PAGE_SIZE = 200;
+    public static final int EXPORT_BATCH_SIZE = 500;
+    public static final int EXPORT_MAX_ROWS = 20_000;
     private static final int MAX_MATCHED_STUDENTS = 2_000;
     private static final Set<String> SYSTEM_USERNAMES = Set.of("ADMIN", "SYSTEM", "ANONYMOUS", "STAFF");
 
@@ -114,6 +116,45 @@ public class AuditLogQueryService {
     private final UserRepository userRepository;
 
     @Transactional(readOnly = true)
+    public List<AuditLogDto> exportBounded(
+            String search,
+            String role,
+            String actionType,
+            Instant from,
+            Instant to
+    ) {
+        List<AuditLogDto> collected = new ArrayList<>();
+        int page = 0;
+        while (collected.size() < EXPORT_MAX_ROWS) {
+            Page<AuditLogDto> batch = searchInternal(
+                    page,
+                    EXPORT_BATCH_SIZE,
+                    EXPORT_BATCH_SIZE,
+                    search,
+                    role,
+                    actionType,
+                    from,
+                    to
+            );
+            if (batch == null || batch.isEmpty()) {
+                break;
+            }
+            int remaining = EXPORT_MAX_ROWS - collected.size();
+            List<AuditLogDto> content = batch.getContent();
+            if (content.size() <= remaining) {
+                collected.addAll(content);
+            } else {
+                collected.addAll(content.subList(0, remaining));
+            }
+            if (!batch.hasNext()) {
+                break;
+            }
+            page++;
+        }
+        return collected;
+    }
+
+    @Transactional(readOnly = true)
     public Page<AuditLogDto> search(
             int page,
             int size,
@@ -123,8 +164,21 @@ public class AuditLogQueryService {
             Instant from,
             Instant to
     ) {
+        return searchInternal(page, size, MAX_PAGE_SIZE, search, role, actionType, from, to);
+    }
+
+    private Page<AuditLogDto> searchInternal(
+            int page,
+            int size,
+            int maxPageSize,
+            String search,
+            String role,
+            String actionType,
+            Instant from,
+            Instant to
+    ) {
         int safePage = Math.max(0, page);
-        int safeSize = Math.max(1, Math.min(size, MAX_PAGE_SIZE));
+        int safeSize = Math.max(1, Math.min(size, maxPageSize));
         Pageable pageable = PageRequest.of(
                 safePage,
                 safeSize,

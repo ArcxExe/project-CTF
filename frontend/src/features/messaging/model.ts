@@ -74,6 +74,7 @@ export interface Telegram {
   expiresAt?: string | null;
   pendingConfirmation?: boolean;
   remainingConfirmAttempts?: number;
+  deliveryError?: string | null;
 }
 
 export function request<T = void>(path: string, data?: unknown, method = data ? "POST" : "GET") {

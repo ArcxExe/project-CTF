@@ -47,7 +47,7 @@ Frontend построен с использованием модульной FSD
 ## Правила работы с данными (DTO & Entity)
 - **Изоляция Entity:** Контроллеры строго работают с DTO (Request/Response) и никогда не принимают и не возвращают JPA Entity наружу.
 - **Маппинг:** Преобразование Entity <-> DTO осуществляется в сервисном слое или через вспомогательные методы/мапперы.
-- **Реактивность:** Обновления лидерборда передаются на клиент в режиме реального времени через SSE (Server-Sent Events) по каналу `/api/leaderboard/stream`.
+- **Реактивность:** Обновления лидерборда и чата передаются на клиент в режиме реального времени через SSE (Server-Sent Events) с одноразовыми тикетами (TTL 30 с, `POST /api/leaderboard/sse-ticket`): `/api/leaderboard/live`, `/api/leaderboard/events` и `/api/messages/events` (с fallback на polling).
 
 ---
 
@@ -74,7 +74,7 @@ Frontend построен с использованием модульной FSD
 
 ### 4. Отправка решений и попытки (`/api/attempts`)
 - `POST /api/attempts/{id}/submit` — Отправка текстового флага на проверку.
-- `POST /api/attempts/{id}/submit-file` — Загрузка файла решения для задач с ручной проверкой.
+- `POST /api/attempts/{id}/submit-file` — *(устарел / отключён; `FILE_UPLOAD` помечен `@Deprecated` в `TaskType`)*.
 - `GET /api/attempts/history` — История попыток сдачи текущего пользователя.
 - `GET /api/admin/attempts/pending` — Список решений, ожидающих ручной проверки преподавателем.
 - `POST /api/admin/attempts/{id}/grade` — Выставление оценки и коэффициента за проверенное решение.
@@ -99,7 +99,7 @@ Frontend построен с использованием модульной FSD
 
 ### 8. Лидерборд, аналитика и шкалы оценок (`/api/leaderboard`, `/api/admin/analytics`, `/api/admin/grading-scales`)
 - `GET /api/leaderboard` — Текущий снимок лидерборда (баллы CTF, лабы, коэффициенты $v_1, v_2, S$).
-- `GET /api/leaderboard/stream` — Подключение к Server-Sent Events (SSE) для обновления таблицы лидеров в реальном времени.
+- `GET /api/leaderboard/live` и `GET /api/leaderboard/events` — Подключение к Server-Sent Events (SSE) по одноразовому тикету (`POST /api/leaderboard/sse-ticket`) для обновления таблицы лидеров в реальном времени.
 - `GET /api/metrics/export-v2` — Экспорт метрик студентов в формате CSV.
 - `GET /api/admin/analytics/group`, `/tasks`, `/student-tests`, `/student-challenges` — Сводная аналитика успеваемости и решения задач.
 - `GET /api/admin/grading-scales`, `POST /api/admin/grading-scales` — Настройка динамической шкалы перевода коэффициента $S$ в оценку (2, 3, 4, 5).

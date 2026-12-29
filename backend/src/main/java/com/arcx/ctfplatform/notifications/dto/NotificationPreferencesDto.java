@@ -6,8 +6,21 @@ public record NotificationPreferencesDto(
         boolean telegramLinked,
         boolean telegramEnabled,
         CategoryPreferences siteToasts,
-        CategoryPreferences telegram
+        CategoryPreferences telegram,
+        boolean quietHoursEnabled,
+        int quietHoursStart,
+        int quietHoursEnd
 ) {
+    public NotificationPreferencesDto(
+            boolean siteToastsEnabled,
+            boolean telegramConfigured,
+            boolean telegramLinked,
+            boolean telegramEnabled,
+            CategoryPreferences siteToasts,
+            CategoryPreferences telegram
+    ) {
+        this(siteToastsEnabled, telegramConfigured, telegramLinked, telegramEnabled, siteToasts, telegram, false, 23, 8);
+    }
     public record CategoryPreferences(
             boolean tests,
             boolean ctf,

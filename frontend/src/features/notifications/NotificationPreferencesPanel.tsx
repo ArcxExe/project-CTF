@@ -387,6 +387,58 @@ export function NotificationPreferencesPanel({
         </table>
       </div>
 
+      <div className="rounded-md border border-border bg-muted/30 p-3 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <label className="flex cursor-pointer items-center gap-2 font-medium text-foreground">
+            <input
+              type="checkbox"
+              className="h-4 w-4 accent-primary"
+              checked={Boolean(prefs.quietHoursEnabled)}
+              disabled={saving || !tgAvailable}
+              onChange={(e) => void applyPatch({ quietHoursEnabled: e.target.checked })}
+            />
+            <span>Тихие часы в Telegram</span>
+          </label>
+          <div className="flex items-center gap-2 text-muted-foreground">
+            <label className="inline-flex items-center gap-1">
+              <span>с</span>
+              <select
+                aria-label="Начало тихих часов"
+                className="rounded border border-border bg-surface px-1.5 py-1 text-xs text-foreground"
+                value={prefs.quietHoursStart ?? 23}
+                disabled={saving || !tgAvailable || !prefs.quietHoursEnabled}
+                onChange={(e) => void applyPatch({ quietHoursStart: Number(e.target.value) })}
+              >
+                {Array.from({ length: 24 }, (_, h) => (
+                  <option key={h} value={h}>
+                    {String(h).padStart(2, "0")}:00
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="inline-flex items-center gap-1">
+              <span>до</span>
+              <select
+                aria-label="Окончание тихих часов"
+                className="rounded border border-border bg-surface px-1.5 py-1 text-xs text-foreground"
+                value={prefs.quietHoursEnd ?? 8}
+                disabled={saving || !tgAvailable || !prefs.quietHoursEnabled}
+                onChange={(e) => void applyPatch({ quietHoursEnd: Number(e.target.value) })}
+              >
+                {Array.from({ length: 24 }, (_, h) => (
+                  <option key={h} value={h}>
+                    {String(h).padStart(2, "0")}:00
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+        </div>
+        <p className="mt-1 text-[11px] text-muted-foreground">
+          Во время тихих часов откладываются несрочные уведомления в Telegram (старт и скорое окончание CTF доставляются сразу).
+        </p>
+      </div>
+
       {error && (
         <p role="alert" className="text-xs text-danger">
           {error}

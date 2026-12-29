@@ -60,7 +60,7 @@ describe("DataTable", () => {
       />,
     );
 
-    const headerCb = screen.getByLabelText("Выбрать все строки") as HTMLInputElement;
+    const headerCb = screen.getByRole("checkbox", { name: "Выбрать все на странице" }) as HTMLInputElement;
     expect(headerCb.checked).toBe(true);
     expect(headerCb.indeterminate).toBe(false);
 

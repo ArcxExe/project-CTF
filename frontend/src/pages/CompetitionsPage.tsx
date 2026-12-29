@@ -45,13 +45,13 @@ import { PageHeader } from "@/shared/ui/PageHeader/PageHeader";
 const selectClasses =
   "ui-input rounded-sm border border-border bg-surface px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring";
 
-const statusLabels: Record<Competition["status"], string> = {
+const statusLabels: Partial<Record<Competition["status"], string>> = {
   draft: "Черновик",
-  published: "Опубликовано",
-  archived: "Архив",
   active: "Активно",
   completed: "Завершено",
 };
+const formatCompetitionStatus = (status: Competition["status"]): string =>
+  statusLabels[status] ?? status;
 
 const formatToLocalTime = (isoString?: string | null) => {
   if (!isoString) return "";
@@ -607,7 +607,7 @@ export const CompetitionsPage = () => {
                           <Badge tone="warning">Тестовое CTF</Badge>
                         )}
                         <Badge tone={isActiveStatus ? "success" : "info"}>
-                          Статус: {statusLabels[competition.status] || competition.status}
+                          Статус: {formatCompetitionStatus(competition.status)}
                         </Badge>
                         <Badge
                           tone={isWindowOpen ? "success" : isEnded ? "danger" : "neutral"}
@@ -950,6 +950,14 @@ export const CompetitionsPage = () => {
               const matchingMainIds = matchingTasks
                 .filter((t) => (t.pool || "MAIN").toUpperCase() !== "RESERVE")
                 .map((t) => t.id);
+              const idsToSelect =
+                taskPoolFilter === "RESERVE"
+                  ? matchingTasks.map((t) => t.id)
+                  : matchingMainIds;
+              const selectAllLabel =
+                taskPoolFilter === "RESERVE"
+                  ? `Выбрать все найденные (RESERVE: ${idsToSelect.length})`
+                  : `Выбрать все найденные (MAIN: ${idsToSelect.length})`;
 
               return (
                 <>
@@ -959,11 +967,11 @@ export const CompetitionsPage = () => {
                       variant="secondary"
                       onClick={() =>
                         setSelectedTaskIds((current) =>
-                          Array.from(new Set([...current, ...matchingMainIds])),
+                          Array.from(new Set([...current, ...idsToSelect])),
                         )
                       }
                     >
-                      Выбрать все найденные (MAIN: {matchingMainIds.length})
+                      {selectAllLabel}
                     </Button>
                     <Button
                       type="button"

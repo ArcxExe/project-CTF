@@ -37,8 +37,30 @@ public class TelegramSettings {
             String botUsername,
             Instant expiresAt,
             boolean pendingConfirmation,
-            int remainingConfirmAttempts
-    ) {}
+            int remainingConfirmAttempts,
+            String deliveryError
+    ) {
+        State(
+                boolean configured,
+                boolean linked,
+                boolean enabled,
+                boolean includeProfile,
+                boolean includeText,
+                boolean notifyChat,
+                boolean notifyGrades,
+                boolean notifyEvents,
+                String botUsername,
+                Instant expiresAt,
+                boolean pendingConfirmation,
+                int remainingConfirmAttempts
+        ) {
+            this(
+                    configured, linked, enabled, includeProfile, includeText,
+                    notifyChat, notifyGrades, notifyEvents, botUsername,
+                    expiresAt, pendingConfirmation, remainingConfirmAttempts, null
+            );
+        }
+    }
     record Link(String url, Instant expiresAt) {}
     record Confirm(long chatId) {}
     record Preferences(
@@ -57,7 +79,7 @@ public class TelegramSettings {
         Instant now = Instant.now();
         return db.sql("""
                 SELECT chat_id IS NOT NULL,enabled,include_profile,include_text,notify_chat,notify_grades,notify_events,
-                       expires_at,pending_chat IS NOT NULL,failed_confirm_attempts
+                       expires_at,pending_chat IS NOT NULL,failed_confirm_attempts,delivery_error
                 FROM chat_telegram_links WHERE teacher_id=?
                 """).param(user.getId()).query((r, i) -> {
             boolean linked = r.getBoolean(1);
@@ -82,11 +104,12 @@ public class TelegramSettings {
                     botUsername,
                     expiresAt,
                     pendingConfirmation,
-                    remainingConfirmAttempts
+                    remainingConfirmAttempts,
+                    r.getString(11)
             );
         }).optional().orElse(new State(
                 ready, false, true, true, true, true, true, true,
-                botUsername, null, false, MAX_CONFIRM_ATTEMPTS
+                botUsername, null, false, MAX_CONFIRM_ATTEMPTS, null
         ));
     }
 
@@ -112,7 +135,8 @@ public class TelegramSettings {
     public void confirm(@AuthenticationPrincipal User user, @RequestBody Confirm confirmation) {
         if (db.sql("""
                 UPDATE chat_telegram_links
-                SET chat_id=pending_chat,pending_chat=null,expires_at=null,failed_confirm_attempts=0
+                SET chat_id=pending_chat,pending_chat=null,expires_at=null,failed_confirm_attempts=0,
+                    enabled=true,delivery_error=null,delivery_error_at=null
                 WHERE teacher_id=? AND pending_chat=? AND expires_at>now() AND chat_id IS NULL
                 """).params(user.getId(), confirmation.chatId()).update() != 1) {
             var failed = db.sql("""
@@ -156,6 +180,8 @@ public class TelegramSettings {
         int updated = db.sql("""
                 UPDATE chat_telegram_links
                 SET enabled = coalesce(?, enabled),
+                    delivery_error = CASE WHEN ? IS TRUE THEN null ELSE delivery_error END,
+                    delivery_error_at = CASE WHEN ? IS TRUE THEN null ELSE delivery_error_at END,
                     include_profile = coalesce(?, include_profile),
                     include_text = coalesce(?, include_text),
                     notify_chat = coalesce(?, notify_chat),
@@ -163,6 +189,8 @@ public class TelegramSettings {
                     notify_events = coalesce(?, notify_events)
                 WHERE teacher_id=? AND chat_id IS NOT NULL
                 """).params(
+                prefs.enabled(),
+                prefs.enabled(),
                 prefs.enabled(),
                 prefs.includeProfile(),
                 prefs.includeText(),

@@ -1,6 +1,7 @@
 package com.arcx.ctfplatform.messaging;
 
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.transaction.annotation.Transactional;
@@ -9,6 +10,7 @@ import org.springframework.web.bind.annotation.*;
 import java.util.List;
 import java.util.UUID;
 
+@Slf4j
 @RestController
 @RequestMapping("/api/messages/bridge")
 @RequiredArgsConstructor
@@ -18,6 +20,8 @@ public class TelegramBridge {
     private final ChatService chats;
 
     record Start(long chatId, UUID token) {}
+    record StatusRequest(long chatId) {}
+    record StatusResponse(boolean linked, String role, String displayName, boolean enabled, String deliveryError) {}
     record Notification(
             long messageId,
             long chatId,
@@ -36,7 +40,31 @@ public class TelegramBridge {
     record Reply(long chatId, long telegramMessage, long replyTo, String body) {}
     record Target(UUID actorId, UUID conversationId, long messageId) {}
     record EventNotification(long id, long chatId, String type, String title, String body, String link) {}
-    record EventAck(long id, long chatId) {}
+    record EventAck(long id, long chatId, String reason) {
+        EventAck(long id, long chatId) {
+            this(id, chatId, null);
+        }
+    }
+
+    @PostMapping("/status")
+    public StatusResponse status(@RequestHeader(value="X-Chat-Key", required=false) String key, @RequestBody StatusRequest input) {
+        config.authenticate(key);
+        if (input.chatId() <= 0) {
+            return new StatusResponse(false, null, null, false, null);
+        }
+        return db.sql("""
+                SELECT u.role, coalesce(u.chat_display_name, u.username, u.email), l.enabled, l.delivery_error
+                FROM chat_telegram_links l
+                JOIN users u ON u.id = l.teacher_id
+                WHERE l.chat_id = ?
+                """).param(input.chatId()).query((r, i) -> new StatusResponse(
+                true,
+                r.getString(1),
+                r.getString(2),
+                r.getBoolean(3),
+                r.getString(4)
+        )).optional().orElse(new StatusResponse(false, null, null, false, null));
+    }
 
     @PostMapping("/start")
     public void start(@RequestHeader(value="X-Chat-Key", required=false) String key, @RequestBody Start input) {
@@ -129,6 +157,7 @@ public class TelegramBridge {
         config.authenticate(key);
         db.sql("DELETE FROM chat_telegram_queue WHERE message_id=? AND chat_id=? AND telegram_message IS NULL")
                 .params(input.messageId(), input.chatId()).update();
+        markRecipientUnavailableIfNeeded(input.chatId(), input.reason());
     }
 
     @PostMapping("/claim-events")
@@ -147,6 +176,19 @@ public class TelegramBridge {
                     AND u.role='STUDENT'
                     AND q.available_at<=now()
                     AND q.created_at>now()-interval '24 hours'
+                    AND (
+                      NOT COALESCE(p.quiet_hours_enabled, false)
+                      OR q.type IN ('COMPETITION_OPENED', 'COMPETITION_ENDING_SOON')
+                      OR NOT (
+                        CASE
+                          WHEN p.quiet_hours_start = p.quiet_hours_end THEN false
+                          WHEN p.quiet_hours_start < p.quiet_hours_end THEN
+                            EXTRACT(HOUR FROM now())::int >= p.quiet_hours_start AND EXTRACT(HOUR FROM now())::int < p.quiet_hours_end
+                          ELSE
+                            EXTRACT(HOUR FROM now())::int >= p.quiet_hours_start OR EXTRACT(HOUR FROM now())::int < p.quiet_hours_end
+                        END
+                      )
+                    )
                     AND CASE q.type
                       WHEN 'TEST_OPENED' THEN COALESCE(p.tg_tests, l.notify_grades)
                       WHEN 'TEST_ATTEMPT_GRANTED' THEN COALESCE(p.tg_tests, l.notify_grades)
@@ -189,19 +231,39 @@ public class TelegramBridge {
         config.authenticate(key);
         db.sql("DELETE FROM telegram_notification_queue WHERE id=? AND chat_id=? AND sent_at IS NULL")
                 .params(input.id(), input.chatId()).update();
+        markRecipientUnavailableIfNeeded(input.chatId(), input.reason());
+    }
+
+    private void markRecipientUnavailableIfNeeded(long chatId, String reason) {
+        if ("blocked".equals(reason) || "chat_not_found".equals(reason)) {
+            int updated = db.sql("""
+                    UPDATE chat_telegram_links
+                    SET enabled = false, delivery_error = ?, delivery_error_at = now()
+                    WHERE chat_id = ?
+                    """).params(reason, chatId).update();
+            if (updated > 0) {
+                log.warn("Disabled Telegram delivery for chat_id={} due to {}", chatId, reason);
+            }
+        }
     }
 
     @Scheduled(fixedDelay = 3_600_000)
     public void pruneExpiredQueue() {
-        db.sql("""
+        int expiredChat = db.sql("""
                 DELETE FROM chat_telegram_queue q USING chat_messages m
                 WHERE q.message_id=m.id AND q.telegram_message IS NULL
                   AND m.sent_at<=now()-interval '24 hours'
                 """).update();
+        int expiredEvents = db.sql("""
+                DELETE FROM telegram_notification_queue
+                WHERE sent_at IS NULL AND created_at<=now()-interval '24 hours'
+                """).update();
+        if (expiredChat > 0 || expiredEvents > 0) {
+            log.warn("Pruned expired undelivered Telegram notifications: chat={}, events={}", expiredChat, expiredEvents);
+        }
         db.sql("""
                 DELETE FROM telegram_notification_queue
-                WHERE (sent_at IS NULL AND created_at<=now()-interval '24 hours')
-                   OR (sent_at IS NOT NULL AND sent_at<=now()-interval '7 days')
+                WHERE sent_at IS NOT NULL AND sent_at<=now()-interval '7 days'
                 """).update();
     }
 }

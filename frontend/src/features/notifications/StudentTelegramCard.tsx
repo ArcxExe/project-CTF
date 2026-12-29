@@ -240,10 +240,16 @@ export function StudentTelegramCard() {
             </div>
           </div>
 
-          {!loading && state?.linked && (
+          {!loading && state?.linked && !state.deliveryError && (
             <Badge tone="success">
               <CheckCircle2 className="mr-1 h-3 w-3" aria-hidden="true" />
               Подключён
+            </Badge>
+          )}
+          {!loading && state?.linked && state.deliveryError && (
+            <Badge tone="danger">
+              <AlertTriangle className="mr-1 h-3 w-3" aria-hidden="true" />
+              {state.deliveryError === "blocked" ? "Бот заблокирован" : "Чат недоступен"}
             </Badge>
           )}
           {!loading && state && !state.configured && (
@@ -377,7 +383,14 @@ export function StudentTelegramCard() {
               ) : (
                 <p>Telegram привязан к вашему аккаунту.</p>
               )}
-              {!state.enabled && (
+              {state.deliveryError && (
+                <p className="text-xs font-medium text-danger">
+                  {state.deliveryError === "blocked"
+                    ? "Доставка остановлена: бот заблокирован в Telegram. Разблокируйте бота и нажмите «Отключить», затем подключите заново."
+                    : "Доставка остановлена: чат недоступен. Переподключите Telegram."}
+                </p>
+              )}
+              {!state.enabled && !state.deliveryError && (
                 <p className="text-xs font-medium text-warning">
                   Отправка уведомлений в Telegram сейчас приостановлена в настройках.
                 </p>

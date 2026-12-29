@@ -114,7 +114,7 @@ export const DataTable = <T,>({
                   <input
                     ref={headerCheckboxRef}
                     type="checkbox"
-                    aria-label="Выбрать все строки"
+                    aria-label="Выбрать все на странице"
                     className="h-4 w-4 cursor-pointer accent-primary disabled:cursor-not-allowed disabled:opacity-50"
                     checked={allSelected}
                     disabled={selectableKeys.length === 0}
