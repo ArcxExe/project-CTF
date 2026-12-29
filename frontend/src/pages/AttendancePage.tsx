@@ -678,48 +678,48 @@ export const AdminAttendancePage = () => {
         </button>
       </div>
 
-      <Card className="space-y-4">
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:flex lg:flex-wrap lg:items-end lg:justify-between">
-          <div className="grid min-w-0 grid-cols-1 gap-4 sm:col-span-2 sm:grid-cols-2 lg:flex lg:flex-wrap lg:items-end">
-            {streams.length > 0 && (
-              <label className="ui-field min-w-0 lg:min-w-[210px]">
-                <span className="ui-field__label">Учебный поток</span>
+      {activeTab === "sheet" && (
+        <Card className="space-y-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:flex lg:flex-wrap lg:items-end lg:justify-between">
+            <div className="grid min-w-0 grid-cols-1 gap-4 sm:col-span-2 sm:grid-cols-2 lg:flex lg:flex-wrap lg:items-end">
+              {streams.length > 0 && (
+                <label className="ui-field min-w-0 lg:min-w-[210px]">
+                  <span className="ui-field__label">Учебный поток</span>
+                  <select
+                    className="ui-input"
+                    value={streamId}
+                    onChange={(event) => {
+                      setStreamId(event.target.value);
+                      setGroupId("");
+                    }}
+                  >
+                    <option value="">Все потоки</option>
+                    {streams.map((stream) => (
+                      <option key={stream.id} value={stream.id}>
+                        {stream.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+
+              <label className="ui-field min-w-0 lg:min-w-[230px]">
+                <span className="ui-field__label">Академическая группа</span>
                 <select
                   className="ui-input"
-                  value={streamId}
-                  onChange={(event) => {
-                    setStreamId(event.target.value);
-                    setGroupId("");
-                  }}
+                  value={groupId}
+                  onChange={(event) => setGroupId(event.target.value)}
                 >
-                  <option value="">Все потоки</option>
-                  {streams.map((stream) => (
-                    <option key={stream.id} value={stream.id}>
-                      {stream.name}
+                  <option value="">Все студенты {streamId ? "потока" : ""}</option>
+                  {filteredGroups.map((group) => (
+                    <option key={group.id} value={group.id}>
+                      {group.name}
                     </option>
                   ))}
                 </select>
               </label>
-            )}
+            </div>
 
-            <label className="ui-field min-w-0 lg:min-w-[230px]">
-              <span className="ui-field__label">Академическая группа</span>
-              <select
-                className="ui-input"
-                value={groupId}
-                onChange={(event) => setGroupId(event.target.value)}
-              >
-                <option value="">Все студенты {streamId ? "потока" : ""}</option>
-                {filteredGroups.map((group) => (
-                  <option key={group.id} value={group.id}>
-                    {group.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
-
-          {activeTab === "sheet" && (
             <div
               className="inline-grid w-full grid-cols-2 gap-1 rounded-sm border border-border bg-muted p-1 sm:col-span-2 lg:w-auto"
               role="group"
@@ -754,10 +754,8 @@ export const AdminAttendancePage = () => {
                 <span>Таблица</span>
               </button>
             </div>
-          )}
-        </div>
+          </div>
 
-        {activeTab === "sheet" && (
           <div className="flex flex-col gap-3 border-t border-border pt-3 lg:flex-row lg:items-center lg:justify-between">
             {viewMode === "table" && (
               <div
@@ -842,8 +840,8 @@ export const AdminAttendancePage = () => {
               </span>
             </div>
           </div>
-        )}
-      </Card>
+        </Card>
+      )}
 
       {activeTab === "schedule" ? (
         <AdminSchedulePanel
@@ -851,6 +849,11 @@ export const AdminAttendancePage = () => {
           streams={streams}
           selectedGroupId={groupId}
           selectedStreamId={streamId}
+          onStreamChange={(nextStreamId) => {
+            setStreamId(nextStreamId);
+            setGroupId("");
+          }}
+          onGroupChange={setGroupId}
           onGroupsUpdated={handleGroupUpdated}
         />
       ) : viewMode === "session" ? (

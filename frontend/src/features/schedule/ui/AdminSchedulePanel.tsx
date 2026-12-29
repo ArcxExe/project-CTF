@@ -1,30 +1,33 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
-  CalendarPlus,
   Clock,
   FolderOpen,
   MapPin,
   Pencil,
+  Plus,
   Search,
+  Settings,
   Trash2,
-  Users,
 } from "lucide-react";
 import { useToastStore } from "@/entities/notification/model/toastStore";
+import { formatTimeRange } from "@/features/schedule/lib/calendarExport";
 import {
-  formatSessionDate,
-  formatTimeRange,
-} from "@/features/schedule/lib/calendarExport";
+  DOW_SHORT,
+  MONTHS_GEN,
+  MONTHS_SHORT,
+  ScheduleMiniCalendar,
+  parseDateKey,
+  toLocalDateKey,
+} from "@/features/schedule/ui/ScheduleMiniCalendar";
 import { groupsApi } from "@/shared/api/services/groups";
 import { materialsApi } from "@/shared/api/services/materials";
 import { scheduleApi } from "@/shared/api/services/schedule";
 import { cn } from "@/shared/lib/cn";
-import type { SessionType } from "@/shared/types/attendance";
+import { DEFAULT_ATTENDANCE_COUNT, type SessionType } from "@/shared/types/attendance";
 import type { Group, Stream } from "@/shared/types/education";
 import type { CourseMaterial } from "@/shared/types/material";
 import type { ScheduleScope, ScheduleSession } from "@/shared/types/schedule";
-import { Badge } from "@/shared/ui/Badge/Badge";
 import { Button } from "@/shared/ui/Button/Button";
-import { Card } from "@/shared/ui/Card/Card";
 import {
   DatePicker,
   TimePicker,
@@ -33,15 +36,19 @@ import {
   parseTimeToMinutes,
   shiftEndTimePreservingDuration,
 } from "@/shared/ui/DateTimePicker";
+import { usePopoverDismiss } from "@/shared/ui/DateTimePicker/usePopoverDismiss";
 import { Input } from "@/shared/ui/Input/Input";
 import { Loader } from "@/shared/ui/Loader/Loader";
 import { Modal } from "@/shared/ui/Modal/Modal";
+import "./adminSchedule.css";
 
 interface AdminSchedulePanelProps {
   groups: Group[];
   streams: Stream[];
   selectedGroupId: string;
   selectedStreamId: string;
+  onStreamChange?: (streamId: string) => void;
+  onGroupChange?: (groupId: string) => void;
   onGroupsUpdated?: (updated: Group) => void;
 }
 
@@ -61,13 +68,6 @@ interface SessionFormState {
   notifyStudents: boolean;
 }
 
-function toLocalDateInput(date: Date): string {
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, "0");
-  const d = String(date.getDate()).padStart(2, "0");
-  return `${y}-${m}-${d}`;
-}
-
 function toLocalTimeInput(date: Date): string {
   const h = String(date.getHours()).padStart(2, "0");
   const min = String(date.getMinutes()).padStart(2, "0");
@@ -84,6 +84,8 @@ export const AdminSchedulePanel = ({
   streams,
   selectedGroupId,
   selectedStreamId,
+  onStreamChange,
+  onGroupChange,
   onGroupsUpdated,
 }: AdminSchedulePanelProps) => {
   const { push } = useToastStore();
@@ -93,21 +95,61 @@ export const AdminSchedulePanel = ({
   const [typeFilter, setTypeFilter] = useState<"" | SessionType>("");
   const [isSaving, setIsSaving] = useState(false);
 
-  // Inline attendance counts editor for selected group
+  // Calendar view state (initialized from current date so mocked timers work)
+  const now = new Date();
+  const nowMs = now.getTime();
+  const todayIso = toLocalDateKey(now);
+  const [viewYear, setViewYear] = useState(() => now.getFullYear());
+  const [viewMonth, setViewMonth] = useState(() => now.getMonth());
+  const [selectedDate, setSelectedDate] = useState<string | null>(null);
+
+  // Group plan popover state
+  const filteredGroups = useMemo(() => {
+    if (!selectedStreamId) return groups;
+    return groups.filter((g) => g.streamId === selectedStreamId);
+  }, [groups, selectedStreamId]);
+
   const selectedGroup = useMemo(
     () => groups.find((g) => g.id === selectedGroupId) ?? null,
     [groups, selectedGroupId],
   );
-  const [lecturesInput, setLecturesInput] = useState("8");
-  const [practicesInput, setPracticesInput] = useState("8");
+
+  const [localPlanOverrides, setLocalPlanOverrides] = useState<
+    Record<string, { lecturesCount: number; practicesCount: number }>
+  >({});
+  const planLectures = selectedGroup
+    ? (localPlanOverrides[selectedGroup.id]?.lecturesCount ??
+      selectedGroup.lecturesCount ??
+      DEFAULT_ATTENDANCE_COUNT)
+    : DEFAULT_ATTENDANCE_COUNT;
+  const planPractices = selectedGroup
+    ? (localPlanOverrides[selectedGroup.id]?.practicesCount ??
+      selectedGroup.practicesCount ??
+      DEFAULT_ATTENDANCE_COUNT)
+    : DEFAULT_ATTENDANCE_COUNT;
+
+  const [lecturesInput, setLecturesInput] = useState(String(DEFAULT_ATTENDANCE_COUNT));
+  const [practicesInput, setPracticesInput] = useState(String(DEFAULT_ATTENDANCE_COUNT));
   const [isSavingCounts, setIsSavingCounts] = useState(false);
+  const [planPopoverOpen, setPlanPopoverOpen] = useState(false);
+  const planContainerRef = useRef<HTMLDivElement>(null);
+  const planTriggerRef = useRef<HTMLButtonElement>(null);
+
+  const closePlanPopover = useCallback(() => setPlanPopoverOpen(false), []);
+  usePopoverDismiss({
+    open: planPopoverOpen,
+    containerRef: planContainerRef,
+    triggerRef: planTriggerRef,
+    onClose: closePlanPopover,
+  });
 
   useEffect(() => {
+    setPlanPopoverOpen(false);
     if (selectedGroup) {
-      setLecturesInput(String(selectedGroup.lecturesCount ?? 8));
-      setPracticesInput(String(selectedGroup.practicesCount ?? 8));
+      setLecturesInput(String(planLectures));
+      setPracticesInput(String(planPractices));
     }
-  }, [selectedGroup]);
+  }, [selectedGroupId, selectedGroup, planLectures, planPractices]);
 
   // Modal state
   const [modalOpen, setModalOpen] = useState(false);
@@ -120,7 +162,7 @@ export const AdminSchedulePanel = ({
     sessionType: "PRACTICE",
     cycleNumber: 1,
     title: "",
-    date: toLocalDateInput(new Date()),
+    date: todayIso,
     startTime: "10:00",
     endTime: "11:30",
     location: "",
@@ -135,7 +177,6 @@ export const AdminSchedulePanel = ({
       const data = await scheduleApi.listAdmin({
         groupId: selectedGroupId || undefined,
         flowId: !selectedGroupId && selectedStreamId ? selectedStreamId : undefined,
-        sessionType: typeFilter || undefined,
       });
       setSessions(data);
     } catch (error) {
@@ -146,7 +187,7 @@ export const AdminSchedulePanel = ({
     } finally {
       setIsLoading(false);
     }
-  }, [selectedGroupId, selectedStreamId, typeFilter, push]);
+  }, [selectedGroupId, selectedStreamId, push]);
 
   useEffect(() => {
     void loadSchedule();
@@ -174,10 +215,11 @@ export const AdminSchedulePanel = ({
       }
     }
     const targetGroup = scope === "GROUP" ? groups.find((g) => g.id === targetId) : undefined;
+    const override = targetGroup ? localPlanOverrides[targetGroup.id] : undefined;
     const maxCount =
       sessionType === "LECTURE"
-        ? (targetGroup?.lecturesCount ?? 8)
-        : (targetGroup?.practicesCount ?? 8);
+        ? (override?.lecturesCount ?? targetGroup?.lecturesCount ?? DEFAULT_ATTENDANCE_COUNT)
+        : (override?.practicesCount ?? targetGroup?.practicesCount ?? DEFAULT_ATTENDANCE_COUNT);
     for (let i = 1; i <= maxCount; i++) {
       if (!used.has(i)) return i;
     }
@@ -186,16 +228,16 @@ export const AdminSchedulePanel = ({
 
   const openCreateModal = () => {
     const scope: ScheduleScope = selectedGroupId ? "GROUP" : selectedStreamId ? "STREAM" : "GROUP";
-    const groupId = selectedGroupId || groups[0]?.id || "";
+    const groupId = selectedGroupId || filteredGroups[0]?.id || groups[0]?.id || "";
     const flowId = selectedStreamId || streams[0]?.id || "";
-    const defaultType: SessionType = "PRACTICE";
+    const defaultType: SessionType = typeFilter || "PRACTICE";
     const suggested = suggestNextCycle(
       scope,
       scope === "GROUP" ? groupId : flowId,
       defaultType,
     );
-    const now = new Date();
-    const startDate = new Date(now.getTime() + 60 * 60 * 1000);
+    const current = new Date();
+    const startDate = new Date(current.getTime() + 60 * 60 * 1000);
     startDate.setMinutes(0, 0, 0);
     const startTime = toLocalTimeInput(startDate);
     setEditingSession(null);
@@ -207,7 +249,7 @@ export const AdminSchedulePanel = ({
       sessionType: defaultType,
       cycleNumber: suggested,
       title: "",
-      date: toLocalDateInput(startDate),
+      date: selectedDate ?? toLocalDateKey(startDate),
       startTime,
       endTime: addMinutesClamped(startTime, 90),
       location: "",
@@ -230,7 +272,7 @@ export const AdminSchedulePanel = ({
       sessionType: session.sessionType,
       cycleNumber: session.cycleNumber,
       title: session.title,
-      date: toLocalDateInput(start),
+      date: toLocalDateKey(start),
       startTime: toLocalTimeInput(start),
       endTime: toLocalTimeInput(end),
       location: session.location ?? "",
@@ -239,6 +281,16 @@ export const AdminSchedulePanel = ({
       notifyStudents: false,
     });
     setModalOpen(true);
+  };
+
+  const handleTogglePlanPopover = () => {
+    setPlanPopoverOpen((open) => {
+      if (!open && selectedGroup) {
+        setLecturesInput(String(planLectures));
+        setPracticesInput(String(planPractices));
+      }
+      return !open;
+    });
   };
 
   const handleSaveCounts = async () => {
@@ -262,9 +314,19 @@ export const AdminSchedulePanel = ({
         lecturesCount,
         practicesCount,
       });
-      onGroupsUpdated?.(updated);
+      setLocalPlanOverrides((curr) => ({
+        ...curr,
+        [selectedGroup.id]: {
+          lecturesCount: updated?.lecturesCount ?? lecturesCount,
+          practicesCount: updated?.practicesCount ?? practicesCount,
+        },
+      }));
+      if (updated) {
+        onGroupsUpdated?.(updated);
+      }
+      setPlanPopoverOpen(false);
       push({
-        title: `Лимиты группы «${updated.name}» обновлены: ${updated.lecturesCount} лекций, ${updated.practicesCount} практик`,
+        title: `Лимиты группы «${updated?.name ?? selectedGroup.name}» обновлены: ${updated?.lecturesCount ?? lecturesCount} лекций, ${updated?.practicesCount ?? practicesCount} практик`,
         variant: "success",
       });
     } catch (error) {
@@ -361,27 +423,64 @@ export const AdminSchedulePanel = ({
     );
   }, [materials, materialSearch]);
 
-  const nowMs = Date.now();
+  // Client-side type filter so the progress card always reflects the full group plan
+  // and calendar dots dynamically match stream + group + type filters.
+  const filteredSessions = useMemo(() => {
+    const base = typeFilter
+      ? sessions.filter((s) => s.sessionType === typeFilter)
+      : sessions;
+    return [...base].sort(
+      (a, b) => new Date(a.startsAt).getTime() - new Date(b.startsAt).getTime(),
+    );
+  }, [sessions, typeFilter]);
+
+  const planStats = useMemo(() => {
+    let lecCount = 0;
+    let lecDone = 0;
+    let pracCount = 0;
+    let pracDone = 0;
+    for (const s of sessions) {
+      const isPast = new Date(s.endsAt).getTime() < nowMs;
+      if (s.sessionType === "LECTURE") {
+        lecCount += 1;
+        if (isPast) lecDone += 1;
+      } else {
+        pracCount += 1;
+        if (isPast) pracDone += 1;
+      }
+    }
+    return { lecCount, lecDone, pracCount, pracDone };
+  }, [sessions, nowMs]);
+
   const upcomingSessions = useMemo(
-    () => sessions.filter((s) => new Date(s.endsAt).getTime() >= nowMs),
-    [sessions, nowMs],
+    () => filteredSessions.filter((s) => new Date(s.endsAt).getTime() >= nowMs),
+    [filteredSessions, nowMs],
   );
   const pastSessions = useMemo(
-    () => sessions.filter((s) => new Date(s.endsAt).getTime() < nowMs).reverse(),
-    [sessions, nowMs],
+    () => filteredSessions.filter((s) => new Date(s.endsAt).getTime() < nowMs).reverse(),
+    [filteredSessions, nowMs],
   );
+
+  const daySessions = useMemo(() => {
+    if (!selectedDate) return [];
+    return filteredSessions.filter((s) => {
+      const d = new Date(s.startsAt);
+      return !Number.isNaN(d.getTime()) && toLocalDateKey(d) === selectedDate;
+    });
+  }, [filteredSessions, selectedDate]);
 
   const formMaxCycle = useMemo(() => {
     if (form.scope === "GROUP") {
       const grp = groups.find((g) => g.id === form.groupId);
       if (grp) {
+        const override = localPlanOverrides[grp.id];
         return form.sessionType === "LECTURE"
-          ? (grp.lecturesCount ?? 8)
-          : (grp.practicesCount ?? 8);
+          ? (override?.lecturesCount ?? grp.lecturesCount ?? DEFAULT_ATTENDANCE_COUNT)
+          : (override?.practicesCount ?? grp.practicesCount ?? DEFAULT_ATTENDANCE_COUNT);
       }
     }
     return 30;
-  }, [form.scope, form.groupId, form.sessionType, groups]);
+  }, [form.scope, form.groupId, form.sessionType, groups, localPlanOverrides]);
 
   const durationHint = useMemo(() => {
     const startMin = parseTimeToMinutes(form.startTime);
@@ -399,207 +498,390 @@ export const AdminSchedulePanel = ({
     }));
   };
 
-  const renderSessionCard = (session: ScheduleSession) => {
+  const renderSessionCard = (session: ScheduleSession, isPast: boolean) => {
     const isLecture = session.sessionType === "LECTURE";
     const typeLabel = isLecture ? "Лекция" : "Практика";
+    const startDate = new Date(session.startsAt);
+    const hasValidDate = !Number.isNaN(startDate.getTime());
+    const isToday = hasValidDate && toLocalDateKey(startDate) === todayIso;
     const targetLabel =
       session.scope === "STREAM"
-        ? `Поток: ${session.flowName ?? "—"}`
-        : `Группа: ${session.groupName ?? "—"}`;
+        ? `Поток ${session.flowName ?? "—"}`
+        : `Группа ${session.groupName ?? "—"}`;
+
     return (
-      <Card key={session.id} className="space-y-3">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-          <div className="min-w-0 space-y-1.5">
-            <div className="flex flex-wrap items-center gap-2">
-              <Badge tone={isLecture ? "info" : "neutral"}>
-                {typeLabel} №{session.cycleNumber}
-              </Badge>
-              {session.isOngoing && <Badge tone="success">Идёт сейчас</Badge>}
-              <Badge tone="neutral">
-                <Users className="mr-1 h-3 w-3" aria-hidden="true" />
-                {targetLabel}
-              </Badge>
-              {(session.selfMarkedCount ?? 0) > 0 && (
-                <Badge tone="info" className="tabular-nums">
-                  О (ждут подтверждения): {session.selfMarkedCount}
-                </Badge>
-              )}
-              {(session.presentCount ?? 0) > 0 && (
-                <Badge tone="success" className="tabular-nums">
-                  П: {session.presentCount}
-                </Badge>
-              )}
-            </div>
-            <h4 className="text-base font-semibold text-foreground">{session.title}</h4>
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground sm:text-sm">
-              <span className="inline-flex items-center gap-1.5">
-                <Clock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                <span className="capitalize">{formatSessionDate(session.startsAt)}</span>
-                <span>·</span>
-                <span className="tabular-nums">{formatTimeRange(session.startsAt, session.endsAt)}</span>
+      <article
+        key={session.id}
+        className={cn(
+          "sched-lesson-card",
+          !isLecture && "sched-lesson-card--practice",
+          isPast && "sched-lesson-card--past",
+        )}
+      >
+        <div className="sched-date-badge" aria-hidden="true">
+          <span className="sched-db-dow">
+            {hasValidDate ? DOW_SHORT[startDate.getDay()] : "—"}
+          </span>
+          <span className="sched-db-num">{hasValidDate ? startDate.getDate() : "—"}</span>
+          <span className="sched-db-mon">
+            {hasValidDate ? MONTHS_SHORT[startDate.getMonth()] : ""}
+          </span>
+        </div>
+
+        <div className="sched-lesson-body">
+          <div className="sched-lesson-tags">
+            <span className={cn("sched-tag", isLecture ? "sched-tag--lecture" : "sched-tag--practice")}>
+              {typeLabel} №{session.cycleNumber}
+            </span>
+            <span className="sched-tag sched-tag--group">{targetLabel}</span>
+            {isToday && <span className="sched-tag sched-tag--today">Сегодня</span>}
+            {session.isOngoing && <span className="sched-tag sched-tag--ongoing">Идёт сейчас</span>}
+            {(session.selfMarkedCount ?? 0) > 0 && (
+              <span className="sched-tag sched-tag--lecture tabular-nums">
+                О: {session.selfMarkedCount}
               </span>
-              {session.location && (
-                <span className="inline-flex items-center gap-1.5">
-                  <MapPin className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  <span>{session.location}</span>
-                </span>
-              )}
-            </div>
-            {session.description && (
-              <p className="whitespace-pre-line text-sm text-muted-foreground">
-                {session.description}
-              </p>
             )}
-            {session.materials.length > 0 && (
-              <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                {session.materials.map((m) => (
-                  <span
-                    key={m.id}
-                    className="inline-flex items-center gap-1 rounded-sm border border-border bg-muted px-2 py-0.5 text-xs text-foreground"
-                  >
-                    <FolderOpen className="h-3 w-3 shrink-0 text-primary" aria-hidden="true" />
-                    <span className="max-w-[200px] truncate">{m.title}</span>
-                  </span>
-                ))}
-              </div>
+            {(session.presentCount ?? 0) > 0 && (
+              <span className="sched-tag sched-tag--practice tabular-nums">
+                П: {session.presentCount}
+              </span>
             )}
           </div>
 
-          <div className="flex shrink-0 items-center gap-2">
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              onClick={() => openEditModal(session)}
-            >
-              <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Изменить</span>
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="text-danger"
-              aria-label={`Удалить занятие ${session.title}`}
-              onClick={() => void handleDelete(session)}
-            >
-              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-            </Button>
+          <h4 className="sched-lesson-title">{session.title}</h4>
+
+          <div className="sched-lesson-meta">
+            <span className="sched-meta-item">
+              <Clock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>{formatTimeRange(session.startsAt, session.endsAt)}</span>
+            </span>
+            {session.location && (
+              <span className="sched-meta-item">
+                <MapPin className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>{session.location}</span>
+              </span>
+            )}
           </div>
+
+          {session.description && <p className="sched-lesson-desc">{session.description}</p>}
+
+          {session.materials.length > 0 && (
+            <div className="sched-materials">
+              {session.materials.map((m) => (
+                <span key={m.id} className="sched-material-chip">
+                  <FolderOpen className="h-3 w-3 shrink-0" aria-hidden="true" />
+                  <span className="max-w-[200px] truncate">{m.title}</span>
+                </span>
+              ))}
+            </div>
+          )}
         </div>
-      </Card>
+
+        <div className="sched-card-actions">
+          <button
+            type="button"
+            className="sched-act-btn"
+            onClick={() => openEditModal(session)}
+          >
+            <Pencil className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span>Изменить</span>
+          </button>
+          <button
+            type="button"
+            className="sched-act-btn sched-act-btn--del"
+            title="Удалить"
+            aria-label={`Удалить занятие ${session.title}`}
+            onClick={() => void handleDelete(session)}
+          >
+            <Trash2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          </button>
+        </div>
+      </article>
     );
   };
 
-  return (
-    <div className="space-y-4">
-      <Card className="space-y-4">
-        <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
-          <div className="flex flex-wrap items-end gap-3">
-            <div
-              className="inline-flex gap-1 rounded-sm border border-border bg-muted p-1"
-              role="group"
-              aria-label="Фильтр по типу занятия"
-            >
-              {(
-                [
-                  { value: "", label: "Все" },
-                  { value: "LECTURE", label: "Лекции" },
-                  { value: "PRACTICE", label: "Практики" },
-                ] as const
-              ).map((opt) => (
-                <button
-                  key={opt.value || "all"}
-                  type="button"
-                  aria-pressed={typeFilter === opt.value}
-                  onClick={() => setTypeFilter(opt.value)}
-                  className={cn(
-                    "min-h-[34px] rounded-sm px-3 text-xs font-semibold transition-colors sm:text-sm",
-                    typeFilter === opt.value
-                      ? "bg-primary text-primary-foreground"
-                      : "text-muted-foreground hover:bg-surface-hover hover:text-foreground",
-                  )}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
+  const lecPct = Math.min(100, Math.round((planStats.lecCount / Math.max(1, planLectures)) * 100));
+  const pracPct = Math.min(100, Math.round((planStats.pracCount / Math.max(1, planPractices)) * 100));
 
-            {selectedGroup && (
-              <div className="flex flex-wrap items-end gap-2 rounded-sm border border-border bg-muted/50 px-3 py-2">
-                <label className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-                  <span>Лекций:</span>
-                  <input
-                    type="number"
-                    min={1}
-                    max={30}
-                    aria-label="Количество лекций группы"
-                    className="ui-input h-8 w-16 px-2 text-center tabular-nums"
-                    value={lecturesInput}
-                    onChange={(e) => setLecturesInput(e.target.value)}
-                  />
-                </label>
-                <label className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-                  <span>Практик:</span>
-                  <input
-                    type="number"
-                    min={1}
-                    max={30}
-                    aria-label="Количество практик группы"
-                    className="ui-input h-8 w-16 px-2 text-center tabular-nums"
-                    value={practicesInput}
-                    onChange={(e) => setPracticesInput(e.target.value)}
-                  />
-                </label>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="secondary"
-                  disabled={isSavingCounts}
-                  onClick={() => void handleSaveCounts()}
+  const selectedDateObj = selectedDate ? parseDateKey(selectedDate) : null;
+
+  return (
+    <div className="sched-root">
+      {/* Unified compact control bar */}
+      <section className="sched-control-bar" aria-label="Фильтры и действия расписания">
+        <div className="sched-controls-left">
+          {streams.length > 0 && (
+            <select
+              className="sched-select"
+              aria-label="Учебный поток"
+              value={selectedStreamId}
+              onChange={(e) => onStreamChange?.(e.target.value)}
+            >
+              <option value="">Все потоки</option>
+              {streams.map((stream) => (
+                <option key={stream.id} value={stream.id}>
+                  {stream.name}
+                </option>
+              ))}
+            </select>
+          )}
+
+          <select
+            className="sched-select"
+            aria-label="Академическая группа"
+            value={selectedGroupId}
+            onChange={(e) => onGroupChange?.(e.target.value)}
+          >
+            <option value="">
+              {selectedStreamId ? "Все группы потока" : "Все группы"}
+            </option>
+            {filteredGroups.map((group) => (
+              <option key={group.id} value={group.id}>
+                {group.name}
+              </option>
+            ))}
+          </select>
+
+          <div
+            className="sched-seg-group"
+            role="group"
+            aria-label="Фильтр по типу занятия"
+          >
+            {(
+              [
+                { value: "", label: "Все" },
+                { value: "LECTURE", label: "Лекции" },
+                { value: "PRACTICE", label: "Практики" },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.value || "all"}
+                type="button"
+                aria-pressed={typeFilter === opt.value}
+                onClick={() => setTypeFilter(opt.value)}
+                className={cn(
+                  "sched-seg-btn",
+                  typeFilter === opt.value && "sched-seg-btn--active",
+                )}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="sched-controls-right">
+          {selectedGroup && (
+            <div className="sched-plan-wrap" ref={planContainerRef}>
+              <button
+                ref={planTriggerRef}
+                type="button"
+                className="sched-btn-ghost"
+                aria-expanded={planPopoverOpen}
+                aria-haspopup="dialog"
+                onClick={handleTogglePlanPopover}
+              >
+                <Settings className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>
+                  План: {planLectures}Л / {planPractices}П
+                </span>
+              </button>
+
+              {planPopoverOpen && (
+                <div
+                  className="sched-plan-popover"
+                  role="dialog"
+                  aria-label="Учебный план группы"
                 >
-                  {isSavingCounts ? "Сохраняем..." : "Сохранить"}
-                </Button>
-              </div>
+                  <div className="sched-plan-pop-title">Учебный план группы</div>
+                  <label className="sched-plan-row">
+                    <span>Лекций:</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={30}
+                      aria-label="Количество лекций группы"
+                      value={lecturesInput}
+                      onChange={(e) => setLecturesInput(e.target.value)}
+                    />
+                  </label>
+                  <label className="sched-plan-row">
+                    <span>Практик:</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={30}
+                      aria-label="Количество практик группы"
+                      value={practicesInput}
+                      onChange={(e) => setPracticesInput(e.target.value)}
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    className="sched-btn-primary mt-1.5 w-full"
+                    disabled={isSavingCounts}
+                    onClick={() => void handleSaveCounts()}
+                  >
+                    {isSavingCounts ? "Сохраняем..." : "Сохранить план"}
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
+          <button type="button" className="sched-btn-primary" onClick={openCreateModal}>
+            <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>Назначить занятие</span>
+          </button>
+        </div>
+      </section>
+
+      {/* Split View */}
+      <div className="sched-split-layout">
+        <aside className="sched-split-sidebar">
+          <ScheduleMiniCalendar
+            sessions={filteredSessions}
+            viewYear={viewYear}
+            viewMonth={viewMonth}
+            todayIso={todayIso}
+            selectedDate={selectedDate}
+            onChangeMonth={(year, month) => {
+              setViewYear(year);
+              setViewMonth(month);
+            }}
+            onSelectDate={setSelectedDate}
+          />
+
+          <div className="sched-side-card" data-testid="schedule-plan-progress">
+            <div className="sched-side-card-title">Выполнение плана</div>
+            {selectedGroup ? (
+              <>
+                <div className="sched-prog-item">
+                  <div className="sched-prog-top">
+                    <span>Лекции</span>
+                    <strong>
+                      {planStats.lecCount} из {planLectures}
+                    </strong>
+                  </div>
+                  <div className="sched-prog-track">
+                    <div
+                      className="sched-prog-fill sched-prog-fill--lecture"
+                      style={{ width: `${lecPct}%` }}
+                    />
+                  </div>
+                  {planStats.lecDone > 0 && (
+                    <div className="sched-prog-sub">Проведено: {planStats.lecDone}</div>
+                  )}
+                </div>
+
+                <div className="sched-prog-item">
+                  <div className="sched-prog-top">
+                    <span>Практики</span>
+                    <strong>
+                      {planStats.pracCount} из {planPractices}
+                    </strong>
+                  </div>
+                  <div className="sched-prog-track">
+                    <div
+                      className="sched-prog-fill sched-prog-fill--practice"
+                      style={{ width: `${pracPct}%` }}
+                    />
+                  </div>
+                  {planStats.pracDone > 0 && (
+                    <div className="sched-prog-sub">Проведено: {planStats.pracDone}</div>
+                  )}
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="sched-prog-item">
+                  <div className="sched-prog-top">
+                    <span>Лекции</span>
+                    <strong>{planStats.lecCount}</strong>
+                  </div>
+                </div>
+                <div className="sched-prog-item">
+                  <div className="sched-prog-top">
+                    <span>Практики</span>
+                    <strong>{planStats.pracCount}</strong>
+                  </div>
+                </div>
+                <p className="sched-prog-hint">
+                  Выберите группу, чтобы отслеживать выполнение её учебного плана.
+                </p>
+              </>
             )}
           </div>
+        </aside>
 
-          <Button type="button" onClick={openCreateModal}>
-            <CalendarPlus className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span>Назначить занятие</span>
-          </Button>
-        </div>
-      </Card>
-
-      {isLoading ? (
-        <Loader label="Загружаем расписание..." />
-      ) : sessions.length === 0 ? (
-        <Card>
-          <p className="py-6 text-center text-sm text-muted-foreground">
-            Занятия ещё не назначены. Нажмите «Назначить занятие», чтобы добавить лекцию или практику и уведомить студентов.
-          </p>
-        </Card>
-      ) : (
-        <div className="space-y-6">
-          {upcomingSessions.length > 0 && (
-            <section className="space-y-3">
-              <h3 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
-                Текущие и предстоящие ({upcomingSessions.length})
-              </h3>
-              <div className="space-y-3">{upcomingSessions.map(renderSessionCard)}</div>
-            </section>
+        <section className="sched-lessons-col">
+          {isLoading ? (
+            <Loader label="Загружаем расписание..." />
+          ) : selectedDateObj ? (
+            <>
+              <div className="sched-list-head">
+                <h2>
+                  Занятия на {selectedDateObj.getDate()} {MONTHS_GEN[selectedDateObj.getMonth()]}
+                </h2>
+                <button
+                  type="button"
+                  className="sched-btn-ghost sched-btn-ghost--sm"
+                  onClick={() => setSelectedDate(null)}
+                >
+                  Показать все дни
+                </button>
+              </div>
+              {daySessions.length > 0 ? (
+                <div className="sched-timeline-list">
+                  {daySessions.map((s) =>
+                    renderSessionCard(s, new Date(s.endsAt).getTime() < nowMs),
+                  )}
+                </div>
+              ) : (
+                <div className="sched-empty-state">
+                  На выбранный день занятий нет — можно назначить новое.
+                </div>
+              )}
+            </>
+          ) : (
+            <>
+              <div className="sched-list-head">
+                <h2>Расписание ({filteredSessions.length})</h2>
+              </div>
+              {filteredSessions.length === 0 ? (
+                <div className="sched-empty-state">
+                  По выбранным фильтрам занятий пока нет. Нажмите «Назначить занятие», чтобы добавить лекцию или практику.
+                </div>
+              ) : (
+                <>
+                  {upcomingSessions.length > 0 && (
+                    <div>
+                      <div className="sched-section-label">
+                        Текущие и предстоящие ({upcomingSessions.length})
+                      </div>
+                      <div className="sched-timeline-list">
+                        {upcomingSessions.map((s) => renderSessionCard(s, false))}
+                      </div>
+                    </div>
+                  )}
+                  {pastSessions.length > 0 && (
+                    <div>
+                      <div className="sched-section-label">
+                        Прошедшие ({pastSessions.length})
+                      </div>
+                      <div className="sched-timeline-list">
+                        {pastSessions.map((s) => renderSessionCard(s, true))}
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
+            </>
           )}
-          {pastSessions.length > 0 && (
-            <section className="space-y-3">
-              <h3 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
-                Прошедшие ({pastSessions.length})
-              </h3>
-              <div className="space-y-3">{pastSessions.map(renderSessionCard)}</div>
-            </section>
-          )}
-        </div>
-      )}
+        </section>
+      </div>
 
+      {/* Create / Edit Session Modal (unchanged business logic) */}
       <Modal
         open={modalOpen}
         title={editingSession ? "Редактировать занятие" : "Назначить занятие"}

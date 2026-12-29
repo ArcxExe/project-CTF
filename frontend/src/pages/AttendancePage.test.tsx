@@ -237,7 +237,7 @@ describe("AdminAttendancePage", () => {
     });
   });
 
-  it("hides attendance table legend/hint card on the Schedule tab", async () => {
+  it("hides attendance sheet filter card and legend/hint card on the Schedule tab", async () => {
     render(
       <MemoryRouter>
         <AdminAttendancePage />
@@ -245,12 +245,14 @@ describe("AdminAttendancePage", () => {
     );
 
     await waitFor(() => expect(screen.getByText("Алиса Смирнова")).toBeInTheDocument());
+    expect(screen.getByLabelText("Академическая группа")).toBeInTheDocument();
     expect(
       screen.getByText(/Одиночный клик по ячейке циклически меняет статус/i),
     ).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("tab", { name: "Расписание" }));
     expect(screen.getByTestId("admin-schedule-panel")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Академическая группа")).not.toBeInTheDocument();
     expect(
       screen.queryByText(/Одиночный клик по ячейке циклически меняет статус/i),
     ).not.toBeInTheDocument();
