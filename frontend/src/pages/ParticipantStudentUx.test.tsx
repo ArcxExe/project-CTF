@@ -573,14 +573,7 @@ describe("Student UX Stage 1 improvements", () => {
   });
 
   describe("ParticipantProfilePage", () => {
-    it("renders attendance legend and copies student token with toast feedback", async () => {
-      const user = userEvent.setup();
-      const writeTextMock = vi.fn().mockResolvedValue(undefined);
-      Object.defineProperty(navigator, "clipboard", {
-        value: { writeText: writeTextMock },
-        configurable: true,
-      });
-
+    it("renders attendance legend and does not show the student token field", async () => {
       vi.mocked(attemptsApi.getHistory).mockResolvedValue([]);
       vi.mocked(leaderboardApi.getAll).mockResolvedValue([]);
       vi.mocked(gradebookApi.getMyGradebookRow).mockResolvedValue({
@@ -624,19 +617,73 @@ describe("Student UX Stage 1 improvements", () => {
 
       render(<ParticipantProfilePage />);
 
-      expect(await screen.findByText("STD-2026-XYZ")).toBeInTheDocument();
+      expect(await screen.findByText("Личные данные и итоговая оценка")).toBeInTheDocument();
+      expect(screen.queryByText("Токен")).not.toBeInTheDocument();
+      expect(screen.queryByText("STD-2026-XYZ")).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Скопировать" })).not.toBeInTheDocument();
+
       const legend = screen.getByLabelText("Расшифровка отметок посещаемости");
       expect(legend).toHaveTextContent(/П.*присутствовал/);
       expect(legend).toHaveTextContent(/Н.*отсутствовал/);
       expect(legend).toHaveTextContent(/У.*уважительная причина/);
+    });
 
-      await user.click(screen.getByRole("button", { name: "Скопировать" }));
-      await waitFor(() => {
-        expect(writeTextMock).toHaveBeenCalledWith("STD-2026-XYZ");
-      });
-      expect(useToastStore.getState().items.some((t) => /Токен скопирован/i.test(t.title))).toBe(
-        true,
-      );
+    it("renders dynamic lab and KT columns matching the student group curriculum (3 labs and 2 KTs)", async () => {
+      vi.mocked(attemptsApi.getHistory).mockResolvedValue([]);
+      vi.mocked(leaderboardApi.getAll).mockResolvedValue([]);
+      vi.mocked(gradebookApi.getMyGradebookRow).mockResolvedValue({
+        studentId: "s1",
+        fullName: "Иванов Иван",
+        groupName: "3-104",
+        status: "active",
+        labsCount: 3,
+        maxLabScore: 34,
+        ktCount: 2,
+        labs: {
+          1: { labNumber: 1, score: 10, maxScore: 10, rawScore: 8, maxRawScore: 8, defenseScore: 2, maxDefenseScore: 2, penaltyCoefficient: 1, accepted: true },
+          2: { labNumber: 2, score: 12, maxScore: 12, rawScore: 10, maxRawScore: 10, defenseScore: 2, maxDefenseScore: 2, penaltyCoefficient: 1, accepted: true },
+          3: { labNumber: 3, score: 0, maxScore: 12, rawScore: 0, maxRawScore: 10, defenseScore: 0, maxDefenseScore: 2, penaltyCoefficient: 1, accepted: false },
+        },
+        acceptedLabsCount: 2,
+        totalLab: 22,
+        lPercent: 64.71,
+        kt1: 25,
+        kt2: 0,
+        kt3: 0,
+        kt4: 0,
+        ktScores: { 1: 25, 2: 0 },
+        maxKtScores: { 1: 25, 2: 25 },
+        totalKt: 25,
+        maxTotalKt: 50,
+        kPercent: 50,
+        ctfScore: 20,
+        ctfNorm: 40,
+        ctfCoeff: 0.5,
+        cPercent: 50,
+        totalPoints: 47,
+        maxTotalPoints: 84,
+        sScore: 57.36,
+        isEligible: false,
+        grade: 2,
+      } as never);
+      vi.mocked(attendanceApi.getMyAttendance).mockResolvedValue(null as never);
+
+      render(<ParticipantProfilePage />);
+
+      expect(
+        await screen.findByText("Детализация по ведомости (ЛР 1–3 и КТ 1–2)"),
+      ).toBeInTheDocument();
+      expect(screen.getByText(/не зачтены все 3 обязательных ЛР/)).toBeInTheDocument();
+
+      expect(screen.getByRole("columnheader", { name: "ЛР 1" })).toBeInTheDocument();
+      expect(screen.getByRole("columnheader", { name: "ЛР 3" })).toBeInTheDocument();
+      expect(screen.queryByRole("columnheader", { name: "ЛР 4" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("columnheader", { name: "ЛР 8" })).not.toBeInTheDocument();
+
+      expect(screen.getByRole("columnheader", { name: "КТ 1" })).toBeInTheDocument();
+      expect(screen.getByRole("columnheader", { name: "КТ 2" })).toBeInTheDocument();
+      expect(screen.queryByRole("columnheader", { name: "КТ 3" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("columnheader", { name: "КТ 4" })).not.toBeInTheDocument();
     });
 
     it("displays error state with Retry button when API requests fail instead of hiding errors", async () => {

@@ -3,9 +3,7 @@ import {
   AlertTriangle,
   Award,
   CalendarCheck,
-  Check,
   CheckCircle2,
-  Copy,
   Flag,
   FlaskConical,
   RefreshCw,
@@ -108,6 +106,15 @@ interface ProfileLoadErrors {
 const getErrorMessage = (reason: unknown, fallback: string): string =>
   reason instanceof Error && reason.message.trim() ? reason.message : fallback;
 
+const getKtSlotScore = (row: GradebookRowDto, slot: number): number => {
+  if (row.ktScores && row.ktScores[slot] != null) return row.ktScores[slot];
+  if (slot === 1) return row.kt1 ?? 0;
+  if (slot === 2) return row.kt2 ?? 0;
+  if (slot === 3) return row.kt3 ?? 0;
+  if (slot === 4) return row.kt4 ?? 0;
+  return 0;
+};
+
 export const ParticipantProfilePage = () => {
   const { currentUser } = useAuthStore();
   const { push } = useToastStore();
@@ -118,18 +125,12 @@ export const ParticipantProfilePage = () => {
   const [dashboard, setDashboard] = useState<StudentDashboardResponse | null>(null);
   const [loadErrors, setLoadErrors] = useState<ProfileLoadErrors>({});
   const [isLoading, setIsLoading] = useState(true);
-  const [isTokenCopied, setIsTokenCopied] = useState(false);
   const isMountedRef = useRef(true);
-  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     isMountedRef.current = true;
     return () => {
       isMountedRef.current = false;
-      if (copyTimerRef.current !== null) {
-        clearTimeout(copyTimerRef.current);
-        copyTimerRef.current = null;
-      }
     };
   }, []);
 
@@ -201,30 +202,6 @@ export const ParticipantProfilePage = () => {
     void loadProfile();
   }, [loadProfile]);
 
-  const handleCopyToken = async (token: string) => {
-    try {
-      await navigator.clipboard.writeText(token);
-      setIsTokenCopied(true);
-      if (copyTimerRef.current !== null) {
-        clearTimeout(copyTimerRef.current);
-      }
-      copyTimerRef.current = setTimeout(() => {
-        if (isMountedRef.current) {
-          setIsTokenCopied(false);
-        }
-      }, 2000);
-      push({
-        title: "Токен скопирован в буфер обмена",
-        variant: "success",
-      });
-    } catch {
-      push({
-        title: "Не удалось скопировать токен",
-        variant: "error",
-      });
-    }
-  };
-
   if (isLoading) return <Loader label="Загрузка профиля..." />;
 
   const failedSectionsCount = Object.keys(loadErrors).length;
@@ -286,19 +263,29 @@ export const ParticipantProfilePage = () => {
       ? Math.max(0, myGradebook.maxTotalPoints - myGradebook.maxTotalKt)
       : 0;
   const maxLabScore =
-    dashboard?.labMax != null && dashboard.labMax > 0
-      ? dashboard.labMax
-      : summedLabMax > 0
-        ? summedLabMax
-        : derivedLabMaxFromTotal > 0
-          ? derivedLabMaxFromTotal
-          : 143;
+    myGradebook?.maxLabScore != null && myGradebook.maxLabScore > 0
+      ? myGradebook.maxLabScore
+      : dashboard?.labMax != null && dashboard.labMax > 0
+        ? dashboard.labMax
+        : summedLabMax > 0
+          ? summedLabMax
+          : derivedLabMaxFromTotal > 0
+            ? derivedLabMaxFromTotal
+            : 143;
   const totalLabsCount =
-    dashboard?.labsSummary?.totalCount != null && dashboard.labsSummary.totalCount > 0
-      ? dashboard.labsSummary.totalCount
-      : labCells.length > 0
-        ? labCells.length
-        : 8;
+    myGradebook?.labsCount != null && myGradebook.labsCount > 0
+      ? myGradebook.labsCount
+      : dashboard?.labsSummary?.totalCount != null && dashboard.labsSummary.totalCount > 0
+        ? dashboard.labsSummary.totalCount
+        : labCells.length > 0
+          ? labCells.length
+          : 8;
+  const totalKtCount =
+    myGradebook?.ktCount != null && myGradebook.ktCount > 0 ? myGradebook.ktCount : 4;
+  const labNumbers = Array.from({ length: totalLabsCount }, (_, i) => i + 1);
+  const ktNumbers = Array.from({ length: totalKtCount }, (_, i) => i + 1);
+  const labRangeLabel = totalLabsCount === 1 ? "ЛР 1" : `ЛР 1–${totalLabsCount}`;
+  const ktRangeLabel = totalKtCount === 1 ? "КТ 1" : `КТ 1–${totalKtCount}`;
   const maxTotalPoints = myGradebook?.maxTotalPoints ?? maxLabScore + maxTotalKt;
   const sScore = myGradebook?.sScore ?? myLbEntry?.sScore ?? 0;
   const isEligible = myGradebook?.isEligible ?? myLbEntry?.isEligible ?? false;
@@ -326,7 +313,7 @@ export const ParticipantProfilePage = () => {
     <div className="space-y-5">
       <PageHeader
         title="Профиль студента и успеваемость"
-        subtitle={`Сводка баллов по регламенту курса: Лабораторные (${maxLabScore.toFixed(0)} б.), Контрольные точки (КТ 1–${myGradebook?.ktCount ?? 4}), CTF (${ctfNorm} б.), Успеваемость S% и Посещаемость.`}
+        subtitle={`Сводка баллов по регламенту курса: Лабораторные (${maxLabScore.toFixed(0)} б.), Контрольные точки (${ktRangeLabel}), CTF (${ctfNorm} б.), Успеваемость S% и Посещаемость.`}
         actions={<Badge tone={statusMeta.tone}>{statusMeta.label}</Badge>}
       />
 
@@ -405,7 +392,7 @@ export const ParticipantProfilePage = () => {
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0 space-y-1">
               <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                Лабораторные (ЛР 1–{totalLabsCount})
+                Лабораторные ({labRangeLabel})
               </p>
               <div className="flex items-baseline gap-1.5 tabular-nums">
                 <span className="text-3xl font-bold tracking-tight text-foreground">
@@ -427,7 +414,7 @@ export const ParticipantProfilePage = () => {
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0 space-y-1">
               <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                Контрольные точки (КТ 1–{myGradebook?.ktCount ?? 4})
+                Контрольные точки ({ktRangeLabel})
               </p>
               <div className="flex items-baseline gap-1.5 tabular-nums">
                 <span className="text-3xl font-bold tracking-tight text-foreground">
@@ -576,33 +563,6 @@ export const ParticipantProfilePage = () => {
                   {ctfScore} / {ctfNorm} (коэфф. {ctfCoeff.toFixed(2)}, {cPercent.toFixed(2)}%)
                 </dd>
               </div>
-              <div className="flex flex-col gap-1 py-2.5 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
-                <dt className="shrink-0 text-sm text-muted-foreground">Токен</dt>
-                <dd className="flex min-w-0 flex-wrap items-center gap-2 sm:justify-end">
-                  <span className="break-all font-mono text-sm font-semibold text-foreground sm:text-right">
-                    {myGradebook?.token || "—"}
-                  </span>
-                  {myGradebook?.token && (
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="secondary"
-                      onClick={() => {
-                        if (myGradebook.token) {
-                          void handleCopyToken(myGradebook.token);
-                        }
-                      }}
-                    >
-                      {isTokenCopied ? (
-                        <Check className="h-3.5 w-3.5 text-success" aria-hidden="true" />
-                      ) : (
-                        <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                      )}
-                      <span>{isTokenCopied ? "Скопировано" : "Скопировать"}</span>
-                    </Button>
-                  )}
-                </dd>
-              </div>
               <div className="flex flex-col gap-1 py-2.5 first:pt-0 last:pb-0 sm:flex-row sm:items-baseline sm:justify-between sm:gap-4">
                 <dt className="shrink-0 text-sm text-muted-foreground">
                   Итоговая успеваемость (S%)
@@ -636,7 +596,7 @@ export const ParticipantProfilePage = () => {
                   {grade}
                   {!isEligible && (
                     <span className="ml-1.5 text-xs font-normal text-muted-foreground">
-                      (не зачтены все 8 обязательных ЛР)
+                      (не зачтены все {totalLabsCount} обязательных ЛР)
                     </span>
                   )}
                 </dd>
@@ -656,7 +616,7 @@ export const ParticipantProfilePage = () => {
         <Card>
           <div className="space-y-3">
             <h3 className="text-base font-semibold text-foreground">
-              Детализация по ведомости (ЛР 1–8 и КТ 1–4)
+              Детализация по ведомости
             </h3>
             <p className="text-sm text-danger">{loadErrors.gradebook}</p>
             <Button type="button" size="sm" variant="secondary" onClick={() => void loadProfile()}>
@@ -670,17 +630,17 @@ export const ParticipantProfilePage = () => {
         <Card>
           <div className="space-y-4">
             <h3 className="text-base font-semibold text-foreground">
-              Детализация по ведомости (ЛР 1–8 и КТ 1–4)
+              Детализация по ведомости ({labRangeLabel} и {ktRangeLabel})
             </h3>
 
             {/* Mobile & small tablet progress cards */}
             <div className="space-y-4 md:hidden">
               <div className="space-y-2">
                 <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                  Лабораторные работы (1–8)
+                  Лабораторные работы ({totalLabsCount === 1 ? "1" : `1–${totalLabsCount}`})
                 </div>
                 <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-                  {[1, 2, 3, 4, 5, 6, 7, 8].map((n) => {
+                  {labNumbers.map((n) => {
                     const cell = myGradebook.labs?.[n];
                     return (
                       <div
@@ -714,22 +674,17 @@ export const ParticipantProfilePage = () => {
 
               <div className="space-y-2">
                 <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                  Контрольные точки (1–4)
+                  Контрольные точки ({totalKtCount === 1 ? "1" : `1–${totalKtCount}`})
                 </div>
                 <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-                  {[
-                    { label: "КТ 1", val: myGradebook.kt1 },
-                    { label: "КТ 2", val: myGradebook.kt2 },
-                    { label: "КТ 3", val: myGradebook.kt3 },
-                    { label: "КТ 4", val: myGradebook.kt4 },
-                  ].map((kt) => (
+                  {ktNumbers.map((n) => (
                     <div
-                      key={kt.label}
+                      key={`kt-card-${n}`}
                       className="rounded-sm border border-border bg-muted p-3"
                     >
-                      <div className="text-xs font-semibold text-muted-foreground">{kt.label}</div>
+                      <div className="text-xs font-semibold text-muted-foreground">КТ {n}</div>
                       <div className="mt-1 text-base font-bold text-foreground tabular-nums">
-                        {kt.val.toFixed(2)}
+                        {getKtSlotScore(myGradebook, n).toFixed(2)}
                       </div>
                     </div>
                   ))}
@@ -763,13 +718,13 @@ export const ParticipantProfilePage = () => {
               <table className="w-full border-collapse text-center text-sm tabular-nums">
                 <thead>
                   <tr className="border-b border-border bg-muted text-xs font-semibold text-muted-foreground">
-                    {[1, 2, 3, 4, 5, 6, 7, 8].map((n) => (
+                    {labNumbers.map((n) => (
                       <th key={`l-${n}`} className="whitespace-nowrap px-2.5 py-2.5">
                         ЛР {n}
                       </th>
                     ))}
                     <th className="whitespace-nowrap px-2.5 py-2.5 text-foreground">Общее ЛР</th>
-                    {[1, 2, 3, 4].map((n) => (
+                    {ktNumbers.map((n) => (
                       <th key={`k-${n}`} className="whitespace-nowrap px-2.5 py-2.5">
                         КТ {n}
                       </th>
@@ -780,7 +735,7 @@ export const ParticipantProfilePage = () => {
                 </thead>
                 <tbody>
                   <tr>
-                    {[1, 2, 3, 4, 5, 6, 7, 8].map((n) => {
+                    {labNumbers.map((n) => {
                       const cell = myGradebook.labs?.[n];
                       return (
                         <td key={`lv-${n}`} className="px-2.5 py-3 align-top">
@@ -801,10 +756,11 @@ export const ParticipantProfilePage = () => {
                     <td className="px-2.5 py-3 font-bold text-foreground">
                       {myGradebook.totalLab.toFixed(2)}
                     </td>
-                    <td className="px-2.5 py-3 text-foreground">{myGradebook.kt1.toFixed(2)}</td>
-                    <td className="px-2.5 py-3 text-foreground">{myGradebook.kt2.toFixed(2)}</td>
-                    <td className="px-2.5 py-3 text-foreground">{myGradebook.kt3.toFixed(2)}</td>
-                    <td className="px-2.5 py-3 text-foreground">{myGradebook.kt4.toFixed(2)}</td>
+                    {ktNumbers.map((n) => (
+                      <td key={`kv-${n}`} className="px-2.5 py-3 text-foreground">
+                        {getKtSlotScore(myGradebook, n).toFixed(2)}
+                      </td>
+                    ))}
                     <td className="px-2.5 py-3 font-bold text-foreground">
                       {myGradebook.totalKt.toFixed(2)}
                     </td>
