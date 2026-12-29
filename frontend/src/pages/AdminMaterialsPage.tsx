@@ -26,7 +26,6 @@ import { Card } from "@/shared/ui/Card/Card";
 import { ConfirmModal } from "@/shared/ui/ConfirmModal/ConfirmModal";
 import { Input } from "@/shared/ui/Input/Input";
 import { Loader } from "@/shared/ui/Loader/Loader";
-import { Modal } from "@/shared/ui/Modal/Modal";
 import { PageHeader } from "@/shared/ui/PageHeader/PageHeader";
 
 type CategoryFilter = "ALL" | MaterialCategory;
@@ -539,39 +538,25 @@ export const AdminMaterialsPage = () => {
         onDownload={handleDownload}
       />
 
-      <Modal
-        open={Boolean(deletingMaterial)}
+      <ConfirmModal
+        isOpen={Boolean(deletingMaterial)}
         title="Удалить материал?"
-        onClose={() => setDeletingMaterial(null)}
-      >
-        {deletingMaterial && (
-          <div className="space-y-4">
-            <p className="text-sm text-foreground">
-              Материал <span className="font-semibold">«{deletingMaterial.title}»</span> и файл{" "}
-              <span className="font-medium">{deletingMaterial.originalFilename}</span> будут удалены
+        description={
+          deletingMaterial ? (
+            <>
+              Материал <span className="font-semibold text-foreground">«{deletingMaterial.title}»</span> и файл{" "}
+              <span className="font-medium text-foreground">{deletingMaterial.originalFilename}</span> будут удалены
               без возможности восстановления.
-            </p>
-            <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end sm:gap-3">
-              <Button
-                type="button"
-                variant="secondary"
-                onClick={() => setDeletingMaterial(null)}
-                disabled={busyId === deletingMaterial.id}
-              >
-                Отмена
-              </Button>
-              <Button
-                type="button"
-                variant="danger"
-                onClick={handleConfirmDelete}
-                disabled={busyId === deletingMaterial.id}
-              >
-                {busyId === deletingMaterial.id ? "Удаляем..." : "Удалить"}
-              </Button>
-            </div>
-          </div>
-        )}
-      </Modal>
+            </>
+          ) : undefined
+        }
+        confirmLabel="Удалить"
+        cancelLabel="Отмена"
+        variant="danger"
+        isLoading={deletingMaterial !== null && busyId === deletingMaterial.id}
+        onConfirm={handleConfirmDelete}
+        onCancel={() => setDeletingMaterial(null)}
+      />
       <ConfirmModal
         isOpen={bulkConfirmAction !== null}
         title={
