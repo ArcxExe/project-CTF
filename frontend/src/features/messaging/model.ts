@@ -54,6 +54,10 @@ export interface Telegram {
   notifyChat?: boolean;
   notifyGrades?: boolean;
   notifyEvents?: boolean;
+  botUsername?: string | null;
+  expiresAt?: string | null;
+  pendingConfirmation?: boolean;
+  remainingConfirmAttempts?: number;
 }
 
 export function request<T = void>(path: string, data?: unknown, method = data ? "POST" : "GET") {

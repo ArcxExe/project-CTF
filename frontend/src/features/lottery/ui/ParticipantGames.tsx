@@ -57,7 +57,7 @@ export function ParticipantGames({ children }: { children: ReactNode }) {
   return (
     <main className="casino" ref={menu}>
       <header className="casino-header">
-        <Link className="casino-nav" to="/participant/profile"><ArrowLeft size={18} /> На платформу</Link>
+        <Link className="casino-nav" to="/participant/dashboard"><ArrowLeft size={18} /> На платформу</Link>
         <CasinoSign />
         <Link className="casino-nav casino-rating" to={lobby + "#rating"}>
           <img src={trophy} width={60} height={60} alt="" />

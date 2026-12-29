@@ -81,7 +81,7 @@ it("blocks direct links until access is confirmed and checks again on focus", as
   renderGame();
   expect(screen.queryByText("Слоты")).not.toBeInTheDocument();
   expect(await screen.findByText("Додеп закрыт преподавателем")).toBeVisible();
-  expect(screen.getByText("На платформу")).toHaveAttribute("href", "/participant/profile");
+  expect(screen.getByText("На платформу")).toHaveAttribute("href", "/participant/dashboard");
   fireEvent.focus(window);
   expect(await screen.findByText("Слоты")).toBeVisible();
 });

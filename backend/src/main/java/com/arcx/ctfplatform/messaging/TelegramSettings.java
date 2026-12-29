@@ -8,6 +8,9 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
+import java.sql.Timestamp;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.UUID;
 
 @RestController
@@ -15,6 +18,9 @@ import java.util.UUID;
 @PreAuthorize("hasAnyRole('ADMIN','INSTRUCTOR','STUDENT')")
 @RequiredArgsConstructor
 public class TelegramSettings {
+    static final int MAX_CONFIRM_ATTEMPTS = 5;
+    private static final Duration LINK_TTL = Duration.ofMinutes(5);
+
     private final JdbcClient db;
     private final BridgeConfig config;
     private final BotServer bot;
@@ -27,9 +33,13 @@ public class TelegramSettings {
             boolean includeText,
             boolean notifyChat,
             boolean notifyGrades,
-            boolean notifyEvents
+            boolean notifyEvents,
+            String botUsername,
+            Instant expiresAt,
+            boolean pendingConfirmation,
+            int remainingConfirmAttempts
     ) {}
-    record Link(String url) {}
+    record Link(String url, Instant expiresAt) {}
     record Confirm(long chatId) {}
     record Preferences(
             Boolean enabled,
@@ -43,36 +53,59 @@ public class TelegramSettings {
     @GetMapping
     public State state(@AuthenticationPrincipal User user) {
         boolean ready = bot.ready();
+        String botUsername = normalizeBotUsername(bot.botUsername());
+        Instant now = Instant.now();
         return db.sql("""
-                SELECT chat_id IS NOT NULL,enabled,include_profile,include_text,notify_chat,notify_grades,notify_events
+                SELECT chat_id IS NOT NULL,enabled,include_profile,include_text,notify_chat,notify_grades,notify_events,
+                       expires_at,pending_chat IS NOT NULL,failed_confirm_attempts
                 FROM chat_telegram_links WHERE teacher_id=?
-                """).param(user.getId()).query((r, i) -> new State(
-                ready,
-                r.getBoolean(1),
-                r.getBoolean(2),
-                r.getBoolean(3),
-                r.getBoolean(4),
-                r.getBoolean(5),
-                r.getBoolean(6),
-                r.getBoolean(7)
-        )).optional().orElse(new State(ready, false, true, true, true, true, true, true));
+                """).param(user.getId()).query((r, i) -> {
+            boolean linked = r.getBoolean(1);
+            Timestamp expiresTs = r.getTimestamp(8);
+            Instant rawExpiresAt = expiresTs != null ? expiresTs.toInstant() : null;
+            boolean notExpired = rawExpiresAt != null && rawExpiresAt.isAfter(now);
+            Instant expiresAt = !linked && notExpired ? rawExpiresAt : null;
+            boolean pendingConfirmation = !linked && r.getBoolean(9) && notExpired;
+            int failedAttempts = r.getInt(10);
+            int remainingConfirmAttempts = pendingConfirmation
+                    ? Math.max(0, MAX_CONFIRM_ATTEMPTS - failedAttempts)
+                    : MAX_CONFIRM_ATTEMPTS;
+            return new State(
+                    ready,
+                    linked,
+                    r.getBoolean(2),
+                    r.getBoolean(3),
+                    r.getBoolean(4),
+                    r.getBoolean(5),
+                    r.getBoolean(6),
+                    r.getBoolean(7),
+                    botUsername,
+                    expiresAt,
+                    pendingConfirmation,
+                    remainingConfirmAttempts
+            );
+        }).optional().orElse(new State(
+                ready, false, true, true, true, true, true, true,
+                botUsername, null, false, MAX_CONFIRM_ATTEMPTS
+        ));
     }
 
     @PostMapping("/link")
     public Link link(@AuthenticationPrincipal User user) {
-        String botUsername = bot.botUsername();
-        if (!bot.ready() || botUsername == null || botUsername.isBlank()) {
+        String botUsername = normalizeBotUsername(bot.botUsername());
+        if (!bot.ready() || botUsername == null) {
             throw new IllegalStateException("Telegram не настроен");
         }
         UUID token = UUID.randomUUID();
+        Instant expiresAt = Instant.now().plus(LINK_TTL);
         int count = db.sql("""
                 INSERT INTO chat_telegram_links(teacher_id,token,expires_at,failed_confirm_attempts)
-                VALUES (?,?,now()+interval '5 minutes',0)
+                VALUES (?,?,?,0)
                 ON CONFLICT (teacher_id) DO UPDATE SET token=excluded.token,expires_at=excluded.expires_at,
                   pending_chat=null,failed_confirm_attempts=0 WHERE chat_telegram_links.chat_id IS NULL
-                """).params(user.getId(), token).update();
+                """).params(user.getId(), token, Timestamp.from(expiresAt)).update();
         if (count == 0) throw new IllegalStateException("Сначала отключите текущий аккаунт");
-        return new Link("https://t.me/" + botUsername + "?start=" + token);
+        return new Link("https://t.me/" + botUsername + "?start=" + token, expiresAt);
     }
 
     @PostMapping("/confirm")
@@ -82,16 +115,31 @@ public class TelegramSettings {
                 SET chat_id=pending_chat,pending_chat=null,expires_at=null,failed_confirm_attempts=0
                 WHERE teacher_id=? AND pending_chat=? AND expires_at>now() AND chat_id IS NULL
                 """).params(user.getId(), confirmation.chatId()).update() != 1) {
-            db.sql("""
+            var failed = db.sql("""
                     UPDATE chat_telegram_links
                     SET failed_confirm_attempts = CASE WHEN failed_confirm_attempts + 1 >= 5 THEN 0 ELSE failed_confirm_attempts + 1 END,
                         pending_chat = CASE WHEN failed_confirm_attempts + 1 >= 5 THEN null ELSE pending_chat END,
                         token = CASE WHEN failed_confirm_attempts + 1 >= 5 THEN null ELSE token END,
                         expires_at = CASE WHEN failed_confirm_attempts + 1 >= 5 THEN null ELSE expires_at END
                     WHERE teacher_id=? AND chat_id IS NULL AND pending_chat IS NOT NULL AND expires_at>now()
-                    """).param(user.getId()).update();
+                    RETURNING failed_confirm_attempts, token IS NULL
+                    """).param(user.getId()).query((r, i) -> new int[]{r.getInt(1), r.getBoolean(2) ? 1 : 0}).optional();
+            if (failed.isPresent()) {
+                if (failed.get()[1] == 1) {
+                    throw new IllegalArgumentException("Превышено число попыток (5 из 5). Ссылка аннулирована — получите новую ссылку");
+                }
+                int remaining = Math.max(0, MAX_CONFIRM_ATTEMPTS - failed.get()[0]);
+                throw new IllegalArgumentException("Неверный номер из бота. Осталось попыток: " + remaining + " из " + MAX_CONFIRM_ATTEMPTS);
+            }
             throw new IllegalArgumentException("Проверьте номер из бота или получите новую ссылку");
         }
+    }
+
+    private static String normalizeBotUsername(String username) {
+        if (username == null || username.isBlank()) {
+            return null;
+        }
+        return username.trim();
     }
 
     @PutMapping

@@ -4,6 +4,7 @@ import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import {
   Award,
   BarChart3,
+  Bell,
   Bot,
   CalendarCheck,
   ChevronDown,
@@ -48,6 +49,7 @@ import { ThemeToggle } from "@/features/theme/ui/ThemeToggle";
 import { useWrappedStatus } from "@/features/wrapped/model/useWrappedStatus";
 import { authApi } from "@/shared/api/services/auth";
 import { cn } from "@/shared/lib/cn";
+import { Breadcrumbs, BreadcrumbsProvider } from "@/shared/ui/Breadcrumbs/Breadcrumbs";
 import { Button } from "@/shared/ui/Button/Button";
 import { Input } from "@/shared/ui/Input/Input";
 import { Modal } from "@/shared/ui/Modal/Modal";
@@ -116,25 +118,37 @@ const adminGroups: NavGroup[] = [
 
 const participantGroups = (showDodep: boolean, showWrapped: boolean): NavGroup[] => [
   {
-    title: "Участник",
+    title: "Обзор",
     items: [
       { to: "/participant/dashboard", label: "Главная", icon: LayoutDashboard },
       ...(showWrapped ? [{ to: "/participant/wrapped", label: "Итоги семестра", icon: Sparkles }] : []),
       { to: "/participant/profile", label: "Профиль", icon: User },
+      { to: "/participant/notifications", label: "Уведомления", icon: Bell },
+    ],
+  },
+  {
+    title: "Учёба и практика",
+    items: [
       { to: "/participant/competition", label: "Соревнование", icon: Trophy },
-      { to: "/participant/test", label: "Тест", icon: ClipboardCheck },
-      { to: "/participant/ctf", label: "CTF", icon: Flag },
-      { to: "/participant/rating", label: "Рейтинг", icon: Award },
+      { to: "/participant/ctf", label: "CTF-задачи", icon: Flag },
+      { to: "/participant/test", label: "Тесты", icon: ClipboardCheck },
+      { to: "/participant/rating", label: "Ведомость и ЛР", icon: Award },
       { to: "/participant/materials", label: "Материалы", icon: FolderOpen },
-      { to: "/participant/promo-code", label: "Промокод", icon: Ticket },
+      { to: "/participant/promo-code", label: "Промокоды", icon: Ticket },
       ...(showDodep ? [{ to: "/participant/lottery", label: "Додеп", icon: Dices, newWindow: true }] : []),
-      { to: "/participant/messages", label: "Преподаватель", icon: MessageSquare },
-      { to: "/participant/support", label: "Поддержка", icon: Bot },
+    ],
+  },
+  {
+    title: "Общение и помощь",
+    items: [
+      { to: "/participant/messages", label: "Чат с преподавателем", icon: MessageSquare },
+      { to: "/participant/support", label: "ИИ-помощник", icon: Bot },
     ],
   },
 ];
 
 const EXTRA_SECTION_TITLES: Array<{ prefix: string; title: string }> = [
+  { prefix: "/participant/notifications", title: "Уведомления" },
   { prefix: "/participant/poker", title: "Покер" },
   { prefix: "/admin/poker", title: "Покер" },
   { prefix: "/participant/drop", title: "CTF-дроп" },
@@ -523,7 +537,10 @@ const RoleLayout = ({
         </header>
 
         <main className="min-w-0 flex-1 px-4 py-4 sm:px-6 sm:py-6 lg:px-8 lg:py-7">
-          <Revision.Provider value={revision}><Outlet /></Revision.Provider>
+          <BreadcrumbsProvider>
+            <Breadcrumbs />
+            <Revision.Provider value={revision}><Outlet /></Revision.Provider>
+          </BreadcrumbsProvider>
         </main>
       </div>
 
