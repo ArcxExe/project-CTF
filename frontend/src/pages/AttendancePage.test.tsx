@@ -105,6 +105,84 @@ describe("AdminAttendancePage", () => {
     });
   });
 
+  it("cycles table header '+' bulk mark through PRESENT -> ABSENT -> null -> PRESENT", async () => {
+    const secondRow: StudentAttendanceRow = {
+      ...baseRow,
+      studentId: "s2",
+      rowNumber: 2,
+      fullName: "Борис Петров",
+    };
+    const makeSheet = (status: "PRESENT" | "ABSENT" | null): StudentAttendanceRow[] =>
+      [baseRow, secondRow].map((row) => ({
+        ...row,
+        lectures: status ? { "1": status } : {},
+        lecturesPresentCount: status === "PRESENT" ? 1 : 0,
+        attendancePercent: status === "PRESENT" ? 100 : 0,
+      }));
+
+    vi.mocked(attendanceApi.getSheet).mockResolvedValue(makeSheet(null));
+    vi.mocked(attendanceApi.bulkMark)
+      .mockResolvedValueOnce(makeSheet("PRESENT"))
+      .mockResolvedValueOnce(makeSheet("ABSENT"))
+      .mockResolvedValueOnce(makeSheet(null))
+      .mockResolvedValueOnce(makeSheet("PRESENT"));
+
+    render(<AdminAttendancePage />);
+    await waitFor(() => expect(screen.getByText("Алиса Смирнова")).toBeInTheDocument());
+
+    // 1st click: empty -> PRESENT
+    await userEvent.click(
+      screen.getByRole("button", { name: "Отметить всех присутствующими (П): Лекция 1" }),
+    );
+    await waitFor(() => {
+      expect(attendanceApi.bulkMark).toHaveBeenNthCalledWith(1, {
+        groupId: "g1",
+        sessionType: "LECTURE",
+        cycleNumber: 1,
+        defaultStatus: "PRESENT",
+      });
+    });
+
+    // 2nd click: all PRESENT -> ABSENT
+    await userEvent.click(
+      screen.getByRole("button", { name: "Отметить всех отсутствующими (Н): Лекция 1" }),
+    );
+    await waitFor(() => {
+      expect(attendanceApi.bulkMark).toHaveBeenNthCalledWith(2, {
+        groupId: "g1",
+        sessionType: "LECTURE",
+        cycleNumber: 1,
+        defaultStatus: "ABSENT",
+      });
+    });
+
+    // 3rd click: all ABSENT -> null ("—")
+    await userEvent.click(
+      screen.getByRole("button", { name: "Сбросить отметки группы (—): Лекция 1" }),
+    );
+    await waitFor(() => {
+      expect(attendanceApi.bulkMark).toHaveBeenNthCalledWith(3, {
+        groupId: "g1",
+        sessionType: "LECTURE",
+        cycleNumber: 1,
+        defaultStatus: null,
+      });
+    });
+
+    // 4th click: all empty -> PRESENT again
+    await userEvent.click(
+      screen.getByRole("button", { name: "Отметить всех присутствующими (П): Лекция 1" }),
+    );
+    await waitFor(() => {
+      expect(attendanceApi.bulkMark).toHaveBeenNthCalledWith(4, {
+        groupId: "g1",
+        sessionType: "LECTURE",
+        cycleNumber: 1,
+        defaultStatus: "PRESENT",
+      });
+    });
+  });
+
   it("defaults to 'По занятию' on mobile viewport and switches to 'Таблица'", async () => {
     Object.defineProperty(window, "innerWidth", {
       configurable: true,

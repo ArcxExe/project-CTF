@@ -53,6 +53,41 @@ const nextStatus = (current: AttendanceStatus | null): AttendanceStatus | null =
   return STATUS_CYCLE[(index + 1) % STATUS_CYCLE.length];
 };
 
+/** Bulk column "+" cycle: пусто/смешанно → П → Н → пусто. */
+const getNextBulkStatus = (
+  rows: StudentAttendanceRow[],
+  sessionType: SessionType,
+  cycleNumber: number,
+): AttendanceStatus | null => {
+  if (rows.length === 0) return "PRESENT";
+  const statuses = rows.map((row) => {
+    const map = sessionType === "LECTURE" ? row.lectures : row.practices;
+    return map[String(cycleNumber)] ?? null;
+  });
+  if (statuses.every((status) => status === "PRESENT")) {
+    return "ABSENT";
+  }
+  if (statuses.every((status) => status === "ABSENT")) {
+    return null;
+  }
+  return "PRESENT";
+};
+
+const getBulkActionLabel = (
+  status: AttendanceStatus | null,
+  sessionType: SessionType,
+  cycleNumber: number,
+): string => {
+  const session = `${sessionTitle(sessionType)} ${cycleNumber}`;
+  if (status === "PRESENT") {
+    return `Отметить всех присутствующими (П): ${session}`;
+  }
+  if (status === "ABSENT") {
+    return `Отметить всех отсутствующими (Н): ${session}`;
+  }
+  return `Сбросить отметки группы (—): ${session}`;
+};
+
 const sessionTitle = (sessionType: SessionType) => (sessionType === "LECTURE" ? "Лекция" : "Практика");
 
 const MODES: { value: SheetMode; label: string }[] = [
@@ -362,12 +397,20 @@ export const AdminAttendancePage = () => {
     }
   };
 
-  const handleBulkMark = async (sessionType: SessionType, cycleNumber: number) => {
+  const handleBulkMark = async (
+    sessionType: SessionType,
+    cycleNumber: number,
+    explicitStatus?: AttendanceStatus | null,
+  ) => {
     if (!groupId) {
       push({ title: "Сначала выберите академическую группу", variant: "error" });
       return;
     }
 
+    const targetStatus =
+      explicitStatus === undefined
+        ? getNextBulkStatus(rows, sessionType, cycleNumber)
+        : explicitStatus;
     const cellKey = `bulk:${sessionType}:${cycleNumber}`;
     setPendingCell(cellKey);
     try {
@@ -375,11 +418,18 @@ export const AdminAttendancePage = () => {
         groupId,
         sessionType,
         cycleNumber,
-        defaultStatus: "PRESENT",
+        defaultStatus: targetStatus,
       });
       setRows(sheet);
+      const session = `${sessionTitle(sessionType)} ${cycleNumber}`;
+      const toastTitle =
+        targetStatus === "PRESENT"
+          ? `${session}: группа отмечена присутствующими (П)`
+          : targetStatus === "ABSENT"
+            ? `${session}: группа отмечена отсутствующими (Н)`
+            : `${session}: отметки группы сброшены (—)`;
       push({
-        title: `${sessionTitle(sessionType)} ${cycleNumber}: группа отмечена присутствующими`,
+        title: toastTitle,
         variant: "success",
       });
     } catch (error: unknown) {
@@ -599,7 +649,7 @@ export const AdminAttendancePage = () => {
             void handleDirectStatusSelect(row, sessionType, cycleNumber, status)
           }
           onBulkMarkPresent={(sessionType, cycleNumber) =>
-            void handleBulkMark(sessionType, cycleNumber)
+            void handleBulkMark(sessionType, cycleNumber, "PRESENT")
           }
           onOpenComment={handleCommentEdit}
         />
@@ -611,27 +661,31 @@ export const AdminAttendancePage = () => {
                 <th>№ п/п</th>
                 <th>Пара</th>
                 <th className="attendance-name">ФИО студента</th>
-                {columns.map((column) => (
-                  <th
-                    key={`${column.sessionType}-${column.cycle}`}
-                    className={cn(
-                      "attendance-cyc-col",
-                      column.sessionType === "PRACTICE" && "attendance-cyc-col--practice",
-                    )}
-                  >
-                    <span>{column.title}</span>
-                    <button
-                      type="button"
-                      className="attendance-bulk-btn"
-                      disabled={!groupId || pendingCell === `bulk:${column.sessionType}:${column.cycle}`}
-                      onClick={() => void handleBulkMark(column.sessionType, column.cycle)}
-                      title={`Отметить всех присутствующими (${sessionTitle(column.sessionType)} ${column.cycle})`}
-                      aria-label={`Отметить всех присутствующими: ${sessionTitle(column.sessionType)} ${column.cycle}`}
+                {columns.map((column) => {
+                  const nextBulk = getNextBulkStatus(rows, column.sessionType, column.cycle);
+                  const bulkLabel = getBulkActionLabel(nextBulk, column.sessionType, column.cycle);
+                  return (
+                    <th
+                      key={`${column.sessionType}-${column.cycle}`}
+                      className={cn(
+                        "attendance-cyc-col",
+                        column.sessionType === "PRACTICE" && "attendance-cyc-col--practice",
+                      )}
                     >
-                      +
-                    </button>
-                  </th>
-                ))}
+                      <span>{column.title}</span>
+                      <button
+                        type="button"
+                        className="attendance-bulk-btn"
+                        disabled={!groupId || pendingCell === `bulk:${column.sessionType}:${column.cycle}`}
+                        onClick={() => void handleBulkMark(column.sessionType, column.cycle)}
+                        title={bulkLabel}
+                        aria-label={bulkLabel}
+                      >
+                        +
+                      </button>
+                    </th>
+                  );
+                })}
                 <th className="attendance-summary-col">Лекции (из 8)</th>
                 <th className="attendance-summary-col">Практики (из 8)</th>
                 <th className="attendance-summary-col">Уваж.</th>
