@@ -277,4 +277,68 @@ describe("AppLayout", () => {
     expect(within(dialog).getByRole("option", { name: /Уведомления/i })).toBeInTheDocument();
     expect(loadSpy).toHaveBeenCalledWith({ userId: "u1", role: "participant" });
   });
+
+  it("hides Arch Linux from sidebar for both roles but reveals it via Ctrl+K query 'арч'", async () => {
+    vi.spyOn(searchIndex, "loadCommandSearchIndex").mockResolvedValue({
+      items: [],
+      errors: [],
+      loadedAt: Date.now(),
+    });
+    const user = userEvent.setup();
+
+    // Participant role
+    const { unmount } = render(
+      <MemoryRouter initialEntries={["/participant/dashboard"]}>
+        <Routes>
+          <Route path="/participant" element={<ParticipantLayout />}>
+            <Route path="dashboard" element={<div>Главная экран</div>} />
+          </Route>
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    const participantNav = screen.getByRole("navigation", { name: "Участник" });
+    expect(within(participantNav).queryByText(/Arch/i)).not.toBeInTheDocument();
+    expect(participantNav.querySelector('a[href="/arch"]')).not.toBeInTheDocument();
+
+    fireEvent.keyDown(window, { ctrlKey: true, code: "KeyK", key: "k" });
+    const participantDialog = await screen.findByRole("dialog");
+    expect(within(participantDialog).queryByRole("option", { name: /Запустить Arch Linux/i })).not.toBeInTheDocument();
+    const participantInput = within(participantDialog).getByRole("combobox", { name: "Поиск по платформе" });
+    await user.type(participantInput, "арч");
+    expect(await within(participantDialog).findByRole("option", { name: /Запустить Arch Linux/i })).toBeInTheDocument();
+    unmount();
+
+    // Admin role
+    useAuthStore.setState({
+      currentUser: {
+        id: "a1",
+        fullName: "Админ",
+        email: "admin@example.com",
+        role: "admin",
+      } as never,
+      logout,
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/admin/dashboard"]}>
+        <Routes>
+          <Route path="/admin" element={<AdminLayout />}>
+            <Route path="dashboard" element={<div>Dashboard экран</div>} />
+          </Route>
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    const adminNav = screen.getByRole("navigation", { name: "Администрирование" });
+    expect(within(adminNav).queryByText(/Arch/i)).not.toBeInTheDocument();
+    expect(adminNav.querySelector('a[href="/arch"]')).not.toBeInTheDocument();
+
+    fireEvent.keyDown(window, { ctrlKey: true, code: "KeyK", key: "k" });
+    const adminDialog = await screen.findByRole("dialog");
+    expect(within(adminDialog).queryByRole("option", { name: /Запустить Arch Linux/i })).not.toBeInTheDocument();
+    const adminInput = within(adminDialog).getByRole("combobox", { name: "Поиск по платформе" });
+    await user.type(adminInput, "арч");
+    expect(await within(adminDialog).findByRole("option", { name: /Запустить Arch Linux/i })).toBeInTheDocument();
+  });
 });

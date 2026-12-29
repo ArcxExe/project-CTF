@@ -8,6 +8,7 @@ import {
   LayoutGrid,
   Loader2,
   Search,
+  Terminal,
   Trophy,
   User,
   UsersRound,
@@ -26,6 +27,7 @@ const CATEGORY_ICONS: Record<CommandCategory, LucideIcon> = {
   group: UsersRound,
   competition: Trophy,
   task: Flag,
+  easter: Terminal,
 };
 
 export const isMacPlatform = (): boolean => {

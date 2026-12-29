@@ -34,7 +34,10 @@ import {
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { useToastStore } from "@/entities/notification/model/toastStore";
 import { useAuthStore } from "@/features/auth/model/authStore";
-import type { CommandItem } from "@/features/command-palette/model/commandPaletteTypes";
+import {
+  ARCH_EASTER_COMMAND_ITEM,
+  type CommandItem,
+} from "@/features/command-palette/model/commandPaletteTypes";
 import {
   CommandPalette,
   CommandPaletteTrigger,
@@ -333,6 +336,7 @@ const buildCommandPages = (groups: NavGroup[], role: "admin" | "participant"): C
       to: "/participant/notifications",
     });
   }
+  items.push(ARCH_EASTER_COMMAND_ITEM);
   return items;
 };
 

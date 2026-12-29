@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { CommandItem } from "../model/commandPaletteTypes";
+import { ARCH_EASTER_COMMAND_ITEM, type CommandItem } from "../model/commandPaletteTypes";
 import * as searchIndexModule from "../model/searchIndex";
 import { CommandPalette, CommandPaletteTrigger } from "./CommandPalette";
 
@@ -11,6 +11,7 @@ const pages: CommandItem[] = [
   { id: "page:/admin/dashboard", category: "page", title: "Панель управления", sectionLabel: "Обзор", to: "/admin/dashboard" },
   { id: "page:/admin/students", category: "page", title: "Студенты", sectionLabel: "Учебный процесс", to: "/admin/students" },
   { id: "page:/participant/lottery", category: "page", title: "Додеп", sectionLabel: "Участник", to: "/participant/lottery", newWindow: true },
+  ARCH_EASTER_COMMAND_ITEM,
 ];
 
 const Harness = ({
@@ -27,6 +28,7 @@ const Harness = ({
         <Route path="/admin/dashboard" element={<div>Экран: Дашборд</div>} />
         <Route path="/admin/students" element={<div>Экран: Студенты</div>} />
         <Route path="/admin/groups" element={<div>Экран: Группы</div>} />
+        <Route path="/arch" element={<div>Экран: Arch Linux</div>} />
       </Routes>
     </MemoryRouter>
   );
@@ -214,5 +216,23 @@ describe("CommandPalette", () => {
     await waitFor(() => expect(screen.queryByLabelText("Загружаем данные")).not.toBeInTheDocument());
     await user.type(input, "секретный");
     expect(await screen.findByText("Ничего не найдено")).toBeInTheDocument();
+  });
+
+  it("hides Arch Linux on empty query and reveals it on 'arch linux' to navigate to /arch", async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+
+    await user.click(screen.getByRole("button", { name: "Открыть быстрый поиск" }));
+    const input = await screen.findByRole("combobox", { name: "Поиск по платформе" });
+
+    expect(screen.queryByRole("option", { name: /Запустить Arch Linux/i })).not.toBeInTheDocument();
+
+    await user.type(input, "arch linux");
+    const option = await screen.findByRole("option", { name: /Запустить Arch Linux/i });
+    expect(option).toBeInTheDocument();
+
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(screen.getByText("Экран: Arch Linux")).toBeInTheDocument();
   });
 });
