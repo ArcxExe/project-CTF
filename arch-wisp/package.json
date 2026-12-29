@@ -1,0 +1,13 @@
+{
+  "name": "ctf-arch-wisp",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test *.test.mjs"
+  },
+  "dependencies": {
+    "@mercuryworkshop/wisp-js": "^0.5.5",
+    "ipaddr.js": "^2.5.0"
+  }
+}
