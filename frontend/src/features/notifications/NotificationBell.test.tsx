@@ -340,6 +340,7 @@ describe("NotificationBell", () => {
     );
 
     await user.click(await screen.findByRole("button", { name: "Уведомления" }));
+    expect(screen.getByRole("tablist", { name: "Фильтр уведомлений" })).toHaveClass("shrink-0");
     await user.click(screen.getByRole("tab", { name: "CTF" }));
     await waitFor(() => {
       expect(notificationsApi.list).toHaveBeenLastCalledWith({

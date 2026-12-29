@@ -393,7 +393,7 @@ export const NotificationBell = () => {
           aria-label="Уведомления"
           className="fixed inset-x-3 top-16 z-50 flex max-h-[min(75vh,560px)] flex-col overflow-hidden rounded-md border border-border bg-surface text-foreground shadow-soft sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-2 sm:w-[400px]"
         >
-          <div className="flex items-center justify-between gap-2 border-b border-border px-3.5 py-2.5">
+          <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-3.5 py-2.5">
             <h2 className="text-sm font-semibold text-foreground">Уведомления</h2>
             <div className="flex items-center gap-1">
               <button
@@ -422,7 +422,7 @@ export const NotificationBell = () => {
           <div
             role="tablist"
             aria-label="Фильтр уведомлений"
-            className="flex gap-1 overflow-x-auto border-b border-border bg-muted/40 p-1.5"
+            className="flex shrink-0 gap-1 overflow-x-auto border-b border-border bg-muted/40 p-1.5"
           >
             {FILTER_TABS.map((tab) => (
               <button
@@ -444,7 +444,7 @@ export const NotificationBell = () => {
             ))}
           </div>
 
-          <div className="flex-1 overflow-y-auto">
+          <div className="min-h-0 flex-1 overflow-y-auto">
             {isLoading && (
               <div className="flex flex-col items-center justify-center gap-2 py-10 text-sm text-muted-foreground">
                 <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />
@@ -550,7 +550,7 @@ export const NotificationBell = () => {
             )}
           </div>
 
-          <div className="flex items-center justify-between gap-2 border-t border-border bg-muted/30 px-3.5 py-2 text-xs">
+          <div className="flex shrink-0 items-center justify-between gap-2 border-t border-border bg-muted/30 px-3.5 py-2 text-xs">
             <button
               type="button"
               disabled={!hasReadItems || isClearingRead}
