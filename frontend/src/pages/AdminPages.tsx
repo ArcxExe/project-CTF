@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { Link, useInRouterContext, useSearchParams } from "react-router-dom";
-import { Copy, Download, Eye, Pencil, Plus, RotateCcw, Search, Trash2, Upload } from "lucide-react";
+import { Copy, Download, Eye, Plus, RotateCcw, Search, Upload } from "lucide-react";
 import { useToastStore } from "@/entities/notification/model/toastStore";
 import { cn } from "@/shared/lib/cn";
 import { getCompetitionWindowState } from "@/shared/lib/competitionWindow";
@@ -33,7 +33,6 @@ import { TasksBulkActionBar } from "@/features/challenges/ui/TasksBulkActionBar"
 import { Input } from "@/shared/ui/Input/Input";
 import { Loader } from "@/shared/ui/Loader/Loader";
 import { MarkdownEditor } from "@/shared/ui/MarkdownEditor/MarkdownEditor";
-import { MarkdownContent } from "@/shared/ui/MarkdownContent/MarkdownContent";
 import { Modal } from "@/shared/ui/Modal/Modal";
 import { PageHeader } from "@/shared/ui/PageHeader/PageHeader";
 import { LiveStatusBadge } from "@/shared/ui/LiveStatusBadge/LiveStatusBadge";
@@ -1337,64 +1336,20 @@ const AdminTestsManagerPage = () => {
   const [isQuestionsLoading, setIsQuestionsLoading] = useState(false);
   const constructorRequestIdRef = useRef(0);
 
-  const [questionForm, setQuestionForm] = useState({
-    text: "",
-    description: "",
-    type: "RADIO" as QuizQuestion["type"],
-    points: "10",
-  });
-  const [editingQuestionId, setEditingQuestionId] = useState<string | null>(null);
-
-  const [optionForm, setOptionForm] = useState({
-    text: "",
-    isCorrect: false,
-    sequenceOrder: "1",
-  });
-  const [editingOptionId, setEditingOptionId] = useState<string | null>(null);
-
   const [form, setForm] = useState(emptyTestForm);
   const [initialTestForm, setInitialTestForm] = useState(emptyTestForm);
   const [deleteTestTarget, setDeleteTestTarget] = useState<CtfTest | null>(null);
   const [isDeletingTest, setIsDeletingTest] = useState(false);
   const [deleteQuestionTarget, setDeleteQuestionTarget] = useState<QuizQuestion | null>(null);
   const [isDeletingQuestion, setIsDeletingQuestion] = useState(false);
-  const [deleteOptionTarget, setDeleteOptionTarget] = useState<QuizOption | null>(null);
-  const [isDeletingOption, setIsDeletingOption] = useState(false);
   const [previewTest, setPreviewTest] = useState<CtfTest | null>(null);
-  const [previewQuestions, setPreviewQuestions] = useState<QuizQuestion[] | undefined>(undefined);
+  const [isCreatingQuestion, setIsCreatingQuestion] = useState(false);
   const [isCloningQuestion, setIsCloningQuestion] = useState(false);
 
   const isTestFormDirty = useMemo(
     () => JSON.stringify(form) !== JSON.stringify(initialTestForm),
     [form, initialTestForm],
   );
-
-  const computeNextSequenceOrder = (opts: QuizOption[] | undefined): number => {
-    if (!opts || opts.length === 0) {
-      return 1;
-    }
-    const maxExisting = opts.reduce((max, opt) => Math.max(max, opt.sequenceOrder ?? 0), 0);
-    return Math.max(opts.length + 1, maxExisting + 1);
-  };
-
-  const resetQuestionForm = () => {
-    setEditingQuestionId(null);
-    setQuestionForm({
-      text: "",
-      description: "",
-      type: "RADIO",
-      points: "10",
-    });
-  };
-
-  const resetOptionForm = (nextSequenceOrder = 1) => {
-    setEditingOptionId(null);
-    setOptionForm({
-      text: "",
-      isCorrect: false,
-      sequenceOrder: String(Math.max(1, nextSequenceOrder)),
-    });
-  };
 
   const refreshPendingReviewCounts = async () => {
     try {
@@ -1598,8 +1553,6 @@ const AdminTestsManagerPage = () => {
     setConstructorTest(null);
     setQuestions([]);
     setSelectedQuestionId(null);
-    resetQuestionForm();
-    resetOptionForm(1);
   };
 
   // Quiz Question Constructor handlers
@@ -1609,8 +1562,6 @@ const AdminTestsManagerPage = () => {
     setConstructorTest(test);
     setQuestions([]);
     setSelectedQuestionId(null);
-    resetQuestionForm();
-    resetOptionForm(1);
     setIsQuestionsLoading(true);
     setIsConstructorOpen(true);
 
@@ -1621,7 +1572,6 @@ const AdminTestsManagerPage = () => {
         setQuestions(sorted);
         if (sorted.length > 0) {
           setSelectedQuestionId(sorted[0].id);
-          resetOptionForm(computeNextSequenceOrder(sorted[0].options));
         }
       })
       .catch((error: unknown) => {
@@ -1641,27 +1591,7 @@ const AdminTestsManagerPage = () => {
   const handleSelectQuestion = (q: QuizQuestion) => {
     if (selectedQuestionId !== q.id) {
       setSelectedQuestionId(q.id);
-      resetOptionForm(computeNextSequenceOrder(q.options));
-      if (editingQuestionId && editingQuestionId !== q.id) {
-        resetQuestionForm();
-      }
     }
-  };
-
-  const handleStartEditQuestion = (q: QuizQuestion) => {
-    setSelectedQuestionId(q.id);
-    setEditingQuestionId(q.id);
-    setQuestionForm({
-      text: q.text,
-      description: q.description ?? "",
-      type: q.type,
-      points: String(q.points),
-    });
-    resetOptionForm(computeNextSequenceOrder(q.options));
-  };
-
-  const handleCancelEditQuestion = () => {
-    resetQuestionForm();
   };
 
   const syncTestQuestionStats = (testId: string, updatedQuestions: QuizQuestion[]) => {
@@ -1672,69 +1602,79 @@ const AdminTestsManagerPage = () => {
     );
   };
 
-  const handleSaveQuestion = async (event: FormEvent) => {
-    event.preventDefault();
-    if (!constructorTest) return;
-    setIsSaving(true);
-
+  const handleCreateQuestion = async (): Promise<QuizQuestion | null> => {
+    if (!constructorTest || isCreatingQuestion) return null;
+    setIsCreatingQuestion(true);
     try {
-      if (editingQuestionId) {
-        const existingQuestion = questions.find((q) => q.id === editingQuestionId);
-        if (!existingQuestion) {
-          resetQuestionForm();
-          return;
-        }
-        const updated = await adminTestsApi.updateQuestion(editingQuestionId, {
-          text: questionForm.text,
-          description: questionForm.description,
-          type: questionForm.type,
-          points: Number(questionForm.points),
-          ordering: existingQuestion.ordering || 1,
-        });
-        let updatedOptions = existingQuestion.options;
-        if (updated.type === "RADIO") {
-          let seenCorrect = false;
-          updatedOptions = existingQuestion.options.map((opt) => {
-            if (opt.isCorrect) {
-              if (!seenCorrect) {
-                seenCorrect = true;
-                return opt;
-              }
-              return { ...opt, isCorrect: false };
-            }
-            return opt;
-          });
-        }
-        const nextQuestions = questions.map((q) =>
-          q.id === editingQuestionId ? { ...q, ...updated, options: updatedOptions } : q
-        );
-        setQuestions(nextQuestions);
-        syncTestQuestionStats(constructorTest.id, nextQuestions);
-        push({ title: "Вопрос обновлен", variant: "success" });
-      } else {
-        const nextOrdering = questions.reduce((max, q) => Math.max(max, q.ordering), 0) + 1;
-        const created = await adminTestsApi.addQuestion(constructorTest.id, {
-          text: questionForm.text,
-          description: questionForm.description,
-          type: questionForm.type,
-          points: Number(questionForm.points),
-          ordering: nextOrdering,
-        });
-        const nextQuestions = [...questions, created];
-        setQuestions(nextQuestions);
-        syncTestQuestionStats(constructorTest.id, nextQuestions);
-        setSelectedQuestionId(created.id);
-        resetOptionForm(1);
-        push({ title: "Вопрос добавлен", variant: "success" });
-      }
-      resetQuestionForm();
+      const nextOrdering = questions.reduce((max, q) => Math.max(max, q.ordering), 0) + 1;
+      const created = await adminTestsApi.addQuestion(constructorTest.id, {
+        type: "RADIO",
+        text: "Новый вопрос",
+        description: "",
+        points: 10,
+        ordering: nextOrdering,
+      });
+      const nextQuestions = [...questions, created];
+      setQuestions(nextQuestions);
+      syncTestQuestionStats(constructorTest.id, nextQuestions);
+      setSelectedQuestionId(created.id);
+      return created;
     } catch (error) {
       push({
-        title: error instanceof Error ? error.message : "Не удалось сохранить вопрос",
+        title: error instanceof Error ? error.message : "Не удалось создать вопрос",
         variant: "error",
       });
+      return null;
     } finally {
-      setIsSaving(false);
+      setIsCreatingQuestion(false);
+    }
+  };
+
+  const handleUpdateQuestion = async (
+    questionId: string,
+    patch: { text?: string; description?: string; type?: QuizQuestion["type"]; points?: number },
+  ): Promise<boolean> => {
+    if (!constructorTest) return false;
+    const existingQuestion = questions.find((q) => q.id === questionId);
+    if (!existingQuestion) return false;
+
+    try {
+      const updated = await adminTestsApi.updateQuestion(questionId, {
+        text: patch.text !== undefined ? patch.text : existingQuestion.text,
+        description: patch.description !== undefined ? patch.description : (existingQuestion.description ?? ""),
+        type: patch.type !== undefined ? patch.type : existingQuestion.type,
+        points: patch.points !== undefined ? Number(patch.points) : Number(existingQuestion.points),
+        ordering: existingQuestion.ordering || 1,
+      });
+      setQuestions((current) => {
+        const nextQuestions = current.map((q) => {
+          if (q.id !== questionId) return q;
+          let updatedOptions = q.options;
+          if (updated.type === "RADIO") {
+            let seenCorrect = false;
+            updatedOptions = q.options.map((opt) => {
+              if (opt.isCorrect) {
+                if (!seenCorrect) {
+                  seenCorrect = true;
+                  return opt;
+                }
+                return { ...opt, isCorrect: false };
+              }
+              return opt;
+            });
+          }
+          return { ...q, ...updated, options: updatedOptions };
+        });
+        syncTestQuestionStats(constructorTest.id, nextQuestions);
+        return nextQuestions;
+      });
+      return true;
+    } catch (error) {
+      push({
+        title: error instanceof Error ? error.message : "Не удалось обновить вопрос",
+        variant: "error",
+      });
+      return false;
     }
   };
 
@@ -1841,13 +1781,9 @@ const AdminTestsManagerPage = () => {
       if (constructorTest) {
         syncTestQuestionStats(constructorTest.id, nextQuestions);
       }
-      if (editingQuestionId === id) {
-        resetQuestionForm();
-      }
       if (selectedQuestionId === id) {
         const fallback = nextQuestions[0] ?? null;
         setSelectedQuestionId(fallback?.id ?? null);
-        resetOptionForm(computeNextSequenceOrder(fallback?.options));
       }
       setDeleteQuestionTarget(null);
       push({ title: "Вопрос удален", variant: "success" });
@@ -1861,164 +1797,142 @@ const AdminTestsManagerPage = () => {
     }
   };
 
-  const handleStartEditOption = (option: QuizOption) => {
-    setEditingOptionId(option.id);
-    setOptionForm({
-      text: option.text,
-      isCorrect: Boolean(option.isCorrect),
-      sequenceOrder: String(option.sequenceOrder ?? 1),
-    });
-  };
-
-  const handleCancelEditOption = () => {
-    const activeQuestion = questions.find((q) => q.id === selectedQuestionId);
-    resetOptionForm(computeNextSequenceOrder(activeQuestion?.options));
-  };
-
-  const handleSaveOption = async (event: FormEvent) => {
-    event.preventDefault();
-    if (!selectedQuestionId) return;
-    const activeQuestion = questions.find((q) => q.id === selectedQuestionId);
-    if (!activeQuestion) return;
-    setIsSaving(true);
-
+  const handleAddOption = async (
+    questionId: string,
+    payload: { text: string; isCorrect: boolean; sequenceOrder?: number },
+  ): Promise<QuizOption | null> => {
+    const activeQuestion = questions.find((q) => q.id === questionId);
+    if (!activeQuestion) return null;
     try {
-      if (editingOptionId) {
-        const parsedSeq =
-          activeQuestion.type === "SEQUENCE"
-            ? Number(optionForm.sequenceOrder)
-            : undefined;
-        const updated = await adminTestsApi.updateOption(editingOptionId, {
-          text: optionForm.text,
-          isCorrect: activeQuestion.type === "SEQUENCE" ? false : optionForm.isCorrect,
-          ...(parsedSeq !== undefined ? { sequenceOrder: parsedSeq } : {}),
-        });
-        let nextSeq = 1;
-        setQuestions((current) =>
-          current.map((q) => {
-            if (q.id !== selectedQuestionId) return q;
-            const nextOptions = q.options.map((o) => {
-              if (o.id === editingOptionId) {
-                return updated;
+      const sequenceOrder =
+        payload.sequenceOrder ??
+        (activeQuestion.options.reduce((max, o) => Math.max(max, o.sequenceOrder ?? 0), 0) + 1);
+      const created = await adminTestsApi.addOption(questionId, {
+        optionText: payload.text,
+        isCorrect: activeQuestion.type === "SEQUENCE" ? false : payload.isCorrect,
+        sequenceOrder,
+      });
+      setQuestions((current) =>
+        current.map((q) => {
+          if (q.id !== questionId) return q;
+          const existingOptions =
+            q.type === "RADIO" && created.isCorrect
+              ? q.options.map((o) => ({ ...o, isCorrect: false }))
+              : q.options;
+          return { ...q, options: [...existingOptions, created] };
+        }),
+      );
+      return created;
+    } catch (error) {
+      push({
+        title: error instanceof Error ? error.message : "Не удалось добавить вариант ответа",
+        variant: "error",
+      });
+      return null;
+    }
+  };
+
+  const handleUpdateOption = async (
+    questionId: string,
+    optionId: string,
+    patch: { text?: string; isCorrect?: boolean; sequenceOrder?: number },
+  ): Promise<QuizOption | null> => {
+    try {
+      const updated = await adminTestsApi.updateOption(optionId, patch);
+      setQuestions((current) =>
+        current.map((q) => {
+          if (q.id !== questionId) return q;
+          return {
+            ...q,
+            options: q.options.map((o) => {
+              if (o.id === optionId) {
+                return { ...o, ...updated };
               }
               if (q.type === "RADIO" && updated.isCorrect) {
                 return { ...o, isCorrect: false };
               }
               return o;
-            });
-            nextSeq = computeNextSequenceOrder(nextOptions);
-            return { ...q, options: nextOptions };
-          })
-        );
-        resetOptionForm(nextSeq);
-        push({ title: "Вариант ответа обновлен", variant: "success" });
-      } else {
-        const sequenceOrderValue =
-          activeQuestion.type === "SEQUENCE"
-            ? Number(optionForm.sequenceOrder || computeNextSequenceOrder(activeQuestion.options))
-            : computeNextSequenceOrder(activeQuestion.options);
-        const created = await adminTestsApi.addOption(selectedQuestionId, {
-          optionText: optionForm.text,
-          isCorrect: activeQuestion.type === "SEQUENCE" ? false : optionForm.isCorrect,
-          sequenceOrder: sequenceOrderValue,
-        });
-        let nextSeq = 2;
-        setQuestions((current) =>
-          current.map((q) => {
-            if (q.id === selectedQuestionId) {
-              const existingOptions =
-                q.type === "RADIO" && created.isCorrect
-                  ? q.options.map((o) => ({ ...o, isCorrect: false }))
-                  : q.options;
-              const nextOptions = [...existingOptions, created];
-              nextSeq = computeNextSequenceOrder(nextOptions);
-              return { ...q, options: nextOptions };
-            }
-            return q;
-          })
-        );
-        resetOptionForm(nextSeq);
-        push({ title: "Вариант ответа добавлен", variant: "success" });
-      }
-    } catch (error) {
-      push({
-        title: error instanceof Error ? error.message : "Не удалось сохранить вариант ответа",
-        variant: "error",
-      });
-    } finally {
-      setIsSaving(false);
-    }
-  };
-
-  const handleConfirmDeleteOption = async () => {
-    if (!deleteOptionTarget || isDeletingOption) {
-      return;
-    }
-    const optionId = deleteOptionTarget.id;
-    setIsDeletingOption(true);
-    try {
-      await adminTestsApi.deleteOption(optionId);
-      let nextSeq = 1;
-      setQuestions((current) =>
-        current.map((q) => {
-          if (q.id === selectedQuestionId) {
-            const nextOptions = q.options.filter((o) => o.id !== optionId);
-            nextSeq = computeNextSequenceOrder(nextOptions);
-            return { ...q, options: nextOptions };
-          }
-          return q;
-        })
+            }),
+          };
+        }),
       );
-      if (editingOptionId === optionId) {
-        resetOptionForm(nextSeq);
-      } else if (!editingOptionId) {
-        setOptionForm((prev) => ({ ...prev, sequenceOrder: String(nextSeq) }));
-      }
-      setDeleteOptionTarget(null);
-      push({ title: "Вариант ответа удален", variant: "success" });
-    } catch (error) {
-      push({
-        title: error instanceof Error ? error.message : "Не удалось удалить вариант ответа",
-        variant: "error",
-      });
-    } finally {
-      setIsDeletingOption(false);
-    }
-  };
-
-  const handleToggleOptionCorrect = async (option: QuizOption, isCorrect: boolean) => {
-    try {
-      const updated = await adminTestsApi.updateOption(option.id, {
-        isCorrect,
-      });
-      setQuestions((current) =>
-        current.map((q) => {
-          if (q.id === selectedQuestionId) {
-            return {
-              ...q,
-              options: q.options.map((o) => {
-                if (o.id === option.id) {
-                  return { ...o, isCorrect: updated.isCorrect };
-                } else if (q.type === "RADIO" && updated.isCorrect) {
-                  return { ...o, isCorrect: false };
-                }
-                return o;
-              }),
-            };
-          }
-          return q;
-        })
-      );
-      push({ title: "Ответ обновлен", variant: "success" });
+      return updated;
     } catch (error) {
       push({
         title: error instanceof Error ? error.message : "Не удалось обновить вариант ответа",
         variant: "error",
       });
+      return null;
     }
   };
 
-  const selectedQuestion = questions.find((q) => q.id === selectedQuestionId);
+  const handleDeleteOption = async (questionId: string, optionId: string): Promise<boolean> => {
+    try {
+      await adminTestsApi.deleteOption(optionId);
+      setQuestions((current) =>
+        current.map((q) =>
+          q.id === questionId
+            ? { ...q, options: q.options.filter((o) => o.id !== optionId) }
+            : q,
+        ),
+      );
+      return true;
+    } catch (error) {
+      push({
+        title: error instanceof Error ? error.message : "Не удалось удалить вариант ответа",
+        variant: "error",
+      });
+      return false;
+    }
+  };
+
+  const handleMoveOption = async (
+    questionId: string,
+    optionId: string,
+    direction: "up" | "down",
+  ): Promise<void> => {
+    const question = questions.find((q) => q.id === questionId);
+    if (!question) return;
+    const sorted = [...question.options].sort(
+      (a, b) => (a.sequenceOrder ?? 0) - (b.sequenceOrder ?? 0),
+    );
+    const currentIndex = sorted.findIndex((o) => o.id === optionId);
+    if (currentIndex === -1) return;
+    const targetIndex = direction === "up" ? currentIndex - 1 : currentIndex + 1;
+    if (targetIndex < 0 || targetIndex >= sorted.length) return;
+
+    const reordered = [...sorted];
+    const [moved] = reordered.splice(currentIndex, 1);
+    reordered.splice(targetIndex, 0, moved);
+
+    const updates: Array<{ optionId: string; sequenceOrder: number }> = [];
+    const normalized = reordered.map((o, idx) => {
+      const nextOrder = idx + 1;
+      if (o.sequenceOrder !== nextOrder) {
+        updates.push({ optionId: o.id, sequenceOrder: nextOrder });
+      }
+      return { ...o, sequenceOrder: nextOrder };
+    });
+
+    if (updates.length === 0) return;
+    const previousQuestions = questions;
+    setQuestions((current) =>
+      current.map((q) => (q.id === questionId ? { ...q, options: normalized } : q)),
+    );
+    try {
+      await Promise.all(
+        updates.map(({ optionId: id, sequenceOrder }) =>
+          adminTestsApi.updateOption(id, { sequenceOrder }),
+        ),
+      );
+    } catch (error) {
+      setQuestions(previousQuestions);
+      push({
+        title: error instanceof Error ? error.message : "Не удалось изменить порядок шагов",
+        variant: "error",
+      });
+    }
+  };
 
   if (isLoading) {
     return <Loader label="Загружаем тесты..." />;
@@ -2169,7 +2083,6 @@ const AdminTestsManagerPage = () => {
                   className="min-h-[40px] md:min-h-[34px]"
                   variant="secondary"
                   onClick={() => {
-                    setPreviewQuestions(undefined);
                     setPreviewTest(test);
                   }}
                 >
@@ -2474,273 +2387,24 @@ const AdminTestsManagerPage = () => {
       {/* Quiz Question Constructor Modal */}
       <TestConstructorModal
         open={isConstructorOpen}
-        title={`Конструктор вопросов: ${constructorTest?.title || ""}`}
+        testTitle={constructorTest?.title || ""}
         onClose={handleCloseQuestionsConstructor}
         questions={questions}
         selectedQuestionId={selectedQuestionId}
         isQuestionsLoading={isQuestionsLoading}
         onSelectQuestion={handleSelectQuestion}
-        onStartEditQuestion={handleStartEditQuestion}
+        onCreateQuestion={handleCreateQuestion}
+        onUpdateQuestion={handleUpdateQuestion}
         onDeleteQuestion={handleRequestDeleteQuestion}
-        onCloneQuestion={(q) => void handleCloneQuestion(q)}
+        onCloneQuestion={handleCloneQuestion}
+        onMoveQuestion={handleMoveQuestion}
+        onAddOption={handleAddOption}
+        onUpdateOption={handleUpdateOption}
+        onDeleteOption={handleDeleteOption}
+        onMoveOption={handleMoveOption}
+        isCreatingQuestion={isCreatingQuestion}
         isCloningQuestion={isCloningQuestion}
-        onPreviewTest={
-          constructorTest
-            ? () => {
-                setPreviewQuestions(questions);
-                setPreviewTest(constructorTest);
-              }
-            : undefined
-        }
-        onMoveQuestion={(id, dir) => void handleMoveQuestion(id, dir)}
         isReordering={isReorderingQuestions}
-        questionPanelFooter={
-          <form
-            onSubmit={handleSaveQuestion}
-            className="space-y-3 border-t border-dashed border-border pt-4"
-          >
-            <h5 className="text-sm font-semibold text-foreground">
-              {editingQuestionId ? "Редактировать вопрос" : "Добавить вопрос"}
-            </h5>
-            <Input
-              label="Текст вопроса"
-              value={questionForm.text}
-              onChange={(e) => setQuestionForm((c) => ({ ...c, text: e.target.value }))}
-              required
-            />
-            <MarkdownEditor
-              label="Описание (Markdown)"
-              rows={3}
-              placeholder="Уточнения, код, формулы, ссылки или изображения..."
-              value={questionForm.description}
-              onChange={(value) => setQuestionForm((c) => ({ ...c, description: value }))}
-            />
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <label className="ui-field min-w-0">
-                <span className="ui-field__label">Тип</span>
-                <select
-                  className="ui-input"
-                  value={questionForm.type}
-                  onChange={(e) =>
-                    setQuestionForm((c) => ({
-                      ...c,
-                      type: e.target.value as QuizQuestion["type"],
-                    }))
-                  }
-                >
-                  <option value="RADIO">Один выбор (Radio)</option>
-                  <option value="CHECKBOX">Множ. выбор (Checkbox)</option>
-                  <option value="SEQUENCE">Последовательность</option>
-                  <option value="TEXT">Свободный ответ (текст)</option>
-                </select>
-              </label>
-              <div className="min-w-0">
-                <Input
-                  label="Баллы"
-                  type="number"
-                  min={0}
-                  value={questionForm.points}
-                  onChange={(e) => setQuestionForm((c) => ({ ...c, points: e.target.value }))}
-                  required
-                />
-              </div>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <Button type="submit" className="w-full sm:w-auto" disabled={isSaving}>
-                {!editingQuestionId && <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />}
-                <span>
-                  {isSaving ? "Сохранение..." : editingQuestionId ? "Сохранить" : "Добавить"}
-                </span>
-              </Button>
-              {editingQuestionId && (
-                <Button
-                  type="button"
-                  variant="secondary"
-                  className="w-full sm:w-auto"
-                  onClick={handleCancelEditQuestion}
-                >
-                  Отмена
-                </Button>
-              )}
-            </div>
-          </form>
-        }
-        optionsPanel={
-          selectedQuestion ? (
-            selectedQuestion.type === "TEXT" ? (
-              <div className="flex min-h-0 flex-1 flex-col gap-3">
-                <div className="shrink-0 space-y-1">
-                  <h4 className="text-sm font-semibold text-foreground sm:text-base">
-                    Свободный текстовый ответ
-                  </h4>
-                  <div className="break-words text-sm text-muted-foreground">
-                    Вопрос: <strong className="text-foreground">{selectedQuestion.text}</strong>
-                  </div>
-                  {selectedQuestion.description && selectedQuestion.description.trim().length > 0 && (
-                    <div className="mt-2 rounded-sm border border-border bg-bg p-3">
-                      <MarkdownContent content={selectedQuestion.description} compact />
-                    </div>
-                  )}
-                </div>
-                <div className="rounded-sm border border-dashed border-border bg-muted p-4 text-sm text-muted-foreground">
-                  Это вопрос со свободным текстовым ответом — студент вводит текст, а преподаватель
-                  проверяет ответ и выставляет баллы вручную через кнопку «Проверка».
-                </div>
-              </div>
-            ) : (
-            <div className="flex min-h-0 flex-1 flex-col gap-3">
-              <div className="shrink-0 space-y-1">
-                <h4 className="text-sm font-semibold text-foreground sm:text-base">
-                  Варианты ответов
-                </h4>
-                <div className="break-words text-sm text-muted-foreground">
-                  Вопрос: <strong className="text-foreground">{selectedQuestion.text}</strong>
-                </div>
-                {selectedQuestion.description && selectedQuestion.description.trim().length > 0 && (
-                  <div className="mt-2 rounded-sm border border-border bg-bg p-3">
-                    <MarkdownContent content={selectedQuestion.description} compact />
-                  </div>
-                )}
-              </div>
-
-              <div className="min-h-0 flex-1 space-y-2 lg:overflow-y-auto lg:pr-1">
-                {selectedQuestion.options.map((o) => (
-                  <div
-                    key={o.id}
-                    className={cn(
-                      "flex items-center justify-between gap-2 rounded-sm border px-3 py-2.5 transition-colors",
-                      o.id === editingOptionId
-                        ? "border-2 border-primary bg-muted"
-                        : o.isCorrect
-                          ? "border-emerald-500/40 bg-emerald-500/[0.08]"
-                          : "border-border bg-surface",
-                    )}
-                  >
-                    <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2.5 gap-y-1.5">
-                      {selectedQuestion.type !== "SEQUENCE" ? (
-                        <label
-                          className="inline-flex min-h-[40px] min-w-[40px] shrink-0 cursor-pointer items-center justify-center rounded-sm hover:bg-muted"
-                          title="Правильный ответ"
-                        >
-                          <input
-                            type="checkbox"
-                            className="h-4 w-4 shrink-0 accent-primary"
-                            checked={Boolean(o.isCorrect)}
-                            onChange={(e) => void handleToggleOptionCorrect(o, e.target.checked)}
-                            aria-label={`Правильный ответ: ${o.text}`}
-                            title="Правильный ответ"
-                          />
-                        </label>
-                      ) : (
-                        <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-bold text-primary-foreground tabular-nums">
-                          {o.sequenceOrder ?? 0}
-                        </span>
-                      )}
-                      <span className="min-w-0 break-words text-sm text-foreground">{o.text}</span>
-                      {o.isCorrect && (
-                        <Badge tone="success" className="shrink-0">
-                          Правильный
-                        </Badge>
-                      )}
-                    </div>
-                    <div className="flex shrink-0 items-center gap-1">
-                      <button
-                        type="button"
-                        aria-label="Редактировать вариант ответа"
-                        title="Редактировать вариант ответа"
-                        onClick={() => handleStartEditOption(o)}
-                        className="inline-flex h-10 w-10 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring lg:h-8 lg:w-8"
-                      >
-                        <Pencil className="h-4 w-4" aria-hidden="true" />
-                      </button>
-                      <button
-                        type="button"
-                        aria-label="Удалить вариант ответа"
-                        title="Удалить вариант ответа"
-                        onClick={() => setDeleteOptionTarget(o)}
-                        className="inline-flex h-10 w-10 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-muted hover:text-danger focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring lg:h-8 lg:w-8"
-                      >
-                        <Trash2 className="h-4 w-4" aria-hidden="true" />
-                      </button>
-                    </div>
-                  </div>
-                ))}
-                {selectedQuestion.options.length === 0 && (
-                  <div className="py-4 text-sm text-muted-foreground">
-                    Вариантов ответов нет. Создайте первый вариант ниже.
-                  </div>
-                )}
-              </div>
-
-              {/* Add / Edit Option Form */}
-              <form
-                onSubmit={handleSaveOption}
-                className="shrink-0 space-y-3 border-t border-dashed border-border pt-4"
-              >
-                <h5 className="text-sm font-semibold text-foreground">
-                  {editingOptionId ? "Редактировать вариант ответа" : "Добавить вариант ответа"}
-                </h5>
-                <Input
-                  label="Текст варианта"
-                  value={optionForm.text}
-                  onChange={(e) => setOptionForm((c) => ({ ...c, text: e.target.value }))}
-                  required
-                />
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-                  {selectedQuestion.type === "SEQUENCE" ? (
-                    <div className="w-full min-w-0 sm:w-32">
-                      <Input
-                        label="Порядок (1, 2, ...)"
-                        type="number"
-                        min={1}
-                        value={optionForm.sequenceOrder}
-                        onChange={(e) =>
-                          setOptionForm((c) => ({ ...c, sequenceOrder: e.target.value }))
-                        }
-                        required
-                      />
-                    </div>
-                  ) : (
-                    <label className="flex min-h-[40px] cursor-pointer items-center gap-2 text-sm text-foreground">
-                      <input
-                        type="checkbox"
-                        className="h-4 w-4 shrink-0 accent-primary"
-                        checked={optionForm.isCorrect}
-                        onChange={(e) =>
-                          setOptionForm((c) => ({ ...c, isCorrect: e.target.checked }))
-                        }
-                      />
-                      <span>Правильный ответ</span>
-                    </label>
-                  )}
-                  <div className="flex flex-wrap gap-2">
-                    <Button type="submit" className="w-full sm:w-auto" disabled={isSaving}>
-                      {!editingOptionId && <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />}
-                      <span>
-                        {isSaving ? "Сохранение..." : editingOptionId ? "Сохранить" : "Добавить"}
-                      </span>
-                    </Button>
-                    {editingOptionId && (
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        className="w-full sm:w-auto"
-                        onClick={handleCancelEditOption}
-                      >
-                        Отмена
-                      </Button>
-                    )}
-                  </div>
-                </div>
-              </form>
-            </div>
-            )
-          ) : (
-            <div className="flex min-h-[200px] flex-1 items-center justify-center rounded-sm border border-dashed border-border p-4 text-center text-sm text-muted-foreground">
-              Выберите вопрос, чтобы просмотреть варианты ответов.
-            </div>
-          )
-        }
       />
 
       <QuizReviewModal
@@ -2791,32 +2455,11 @@ const AdminTestsManagerPage = () => {
         onCancel={() => setDeleteQuestionTarget(null)}
       />
 
-      <ConfirmModal
-        isOpen={Boolean(deleteOptionTarget)}
-        title="Удалить вариант ответа?"
-        description={
-          deleteOptionTarget && (
-            <>
-              Вариант ответа{" "}
-              <strong className="text-foreground">«{deleteOptionTarget.text}»</strong> будет удалён
-              из вопроса.
-            </>
-          )
-        }
-        confirmLabel="Удалить"
-        variant="danger"
-        isLoading={isDeletingOption}
-        onConfirm={handleConfirmDeleteOption}
-        onCancel={() => setDeleteOptionTarget(null)}
-      />
-
       <TestStudentPreviewModal
         open={Boolean(previewTest)}
         test={previewTest}
-        questions={previewQuestions}
         onClose={() => {
           setPreviewTest(null);
-          setPreviewQuestions(undefined);
         }}
       />
     </div>
