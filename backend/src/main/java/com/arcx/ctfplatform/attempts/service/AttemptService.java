@@ -21,6 +21,7 @@ import com.arcx.ctfplatform.attempts.exception.FlagRateLimitException;
 import com.arcx.ctfplatform.attempts.repository.AttemptRepository;
 import com.arcx.ctfplatform.challenges.entity.CtfTask;
 import com.arcx.ctfplatform.challenges.entity.TaskType;
+import com.arcx.ctfplatform.challenges.hints.TaskHintService;
 import com.arcx.ctfplatform.challenges.repository.CtfTaskRepository;
 import com.arcx.ctfplatform.common.security.FlagHashService;
 import com.arcx.ctfplatform.common.visibility.AudienceScope;
@@ -69,12 +70,19 @@ public class AttemptService {
     @Autowired(required = false)
     private CompetitionAccessService competitionAccessService;
 
+    @Autowired(required = false)
+    private TaskHintService taskHintService;
+
     public void setFlagHashService(FlagHashService flagHashService) {
         this.flagHashService = flagHashService;
     }
 
     public void setCompetitionAccessService(CompetitionAccessService competitionAccessService) {
         this.competitionAccessService = competitionAccessService;
+    }
+
+    public void setTaskHintService(TaskHintService taskHintService) {
+        this.taskHintService = taskHintService;
     }
 
     public AttemptService(
@@ -193,6 +201,10 @@ public class AttemptService {
         
         int firstBloodReward = (task.getMaxScore() != null && task.getMaxScore() > 0) ? task.getMaxScore() : task.getBaseScore();
         Integer score = isCorrect ? (task.isFirstBloodOnly() ? (isFirstBlood ? firstBloodReward : 0) : task.getBaseScore()) : 0;
+        if (isCorrect && score > 0 && taskHintService != null) {
+            int hintPenalty = taskHintService.getUnlockedPenaltySum(student.getId(), task.getId());
+            score = Math.max(0, score - hintPenalty);
+        }
 
         Attempt attempt = Attempt.builder()
                 .taskId(task.getId())

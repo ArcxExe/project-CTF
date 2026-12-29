@@ -1,5 +1,6 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ParticipantSupportPage } from "./ParticipantSupportPage";
 import { supportApi } from "@/shared/api/services/support";
@@ -36,8 +37,15 @@ describe("ParticipantSupportPage", () => {
       configured: true,
     });
 
-    const { unmount } = render(<ParticipantSupportPage />);
+    const { unmount } = render(
+      <MemoryRouter>
+        <ParticipantSupportPage />
+      </MemoryRouter>,
+    );
     expect(await screen.findByText(/отключена/i)).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: /Написать преподавателю/i }),
+    ).toHaveAttribute("href", "/participant/messages");
     expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
     unmount();
 
@@ -47,11 +55,18 @@ describe("ParticipantSupportPage", () => {
       configured: false,
     });
 
-    render(<ParticipantSupportPage />);
+    render(
+      <MemoryRouter>
+        <ParticipantSupportPage />
+      </MemoryRouter>,
+    );
     expect(await screen.findByText(/не настроена/i)).toBeInTheDocument();
     expect(
       screen.getByText(/Обратитесь к преподавателю или администратору курса/i),
     ).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: /Написать преподавателю/i }),
+    ).toHaveAttribute("href", "/participant/messages");
     expect(screen.queryByText(/в разделе администрирования/i)).not.toBeInTheDocument();
     expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
   });

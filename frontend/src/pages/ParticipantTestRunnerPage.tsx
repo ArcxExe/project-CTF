@@ -265,7 +265,7 @@ export const ParticipantTestRunnerPage = () => {
       try {
         const [publishedTests, existingAttempts] = await Promise.all([
           testsApi.getPublished(),
-          testsApi.getAttempts().catch(() => [] as QuizAttempt[]),
+          testsApi.getAttempts(),
         ]);
         if (cancelled) return;
 

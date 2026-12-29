@@ -6,6 +6,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
 import java.util.*;
 
 @Service
@@ -25,6 +26,51 @@ public class BroadcastService {
         }
     }
     record Receipt(int delivered) {}
+    public record HistoryItem(UUID id, String body, String audienceLabel, int delivered,
+                              boolean viaTelegram, Instant sentAt, String authorName) {}
+
+    @Transactional(readOnly = true)
+    public List<HistoryItem> history(UUID teacher) {
+        if (!Boolean.TRUE.equals(db.sql("SELECT chat_is_staff(?)").param(teacher).query(Boolean.class).single())) {
+            throw ChatService.denied();
+        }
+        return db.sql("""
+                SELECT b.id, b.body, b.audience_label, b.delivered, b.via_telegram, b.sent_at,
+                       coalesce(u.chat_display_name, u.username) AS author_name
+                FROM chat_broadcasts b
+                JOIN users u ON u.id = b.teacher_id
+                ORDER BY b.sent_at DESC
+                LIMIT 50
+                """).query(HistoryItem.class).list();
+    }
+
+    static String formatAudienceLabel(int count, Collection<String> groupNames) {
+        String word;
+        int mod100 = count % 100;
+        int mod10 = count % 10;
+        if (mod100 >= 11 && mod100 <= 14) {
+            word = "студентов";
+        } else if (mod10 == 1) {
+            word = "студент";
+        } else if (mod10 >= 2 && mod10 <= 4) {
+            word = "студента";
+        } else {
+            word = "студентов";
+        }
+        List<String> distinct = groupNames.stream()
+                .filter(g -> g != null && !g.isBlank())
+                .map(String::strip)
+                .distinct()
+                .sorted()
+                .toList();
+        if (distinct.isEmpty()) {
+            return count + " " + word;
+        }
+        if (distinct.size() <= 2) {
+            return count + " " + word + " · " + String.join(", ", distinct);
+        }
+        return count + " " + word + " · " + distinct.get(0) + ", " + distinct.get(1) + " +" + (distinct.size() - 2);
+    }
 
     @Transactional(readOnly = true)
     public List<Row> roster(UUID teacher) {
@@ -52,10 +98,22 @@ public class BroadcastService {
                 throw new IllegalArgumentException("Проверьте список получателей");
             }
         }
+        var strippedBody = body.strip();
+        var groupNames = db.sql("""
+                SELECT DISTINCT g.name
+                FROM academic_groups g
+                WHERE g.id IN (:groupIds)
+                ORDER BY g.name
+                """)
+                .param("groupIds", recipients.stream().map(Recipient::groupId).filter(Objects::nonNull).toList())
+                .query(String.class)
+                .list();
+        String audienceLabel = formatAudienceLabel(ids.size(), groupNames);
         if (db.sql("""
-                INSERT INTO chat_broadcasts(id,teacher_id,via_telegram,delivered) VALUES (?,?,?,?)
+                INSERT INTO chat_broadcasts(id,teacher_id,via_telegram,delivered,body,audience_label)
+                VALUES (?,?,?,?,?,?)
                 ON CONFLICT (id) DO NOTHING
-                """).params(id,teacher,telegram,ids.size()).update() == 0) {
+                """).params(id,teacher,telegram,ids.size(),strippedBody,audienceLabel).update() == 0) {
             return db.sql("SELECT delivered FROM chat_broadcasts WHERE id=? AND teacher_id=? AND via_telegram=?")
                     .params(id,teacher,telegram).query(Receipt.class).optional().orElseThrow(ChatService::denied);
         }

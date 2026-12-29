@@ -28,6 +28,7 @@ import type { Competition } from "@/shared/types/competition";
 import { Badge } from "@/shared/ui/Badge/Badge";
 import { Button } from "@/shared/ui/Button/Button";
 import { Card } from "@/shared/ui/Card/Card";
+import { ErrorState } from "@/shared/ui/ErrorState/ErrorState";
 import { Input } from "@/shared/ui/Input/Input";
 import { Loader } from "@/shared/ui/Loader/Loader";
 import { CollapsibleDescription } from "@/shared/ui/CollapsibleDescription/CollapsibleDescription";
@@ -247,6 +248,7 @@ export const ParticipantCtfPage = () => {
   const [competitions, setCompetitions] = useState<Competition[]>([]);
   const [history, setHistory] = useState<AttemptHistoryEntry[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<TaskStatusFilter>("all");
@@ -296,23 +298,34 @@ export const ParticipantCtfPage = () => {
     setVisibleGridCount(GRID_PAGE_SIZE);
   }, [selectedCompetitionParam, selectedCategory, searchQuery, statusFilter, sortBy]);
 
-  useEffect(() => {
-    void Promise.all([competitionsApi.getAll(), attemptsApi.getHistory()])
-      .then(([compRows, historyRows]) => {
-        setCompetitions(compRows);
-        setHistory(historyRows);
-      })
-      .catch((error: unknown) => {
-        push({
-          title:
-            error instanceof Error
-              ? error.message
-              : "Не удалось загрузить данные соревнований",
-          variant: "error",
-        });
-      })
-      .finally(() => setIsLoading(false));
+  const loadCtfData = useCallback(async () => {
+    setIsLoading(true);
+    setLoadError(null);
+    try {
+      const [compRows, historyRows] = await Promise.all([
+        competitionsApi.getAll(),
+        attemptsApi.getHistory(),
+      ]);
+      setCompetitions(compRows);
+      setHistory(historyRows);
+    } catch (error: unknown) {
+      const message =
+        error instanceof Error
+          ? error.message
+          : "Не удалось загрузить данные соревнований";
+      setLoadError(message);
+      push({
+        title: message,
+        variant: "error",
+      });
+    } finally {
+      setIsLoading(false);
+    }
   }, [push]);
+
+  useEffect(() => {
+    void loadCtfData();
+  }, [loadCtfData]);
 
   const solvedIdsByCompetition = useMemo(() => {
     const byComp = new Map<string, Set<string>>();
@@ -520,6 +533,20 @@ export const ParticipantCtfPage = () => {
 
   if (isLoading) {
     return <Loader label="Загружаем задания..." />;
+  }
+
+  if (loadError) {
+    return (
+      <div className="space-y-6">
+        <PageHeader title="CTF" subtitle="Активные соревнования и задания" />
+        <ErrorState
+          title="Не удалось загрузить соревнования"
+          message={loadError}
+          onRetry={() => void loadCtfData()}
+          homeTo="/participant"
+        />
+      </div>
+    );
   }
 
   const hasAnyActiveContent = selectableCompetitions.length > 0;

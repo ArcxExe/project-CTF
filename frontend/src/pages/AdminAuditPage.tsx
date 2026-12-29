@@ -19,6 +19,7 @@ import { Badge } from "@/shared/ui/Badge/Badge";
 import { Button } from "@/shared/ui/Button/Button";
 import { Card } from "@/shared/ui/Card/Card";
 import { DataTable } from "@/shared/ui/DataTable/DataTable";
+import { ErrorState } from "@/shared/ui/ErrorState/ErrorState";
 import { Loader } from "@/shared/ui/Loader/Loader";
 import { PageHeader } from "@/shared/ui/PageHeader/PageHeader";
 
@@ -54,6 +55,7 @@ export const AdminAuditPage = () => {
   const [selectedLog, setSelectedLog] = useState<AuditLog | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const requestIdRef = useRef(0);
 
@@ -91,6 +93,7 @@ export const AdminAuditPage = () => {
       } else {
         setIsLoading(true);
       }
+      setLoadError(null);
 
       try {
         const bounds = buildDateRangeBounds(fromDate, toDate);
@@ -113,8 +116,11 @@ export const AdminAuditPage = () => {
         if (requestId !== requestIdRef.current) {
           return;
         }
+        const message =
+          error instanceof Error ? error.message : "Не удалось загрузить журнал аудита";
+        setLoadError(message);
         push({
-          title: error instanceof Error ? error.message : "Не удалось загрузить журнал аудита",
+          title: message,
           variant: "error",
         });
       } finally {
@@ -344,6 +350,13 @@ export const AdminAuditPage = () => {
 
       {isLoading ? (
         <Loader label="Загружаем журнал аудита..." />
+      ) : loadError ? (
+        <ErrorState
+          title="Не удалось загрузить журнал аудита"
+          message={loadError}
+          onRetry={() => void fetchLogs()}
+          homeTo="/admin"
+        />
       ) : (
         <div className="space-y-3">
           <DataTable

@@ -6,6 +6,7 @@ import { Card } from "@/shared/ui/Card/Card";
 import { Badge } from "@/shared/ui/Badge/Badge";
 import { Button } from "@/shared/ui/Button/Button";
 import { DataTable } from "@/shared/ui/DataTable/DataTable";
+import { ErrorState } from "@/shared/ui/ErrorState/ErrorState";
 import { Loader } from "@/shared/ui/Loader/Loader";
 import { useToastStore } from "@/entities/notification/model/toastStore";
 import {
@@ -46,6 +47,7 @@ export const AdminAnalyticsPage = () => {
 
   const [testSearch, setTestSearch] = useState("");
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   useEffect(() => {
     void loadFilters();
@@ -67,6 +69,7 @@ export const AdminAnalyticsPage = () => {
 
   const loadData = async () => {
     setIsLoading(true);
+    setLoadError(null);
     try {
       const [aData, tData, stData, scData, gbData, ctfData] = await Promise.all([
         analyticsApi.getGroupAnalytics(selectedGroupId || undefined, selectedFlowId || undefined),
@@ -102,8 +105,11 @@ export const AdminAnalyticsPage = () => {
       } else {
         setSelectedStudentId("");
       }
-    } catch {
-      push({ title: "Ошибка загрузки аналитики", variant: "error" });
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : "Ошибка загрузки аналитики";
+      setLoadError(message);
+      push({ title: message, variant: "error" });
     } finally {
       setIsLoading(false);
     }
@@ -342,8 +348,15 @@ export const AdminAnalyticsPage = () => {
         </div>
       </Card>
 
-      {isLoading || !analytics ? (
+      {isLoading ? (
         <Loader label="Загрузка аналитики..." />
+      ) : loadError || !analytics ? (
+        <ErrorState
+          title="Не удалось загрузить аналитику"
+          message={loadError ?? "Данные аналитики временно недоступны."}
+          onRetry={() => void loadData()}
+          homeTo="/admin"
+        />
       ) : (
         <>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
