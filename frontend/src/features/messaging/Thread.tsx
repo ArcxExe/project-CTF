@@ -1,5 +1,5 @@
 import { Fragment, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ArrowDown, ArrowLeft, Check, CheckCheck, CircleCheck, Info, MessageSquareText, Pin, PinOff, Send, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowLeft, Check, CheckCheck, CircleCheck, Info, Lock, MessageSquareText, Pin, PinOff, Send, Trash2 } from "lucide-react";
 import { ClearHistory } from "./ClearHistory";
 import { Modal } from "@/shared/ui/Modal/Modal";
 import { Avatar } from "./Inbox";
@@ -94,6 +94,8 @@ export function Thread({ contact: c, teacher, close, showProfile, profile, pause
   const [clearing, setClearing] = useState(false);
   const [clearBusy, setClearBusy] = useState(false);
   const [divider, mark] = useState<number>();
+  const [showJump, setShowJump] = useState(false);
+  const composerRef = useRef<HTMLTextAreaElement>(null);
   const revision = useContext(Revision);
   const box = useReadMarker(id ?? "", history, paused || showProfile || clearing);
   const scroll = useRef<number | "end" | "initial" | null>("initial");
@@ -165,6 +167,29 @@ export function Thread({ contact: c, teacher, close, showProfile, profile, pause
     scroll.current = null;
   }, [history, box, divider]);
 
+  useLayoutEffect(() => {
+    const el = composerRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 120)}px`;
+  }, [draft]);
+
+  function handleTimelineScroll(e: React.UIEvent<HTMLDivElement>) {
+    const root = e.currentTarget;
+    setShowJump(root.scrollHeight - root.scrollTop - root.clientHeight > 120);
+  }
+
+  function handleJumpBottom() {
+    const root = box.current;
+    if (!root) return;
+    const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    if (typeof root.scrollTo === "function") {
+      root.scrollTo({ top: root.scrollHeight, behavior: reduced ? "auto" : "smooth" });
+    } else {
+      root.scrollTop = root.scrollHeight;
+    }
+  }
+
   async function earlier() {
     if (!id || !history || pagingRef.current) return;
     pagingRef.current = true;
@@ -227,30 +252,40 @@ export function Thread({ contact: c, teacher, close, showProfile, profile, pause
           onClick={() => setClearing(true)}><Trash2 aria-hidden="true" /></button>
       </>}
     </header>
+    <div className="msg-protect-notice">
+      <Lock size={13} aria-hidden="true" />
+      <span>Сообщения защищены от пересылки в Telegram</span>
+    </div>
     {error && <div role="alert" className="msg-error">{error} <button type="button" onClick={refreshChat}>Обновить</button></div>}
-    <div className="msg-timeline" ref={box} aria-label="История переписки">
-      {history?.older && <button type="button" className="msg-load" disabled={paging} onClick={earlier}>Загрузить предыдущие</button>}
-      {!messages.length && !error && <div className="msg-empty"><MessageSquareText size={34} aria-hidden="true" />
-          {history ? (teacher || c.studentCanWrite !== false ? "Напишите первое сообщение" : "Пока нет сообщений") : "Загружаем переписку…"}</div>}
-      {messages.map((m, i) => {
-        const own = m.fromTeacher === teacher;
-        const author = m.authorId ? history?.authors?.[m.authorId] ?? m.authorName : m.authorName;
-        const date = new Date(m.sentAt);
-        const read = m.id <= (history?.peerRead ?? 0);
-        return <Fragment key={m.id}>
-          {(!i || new Date(messages[i - 1].sentAt).toDateString() !== date.toDateString()) &&
-            <div className="msg-day">{date.toLocaleDateString("ru", { day: "numeric", month: "long", year: "numeric" })}</div>}
-          {m.id === divider && <div className="msg-divider">Новые сообщения</div>}
-          <article className={"msg-bubble" + (own ? " mine" : "")} data-incoming={own ? undefined : m.id}>
-            {m.body}
-            <footer>{m.fromTeacher && author && author + " · "}{m.broadcast && "Рассылка · "}{m.telegram && teacher && "Telegram · "}{clock(date)}
-              {own && (read ? <CheckCheck size={15} aria-label="Прочитано" /> : <Check size={15} aria-label="Отправлено" />)}
-            </footer>
-          </article>
-        </Fragment>;
-      })}
-      {history?.newer && <button type="button" className="msg-load" onClick={() => { loadMore.current = true; refreshChat(); }}>
-        Ещё сообщения <ArrowDown size={14} aria-hidden="true" />
+    <div className="msg-timeline-wrap">
+      <div className="msg-timeline" ref={box} aria-label="История переписки" onScroll={handleTimelineScroll}>
+        {history?.older && <button type="button" className="msg-load" disabled={paging} onClick={earlier}>Загрузить предыдущие</button>}
+        {!messages.length && !error && <div className="msg-empty"><MessageSquareText size={34} aria-hidden="true" />
+            {history ? (teacher || c.studentCanWrite !== false ? "Напишите первое сообщение" : "Пока нет сообщений") : "Загружаем переписку…"}</div>}
+        {messages.map((m, i) => {
+          const own = m.fromTeacher === teacher;
+          const author = m.authorId ? history?.authors?.[m.authorId] ?? m.authorName : m.authorName;
+          const date = new Date(m.sentAt);
+          const read = m.id <= (history?.peerRead ?? 0);
+          return <Fragment key={m.id}>
+            {(!i || new Date(messages[i - 1].sentAt).toDateString() !== date.toDateString()) &&
+              <div className="msg-day">{date.toLocaleDateString("ru", { day: "numeric", month: "long", year: "numeric" })}</div>}
+            {m.id === divider && <div className="msg-divider">Новые сообщения</div>}
+            <article className={"msg-bubble" + (own ? " mine" : "")} data-incoming={own ? undefined : m.id}>
+              {m.body}
+              <footer>{m.fromTeacher && author && author + " · "}{m.broadcast && "Рассылка · "}{m.telegram && teacher && "Telegram · "}{clock(date)}
+                {own && (read ? <CheckCheck size={15} aria-label="Прочитано" /> : <Check size={15} aria-label="Отправлено" />)}
+              </footer>
+            </article>
+          </Fragment>;
+        })}
+        {history?.newer && <button type="button" className="msg-load" onClick={() => { loadMore.current = true; refreshChat(); }}>
+          Ещё сообщения <ArrowDown size={14} aria-hidden="true" />
+        </button>}
+      </div>
+      {showJump && <button type="button" className="msg-jump-bottom" onClick={handleJumpBottom}>
+        <ArrowDown size={14} aria-hidden="true" />
+        Вниз к новым
       </button>}
     </div>
     {c.studentCanWrite === false && <div role="status" className="msg-readonly">
@@ -258,7 +293,7 @@ export function Thread({ contact: c, teacher, close, showProfile, profile, pause
         "Преподаватель отключил отправку сообщений. Переписка доступна для чтения."}
     </div>}
     {(teacher || c.studentCanWrite !== false) && <div className="msg-composer">
-      <textarea rows={2} aria-label="Сообщение" maxLength={3000} placeholder="Напишите сообщение…" value={draft}
+      <textarea ref={composerRef} rows={1} aria-label="Сообщение" maxLength={3000} placeholder="Напишите сообщение…" value={draft}
         readOnly={busy} onChange={e => edit(e.target.value)}
         onKeyDown={e => {
           if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && !window.matchMedia?.("(pointer: coarse)").matches) {
