@@ -1,5 +1,6 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ParticipantMaterialsPage } from "./ParticipantMaterialsPage";
 import { materialsApi } from "@/shared/api/services/materials";
@@ -72,7 +73,11 @@ describe("ParticipantMaterialsPage", () => {
 
   it("renders materials, shows Смотреть only for viewable files, and filters by category and search", async () => {
     const user = userEvent.setup();
-    render(<ParticipantMaterialsPage />);
+    render(
+      <MemoryRouter>
+        <ParticipantMaterialsPage />
+      </MemoryRouter>,
+    );
 
     expect(await screen.findByText("Лекция 1. Основы")).toBeInTheDocument();
     expect(screen.getByText("Инструкция к лабе")).toBeInTheDocument();
@@ -106,7 +111,11 @@ describe("ParticipantMaterialsPage", () => {
     }
     vi.mocked(materialsApi.fetchViewBlob).mockResolvedValue(mdBlob);
 
-    render(<ParticipantMaterialsPage />);
+    render(
+      <MemoryRouter>
+        <ParticipantMaterialsPage />
+      </MemoryRouter>,
+    );
 
     await screen.findByText("Инструкция к лабе");
     const viewButtons = screen.getAllByRole("button", { name: /Смотреть/i });
@@ -127,5 +136,32 @@ describe("ParticipantMaterialsPage", () => {
     const downloadButtons = screen.getAllByRole("button", { name: /Скачать/i });
     await user.click(downloadButtons[2]);
     expect(materialsApi.download).toHaveBeenCalledWith(sampleMaterials[2]);
+  });
+
+  it("highlights targeted material and auto-opens Markdown preview from ?material= query", async () => {
+    const mdBlob = new Blob(["# Конспект лекции\n\nТекст"], {
+      type: "text/markdown",
+    });
+    if (typeof mdBlob.text !== "function") {
+      Object.defineProperty(mdBlob, "text", {
+        value: async () => "# Конспект лекции\n\nТекст",
+      });
+    }
+    vi.mocked(materialsApi.fetchViewBlob).mockResolvedValue(mdBlob);
+
+    const { container } = render(
+      <MemoryRouter initialEntries={["/participant/materials?material=m2"]}>
+        <ParticipantMaterialsPage />
+      </MemoryRouter>,
+    );
+
+    await screen.findByText("Инструкция к лабе");
+    const highlighted = container.querySelector('[data-material-id="m2"]');
+    expect(highlighted).toHaveAttribute("data-highlighted", "true");
+
+    const dialog = await screen.findByRole("dialog");
+    await waitFor(() => {
+      expect(within(dialog).getByText("Конспект лекции")).toBeInTheDocument();
+    });
   });
 });

@@ -91,6 +91,10 @@ describe("ParticipantSchedulePage", () => {
 
     await user.click(screen.getByText("XSS и CSP"));
     expect(await screen.findByText("Методичка XSS")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Перейти/i })).toHaveAttribute(
+      "href",
+      "/participant/materials?material=mat-1",
+    );
     expect(screen.getByText("Google Календарь")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: /Отметить присутствие/i }));

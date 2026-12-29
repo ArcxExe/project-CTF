@@ -18,12 +18,10 @@ import {
   formatSessionDate,
   formatTimeRange,
 } from "@/features/schedule/lib/calendarExport";
-import { materialsApi } from "@/shared/api/services/materials";
 import { scheduleApi } from "@/shared/api/services/schedule";
 import { cn } from "@/shared/lib/cn";
 import type { AttendanceStatus, SessionType } from "@/shared/types/attendance";
-import type { CourseMaterial } from "@/shared/types/material";
-import type { ScheduleMaterialRef, ScheduleSession, StudentScheduleOverview } from "@/shared/types/schedule";
+import type { ScheduleSession, StudentScheduleOverview } from "@/shared/types/schedule";
 import { Badge } from "@/shared/ui/Badge/Badge";
 import { Button } from "@/shared/ui/Button/Button";
 import { Card } from "@/shared/ui/Card/Card";
@@ -168,17 +166,6 @@ export const ParticipantSchedulePage = () => {
     } catch (error) {
       push({
         title: error instanceof Error ? error.message : "Не удалось скачать .ics",
-        variant: "error",
-      });
-    }
-  };
-
-  const handleDownloadMaterial = async (material: ScheduleMaterialRef) => {
-    try {
-      await materialsApi.download(material as unknown as CourseMaterial);
-    } catch (error) {
-      push({
-        title: error instanceof Error ? error.message : "Не удалось скачать материал",
         variant: "error",
       });
     }
@@ -478,15 +465,14 @@ export const ParticipantSchedulePage = () => {
                           </div>
                         </div>
                       </div>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="secondary"
-                        onClick={() => void handleDownloadMaterial(m)}
+                      <Link
+                        to={`/participant/materials?material=${encodeURIComponent(m.id)}`}
+                        onClick={() => setSelectedSession(null)}
+                        className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-sm border border-border bg-surface px-3 text-xs font-medium text-foreground transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       >
-                        <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>Скачать</span>
-                      </Button>
+                        <span>Перейти</span>
+                        <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                      </Link>
                     </div>
                   ))}
                 </div>

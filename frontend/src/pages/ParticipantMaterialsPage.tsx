@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { FolderOpen, Search } from "lucide-react";
+import { useSearchParams } from "react-router-dom";
 import { useToastStore } from "@/entities/notification/model/toastStore";
 import { MaterialCard } from "@/features/materials/ui/MaterialCard";
 import {
@@ -24,6 +25,9 @@ type CategoryFilter = "ALL" | MaterialCategory;
 
 export const ParticipantMaterialsPage = () => {
   const { push } = useToastStore();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const targetedMaterialId = searchParams.get("material");
+  const handledTargetRef = useRef<string | null>(null);
   const [materials, setMaterials] = useState<CourseMaterial[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -63,6 +67,36 @@ export const ParticipantMaterialsPage = () => {
       active = false;
     };
   }, [push]);
+
+  useEffect(() => {
+    if (!targetedMaterialId) {
+      handledTargetRef.current = null;
+      return;
+    }
+    if (isLoading || materials.length === 0 || handledTargetRef.current === targetedMaterialId) {
+      return;
+    }
+    const target = materials.find((item) => item.id === targetedMaterialId);
+    if (!target) {
+      return;
+    }
+    handledTargetRef.current = targetedMaterialId;
+    setActiveCategory("ALL");
+    setSearch("");
+    if (
+      target.previewType === "MARKDOWN" ||
+      target.previewType === "TEXT" ||
+      target.previewType === "IMAGE"
+    ) {
+      setPreviewMaterial(target);
+    }
+    if (typeof document !== "undefined") {
+      const el = document.querySelector(`[data-material-id="${CSS.escape ? CSS.escape(target.id) : target.id}"]`);
+      if (el && typeof el.scrollIntoView === "function") {
+        el.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+    }
+  }, [targetedMaterialId, isLoading, materials]);
 
   const categoryList = useMemo(() => getAvailableMaterialCategories(materials), [materials]);
 
@@ -201,20 +235,36 @@ export const ParticipantMaterialsPage = () => {
         </Card>
       ) : (
         <div className="grid gap-3">
-          {filteredMaterials.map((material) => (
-            <MaterialCard
-              key={material.id}
-              material={material}
-              onView={handleView}
-              onDownload={handleDownload}
-            />
-          ))}
+          {filteredMaterials.map((material) => {
+            const isHighlighted = Boolean(targetedMaterialId && material.id === targetedMaterialId);
+            return (
+              <div
+                key={material.id}
+                data-material-id={material.id}
+                data-highlighted={isHighlighted ? "true" : undefined}
+                className={cn(isHighlighted && "rounded-md ring-2 ring-primary/60")}
+              >
+                <MaterialCard
+                  material={material}
+                  onView={handleView}
+                  onDownload={handleDownload}
+                />
+              </div>
+            );
+          })}
         </div>
       )}
 
       <MaterialPreviewModal
         material={previewMaterial}
-        onClose={() => setPreviewMaterial(null)}
+        onClose={() => {
+          setPreviewMaterial(null);
+          if (targetedMaterialId) {
+            const next = new URLSearchParams(searchParams);
+            next.delete("material");
+            setSearchParams(next, { replace: true });
+          }
+        }}
         onDownload={handleDownload}
       />
     </div>
