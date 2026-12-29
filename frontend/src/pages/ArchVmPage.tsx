@@ -21,6 +21,7 @@ import {
   type ArchSnapshotStore,
 } from "@/features/arch-vm/lib/archSnapshotStore";
 import {
+  MAX_ARCH_STATE_FILE_BYTES,
   buildArchStateFilename,
   compressStateBytes,
   decodeArchStateFile,
@@ -119,7 +120,10 @@ function formatByteSize(byteLength: number): string {
   if (byteLength < 1024 * 1024) {
     return `${(byteLength / 1024).toFixed(1)} КБ`;
   }
-  return `${(byteLength / (1024 * 1024)).toFixed(1)} МБ`;
+  if (byteLength < 1024 * 1024 * 1024) {
+    return `${(byteLength / (1024 * 1024)).toFixed(1)} МБ`;
+  }
+  return `${(byteLength / (1024 * 1024 * 1024)).toFixed(1)} ГБ`;
 }
 
 function triggerBlobDownload(blob: Blob, filename: string): void {
@@ -162,6 +166,7 @@ export const ArchVmPage = () => {
   const storeRef = useRef<ArchSnapshotStore | null>(null);
   const mountedRef = useRef(true);
   const bootIdRef = useRef(0);
+  const isBusyActionRef = useRef(false);
 
   const effectiveRole = activeUser?.role ?? storeUser?.role ?? "participant";
   const dashboardPath =
@@ -563,53 +568,98 @@ export const ArchVmPage = () => {
     async (event: ChangeEvent<HTMLInputElement>) => {
       const file = event.target.files?.[0];
       event.target.value = "";
-      if (!file || !manifest) {
+      if (!file || !manifest || isBusyActionRef.current) {
         return;
       }
 
-      setNotice(null);
-
-      let rawState: ArrayBuffer;
-      try {
-        const buffer = await file.arrayBuffer();
-        const { meta, payload } = decodeArchStateFile(buffer);
-        if (meta.imageVersion !== manifest.imageVersion) {
-          const message = `Версия образа в файле (${meta.imageVersion}) не совпадает с текущей версией сервера (${manifest.imageVersion}).`;
-          setNotice({ variant: "error", message });
-          pushToast({
-            title: "Несовместимый файл .archstate",
-            description: message,
-            variant: "error",
-          });
-          return;
-        }
-        rawState = await decompressStateBytes(payload, meta.compressed);
-      } catch (err) {
-        const message = getErrorMessage(
-          err,
-          "Не удалось прочитать файл .archstate: повреждён или неверный формат.",
-        );
+      if (file.size > MAX_ARCH_STATE_FILE_BYTES) {
+        const message = `Файл .archstate слишком большой (${formatByteSize(file.size)}). Максимальный размер: ${formatByteSize(MAX_ARCH_STATE_FILE_BYTES)}.`;
         setNotice({ variant: "error", message });
         pushToast({
-          title: "Ошибка импорта .archstate",
+          title: "Слишком большой файл .archstate",
           description: message,
           variant: "error",
         });
         return;
       }
 
+      const thisBootId = bootIdRef.current;
       const controller = controllerRef.current;
-      if (!controller) {
-        await startVm(manifest, { initialState: rawState, markDirty: true });
-        return;
-      }
+      const isStillCurrent = () =>
+        mountedRef.current &&
+        bootIdRef.current === thisBootId &&
+        controllerRef.current === controller;
+      let delegatedToStartVm = false;
 
-      setVmStatus("loading");
+      isBusyActionRef.current = true;
+      setIsBusyAction(true);
+      setNotice(null);
+
       try {
-        await controller.stop();
-        await controller.restoreState(rawState);
-        await controller.run();
-        if (mountedRef.current && controllerRef.current === controller) {
+        let rawState: ArrayBuffer;
+        try {
+          const buffer = await file.arrayBuffer();
+          if (!isStillCurrent()) {
+            return;
+          }
+          const { meta, payload } = decodeArchStateFile(buffer);
+          if (meta.imageVersion !== manifest.imageVersion) {
+            const message = `Версия образа в файле (${meta.imageVersion}) не совпадает с текущей версией сервера (${manifest.imageVersion}).`;
+            setNotice({ variant: "error", message });
+            pushToast({
+              title: "Несовместимый файл .archstate",
+              description: message,
+              variant: "error",
+            });
+            return;
+          }
+          const maxDecompressedBytes = Math.max(
+            manifest.memorySizeMb * 1024 * 1024 * 3,
+            1024 * 1024 * 1024,
+          );
+          rawState = await decompressStateBytes(payload, meta.compressed, {
+            maxBytes: maxDecompressedBytes,
+          });
+          if (!isStillCurrent()) {
+            return;
+          }
+        } catch (err) {
+          if (!isStillCurrent()) {
+            return;
+          }
+          const message = getErrorMessage(
+            err,
+            "Не удалось прочитать файл .archstate: повреждён или неверный формат.",
+          );
+          setNotice({ variant: "error", message });
+          pushToast({
+            title: "Ошибка импорта .archstate",
+            description: message,
+            variant: "error",
+          });
+          return;
+        }
+
+        if (!controller) {
+          delegatedToStartVm = true;
+          await startVm(manifest, { initialState: rawState, markDirty: true });
+          return;
+        }
+
+        setVmStatus("loading");
+        try {
+          await controller.stop();
+          if (!isStillCurrent()) {
+            return;
+          }
+          await controller.restoreState(rawState);
+          if (!isStillCurrent()) {
+            return;
+          }
+          await controller.run();
+          if (!isStillCurrent()) {
+            return;
+          }
           setVmStatus("running");
           setHasUnsavedChanges(true);
           terminalRef.current?.focus();
@@ -618,9 +668,10 @@ export const ArchVmPage = () => {
             description: file.name,
             variant: "success",
           });
-        }
-      } catch (err) {
-        if (mountedRef.current) {
+        } catch (err) {
+          if (!isStillCurrent()) {
+            return;
+          }
           const message = getErrorMessage(
             err,
             "Не удалось применить загруженное состояние к ВМ.",
@@ -633,6 +684,13 @@ export const ArchVmPage = () => {
             description: message,
             variant: "error",
           });
+        }
+      } finally {
+        if (delegatedToStartVm || bootIdRef.current === thisBootId) {
+          isBusyActionRef.current = false;
+          if (mountedRef.current) {
+            setIsBusyAction(false);
+          }
         }
       }
     },

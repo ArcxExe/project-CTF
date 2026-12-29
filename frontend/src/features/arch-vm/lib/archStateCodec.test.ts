@@ -210,6 +210,31 @@ describe("archStateCodec", () => {
     );
   });
 
+  it("throws ArchStateFormatError with Russian message when decompressed output exceeds maxBytes", async () => {
+    const source = new TextEncoder().encode("arch-linux-vm-snapshot-".repeat(64));
+    const { bytes, compressed } = await compressStateBytes(source.buffer);
+    expect(compressed).toBe(true);
+
+    await expect(
+      decompressStateBytes(bytes, true, { maxBytes: 128 }),
+    ).rejects.toThrowError(ArchStateFormatError);
+
+    try {
+      await decompressStateBytes(bytes, true, { maxBytes: 128 });
+    } catch (error) {
+      expect(error).toBeInstanceOf(ArchStateFormatError);
+      expect((error as Error).message).toMatch(/превышает допустимый размер/i);
+    }
+  });
+
+  it("throws ArchStateFormatError when uncompressed payload exceeds maxBytes", async () => {
+    const source = new Uint8Array(64);
+
+    await expect(
+      decompressStateBytes(source, false, { maxBytes: 32 }),
+    ).rejects.toThrowError(ArchStateFormatError);
+  });
+
   it("builds deterministic .archstate filename from Date", () => {
     expect(buildArchStateFilename(new Date("2026-12-29T10:00:00Z"))).toBe(
       "arch-ctf-2026-12-29.archstate",

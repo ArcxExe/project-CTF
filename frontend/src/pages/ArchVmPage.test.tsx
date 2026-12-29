@@ -5,7 +5,10 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useToastStore } from "@/entities/notification/model/toastStore";
 import type { ArchSnapshotStore } from "@/features/arch-vm/lib/archSnapshotStore";
-import { encodeArchStateFile } from "@/features/arch-vm/lib/archStateCodec";
+import {
+  MAX_ARCH_STATE_FILE_BYTES,
+  encodeArchStateFile,
+} from "@/features/arch-vm/lib/archStateCodec";
 import type { ArchVmController } from "@/features/arch-vm/lib/v86Runtime";
 import type { ArchSnapshotRecord, ArchVmManifest } from "@/features/arch-vm/model/archVmTypes";
 import { useAuthStore } from "@/features/auth/model/authStore";
@@ -406,6 +409,86 @@ describe("ArchVmPage", () => {
     ).toBeInTheDocument();
     expect(controller.stop).not.toHaveBeenCalled();
     expect(controller.restoreState).not.toHaveBeenCalled();
+  });
+
+  it("rejects oversized .archstate file before calling arrayBuffer, stop, or restoreState", async () => {
+    const controller = makeController();
+    mockCreateV86ArchController.mockImplementationOnce(async (opts: { onEmulatorReady?: () => void }) => {
+      setTimeout(() => opts.onEmulatorReady?.(), 0);
+      return controller;
+    });
+
+    renderArchPage();
+    await screen.findByText("Работает");
+
+    const fileInput = document.querySelector('input[type="file"][accept=".archstate"]') as HTMLInputElement;
+    const arrayBufferSpy = vi.fn(() => Promise.resolve(new ArrayBuffer(0)));
+    const oversizedFile = new File([new Uint8Array([1])], "huge.archstate", {
+      type: "application/octet-stream",
+    });
+    Object.defineProperty(oversizedFile, "size", {
+      configurable: true,
+      value: MAX_ARCH_STATE_FILE_BYTES + 1,
+    });
+    Object.defineProperty(oversizedFile, "arrayBuffer", {
+      configurable: true,
+      value: arrayBufferSpy,
+    });
+
+    fireEvent.change(fileInput, { target: { files: [oversizedFile] } });
+
+    expect(
+      await screen.findByText(/слишком большой/i),
+    ).toBeInTheDocument();
+    expect(arrayBufferSpy).not.toHaveBeenCalled();
+    expect(controller.stop).not.toHaveBeenCalled();
+    expect(controller.restoreState).not.toHaveBeenCalled();
+  });
+
+  it("aborts .archstate import cleanly without calling restoreState or run when unmounted during stop", async () => {
+    let resolveStop!: () => void;
+    const stopPromise = new Promise<void>((resolve) => {
+      resolveStop = resolve;
+    });
+    const controller = makeController();
+    controller.stop = vi.fn(() => stopPromise);
+
+    mockCreateV86ArchController.mockImplementationOnce(async (opts: { onEmulatorReady?: () => void }) => {
+      setTimeout(() => opts.onEmulatorReady?.(), 0);
+      return controller;
+    });
+
+    const { unmount } = renderArchPage();
+    await screen.findByText("Работает");
+
+    const fileInput = document.querySelector('input[type="file"][accept=".archstate"]') as HTMLInputElement;
+    const validBlob = encodeArchStateFile(
+      {
+        version: 1,
+        imageVersion: MANIFEST.imageVersion,
+        savedAt: "2026-12-29T09:00:00.000Z",
+        compressed: false,
+      },
+      new Uint8Array([1, 2, 3, 4]),
+    );
+    const validBytes = new Uint8Array(await blobToArrayBuffer(validBlob));
+    const validFile = makeTestFile(validBytes, "valid.archstate");
+
+    fireEvent.change(fileInput, { target: { files: [validFile] } });
+
+    await waitFor(() => {
+      expect(controller.stop).toHaveBeenCalledTimes(1);
+    });
+
+    unmount();
+
+    await act(async () => {
+      resolveStop();
+      await stopPromise;
+    });
+
+    expect(controller.restoreState).not.toHaveBeenCalled();
+    expect(controller.run).not.toHaveBeenCalled();
   });
 
   it("deletes snapshot and restarts clean VM after reset modal confirmation", async () => {

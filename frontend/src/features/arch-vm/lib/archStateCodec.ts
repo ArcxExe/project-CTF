@@ -3,6 +3,8 @@ import type { ArchStateFileMeta } from "../model/archVmTypes";
 export const ARCH_STATE_MAGIC = "ARCHVM01";
 export const ARCH_STATE_FORMAT_VERSION = 1 as const;
 export const MAX_METADATA_BYTES = 65536;
+export const MAX_ARCH_STATE_FILE_BYTES = 1024 * 1024 * 1024;
+export const MAX_DECOMPRESSED_STATE_BYTES = 2 * 1024 * 1024 * 1024;
 
 const HEADER_BYTES = 12;
 
@@ -22,16 +24,24 @@ function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
 async function runByteStream(
   input: Uint8Array,
   transform: CompressionStream | DecompressionStream,
+  maxBytes?: number,
 ): Promise<Uint8Array> {
   const writer = transform.writable.getWriter();
-  const writePromise = (async () => {
-    await writer.write(toArrayBuffer(input));
-    await writer.close();
-  })();
-
   const reader = transform.readable.getReader();
   const chunks: Uint8Array[] = [];
   let totalLength = 0;
+  let exceeded = false;
+
+  const writePromise = (async () => {
+    try {
+      await writer.write(toArrayBuffer(input));
+      await writer.close();
+    } catch (err) {
+      if (!exceeded) {
+        throw err;
+      }
+    }
+  })();
 
   const readPromise = (async () => {
     while (true) {
@@ -40,8 +50,16 @@ async function runByteStream(
         break;
       }
       if (value && value.byteLength > 0) {
-        chunks.push(value);
         totalLength += value.byteLength;
+        if (maxBytes !== undefined && totalLength > maxBytes) {
+          exceeded = true;
+          await reader.cancel().catch(() => {});
+          void writer.abort().catch(() => {});
+          throw new ArchStateFormatError(
+            "Распакованное состояние превышает допустимый размер.",
+          );
+        }
+        chunks.push(value);
       }
     }
   })();
@@ -78,8 +96,16 @@ export async function compressStateBytes(
 export async function decompressStateBytes(
   bytes: Uint8Array,
   compressed: boolean,
+  options?: { maxBytes?: number },
 ): Promise<ArrayBuffer> {
+  const maxBytes = options?.maxBytes ?? MAX_DECOMPRESSED_STATE_BYTES;
+
   if (!compressed) {
+    if (bytes.byteLength > maxBytes) {
+      throw new ArchStateFormatError(
+        "Распакованное состояние превышает допустимый размер.",
+      );
+    }
     return toArrayBuffer(bytes);
   }
 
@@ -90,9 +116,16 @@ export async function decompressStateBytes(
   }
 
   try {
-    const decompressed = await runByteStream(bytes, new DecompressionStream("gzip"));
+    const decompressed = await runByteStream(
+      bytes,
+      new DecompressionStream("gzip"),
+      maxBytes,
+    );
     return toArrayBuffer(decompressed);
-  } catch {
+  } catch (err) {
+    if (err instanceof ArchStateFormatError) {
+      throw err;
+    }
     throw new ArchStateFormatError(
       "Не удалось распаковать сжатое состояние: повреждены данные gzip.",
     );
