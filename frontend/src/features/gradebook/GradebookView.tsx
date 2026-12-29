@@ -1152,9 +1152,9 @@ export const GradebookView = ({
                         : null;
                     const isCurrentStudent = isCurrentStudentRow(row);
                     const rowBgClass = isCurrentStudent
-                      ? "bg-primary/[0.12] dark:bg-primary/[0.18]"
+                      ? "[background-color:color-mix(in_srgb,var(--primary)_12%,var(--bg-elevated))] dark:[background-color:color-mix(in_srgb,var(--primary)_18%,var(--bg-elevated))]"
                       : isDirty
-                        ? "bg-primary/[0.06]"
+                        ? "[background-color:color-mix(in_srgb,var(--primary)_6%,var(--bg-elevated))]"
                         : idx % 2 === 0
                           ? "bg-surface"
                           : "bg-muted";
@@ -1165,7 +1165,7 @@ export const GradebookView = ({
                         className={cn(
                           "group transition-colors",
                           isCurrentStudent
-                            ? "hover:bg-primary/[0.16] dark:hover:bg-primary/[0.22]"
+                            ? "hover:[background-color:color-mix(in_srgb,var(--primary)_16%,var(--bg-elevated))] dark:hover:[background-color:color-mix(in_srgb,var(--primary)_22%,var(--bg-elevated))]"
                             : "hover:bg-surface-hover",
                           rowBgClass,
                         )}
@@ -1199,7 +1199,7 @@ export const GradebookView = ({
                             TABLE_CELL_CLASS,
                             "sticky left-0 z-10 min-w-[220px] text-left font-medium text-foreground shadow-[2px_0_6px_-2px_rgba(15,23,42,0.08)] dark:shadow-[2px_0_8px_-2px_rgba(0,0,0,0.35)]",
                             isCurrentStudent
-                              ? "border-l-[3px] border-l-primary group-hover:bg-primary/[0.16] dark:group-hover:bg-primary/[0.22]"
+                              ? "border-l-[3px] border-l-primary group-hover:[background-color:color-mix(in_srgb,var(--primary)_16%,var(--bg-elevated))] dark:group-hover:[background-color:color-mix(in_srgb,var(--primary)_22%,var(--bg-elevated))]"
                               : "group-hover:bg-surface-hover",
                             rowBgClass,
                           )}

@@ -665,6 +665,10 @@ describe("GradebookView", () => {
     expect(within(aliceRow).getByText("Алиса Смирнова")).toHaveClass("text-primary");
     expect(within(aliceRow).getByText("Вы")).toBeInTheDocument();
     expect(within(aliceRow).queryByText("Борис Волков")).not.toBeInTheDocument();
+    const stickyCell = aliceRow.querySelector("td.sticky");
+    expect(stickyCell).not.toBeNull();
+    expect(stickyCell?.className).not.toMatch(/bg-primary\/\[/);
+    expect(stickyCell?.className).toContain("color-mix");
 
     await user.click(screen.getByRole("button", { name: "Карточки" }));
     const cardsContainer = screen.getByTestId("gradebook-mobile-cards");
