@@ -359,4 +359,69 @@ describe("AdminLabsCreditsTab", () => {
       });
     });
   });
+
+  it("displays actual lab count (3/3) instead of hardcoded 8 for custom 3-lab group", async () => {
+    const threeLabSummary: AdminStudentLabSummaryDto = {
+      studentId: "s-3",
+      fullName: "Васильченко Анна",
+      studentCode: "ST-3",
+      groupId: "g-3",
+      groupName: "3-104",
+      status: "active",
+      totalScore: 34,
+      lPercent: 100,
+      acceptedLabsCount: 3,
+      pendingConfirmationCount: 0,
+      notStartedCount: 0,
+      isEligible: true,
+      labs: [1, 2, 3].map((num) => ({
+        labNumber: num,
+        score: num === 1 ? 10 : 12,
+        maxScore: num === 1 ? 10 : 12,
+        accepted: true,
+        status: "accepted",
+      })),
+    };
+    const threeLabDetail: StudentLabsOverviewDto = {
+      studentId: "s-3",
+      fullName: "Васильченко Анна",
+      studentCode: "ST-3",
+      groupId: "g-3",
+      groupName: "3-104",
+      studentStatus: "active",
+      totalScore: 34,
+      maxTotalScore: 34,
+      lPercent: 100,
+      acceptedLabsCount: 3,
+      pendingConfirmationCount: 0,
+      notStartedCount: 0,
+      isEligible: true,
+      labs: [1, 2, 3].map((num) => ({
+        labNumber: num,
+        score: num === 1 ? 10 : 12,
+        maxScore: num === 1 ? 10 : 12,
+        rawScore: num === 1 ? 8 : 10,
+        maxRawScore: num === 1 ? 8 : 10,
+        defenseScore: 2,
+        maxDefenseScore: 2,
+        penaltyCoefficient: 1,
+        accepted: true,
+        status: "accepted",
+        history: [],
+      })),
+    };
+
+    vi.mocked(labsApi.getAdminStudents).mockResolvedValue([threeLabSummary]);
+    vi.mocked(labsApi.getAdminStudentLabs).mockResolvedValue(threeLabDetail);
+
+    render(<AdminLabsCreditsTab />);
+
+    await waitFor(() => {
+      expect(screen.getAllByText("Васильченко Анна").length).toBeGreaterThan(0);
+    });
+    expect(screen.getByText("3/3")).toBeInTheDocument();
+    expect(screen.getByText("Допущен (3/3)")).toBeInTheDocument();
+    expect(screen.getByText(/Зачтено 3\/3/)).toBeInTheDocument();
+    expect(screen.queryByText(/\/8/)).not.toBeInTheDocument();
+  });
 });

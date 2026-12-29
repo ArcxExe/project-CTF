@@ -129,11 +129,53 @@ describe("ParticipantLabsView", () => {
       expect(screen.getByText("143.00 / 143.00")).toBeInTheDocument();
     });
 
-    expect(screen.getByText("0 / 8")).toBeInTheDocument();
+    expect(screen.getByText("0 / 4")).toBeInTheDocument();
     expect(screen.getByText("Нет допуска")).toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "Ведомость ЛР 1–8 и КТ 1–4 (по регламенту)" }),
     ).not.toBeInTheDocument();
+  });
+
+  it("uses actual lab count from overview for 3-lab curriculum instead of hardcoded 8", async () => {
+    const threeLabsOverview: StudentLabsOverviewDto = {
+      ...makeOverview(),
+      totalScore: 34,
+      maxTotalScore: 34,
+      lPercent: 100,
+      acceptedLabsCount: 3,
+      pendingConfirmationCount: 0,
+      notStartedCount: 0,
+      isEligible: true,
+      labs: makeOverview().labs.slice(0, 3).map((l) => ({ ...l, accepted: true, status: "accepted" })),
+    };
+    vi.mocked(labsApi.getMyLabs).mockResolvedValueOnce(threeLabsOverview);
+
+    render(<ParticipantLabsView />);
+
+    await waitFor(() => {
+      expect(screen.getByText("34.00 / 34.00")).toBeInTheDocument();
+    });
+    expect(screen.getByText("3 / 3")).toBeInTheDocument();
+    expect(screen.getByText(/по ЛР 1–3\./)).toBeInTheDocument();
+    expect(screen.getByText("Допущен")).toBeInTheDocument();
+
+    const ineligibleOverview: StudentLabsOverviewDto = {
+      ...threeLabsOverview,
+      acceptedLabsCount: 2,
+      notStartedCount: 1,
+      isEligible: false,
+      labs: threeLabsOverview.labs.map((l, idx) =>
+        idx === 2 ? { ...l, score: 0, accepted: false, status: "not_started" } : l,
+      ),
+    };
+    vi.mocked(labsApi.getMyLabs).mockResolvedValueOnce(ineligibleOverview);
+
+    render(<ParticipantLabsView />);
+
+    await waitFor(() => {
+      expect(screen.getByText("2 / 3")).toBeInTheDocument();
+    });
+    expect(screen.getByText("Для допуска необходимо получить зачёт по всем 3 ЛР.")).toBeInTheDocument();
   });
 
   it("filters lab cards by status tabs", async () => {

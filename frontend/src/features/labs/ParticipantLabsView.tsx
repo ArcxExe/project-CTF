@@ -100,6 +100,9 @@ export const ParticipantLabsView = () => {
     );
   }, [filteredLabs, selectedLabNumber]);
 
+  const totalLabsCount = labs.length > 0 ? labs.length : 8;
+  const labRangeLabel = totalLabsCount === 1 ? "ЛР 1" : `ЛР 1–${totalLabsCount}`;
+
   const counts = useMemo(
     () => ({
       all: labs.length,
@@ -147,7 +150,7 @@ export const ParticipantLabsView = () => {
               </p>
               <p className="text-sm text-muted-foreground">
                 После подтверждения привязки преподавателем здесь появятся ваши баллы и история по
-                ЛР 1–8.
+                лабораторным работам.
               </p>
             </div>
           </div>
@@ -167,7 +170,7 @@ export const ParticipantLabsView = () => {
     <div className="space-y-5">
       <PageHeader
         title="Лабораторные работы"
-        subtitle={`${overview.fullName}${overview.groupName ? ` · ${overview.groupName}` : ""} — статус зачёта и история баллов по ЛР 1–8.`}
+        subtitle={`${overview.fullName}${overview.groupName ? ` · ${overview.groupName}` : ""} — статус зачёта и история баллов по ${labRangeLabel}.`}
       />
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
@@ -184,7 +187,7 @@ export const ParticipantLabsView = () => {
         <Card className="space-y-1">
           <p className="text-xs font-medium text-muted-foreground">Зачтено работ</p>
           <p className="text-2xl font-bold text-foreground tabular-nums">
-            {`${overview.acceptedLabsCount} / 8`}
+            {`${overview.acceptedLabsCount} / ${totalLabsCount}`}
           </p>
           <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
             <span className="tabular-nums text-warning">
@@ -214,7 +217,7 @@ export const ParticipantLabsView = () => {
           <p className="text-xs text-muted-foreground">
             {overview.isEligible
               ? "Требование по зачёту лабораторных выполнено."
-              : "Для допуска необходимо получить зачёт по всем 8 ЛР."}
+              : `Для допуска необходимо получить зачёт по всем ${totalLabsCount} ЛР.`}
           </p>
         </Card>
       </div>

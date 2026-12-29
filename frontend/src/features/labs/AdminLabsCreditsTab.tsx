@@ -78,6 +78,7 @@ export const AdminLabsCreditsTab = () => {
     studentId: string;
     studentName: string;
     labNumber: number;
+    labsCount: number;
   } | null>(null);
   const [checkedStudentIds, setCheckedStudentIds] = useState<Set<string>>(new Set());
   const [isBulkModalOpen, setIsBulkModalOpen] = useState(false);
@@ -262,13 +263,47 @@ export const AdminLabsCreditsTab = () => {
     }
   };
 
+  const bulkLabOptions = useMemo(() => {
+    const checkedStudents = students.filter((s) => checkedStudentIds.has(s.studentId));
+    const maxLabs = checkedStudents.reduce(
+      (max, s) => Math.max(max, s.labs.length),
+      0,
+    );
+    const effectiveCount = maxLabs > 0 ? maxLabs : 8;
+    return Array.from({ length: effectiveCount }, (_, idx) => {
+      const num = idx + 1;
+      const maxScoreFromData = checkedStudents.reduce((max, s) => {
+        const cell = s.labs.find((l) => l.labNumber === num);
+        return cell && cell.maxScore > max ? cell.maxScore : max;
+      }, 0);
+      const maxScore = maxScoreFromData > 0 ? maxScoreFromData : (LAB_MAX_SCORES[num] ?? 12);
+      return { labNumber: num, maxScore };
+    });
+  }, [checkedStudentIds, students]);
+
+  const bulkLabMaxScore = useMemo(
+    () =>
+      bulkLabOptions.find((opt) => opt.labNumber === bulkLabNumber)?.maxScore ??
+      LAB_MAX_SCORES[bulkLabNumber] ??
+      100,
+    [bulkLabOptions, bulkLabNumber],
+  );
+
+  useEffect(() => {
+    if (isBulkModalOpen && bulkLabOptions.length > 0 && bulkLabNumber > bulkLabOptions.length) {
+      setBulkLabNumber(1);
+    }
+  }, [isBulkModalOpen, bulkLabNumber, bulkLabOptions.length]);
+
   const handleToggleCreditClick = () => {
     if (!studentDetail || !selectedLab || isMutating) return;
     if (selectedLab.accepted) {
+      const detailLabsCount = studentDetail.labs.length > 0 ? studentDetail.labs.length : 8;
       setRevokeTarget({
         studentId: studentDetail.studentId,
         studentName: studentDetail.fullName,
         labNumber: selectedLab.labNumber,
+        labsCount: detailLabsCount,
       });
       return;
     }
@@ -333,7 +368,7 @@ export const AdminLabsCreditsTab = () => {
     const trimmed = bulkScore.trim();
     if (trimmed) {
       const parsed = Number(trimmed.replace(",", "."));
-      const maxScore = LAB_MAX_SCORES[bulkLabNumber] ?? 100;
+      const maxScore = bulkLabMaxScore;
       if (!Number.isFinite(parsed) || parsed < 0 || parsed > maxScore) {
         push({
           title: `Балл за ЛР №${bulkLabNumber} должен быть от 0 до ${maxScore}`,
@@ -562,7 +597,7 @@ export const AdminLabsCreditsTab = () => {
                       </div>
                       <div className="flex items-center gap-2 text-xs">
                         <span className="text-muted-foreground tabular-nums">
-                          {`${student.acceptedLabsCount}/8`}
+                          {`${student.acceptedLabsCount}/${student.labs.length > 0 ? student.labs.length : 8}`}
                         </span>
                         {student.pendingConfirmationCount > 0 && (
                           <Badge tone="warning" className="min-h-[20px] px-1.5 py-0 text-[11px] tabular-nums">
@@ -628,7 +663,10 @@ export const AdminLabsCreditsTab = () => {
                     {studentDetail.fullName}
                   </h2>
                   <Badge tone={studentDetail.isEligible ? "success" : "danger"}>
-                    {studentDetail.isEligible ? "Допущен (8/8)" : "Нет допуска"}
+                    {(() => {
+                      const count = studentDetail.labs.length > 0 ? studentDetail.labs.length : 8;
+                      return studentDetail.isEligible ? `Допущен (${count}/${count})` : "Нет допуска";
+                    })()}
                   </Badge>
                 </div>
                 <p className="text-xs text-muted-foreground">
@@ -636,7 +674,7 @@ export const AdminLabsCreditsTab = () => {
                     studentDetail.groupName || "Без группы",
                     studentDetail.studentCode,
                     `${formatScore(studentDetail.totalScore)} / ${formatScore(studentDetail.maxTotalScore)} б. (${studentDetail.lPercent.toFixed(2)}%)`,
-                    `Зачтено ${studentDetail.acceptedLabsCount}/8`,
+                    `Зачтено ${studentDetail.acceptedLabsCount}/${studentDetail.labs.length > 0 ? studentDetail.labs.length : 8}`,
                   ]
                     .filter(Boolean)
                     .join(" · ")}
@@ -773,7 +811,7 @@ export const AdminLabsCreditsTab = () => {
                 Лабораторной работе №{revokeTarget.labNumber}
               </strong>{" "}
               у студента <strong className="text-foreground">{revokeTarget.studentName}</strong>.
-              Это может повлиять на допуск студента (8/8 ЛР). Баллы за работу сохранятся.
+              Это может повлиять на допуск студента ({revokeTarget.labsCount}/{revokeTarget.labsCount} ЛР). Баллы за работу сохранятся.
             </>
           )
         }
@@ -798,20 +836,20 @@ export const AdminLabsCreditsTab = () => {
               value={bulkLabNumber}
               onChange={(e) => setBulkLabNumber(Number(e.target.value))}
             >
-              {[1, 2, 3, 4, 5, 6, 7, 8].map((num) => (
-                <option key={num} value={num}>
-                  {`ЛР №${num} (макс. ${LAB_MAX_SCORES[num]} б.)`}
+              {bulkLabOptions.map((opt) => (
+                <option key={opt.labNumber} value={opt.labNumber}>
+                  {`ЛР №${opt.labNumber} (макс. ${opt.maxScore} б.)`}
                 </option>
               ))}
             </select>
           </label>
 
           <Input
-            label={`Балл (необязательно, 0–${LAB_MAX_SCORES[bulkLabNumber] ?? 100})`}
+            label={`Балл (необязательно, 0–${bulkLabMaxScore})`}
             type="number"
             step="0.01"
             min={0}
-            max={LAB_MAX_SCORES[bulkLabNumber] ?? 100}
+            max={bulkLabMaxScore}
             placeholder="Пусто — сохранить текущие баллы"
             value={bulkScore}
             onChange={(e) => setBulkScore(e.target.value)}
