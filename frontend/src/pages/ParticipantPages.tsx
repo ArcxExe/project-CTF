@@ -23,7 +23,7 @@ import { useAuthStore } from "@/features/auth/model/authStore";
 import { SeasonalBrandIcon } from "@/features/seasonal/ui/SeasonalBrandIcon";
 import { SeasonalToggle } from "@/features/seasonal/ui/SeasonalToggle";
 import { ThemeToggle } from "@/features/theme/ui/ThemeToggle";
-import { ApiError, authTokenStorage, connectSseStream } from "@/shared/api/client";
+import { ApiError, authTokenStorage, connectSseStream, type SseConnectionStatus } from "@/shared/api/client";
 import { attemptsApi } from "@/shared/api/services/attempts";
 import type { AttemptHistoryEntry, FlagRateLimitStatus } from "@/shared/api/services/attempts";
 import { challengesApi } from "@/shared/api/services/challenges";
@@ -45,6 +45,7 @@ import { Loader } from "@/shared/ui/Loader/Loader";
 import { CollapsibleDescription } from "@/shared/ui/CollapsibleDescription/CollapsibleDescription";
 import { MarkdownContent } from "@/shared/ui/MarkdownContent/MarkdownContent";
 import { PageHeader } from "@/shared/ui/PageHeader/PageHeader";
+import { LiveStatusBadge } from "@/shared/ui/LiveStatusBadge/LiveStatusBadge";
 import {
   CompetitionCountdown,
   useCurrentTime,
@@ -1234,6 +1235,7 @@ const ParticipantRatingPageContent = ({
   const [adjustments, setAdjustments] = useState<ScoreAdjustmentResponse[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [competitionChecked, setCompetitionChecked] = useState(false);
+  const [sseStatus, setSseStatus] = useState<SseConnectionStatus>("connecting");
 
   const ctfMetaLoadedRef = useRef(false);
 
@@ -1326,6 +1328,7 @@ const ParticipantRatingPageContent = ({
       : "/api/leaderboard/live";
 
     const closeSse = connectSseStream(sseUrl, {
+      onStatusChange: setSseStatus,
       events: {
         INIT: (event) => {
           parseAndSetRows(event.data);
@@ -1408,6 +1411,7 @@ const ParticipantRatingPageContent = ({
           <PageHeader
             title="Табло CTF и история корректировок"
             subtitle="Таблица результатов участников выбранного соревнования и журнал начислений/списаний баллов."
+            actions={<LiveStatusBadge status={sseStatus} />}
           />
           {competitions.length > 0 && (
             <Card>

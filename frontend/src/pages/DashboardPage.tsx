@@ -41,6 +41,7 @@ export const DashboardPage = () => {
   const [selectedLog, setSelectedLog] = useState<AuditLog | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [lastUpdatedAt, setLastUpdatedAt] = useState<Date | null>(null);
 
   const loadStats = useCallback(async () => {
     setIsLoading(true);
@@ -48,6 +49,7 @@ export const DashboardPage = () => {
     try {
       const data = await dashboardApi.getStats();
       setStats(data);
+      setLastUpdatedAt(new Date());
       if (Array.isArray(data.recentAuditLogs)) {
         setAuditLogs(data.recentAuditLogs.map(normalizeAuditLog));
       } else {
@@ -109,7 +111,32 @@ export const DashboardPage = () => {
       <PageHeader
         title="Обзор"
         subtitle="Сводка учебной CTF-платформы и быстрый переход к ключевым рабочим разделам."
-        actions={<Badge tone="success">Сервер активен</Badge>}
+        actions={
+          <div className="flex items-center gap-2">
+            {lastUpdatedAt && (
+              <Badge tone="success" className="tabular-nums">
+                <span className="h-2 w-2 shrink-0 rounded-full bg-success" aria-hidden="true" />
+                <span>
+                  Обновлено{" "}
+                  {lastUpdatedAt.toLocaleTimeString("ru-RU", {
+                    hour: "2-digit",
+                    minute: "2-digit",
+                  })}
+                </span>
+              </Badge>
+            )}
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              aria-label="Обновить обзор"
+              onClick={() => void loadStats()}
+              className="h-7 w-7 p-0"
+            >
+              <RefreshCw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            </Button>
+          </div>
+        }
       />
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">

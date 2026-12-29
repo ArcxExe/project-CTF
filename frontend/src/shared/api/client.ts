@@ -164,10 +164,13 @@ export function buildSseUrl(path: string, params?: Record<string, string | undef
   return qs ? `${urlPath}?${qs}` : urlPath;
 }
 
+export type SseConnectionStatus = "connecting" | "online" | "polling" | "reconnecting";
+
 export interface SseStreamOptions {
   params?: Record<string, string | undefined>;
   events?: Record<string, (event: MessageEvent) => void>;
   onFallback?: () => void;
+  onStatusChange?: (status: SseConnectionStatus) => void;
 }
 
 interface SseTicketResponse {
@@ -181,12 +184,24 @@ export function connectSseStream(path: string, options: SseStreamOptions = {}): 
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   let retryAttempt = 0;
   let fallbackTriggered = false;
+  let isInitialAttempt = true;
 
-  const triggerFallbackOnce = () => {
+  const emitStatus = (status: SseConnectionStatus) => {
+    if (!disposed) {
+      options.onStatusChange?.(status);
+    }
+  };
+
+  const triggerFallbackOnce = (): boolean => {
     if (!fallbackTriggered && !disposed) {
       fallbackTriggered = true;
-      options.onFallback?.();
+      if (options.onFallback) {
+        emitStatus("polling");
+        options.onFallback();
+        return true;
+      }
     }
+    return false;
   };
 
   const scheduleReconnect = () => {
@@ -210,6 +225,11 @@ export function connectSseStream(path: string, options: SseStreamOptions = {}): 
       return;
     }
 
+    if (isInitialAttempt) {
+      isInitialAttempt = false;
+      emitStatus("connecting");
+    }
+
     let ticket: string;
     try {
       const response = await apiRequest<SseTicketResponse>("/api/leaderboard/sse-ticket", {
@@ -224,7 +244,10 @@ export function connectSseStream(path: string, options: SseStreamOptions = {}): 
         // apiRequest already invoked notifyUnauthorized() on 401; never retry in an infinite loop
         return;
       }
-      triggerFallbackOnce();
+      const didFallback = triggerFallbackOnce();
+      if (!didFallback) {
+        emitStatus("reconnecting");
+      }
       scheduleReconnect();
       return;
     }
@@ -242,6 +265,7 @@ export function connectSseStream(path: string, options: SseStreamOptions = {}): 
 
     es.onopen = () => {
       retryAttempt = 0;
+      emitStatus("online");
     };
 
     if (options.events) {
@@ -251,6 +275,7 @@ export function connectSseStream(path: string, options: SseStreamOptions = {}): 
             return;
           }
           retryAttempt = 0;
+          emitStatus("online");
           handler(rawEvent as MessageEvent);
         });
       }
@@ -264,7 +289,10 @@ export function connectSseStream(path: string, options: SseStreamOptions = {}): 
       if (disposed) {
         return;
       }
-      triggerFallbackOnce();
+      const didFallback = triggerFallbackOnce();
+      if (!didFallback) {
+        emitStatus("reconnecting");
+      }
       scheduleReconnect();
     };
   };
