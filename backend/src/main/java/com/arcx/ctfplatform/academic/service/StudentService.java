@@ -1,7 +1,15 @@
 package com.arcx.ctfplatform.academic.service;
 
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 import org.springframework.beans.factory.annotation.Autowired;
@@ -9,14 +17,17 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.arcx.ctfplatform.academic.dto.AdminStudentAttemptDto;
 import com.arcx.ctfplatform.academic.dto.StudentBulkActionRequest;
 import com.arcx.ctfplatform.academic.dto.StudentCreateRequest;
 import com.arcx.ctfplatform.academic.dto.StudentResponse;
 import com.arcx.ctfplatform.academic.dto.StudentUpdateRequest;
+import com.arcx.ctfplatform.attempts.repository.AttemptRepository;
 import com.arcx.ctfplatform.common.response.BulkActionResponse;
 import com.arcx.ctfplatform.academic.entity.AcademicGroup;
 import com.arcx.ctfplatform.academic.entity.Student;
@@ -60,8 +71,15 @@ public class StudentService {
     @Autowired(required = false)
     private ApplicationEventPublisher eventPublisher;
 
+    @Autowired(required = false)
+    private AttemptRepository attemptRepository;
+
     public void setEventPublisher(ApplicationEventPublisher eventPublisher) {
         this.eventPublisher = eventPublisher;
+    }
+
+    public void setAttemptRepository(AttemptRepository attemptRepository) {
+        this.attemptRepository = attemptRepository;
     }
 
     public StudentService(
@@ -161,13 +179,183 @@ public class StudentService {
 
     @Transactional(readOnly = true)
     public Page<StudentResponse> getStudents(String firstName, String lastName, String studentCode, Pageable pageable) {
+        return getStudents(firstName, lastName, studentCode, null, null, null, null, pageable);
+    }
+
+    @Transactional(readOnly = true)
+    public Page<StudentResponse> getStudents(
+            String firstName,
+            String lastName,
+            String studentCode,
+            String search,
+            UUID groupId,
+            UUID flowId,
+            StudentStatus status,
+            Pageable pageable
+    ) {
+        String normFirst = normalizeFilter(firstName);
+        String normLast = normalizeFilter(lastName);
+        String normCode = normalizeFilter(studentCode);
+        String normSearch = normalizeFilter(search);
         Page<Student> students = studentRepository.findByFilters(
-                firstName != null && !firstName.isEmpty() ? firstName : null,
-                lastName != null && !lastName.isEmpty() ? lastName : null,
-                studentCode != null && !studentCode.isEmpty() ? studentCode : null,
+                normFirst,
+                normLast,
+                normCode,
+                normSearch,
+                groupId,
+                flowId,
+                status,
                 pageable
         );
         return students.map(studentMapper::mapping);
+    }
+
+    private static String normalizeFilter(String value) {
+        if (value == null) {
+            return null;
+        }
+        String trimmed = value.trim();
+        return trimmed.isEmpty() ? null : trimmed;
+    }
+
+    private static final int BURST_THRESHOLD = 4;
+    private static final Duration BURST_WINDOW = Duration.ofSeconds(30);
+    private static final int DEFAULT_ATTEMPTS_LIMIT = 200;
+    private static final int MAX_ATTEMPTS_LIMIT = 500;
+    private static final String SHARED_WRONG_FLAG_SIGNAL = "Совпадение неверного флага с другим студентом";
+
+    @Transactional(readOnly = true)
+    public List<AdminStudentAttemptDto> getStudentAttempts(
+            UUID studentId,
+            UUID taskId,
+            Boolean isCorrect,
+            Integer limit
+    ) {
+        studentRepository.findById(studentId)
+                .orElseThrow(() -> new IllegalArgumentException("Student not found"));
+
+        if (attemptRepository == null) {
+            return List.of();
+        }
+
+        int safeLimit = limit == null ? DEFAULT_ATTEMPTS_LIMIT : Math.max(1, Math.min(limit, MAX_ATTEMPTS_LIMIT));
+        List<Object[]> rows = attemptRepository.findAdminAttemptsByStudentId(
+                studentId,
+                taskId,
+                isCorrect,
+                PageRequest.of(0, safeLimit)
+        );
+        if (rows == null || rows.isEmpty()) {
+            return List.of();
+        }
+
+        // Collect incorrect attempts for anti-cheat signal computation
+        record AttemptRow(
+                UUID id,
+                UUID taskId,
+                String taskTitle,
+                UUID competitionId,
+                String competitionTitle,
+                String submittedFlag,
+                boolean isCorrect,
+                Integer scoreAwarded,
+                Instant submittedAt
+        ) {}
+
+        List<AttemptRow> parsed = new ArrayList<>(rows.size());
+        Map<UUID, List<AttemptRow>> wrongByTask = new HashMap<>();
+        Set<UUID> wrongTaskIds = new HashSet<>();
+        Set<String> wrongFlags = new HashSet<>();
+
+        for (Object[] row : rows) {
+            AttemptRow item = new AttemptRow(
+                    (UUID) row[0],
+                    (UUID) row[1],
+                    (String) row[2],
+                    (UUID) row[3],
+                    (String) row[4],
+                    (String) row[5],
+                    Boolean.TRUE.equals(row[6]),
+                    (Integer) row[7],
+                    (Instant) row[8]
+            );
+            parsed.add(item);
+            if (!item.isCorrect()) {
+                if (item.submittedAt() != null && item.taskId() != null) {
+                    wrongByTask.computeIfAbsent(item.taskId(), ignored -> new ArrayList<>()).add(item);
+                }
+                if (item.taskId() != null && item.submittedFlag() != null && !item.submittedFlag().isBlank()) {
+                    wrongTaskIds.add(item.taskId());
+                    wrongFlags.add(item.submittedFlag());
+                }
+            }
+        }
+
+        // Signal 1: Burst (>= 4 incorrect attempts on the same task within 30s)
+        Map<UUID, Integer> burstCountsByAttemptId = new HashMap<>();
+        for (List<AttemptRow> taskAttempts : wrongByTask.values()) {
+            if (taskAttempts.size() < BURST_THRESHOLD) {
+                continue;
+            }
+            taskAttempts.sort(Comparator.comparing(AttemptRow::submittedAt));
+            int left = 0;
+            for (int right = 0; right < taskAttempts.size(); right++) {
+                Instant rightTime = taskAttempts.get(right).submittedAt();
+                while (Duration.between(taskAttempts.get(left).submittedAt(), rightTime).compareTo(BURST_WINDOW) > 0) {
+                    left++;
+                }
+                int windowSize = right - left + 1;
+                if (windowSize >= BURST_THRESHOLD) {
+                    for (int i = left; i <= right; i++) {
+                        UUID attemptId = taskAttempts.get(i).id();
+                        burstCountsByAttemptId.merge(attemptId, windowSize, Math::max);
+                    }
+                }
+            }
+        }
+
+        // Signal 2: Shared wrong flag with another student on the same task
+        Set<String> sharedWrongKeys = new HashSet<>();
+        if (!wrongTaskIds.isEmpty() && !wrongFlags.isEmpty()) {
+            List<Object[]> shared = attemptRepository.findSharedWrongFlags(studentId, wrongTaskIds, wrongFlags);
+            if (shared != null) {
+                for (Object[] pair : shared) {
+                    UUID tId = (UUID) pair[0];
+                    String flag = (String) pair[1];
+                    if (tId != null && flag != null) {
+                        sharedWrongKeys.add(tId + "\0" + flag);
+                    }
+                }
+            }
+        }
+
+        List<AdminStudentAttemptDto> result = new ArrayList<>(parsed.size());
+        for (AttemptRow item : parsed) {
+            List<String> signals = new ArrayList<>();
+            if (!item.isCorrect()) {
+                Integer burstCount = burstCountsByAttemptId.get(item.id());
+                if (burstCount != null && burstCount >= BURST_THRESHOLD) {
+                    signals.add("Частые попытки (" + burstCount + " за 30 с)");
+                }
+                if (item.taskId() != null && item.submittedFlag() != null
+                        && sharedWrongKeys.contains(item.taskId() + "\0" + item.submittedFlag())) {
+                    signals.add(SHARED_WRONG_FLAG_SIGNAL);
+                }
+            }
+            result.add(new AdminStudentAttemptDto(
+                    item.id(),
+                    item.taskId(),
+                    item.taskTitle(),
+                    item.competitionId(),
+                    item.competitionTitle(),
+                    item.submittedFlag(),
+                    item.isCorrect(),
+                    item.scoreAwarded(),
+                    item.submittedAt(),
+                    signals
+            ));
+        }
+        return result;
     }
 
     @Transactional
@@ -632,6 +820,26 @@ public class StudentService {
             if (!seen.add(id)) {
                 continue;
             }
+            if (request.action() == StudentBulkActionRequest.Action.APPROVE_BINDING) {
+                try {
+                    approveBinding(id, currentUser);
+                    updatedCount++;
+                } catch (IllegalArgumentException | IllegalStateException ex) {
+                    skippedCount++;
+                    errors.add(ex.getMessage());
+                }
+                continue;
+            }
+            if (request.action() == StudentBulkActionRequest.Action.REJECT_BINDING) {
+                try {
+                    rejectBinding(id, currentUser);
+                    updatedCount++;
+                } catch (IllegalArgumentException | IllegalStateException ex) {
+                    skippedCount++;
+                    errors.add(ex.getMessage());
+                }
+                continue;
+            }
             Optional<Student> studentOpt = studentRepository.findById(id);
             if (studentOpt.isEmpty()) {
                 skippedCount++;
@@ -674,6 +882,39 @@ public class StudentService {
                     Student saved = studentRepository.save(student);
                     syncLinkedUserStatus(saved, StudentStatus.ACTIVE);
                     updatedCount++;
+                }
+                case SET_OUT_OF_RATING -> {
+                    if (student.getStatus() == StudentStatus.PENDING_BINDING_VERIFICATION) {
+                        skippedCount++;
+                        errors.add("Нельзя перевести вне рейтинга студента на этапе подтверждения привязки: " + student.getStudentCode());
+                        continue;
+                    }
+                    if (student.getStatus() == StudentStatus.OUT_OF_RATING) {
+                        skippedCount++;
+                        continue;
+                    }
+                    student.setStatus(StudentStatus.OUT_OF_RATING);
+                    Student saved = studentRepository.save(student);
+                    syncLinkedUserStatus(saved, StudentStatus.OUT_OF_RATING);
+                    updatedCount++;
+                }
+                case DISQUALIFY -> {
+                    if (student.getStatus() == StudentStatus.PENDING_BINDING_VERIFICATION) {
+                        skippedCount++;
+                        errors.add("Нельзя дисквалифицировать студента на этапе подтверждения привязки: " + student.getStudentCode());
+                        continue;
+                    }
+                    if (student.getStatus() == StudentStatus.DISQUALIFIED) {
+                        skippedCount++;
+                        continue;
+                    }
+                    student.setStatus(StudentStatus.DISQUALIFIED);
+                    Student saved = studentRepository.save(student);
+                    syncLinkedUserStatus(saved, StudentStatus.DISQUALIFIED);
+                    updatedCount++;
+                }
+                case APPROVE_BINDING, REJECT_BINDING -> {
+                    // Handled above before student lookup so binding request IDs are also supported
                 }
             }
         }

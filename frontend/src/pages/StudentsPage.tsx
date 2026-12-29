@@ -1,13 +1,36 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { AlertTriangle, Ban, CheckCircle2, Plus, RefreshCw, RotateCcw, Search, Upload, Users } from "lucide-react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import {
+  AlertTriangle,
+  Ban,
+  BarChart3,
+  CheckCircle2,
+  ClipboardList,
+  MessageSquare,
+  Plus,
+  RefreshCw,
+  RotateCcw,
+  Search,
+  ShieldAlert,
+  ShieldCheck,
+  ShieldX,
+  Upload,
+  UserMinus,
+  Users,
+  XCircle,
+} from "lucide-react";
+import {
+  Link,
+  UNSAFE_LocationContext as LocationContext,
+  UNSAFE_NavigationContext as NavigationContext,
+} from "react-router-dom";
 import { useToastStore } from "@/entities/notification/model/toastStore";
 import { AcademicResetModal } from "@/features/academic/ui/AcademicResetModal";
 import { useAuthStore } from "@/features/auth/model/authStore";
+import { StudentAttemptsModal } from "@/features/students/ui/StudentAttemptsModal";
 import { authApi } from "@/shared/api/services/auth";
 import { groupsApi } from "@/shared/api/services/groups";
 import { streamsApi } from "@/shared/api/services/streams";
-import { studentsApi } from "@/shared/api/services/students";
-import { useUrlSearchQuery } from "@/shared/lib/useUrlSearchQuery";
+import { studentsApi, type StudentBulkAction } from "@/shared/api/services/students";
 import type { Group, Stream, Student } from "@/shared/types/education";
 import { Badge } from "@/shared/ui/Badge/Badge";
 import { BulkActionBar } from "@/shared/ui/BulkActionBar/BulkActionBar";
@@ -20,7 +43,34 @@ import { Loader } from "@/shared/ui/Loader/Loader";
 import { Modal } from "@/shared/ui/Modal/Modal";
 import { PageHeader } from "@/shared/ui/PageHeader/PageHeader";
 
-const PAGE_SIZE = 50;
+const PAGE_SIZE_OPTIONS = [25, 50, 100] as const;
+const DEFAULT_PAGE_SIZE = 50;
+
+const parsePageSize = (value: string | null): number => {
+  const num = Number(value);
+  return PAGE_SIZE_OPTIONS.includes(num as (typeof PAGE_SIZE_OPTIONS)[number])
+    ? num
+    : DEFAULT_PAGE_SIZE;
+};
+
+const QUICK_LINK_CLASS =
+  "inline-flex min-h-[40px] items-center gap-1 rounded-sm border border-border bg-surface px-2.5 py-1 text-xs font-medium text-foreground transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:min-h-[34px]";
+
+const SafeLink = ({ to, children }: { to: string; children: ReactNode }) => {
+  const locationCtx = useContext(LocationContext);
+  if (!locationCtx) {
+    return (
+      <a href={to} className={QUICK_LINK_CLASS}>
+        {children}
+      </a>
+    );
+  }
+  return (
+    <Link to={to} className={QUICK_LINK_CLASS}>
+      {children}
+    </Link>
+  );
+};
 
 const STUDENT_STATUS_LABELS: Record<string, string> = {
   active: "Активен",
@@ -65,16 +115,80 @@ export const StudentsPage = () => {
   const [pendingStudents, setPendingStudents] = useState<Student[]>([]);
   const [allGroups, setAllGroups] = useState<Group[]>([]);
   const [allStreams, setAllStreams] = useState<Stream[]>([]);
-  const urlSearch = useUrlSearchQuery();
-  const prevUrlSearchRef = useRef(urlSearch);
+  const locationContext = useContext(LocationContext);
+  const navigationContext = useContext(NavigationContext);
+  const urlSearchString = locationContext?.location?.search ?? "";
+
+  const urlParams = useMemo(() => new URLSearchParams(urlSearchString), [urlSearchString]);
+  const urlSearch = urlParams.get("search") ?? "";
+  const urlStream = urlParams.get("stream") ?? "";
+  const urlGroup = urlParams.get("group") ?? "";
+  const urlStatus = urlParams.get("status") ?? "";
+  const urlPageSize = parsePageSize(urlParams.get("pageSize"));
+
+  const prevUrlParamsRef = useRef(urlSearchString);
   const [search, setSearch] = useState(urlSearch);
-  const [groupFilter, setGroupFilter] = useState("");
+  const [streamFilter, setStreamFilter] = useState(urlStream);
+  const [groupFilter, setGroupFilter] = useState(urlGroup);
+  const [statusFilter, setStatusFilter] = useState(urlStatus);
+  const [pageSize, setPageSize] = useState<number>(urlPageSize);
   const [currentPage, setCurrentPage] = useState(1);
+
+  const syncUrlParams = useCallback(
+    (next: {
+      search: string;
+      stream: string;
+      group: string;
+      status: string;
+      pageSize: number;
+    }) => {
+      if (!locationContext || !navigationContext?.navigator) {
+        return;
+      }
+      const params = new URLSearchParams(locationContext.location.search);
+      const setOrDelete = (key: string, value: string) => {
+        if (value) {
+          params.set(key, value);
+        } else {
+          params.delete(key);
+        }
+      };
+      setOrDelete("search", next.search);
+      setOrDelete("stream", next.stream);
+      setOrDelete("group", next.group);
+      setOrDelete("status", next.status);
+      if (next.pageSize !== DEFAULT_PAGE_SIZE) {
+        params.set("pageSize", String(next.pageSize));
+      } else {
+        params.delete("pageSize");
+      }
+      const qs = params.toString();
+      const targetSearch = qs ? `?${qs}` : "";
+      if (targetSearch !== locationContext.location.search) {
+        prevUrlParamsRef.current = targetSearch;
+        navigationContext.navigator.replace(
+          {
+            pathname: locationContext.location.pathname,
+            search: targetSearch,
+            hash: locationContext.location.hash,
+          },
+          locationContext.location.state,
+        );
+      }
+    },
+    [locationContext, navigationContext],
+  );
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [isResetModalOpen, setIsResetModalOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<Student | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [attemptsTargetStudent, setAttemptsTargetStudent] = useState<Student | null>(null);
+  const [pendingStatusChange, setPendingStatusChange] = useState<{
+    student: Student;
+    nextStatus: string;
+  } | null>(null);
+  const [isStatusUpdating, setIsStatusUpdating] = useState(false);
 
   // Create Student Modal State
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
@@ -116,7 +230,7 @@ export const StudentsPage = () => {
 
   // Bulk Selection State
   const [selectedKeys, setSelectedKeys] = useState<Set<RowKey>>(new Set());
-  const [bulkStatusAction, setBulkStatusAction] = useState<"BLOCK" | "UNBLOCK" | null>(null);
+  const [bulkStatusAction, setBulkStatusAction] = useState<Exclude<StudentBulkAction, "CHANGE_GROUP"> | null>(null);
   const [isBulkGroupOpen, setIsBulkGroupOpen] = useState(false);
   const [bulkTargetGroupId, setBulkTargetGroupId] = useState("");
   const [isBulkMutating, setIsBulkMutating] = useState(false);
@@ -170,18 +284,24 @@ export const StudentsPage = () => {
   }, [loadData]);
 
   useEffect(() => {
-    if (urlSearch !== prevUrlSearchRef.current) {
-      prevUrlSearchRef.current = urlSearch;
-      setSearch(urlSearch);
+    if (urlSearchString !== prevUrlParamsRef.current) {
+      prevUrlParamsRef.current = urlSearchString;
+      const params = new URLSearchParams(urlSearchString);
+      setSearch(params.get("search") ?? "");
+      setStreamFilter(params.get("stream") ?? "");
+      setGroupFilter(params.get("group") ?? "");
+      setStatusFilter(params.get("status") ?? "");
+      setPageSize(parsePageSize(params.get("pageSize")));
     }
-  }, [urlSearch]);
+  }, [urlSearchString]);
 
   useEffect(() => {
     setCurrentPage(1);
     setSelectedKeys(new Set());
-  }, [search, groupFilter]);
+  }, [search, streamFilter, groupFilter, statusFilter, pageSize]);
 
   const handleUpdateStatus = async (id: string, status: string) => {
+    setIsStatusUpdating(true);
     try {
       await studentsApi.updateStatus(id, status);
       push({ title: "Статус обновлен", variant: "success" });
@@ -191,7 +311,28 @@ export const StudentsPage = () => {
         title: e instanceof Error ? e.message : "Ошибка обновления статуса",
         variant: "error",
       });
+    } finally {
+      setIsStatusUpdating(false);
     }
+  };
+
+  const handleInlineStatusChange = (student: Student, nextStatus: string) => {
+    if (nextStatus === student.status) {
+      return;
+    }
+    if (nextStatus === "blocked" || nextStatus === "disqualified") {
+      setPendingStatusChange({ student, nextStatus });
+      return;
+    }
+    void handleUpdateStatus(student.id, nextStatus);
+  };
+
+  const handleConfirmInlineStatusChange = async () => {
+    if (!pendingStatusChange) {
+      return;
+    }
+    await handleUpdateStatus(pendingStatusChange.student.id, pendingStatusChange.nextStatus);
+    setPendingStatusChange(null);
   };
 
   const handleApprove = async (id: string) => {
@@ -328,15 +469,23 @@ export const StudentsPage = () => {
     }
   };
 
-  const handleConfirmBulkStatus = async () => {
-    if (!bulkStatusAction || selectedKeys.size === 0 || isBulkMutating) {
+  const executeBulkAction = async (action: Exclude<StudentBulkAction, "CHANGE_GROUP">) => {
+    if (selectedKeys.size === 0 || isBulkMutating) {
       return;
     }
     setIsBulkMutating(true);
+    const labelMap: Record<Exclude<StudentBulkAction, "CHANGE_GROUP">, string> = {
+      BLOCK: "Заблокировано",
+      UNBLOCK: "Разблокировано",
+      SET_OUT_OF_RATING: "Переведено вне рейтинга",
+      DISQUALIFY: "Дисквалифицировано",
+      APPROVE_BINDING: "Подтверждено привязок",
+      REJECT_BINDING: "Отклонено привязок",
+    };
     try {
       const ids = Array.from(selectedKeys).map(String);
-      const res = await studentsApi.bulkAction({ ids, action: bulkStatusAction });
-      const label = bulkStatusAction === "BLOCK" ? "Заблокировано" : "Разблокировано";
+      const res = await studentsApi.bulkAction({ ids, action });
+      const label = labelMap[action];
       push({
         title:
           res.skippedCount > 0
@@ -355,6 +504,13 @@ export const StudentsPage = () => {
     } finally {
       setIsBulkMutating(false);
     }
+  };
+
+  const handleConfirmBulkStatus = async () => {
+    if (!bulkStatusAction) {
+      return;
+    }
+    await executeBulkAction(bulkStatusAction);
   };
 
   const handleBulkGroupSubmit = async (event: FormEvent) => {
@@ -463,7 +619,23 @@ export const StudentsPage = () => {
     return result;
   }, [allGroups, allStreams]);
 
-  const groups = useMemo(() => Array.from(new Set(students.map((s) => s.group))), [students]);
+  const streams = useMemo(
+    () => Array.from(new Set(students.map((s) => s.stream).filter(Boolean))).sort((a, b) => a.localeCompare(b)),
+    [students],
+  );
+
+  const groups = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          students
+            .filter((s) => (streamFilter ? s.stream === streamFilter : true))
+            .map((s) => s.group)
+            .filter(Boolean),
+        ),
+      ).sort((a, b) => a.localeCompare(b)),
+    [students, streamFilter],
+  );
 
   const filteredStudents = useMemo(
     () =>
@@ -480,18 +652,20 @@ export const StudentsPage = () => {
           .join(" ")
           .toLowerCase()
           .includes(search.toLowerCase());
+        const matchesStream = streamFilter ? student.stream === streamFilter : true;
         const matchesGroup = groupFilter ? student.group === groupFilter : true;
-        return matchesSearch && matchesGroup;
+        const matchesStatus = statusFilter ? student.status === statusFilter : true;
+        return matchesSearch && matchesStream && matchesGroup && matchesStatus;
       }),
-    [search, groupFilter, students],
+    [search, streamFilter, groupFilter, statusFilter, students],
   );
 
-  const totalPages = Math.max(1, Math.ceil(filteredStudents.length / PAGE_SIZE));
+  const totalPages = Math.max(1, Math.ceil(filteredStudents.length / pageSize));
   const safePage = Math.min(currentPage, totalPages);
   const paginatedStudents = useMemo(() => {
-    const start = (safePage - 1) * PAGE_SIZE;
-    return filteredStudents.slice(start, start + PAGE_SIZE);
-  }, [filteredStudents, safePage]);
+    const start = (safePage - 1) * pageSize;
+    return filteredStudents.slice(start, start + pageSize);
+  }, [filteredStudents, safePage, pageSize]);
 
   if (isLoading) {
     return <Loader label="Загружаем списки..." />;
@@ -922,8 +1096,8 @@ export const StudentsPage = () => {
       )}
 
       <Card>
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:flex lg:items-end">
-          <div className="min-w-0 lg:flex-1">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-12 lg:items-end">
+          <div className="min-w-0 sm:col-span-2 lg:col-span-4">
             <label className="ui-field">
               <span className="ui-field__label">Поиск</span>
               <div className="relative">
@@ -935,23 +1109,123 @@ export const StudentsPage = () => {
                   className="ui-input pl-9"
                   placeholder="ФИО, код, токен, группа, поток, ник"
                   value={search}
-                  onChange={(event) => setSearch(event.target.value)}
+                  onChange={(event) => {
+                    const nextSearch = event.target.value;
+                    setSearch(nextSearch);
+                    syncUrlParams({
+                      search: nextSearch,
+                      stream: streamFilter,
+                      group: groupFilter,
+                      status: statusFilter,
+                      pageSize,
+                    });
+                  }}
                 />
               </div>
             </label>
           </div>
-          <div className="min-w-0 lg:w-64">
+          <div className="min-w-0 lg:col-span-2">
+            <label className="ui-field">
+              <span className="ui-field__label">Поток</span>
+              <select
+                className="ui-input"
+                value={streamFilter}
+                onChange={(e) => {
+                  const nextStream = e.target.value;
+                  setStreamFilter(nextStream);
+                  syncUrlParams({
+                    search,
+                    stream: nextStream,
+                    group: groupFilter,
+                    status: statusFilter,
+                    pageSize,
+                  });
+                }}
+              >
+                <option value="">Все потоки</option>
+                {streams.map((s) => (
+                  <option key={s} value={s}>
+                    {s}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <div className="min-w-0 lg:col-span-2">
             <label className="ui-field">
               <span className="ui-field__label">Группа</span>
               <select
                 className="ui-input"
                 value={groupFilter}
-                onChange={(e) => setGroupFilter(e.target.value)}
+                onChange={(e) => {
+                  const nextGroup = e.target.value;
+                  setGroupFilter(nextGroup);
+                  syncUrlParams({
+                    search,
+                    stream: streamFilter,
+                    group: nextGroup,
+                    status: statusFilter,
+                    pageSize,
+                  });
+                }}
               >
                 <option value="">Все группы</option>
                 {groups.map((g) => (
                   <option key={g} value={g}>
                     {g}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <div className="min-w-0 lg:col-span-2">
+            <label className="ui-field">
+              <span className="ui-field__label">Статус</span>
+              <select
+                className="ui-input"
+                value={statusFilter}
+                onChange={(e) => {
+                  const nextStatus = e.target.value;
+                  setStatusFilter(nextStatus);
+                  syncUrlParams({
+                    search,
+                    stream: streamFilter,
+                    group: groupFilter,
+                    status: nextStatus,
+                    pageSize,
+                  });
+                }}
+              >
+                <option value="">Все статусы</option>
+                <option value="active">Активен</option>
+                <option value="pending_binding_verification">Ожидает подтверждения</option>
+                <option value="blocked">Заблокирован</option>
+                <option value="out_of_rating">Вне рейтинга</option>
+                <option value="disqualified">Дисквалифицирован</option>
+              </select>
+            </label>
+          </div>
+          <div className="min-w-0 lg:col-span-2">
+            <label className="ui-field">
+              <span className="ui-field__label">На странице</span>
+              <select
+                className="ui-input"
+                value={pageSize}
+                onChange={(e) => {
+                  const nextSize = parsePageSize(e.target.value);
+                  setPageSize(nextSize);
+                  syncUrlParams({
+                    search,
+                    stream: streamFilter,
+                    group: groupFilter,
+                    status: statusFilter,
+                    pageSize: nextSize,
+                  });
+                }}
+              >
+                {PAGE_SIZE_OPTIONS.map((opt) => (
+                  <option key={opt} value={opt}>
+                    {opt}
                   </option>
                 ))}
               </select>
@@ -976,6 +1250,46 @@ export const StudentsPage = () => {
         >
           <Users className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           <span>Перевести в группу</span>
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant="secondary"
+          disabled={isBulkMutating}
+          onClick={() => void executeBulkAction("APPROVE_BINDING")}
+        >
+          <ShieldCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <span>Подтвердить привязку</span>
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant="danger"
+          disabled={isBulkMutating}
+          onClick={() => setBulkStatusAction("REJECT_BINDING")}
+        >
+          <ShieldX className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <span>Отклонить привязку</span>
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant="secondary"
+          disabled={isBulkMutating}
+          onClick={() => void executeBulkAction("SET_OUT_OF_RATING")}
+        >
+          <UserMinus className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <span>Вне рейтинга</span>
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant="danger"
+          disabled={isBulkMutating}
+          onClick={() => setBulkStatusAction("DISQUALIFY")}
+        >
+          <XCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <span>Дисквалифицировать</span>
         </Button>
         <Button
           type="button"
@@ -1032,7 +1346,7 @@ export const StudentsPage = () => {
                   <select
                     className="ui-input min-h-[40px] w-full min-w-[140px] px-2.5 py-1 text-xs sm:w-auto md:min-h-[34px]"
                     value={student.status}
-                    onChange={(e) => handleUpdateStatus(student.id, e.target.value)}
+                    onChange={(e) => handleInlineStatusChange(student, e.target.value)}
                   >
                     <option value="active">Активен</option>
                     {student.status === "pending_binding_verification" && (
@@ -1052,7 +1366,28 @@ export const StudentsPage = () => {
             key: "actions",
             title: "Действия",
             render: (student) => (
-              <div className="flex flex-wrap justify-end gap-2 md:justify-start">
+              <div className="flex flex-wrap justify-end gap-1.5 md:justify-start">
+                <SafeLink to={`/admin/messages?student=${encodeURIComponent(student.id)}`}>
+                  <MessageSquare className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>Диалог</span>
+                </SafeLink>
+                <SafeLink to={`/admin/analytics?search=${encodeURIComponent(student.fullName)}`}>
+                  <BarChart3 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>Аналитика</span>
+                </SafeLink>
+                <SafeLink to={`/admin/rating?tab=labs&search=${encodeURIComponent(student.fullName)}`}>
+                  <ClipboardList className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>ЛР</span>
+                </SafeLink>
+                <Button
+                  size="sm"
+                  className="min-h-[40px] md:min-h-[34px]"
+                  variant="secondary"
+                  onClick={() => setAttemptsTargetStudent(student)}
+                >
+                  <ShieldAlert className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>Попытки</span>
+                </Button>
                 <Button
                   size="sm"
                   className="min-h-[40px] md:min-h-[34px]"
@@ -1089,12 +1424,12 @@ export const StudentsPage = () => {
         rows={paginatedStudents}
       />
 
-      {filteredStudents.length > PAGE_SIZE && (
+      {filteredStudents.length > pageSize && (
         <Card>
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <span className="text-sm text-muted-foreground tabular-nums">
-              Показаны {(safePage - 1) * PAGE_SIZE + 1}–
-              {Math.min(safePage * PAGE_SIZE, filteredStudents.length)} из {filteredStudents.length}
+              Показаны {(safePage - 1) * pageSize + 1}–
+              {Math.min(safePage * pageSize, filteredStudents.length)} из {filteredStudents.length}
             </span>
             <div className="flex flex-wrap items-center gap-2">
               <Button
@@ -1151,18 +1486,83 @@ export const StudentsPage = () => {
         title={
           bulkStatusAction === "BLOCK"
             ? "Заблокировать выбранных студентов?"
-            : "Разблокировать выбранных студентов?"
+            : bulkStatusAction === "DISQUALIFY"
+              ? "Дисквалифицировать выбранных студентов?"
+              : bulkStatusAction === "REJECT_BINDING"
+                ? "Отклонить привязку выбранных студентов?"
+                : bulkStatusAction === "SET_OUT_OF_RATING"
+                  ? "Перевести выбранных студентов вне рейтинга?"
+                  : bulkStatusAction === "APPROVE_BINDING"
+                    ? "Подтвердить привязку выбранных студентов?"
+                    : "Разблокировать выбранных студентов?"
         }
         description={
           bulkStatusAction === "BLOCK"
             ? `Выбрано студентов: ${selectedKeys.size}. Их учётные записи также будут заблокированы.`
-            : `Выбрано студентов: ${selectedKeys.size}. Их статус станет «Активен».`
+            : bulkStatusAction === "DISQUALIFY"
+              ? `Выбрано студентов: ${selectedKeys.size}. Их статус изменится на «Дисквалифицирован».`
+              : bulkStatusAction === "REJECT_BINDING"
+                ? `Выбрано записей: ${selectedKeys.size}. Заявки на привязку будут отклонены.`
+                : `Выбрано студентов: ${selectedKeys.size}. Их статус будет обновлён.`
         }
-        confirmLabel={bulkStatusAction === "BLOCK" ? "Заблокировать" : "Разблокировать"}
-        variant={bulkStatusAction === "BLOCK" ? "danger" : "primary"}
+        confirmLabel={
+          bulkStatusAction === "BLOCK"
+            ? "Заблокировать"
+            : bulkStatusAction === "DISQUALIFY"
+              ? "Дисквалифицировать"
+              : bulkStatusAction === "REJECT_BINDING"
+                ? "Отклонить"
+                : bulkStatusAction === "SET_OUT_OF_RATING"
+                  ? "Перевести"
+                  : bulkStatusAction === "APPROVE_BINDING"
+                    ? "Подтвердить"
+                    : "Разблокировать"
+        }
+        variant={
+          bulkStatusAction === "BLOCK" ||
+          bulkStatusAction === "DISQUALIFY" ||
+          bulkStatusAction === "REJECT_BINDING"
+            ? "danger"
+            : "primary"
+        }
         isLoading={isBulkMutating}
         onConfirm={handleConfirmBulkStatus}
         onCancel={() => setBulkStatusAction(null)}
+      />
+
+      <ConfirmModal
+        isOpen={Boolean(pendingStatusChange)}
+        title={
+          pendingStatusChange?.nextStatus === "disqualified"
+            ? "Дисквалифицировать студента?"
+            : "Заблокировать студента?"
+        }
+        description={
+          pendingStatusChange && (
+            <>
+              Вы уверены, что хотите изменить статус студента{" "}
+              <strong className="text-foreground">{pendingStatusChange.student.fullName}</strong> на{" "}
+              <strong className="text-foreground">
+                «{getStudentStatusLabel(pendingStatusChange.nextStatus)}»
+              </strong>
+              ?
+            </>
+          )
+        }
+        confirmLabel={
+          pendingStatusChange?.nextStatus === "disqualified"
+            ? "Дисквалифицировать"
+            : "Заблокировать"
+        }
+        variant="danger"
+        isLoading={isStatusUpdating}
+        onConfirm={handleConfirmInlineStatusChange}
+        onCancel={() => setPendingStatusChange(null)}
+      />
+
+      <StudentAttemptsModal
+        student={attemptsTargetStudent}
+        onClose={() => setAttemptsTargetStudent(null)}
       />
 
       <Modal

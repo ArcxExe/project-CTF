@@ -72,6 +72,35 @@ public interface AttemptRepository extends JpaRepository<Attempt, UUID> {
         @org.springframework.data.repository.query.Param("taskId") UUID taskId
     );
 
+    @org.springframework.data.jpa.repository.Query(
+        "SELECT a.id, a.taskId, c.title, a.competitionId, comp.title, a.submittedFlag, a.isCorrect, a.scoreAwarded, a.submittedAt " +
+        "FROM Attempt a JOIN CtfTask c ON a.taskId = c.id LEFT JOIN Competition comp ON a.competitionId = comp.id " +
+        "WHERE a.studentId = :studentId " +
+        "AND (:taskId IS NULL OR a.taskId = :taskId) " +
+        "AND (:isCorrect IS NULL OR a.isCorrect = :isCorrect) " +
+        "ORDER BY a.submittedAt DESC"
+    )
+    java.util.List<Object[]> findAdminAttemptsByStudentId(
+        @org.springframework.data.repository.query.Param("studentId") UUID studentId,
+        @org.springframework.data.repository.query.Param("taskId") UUID taskId,
+        @org.springframework.data.repository.query.Param("isCorrect") Boolean isCorrect,
+        org.springframework.data.domain.Pageable pageable
+    );
+
+    @org.springframework.data.jpa.repository.Query(
+        "SELECT a.taskId, a.submittedFlag FROM Attempt a " +
+        "WHERE a.studentId <> :studentId " +
+        "AND a.isCorrect = false " +
+        "AND a.taskId IN :taskIds " +
+        "AND a.submittedFlag IN :wrongFlags " +
+        "GROUP BY a.taskId, a.submittedFlag"
+    )
+    java.util.List<Object[]> findSharedWrongFlags(
+        @org.springframework.data.repository.query.Param("studentId") UUID studentId,
+        @org.springframework.data.repository.query.Param("taskIds") java.util.Collection<UUID> taskIds,
+        @org.springframework.data.repository.query.Param("wrongFlags") java.util.Collection<String> wrongFlags
+    );
+
     @org.springframework.data.jpa.repository.Modifying(clearAutomatically = true, flushAutomatically = true)
     @org.springframework.data.jpa.repository.Query("DELETE FROM Attempt a")
     int deleteAllAttempts();

@@ -19,6 +19,10 @@ public record StudentBulkActionRequest(
     public enum Action {
         CHANGE_GROUP,
         BLOCK,
-        UNBLOCK
+        UNBLOCK,
+        SET_OUT_OF_RATING,
+        DISQUALIFY,
+        APPROVE_BINDING,
+        REJECT_BINDING
     }
 }
