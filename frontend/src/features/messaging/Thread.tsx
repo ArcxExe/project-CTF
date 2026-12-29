@@ -1,5 +1,5 @@
 import { Fragment, useContext, useEffect, useLayoutEffect, useRef, useState, type ChangeEvent } from "react";
-import { ArrowDown, ArrowLeft, Check, CheckCheck, CircleCheck, Download, Info, MessageSquareText, Paperclip, Pin, PinOff, Search, Send, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowLeft, Check, CheckCheck, CircleCheck, Download, Info, Lock, MessageSquareText, Paperclip, Pin, PinOff, Search, Send, Trash2, X } from "lucide-react";
 import { ClearHistory } from "./ClearHistory";
 import { Modal } from "@/shared/ui/Modal/Modal";
 import { Avatar } from "./Inbox";
@@ -191,6 +191,8 @@ export function Thread({ contact: c, teacher, close, showProfile, profile, pause
   const [clearing, setClearing] = useState(false);
   const [clearBusy, setClearBusy] = useState(false);
   const [divider, mark] = useState<number>();
+  const [showJump, setShowJump] = useState(false);
+  const composerRef = useRef<HTMLTextAreaElement>(null);
   const revision = useContext(Revision);
   const box = useReadMarker(id ?? "", history, paused || showProfile || clearing);
   const scroll = useRef<number | "end" | "initial" | null>("initial");
@@ -261,6 +263,29 @@ export function Thread({ contact: c, teacher, close, showProfile, profile, pause
     } else if (mode !== null) root.scrollTop = root.scrollHeight - (typeof mode === "number" ? mode : 0);
     scroll.current = null;
   }, [history, box, divider]);
+
+  useLayoutEffect(() => {
+    const el = composerRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 120)}px`;
+  }, [draft]);
+
+  function handleTimelineScroll(e: React.UIEvent<HTMLDivElement>) {
+    const root = e.currentTarget;
+    setShowJump(root.scrollHeight - root.scrollTop - root.clientHeight > 120);
+  }
+
+  function handleJumpBottom() {
+    const root = box.current;
+    if (!root) return;
+    const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    if (typeof root.scrollTo === "function") {
+      root.scrollTo({ top: root.scrollHeight, behavior: reduced ? "auto" : "smooth" });
+    } else {
+      root.scrollTop = root.scrollHeight;
+    }
+  }
 
   async function earlier() {
     if (!id || !history || pagingRef.current) return;
@@ -393,6 +418,10 @@ export function Thread({ contact: c, teacher, close, showProfile, profile, pause
           onClick={() => setClearing(true)}><Trash2 aria-hidden="true" /></button>
       </>}
     </header>
+    <div className="msg-protect-notice">
+      <Lock size={13} aria-hidden="true" />
+      <span>Сообщения защищены от пересылки в Telegram</span>
+    </div>
     {searchOpen && (
       <div className="flex flex-col gap-2 border-b border-border bg-muted/40 px-3 py-2">
         <div className="flex items-center gap-2">
@@ -439,36 +468,42 @@ export function Thread({ contact: c, teacher, close, showProfile, profile, pause
       </div>
     )}
     {error && <div role="alert" className="msg-error">{error} <button type="button" onClick={refreshChat}>Обновить</button></div>}
-    <div className="msg-timeline" ref={box} aria-label="История переписки">
-      {history?.older && <button type="button" className="msg-load" disabled={paging} onClick={earlier}>Загрузить предыдущие</button>}
-      {!messages.length && !error && <div className="msg-empty"><MessageSquareText size={34} aria-hidden="true" />
-          {history ? (teacher || c.studentCanWrite !== false ? "Напишите первое сообщение" : "Пока нет сообщений") : "Загружаем переписку…"}</div>}
-      {messages.map((m, i) => {
-        const own = m.fromTeacher === teacher;
-        const author = m.authorId ? history?.authors?.[m.authorId] ?? m.authorName : m.authorName;
-        const date = new Date(m.sentAt);
-        const read = m.id <= (history?.peerRead ?? 0);
-        return <Fragment key={m.id}>
-          {(!i || new Date(messages[i - 1].sentAt).toDateString() !== date.toDateString()) &&
-            <div className="msg-day">{date.toLocaleDateString("ru", { day: "numeric", month: "long", year: "numeric" })}</div>}
-          {m.id === divider && <div className="msg-divider">Новые сообщения</div>}
-          <article className={"msg-bubble" + (own ? " mine" : "")} data-incoming={own ? undefined : m.id}>
-            {m.body}
-            {m.attachments && m.attachments.length > 0 && (
-              <div className="space-y-1">
-                {m.attachments.map((att) => (
-                  <AttachmentItem key={att.id} attachment={att} />
-                ))}
-              </div>
-            )}
-            <footer>{m.fromTeacher && author && author + " · "}{m.broadcast && "Рассылка · "}{m.telegram && teacher && "Telegram · "}{clock(date)}
-              {own && (read ? <CheckCheck size={15} aria-label="Прочитано" /> : <Check size={15} aria-label="Отправлено" />)}
-            </footer>
-          </article>
-        </Fragment>;
-      })}
-      {history?.newer && <button type="button" className="msg-load" onClick={() => { loadMore.current = true; refreshChat(); }}>
-        Ещё сообщения <ArrowDown size={14} aria-hidden="true" />
+    <div className="msg-timeline-wrap">
+      <div className="msg-timeline" ref={box} aria-label="История переписки" onScroll={handleTimelineScroll}>
+        {history?.older && <button type="button" className="msg-load" disabled={paging} onClick={earlier}>Загрузить предыдущие</button>}
+        {!messages.length && !error && <div className="msg-empty"><MessageSquareText size={34} aria-hidden="true" />
+            {history ? (teacher || c.studentCanWrite !== false ? "Напишите первое сообщение" : "Пока нет сообщений") : "Загружаем переписку…"}</div>}
+        {messages.map((m, i) => {
+          const own = m.fromTeacher === teacher;
+          const author = m.authorId ? history?.authors?.[m.authorId] ?? m.authorName : m.authorName;
+          const date = new Date(m.sentAt);
+          const read = m.id <= (history?.peerRead ?? 0);
+          return <Fragment key={m.id}>
+            {(!i || new Date(messages[i - 1].sentAt).toDateString() !== date.toDateString()) &&
+              <div className="msg-day">{date.toLocaleDateString("ru", { day: "numeric", month: "long", year: "numeric" })}</div>}
+            {m.id === divider && <div className="msg-divider">Новые сообщения</div>}
+            <article className={"msg-bubble" + (own ? " mine" : "")} data-incoming={own ? undefined : m.id}>
+              {m.body}
+              {m.attachments && m.attachments.length > 0 && (
+                <div className="space-y-1">
+                  {m.attachments.map((att) => (
+                    <AttachmentItem key={att.id} attachment={att} />
+                  ))}
+                </div>
+              )}
+              <footer>{m.fromTeacher && author && author + " · "}{m.broadcast && "Рассылка · "}{m.telegram && teacher && "Telegram · "}{clock(date)}
+                {own && (read ? <CheckCheck size={15} aria-label="Прочитано" /> : <Check size={15} aria-label="Отправлено" />)}
+              </footer>
+            </article>
+          </Fragment>;
+        })}
+        {history?.newer && <button type="button" className="msg-load" onClick={() => { loadMore.current = true; refreshChat(); }}>
+          Ещё сообщения <ArrowDown size={14} aria-hidden="true" />
+        </button>}
+      </div>
+      {showJump && <button type="button" className="msg-jump-bottom" onClick={handleJumpBottom}>
+        <ArrowDown size={14} aria-hidden="true" />
+        Вниз к новым
       </button>}
     </div>
     {c.studentCanWrite === false && <div role="status" className="msg-readonly">
@@ -511,7 +546,7 @@ export function Thread({ contact: c, teacher, close, showProfile, profile, pause
         >
           <Paperclip size={18} aria-hidden="true" />
         </button>
-        <textarea rows={2} aria-label="Сообщение" maxLength={3000} placeholder="Напишите сообщение…" value={draft}
+        <textarea ref={composerRef} rows={1} aria-label="Сообщение" maxLength={3000} placeholder="Напишите сообщение…" value={draft}
           className="flex-1"
           readOnly={busy} onChange={e => edit(e.target.value)}
           onKeyDown={e => {

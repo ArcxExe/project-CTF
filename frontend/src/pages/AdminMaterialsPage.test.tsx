@@ -197,4 +197,23 @@ describe("AdminMaterialsPage", () => {
       });
     });
   });
+
+  it("closes delete ConfirmModal on cancel without calling materialsApi.remove", async () => {
+    const user = userEvent.setup();
+
+    render(<AdminMaterialsPage />);
+    await screen.findByText("Описание курса");
+
+    const deleteButtons = screen.getAllByRole("button", { name: /Удалить/i });
+    await user.click(deleteButtons[0]);
+
+    const confirmDialog = await screen.findByRole("dialog", { name: "Удалить материал?" });
+    await user.click(within(confirmDialog).getByRole("button", { name: "Отмена" }));
+
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog", { name: "Удалить материал?" })).not.toBeInTheDocument();
+    });
+    expect(materialsApi.remove).not.toHaveBeenCalled();
+    expect(screen.getByRole("heading", { name: "Описание курса" })).toBeInTheDocument();
+  });
 });

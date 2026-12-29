@@ -655,4 +655,41 @@ describe("ParticipantTestRunnerPage", () => {
       expect(testsApi.startQuiz).toHaveBeenCalledWith("t1");
     });
   });
+
+  it("renders calm high-contrast danger timer without animate-pulse and with reduced-motion indicator", async () => {
+    vi.mocked(testsApi.getAttempts).mockResolvedValue([
+      {
+        id: "att1",
+        quizId: "t1",
+        studentId: "u1",
+        startedAt: new Date().toISOString(),
+        score: 0,
+        status: "IN_PROGRESS",
+        remainingSeconds: 45,
+      },
+    ]);
+    vi.mocked(testsApi.startQuiz).mockResolvedValue({
+      id: "att1",
+      quizId: "t1",
+      studentId: "u1",
+      startedAt: new Date().toISOString(),
+      score: 0,
+      status: "IN_PROGRESS",
+      remainingSeconds: 45,
+    });
+
+    renderRunner();
+
+    const timer = await screen.findByRole("timer");
+    expect(timer).toHaveAttribute("aria-live", "off");
+    expect(timer).not.toHaveClass("animate-pulse");
+    expect(timer).toHaveClass("border-danger/40", "bg-danger/[0.12]", "text-danger", "font-bold");
+    expect(timer).toHaveTextContent(/Осталось:\s*00:4[0-5]/);
+
+    const animatedDots = timer.querySelectorAll(".animate-ping");
+    expect(animatedDots.length).toBe(1);
+    animatedDots.forEach((el) => {
+      expect(el).toHaveClass("motion-reduce:animate-none");
+    });
+  });
 });

@@ -61,10 +61,25 @@ const formatDifficultyLabel = (difficulty?: string | null): string => {
   return DIFFICULTY_LABELS[trimmed.toLowerCase()] ?? trimmed;
 };
 
+const formatFailedAttempts = (count: number): string => {
+  const mod100 = Math.abs(count) % 100;
+  const mod10 = Math.abs(count) % 10;
+  if (mod100 >= 11 && mod100 <= 14) {
+    return `${count} неверных`;
+  }
+  if (mod10 === 1) {
+    return `${count} неверная`;
+  }
+  if (mod10 >= 2 && mod10 <= 4) {
+    return `${count} неверные`;
+  }
+  return `${count} неверных`;
+};
+
 interface CtfTaskCardProps {
   task: Challenge;
   isSolved: boolean;
-  failedAttempts?: number;
+  failedAttemptsCount?: number;
   competitionId?: string;
   activeTopic?: string;
   onSelectCategory?: (categoryKey: string) => void;
@@ -73,13 +88,14 @@ interface CtfTaskCardProps {
 const CtfTaskCard = ({
   task,
   isSolved,
-  failedAttempts = 0,
+  failedAttemptsCount = 0,
   competitionId,
   activeTopic,
   onSelectCategory,
 }: CtfTaskCardProps) => {
   const categoryText = task.category?.trim() || "Без категории";
   const isFirstBloodLocked = Boolean(task.isFirstBloodOnly && task.firstBloodTaken && !isSolved);
+  const showFailedAttempts = !isSolved && !isFirstBloodLocked && failedAttemptsCount > 0;
   const plainDescription = stripMarkdown(task.description);
   const taskParams = new URLSearchParams();
   if (competitionId) taskParams.set("ctf", competitionId);
@@ -90,15 +106,21 @@ const CtfTaskCard = ({
     : `/participant/tasks/${task.id}`;
 
   return (
-    <Card className={cn("flex h-full flex-col", isSolved && "border-success")}>
+    <Card
+      className={cn(
+        "flex h-full flex-col",
+        isSolved && "border-success",
+        showFailedAttempts && "border-warning/60",
+      )}
+    >
       <div className="flex h-full min-h-[210px] flex-col justify-between gap-4">
         <div className="space-y-3">
           <div className="flex items-start justify-between gap-2">
             <div className="flex min-w-0 flex-wrap items-center gap-1.5">
               {isSolved && <Badge tone="success">✓ Решено</Badge>}
-              {!isSolved && failedAttempts > 0 && (
-                <Badge tone="danger" className="tabular-nums">
-                  {failedAttempts} неудачн.
+              {showFailedAttempts && (
+                <Badge tone="warning" className="tabular-nums">
+                  {formatFailedAttempts(failedAttemptsCount)}
                 </Badge>
               )}
               {isFirstBloodLocked && <Badge tone="danger">🔒 First Blood занят</Badge>}
@@ -144,10 +166,10 @@ const CtfTaskCard = ({
           <span className="truncate">{formatDifficultyLabel(task.difficulty)}</span>
           <Link
             to={taskUrl}
-            aria-label={`Открыть задачу «${task.title}»`}
+            aria-label={`Открыть задание «${task.title}»`}
             className="inline-flex min-h-[36px] shrink-0 items-center font-semibold text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
-            Открыть →
+            {showFailedAttempts ? "Продолжить →" : "Открыть →"}
           </Link>
         </div>
       </div>
@@ -158,7 +180,7 @@ const CtfTaskCard = ({
 interface CategoryFeedLaneProps {
   group: CategoryGroup;
   solvedIds: ReadonlySet<string>;
-  failedCounts?: ReadonlyMap<string, number>;
+  failedAttemptsByTask: ReadonlyMap<string, number>;
   competitionId?: string;
   onSelectCategory: (categoryKey: string) => void;
 }
@@ -166,7 +188,7 @@ interface CategoryFeedLaneProps {
 const CategoryFeedLane = ({
   group,
   solvedIds,
-  failedCounts,
+  failedAttemptsByTask,
   competitionId,
   onSelectCategory,
 }: CategoryFeedLaneProps) => {
@@ -225,7 +247,7 @@ const CategoryFeedLane = ({
             <CtfTaskCard
               task={task}
               isSolved={solvedIds.has(task.id)}
-              failedAttempts={failedCounts?.get(task.id) ?? 0}
+              failedAttemptsCount={failedAttemptsByTask.get(task.id) ?? 0}
               competitionId={competitionId}
               onSelectCategory={onSelectCategory}
             />
@@ -413,7 +435,7 @@ export const ParticipantCtfPage = () => {
     [solvedIdsByCompetition],
   );
 
-  const failedCountsByCompetition = useMemo(() => {
+  const failedAttemptsByCompetition = useMemo(() => {
     const byComp = new Map<string, Map<string, number>>();
     const legacy = new Map<string, number>();
     for (const entry of history) {
@@ -436,18 +458,18 @@ export const ParticipantCtfPage = () => {
     return { byComp, legacy };
   }, [history]);
 
-  const getFailedCountsForCompetition = useCallback(
+  const getFailedAttemptsForCompetition = useCallback(
     (competitionId: string, testMode = false): Map<string, number> => {
-      const map = new Map<string, number>(testMode ? [] : failedCountsByCompetition.legacy);
-      const compMap = failedCountsByCompetition.byComp.get(competitionId);
+      const map = new Map<string, number>(testMode ? [] : failedAttemptsByCompetition.legacy);
+      const compMap = failedAttemptsByCompetition.byComp.get(competitionId);
       if (compMap) {
-        for (const [id, count] of compMap.entries()) {
+        for (const [id, count] of compMap) {
           map.set(id, (map.get(id) ?? 0) + count);
         }
       }
       return map;
     },
-    [failedCountsByCompetition],
+    [failedAttemptsByCompetition],
   );
 
   const activeCompetitions = useMemo(() => {
@@ -572,7 +594,7 @@ export const ParticipantCtfPage = () => {
       .map((comp) => {
         const compTasks = comp.tasks ?? [];
         const compSolvedIds = getSolvedIdsForCompetition(comp.id, Boolean(comp.testMode));
-        const compFailedCounts = getFailedCountsForCompetition(comp.id, Boolean(comp.testMode));
+        const compFailedAttempts = getFailedAttemptsForCompetition(comp.id, Boolean(comp.testMode));
         const filteredTasks = filterAndSortTasks(compTasks, {
           categoryKey: effectiveSelectedCategory,
           searchQuery,
@@ -589,7 +611,7 @@ export const ParticipantCtfPage = () => {
         return {
           competition: comp,
           compSolvedIds,
-          compFailedCounts,
+          compFailedAttempts,
           allTasksCount: compTasks.length,
           filteredTasks,
           categoryGroups,
@@ -599,7 +621,7 @@ export const ParticipantCtfPage = () => {
   }, [
     unlockedScopedCompetitions,
     getSolvedIdsForCompetition,
-    getFailedCountsForCompetition,
+    getFailedAttemptsForCompetition,
     effectiveSelectedCategory,
     searchQuery,
     statusFilter,
@@ -941,7 +963,8 @@ export const ParticipantCtfPage = () => {
 
           {competitionViews.length > 0 ? (
             <div className="space-y-8">
-              {competitionViews.map(({ competition, compSolvedIds, compFailedCounts, filteredTasks, categoryGroups }) => {
+              {competitionViews.map(
+                ({ competition, compSolvedIds, compFailedAttempts, filteredTasks, categoryGroups }) => {
                 const endDate = parseCompetitionDate(competition.endsAt);
 
                 return (
@@ -989,7 +1012,7 @@ export const ParticipantCtfPage = () => {
                             key={task.id}
                             task={task}
                             isSolved={compSolvedIds.has(task.id)}
-                            failedAttempts={compFailedCounts.get(task.id) ?? 0}
+                            failedAttemptsCount={compFailedAttempts.get(task.id) ?? 0}
                             competitionId={competition.id}
                             activeTopic={effectiveSelectedCategory}
                           />
@@ -1024,7 +1047,7 @@ export const ParticipantCtfPage = () => {
                           key={group.key}
                           group={group}
                           solvedIds={compSolvedIds}
-                          failedCounts={compFailedCounts}
+                          failedAttemptsByTask={compFailedAttempts}
                           competitionId={competition.id}
                           onSelectCategory={setSelectedCategory}
                         />

@@ -82,6 +82,25 @@
 .msg-empty p { max-width: 340px; }
 .msg-thread > header { border-bottom: 1px solid var(--border); padding: 14px 20px; }
 .msg-thread > header strong { font-size: 16px; }
+.msg-protect-notice {
+  display: flex; align-items: center; gap: 6px; padding: 6px 20px;
+  font-size: 12px; color: var(--text-secondary);
+  background: var(--bg-muted); border-bottom: 1px solid var(--border);
+}
+.msg-protect-notice svg { flex-shrink: 0; opacity: .8; }
+.msg-timeline-wrap {
+  position: relative; flex: 1; display: flex; flex-direction: column; min-height: 0;
+}
+.msg-jump-bottom {
+  position: absolute; right: 20px; bottom: 14px; z-index: 2;
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 7px 14px; border-radius: 999px;
+  background: var(--bg-elevated); color: var(--primary);
+  border: 1px solid var(--border); box-shadow: var(--shadow);
+  font-size: 12px; font-weight: 600;
+  transition: background .15s;
+}
+.msg-jump-bottom:hover { background: var(--surface-hover); }
 .msg-back { display: none; }
 .msg-timeline {
   background: radial-gradient(ellipse at top right, rgb(var(--primary-rgb) / .055), transparent 80%), var(--bg);
@@ -99,7 +118,11 @@
 .msg-divider { display: flex; align-items: center; gap: 10px; margin: 18px auto; color: var(--primary); font-weight: 600; font-size: 12px; }
 .msg-divider::before, .msg-divider::after { content: ""; height: 1px; flex: 1; background: currentColor; opacity: .28; }
 .msg-composer { padding: 12px 16px; border-top: 1px solid var(--border); }
-.msg-composer textarea { border-radius: 12px; background: var(--bg-muted); min-width: 0; flex: 1; resize: none; padding: 9px 13px; line-height: 1.4; }
+.msg-composer textarea {
+  border-radius: 12px; background: var(--bg-muted); min-width: 0; flex: 1;
+  resize: none; padding: 9px 13px; line-height: 1.4;
+  max-height: 120px; overflow-y: auto;
+}
 .msg-composer button { width: 44px; height: 44px; padding: 0; }
 .msg-controls { display: grid; gap: 16px; font-size: 14px; }
 .msg-controls > *, .msg-controls .msg-grid > * { min-width: 0; }

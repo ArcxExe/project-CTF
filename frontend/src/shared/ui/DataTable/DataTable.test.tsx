@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { DataTable, type RowKey } from "./DataTable";
@@ -60,7 +60,8 @@ describe("DataTable", () => {
       />,
     );
 
-    const headerCb = screen.getByRole("checkbox", { name: "Выбрать все на странице" }) as HTMLInputElement;
+    const table = screen.getByRole("table");
+    const headerCb = within(table).getByLabelText("Выбрать все на странице") as HTMLInputElement;
     expect(headerCb.checked).toBe(true);
     expect(headerCb.indeterminate).toBe(false);
 
@@ -93,5 +94,118 @@ describe("DataTable", () => {
     // Mobile card checkbox works too
     await user.click(screen.getByLabelText("Выбрать карточку r2"));
     expect(onSelectionChange).toHaveBeenCalledWith(new Set(["r1", "r2"]));
+  });
+
+  it("applies sticky header classes by default and maxHeightClassName with overflow-y-auto", () => {
+    const { container, rerender } = render(
+      <DataTable
+        columns={columns}
+        rows={rows}
+        getRowKey={(r) => r.id}
+        maxHeightClassName="max-h-[65vh]"
+      />,
+    );
+
+    const wrapper = container.querySelector(".ui-table-wrap");
+    expect(wrapper).toHaveClass("max-h-[65vh]", "overflow-y-auto");
+    const headers = container.querySelectorAll("thead th");
+    headers.forEach((th) => {
+      expect(th).toHaveClass("sticky", "top-0", "z-10", "bg-muted");
+    });
+
+    rerender(
+      <DataTable
+        columns={columns}
+        rows={rows}
+        getRowKey={(r) => r.id}
+        stickyHeader={false}
+      />,
+    );
+    container.querySelectorAll("thead th").forEach((th) => {
+      expect(th).not.toHaveClass("sticky");
+    });
+  });
+
+  it("cycles sorting asc -> desc -> null with aria-sort and keeps nulls last", async () => {
+    const user = userEvent.setup();
+    const sortableRows = [
+      { id: "1", name: "Борис", score: 20 },
+      { id: "2", name: "Анна", score: null as number | null },
+      { id: "3", name: "Виктор", score: 100 },
+      { id: "4", name: "Глеб", score: 5 },
+    ];
+    const sortableColumns = [
+      { key: "name", title: "Студент", sortable: true },
+      {
+        key: "score",
+        title: "Баллы",
+        sortable: true,
+        sortValue: (row: (typeof sortableRows)[number]) => row.score,
+        render: (row: (typeof sortableRows)[number]) => <span>{row.score ?? "—"}</span>,
+      },
+    ];
+
+    render(<DataTable columns={sortableColumns} rows={sortableRows} getRowKey={(r) => r.id} />);
+
+    const table = screen.getByRole("table");
+    const getBodyNames = () =>
+      within(table)
+        .getAllByRole("row")
+        .slice(1)
+        .map((row) => within(row).getAllByRole("cell")[0].textContent);
+
+    const scoreTh = within(table).getByRole("columnheader", { name: "Баллы" });
+    const scoreBtn = within(scoreTh).getByRole("button", { name: "Баллы" });
+    expect(scoreTh).toHaveAttribute("aria-sort", "none");
+    expect(getBodyNames()).toEqual(["Борис", "Анна", "Виктор", "Глеб"]);
+
+    // asc: 5, 20, 100, null
+    await user.click(scoreBtn);
+    expect(scoreTh).toHaveAttribute("aria-sort", "ascending");
+    expect(getBodyNames()).toEqual(["Глеб", "Борис", "Виктор", "Анна"]);
+
+    // desc: 100, 20, 5, null
+    await user.click(scoreBtn);
+    expect(scoreTh).toHaveAttribute("aria-sort", "descending");
+    expect(getBodyNames()).toEqual(["Виктор", "Борис", "Глеб", "Анна"]);
+
+    // null: original order
+    await user.click(scoreBtn);
+    expect(scoreTh).toHaveAttribute("aria-sort", "none");
+    expect(getBodyNames()).toEqual(["Борис", "Анна", "Виктор", "Глеб"]);
+
+    // String sorting with Russian collator
+    const nameBtn = within(table).getByRole("button", { name: "Студент" });
+    await user.click(nameBtn);
+    expect(getBodyNames()).toEqual(["Анна", "Борис", "Виктор", "Глеб"]);
+  });
+
+  it("toggles row density between Обычная and Компактная", async () => {
+    const user = userEvent.setup();
+    render(
+      <DataTable
+        columns={columns}
+        rows={rows}
+        getRowKey={(r) => r.id}
+        densityToggle
+      />,
+    );
+
+    const table = screen.getByRole("table");
+    const firstCell = within(table).getAllByRole("cell")[0];
+    const comfortableBtn = screen.getByRole("button", { name: "Обычная" });
+    const compactBtn = screen.getByRole("button", { name: "Компактная" });
+
+    expect(comfortableBtn).toHaveAttribute("aria-pressed", "true");
+    expect(compactBtn).toHaveAttribute("aria-pressed", "false");
+    expect(firstCell).toHaveClass("py-3.5");
+
+    await user.click(compactBtn);
+    expect(comfortableBtn).toHaveAttribute("aria-pressed", "false");
+    expect(compactBtn).toHaveAttribute("aria-pressed", "true");
+    expect(firstCell).toHaveClass("py-2");
+
+    await user.click(comfortableBtn);
+    expect(firstCell).toHaveClass("py-3.5");
   });
 });

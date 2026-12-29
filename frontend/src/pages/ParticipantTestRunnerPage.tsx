@@ -1198,13 +1198,21 @@ export const ParticipantTestRunnerPage = () => {
 
               {attempt?.status === "IN_PROGRESS" && timeLeft !== null && (
                 <div
+                  role="timer"
+                  aria-live="off"
                   className={cn(
                     "inline-flex items-center gap-1.5 rounded-sm border px-2.5 py-1 text-sm font-bold tabular-nums",
                     isTimerDanger
-                      ? "animate-pulse motion-reduce:animate-none border-red-500/30 bg-red-500/[0.12] text-danger"
+                      ? "border-danger/40 bg-danger/[0.12] text-danger font-bold"
                       : "border-border bg-muted text-foreground",
                   )}
                 >
+                  {isTimerDanger && (
+                    <span className="relative flex h-2 w-2 shrink-0" aria-hidden="true">
+                      <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-danger opacity-75 motion-reduce:animate-none" />
+                      <span className="relative inline-flex h-2 w-2 rounded-full bg-danger" />
+                    </span>
+                  )}
                   <Clock className="h-4 w-4 shrink-0" aria-hidden="true" />
                   <span>Осталось: {formatTime(timeLeft)}</span>
                 </div>

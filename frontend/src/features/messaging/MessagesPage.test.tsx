@@ -549,4 +549,58 @@ describe("Переписка", () => {
     expect(screen.queryByText("Рассылка")).toBeNull();
     expect(screen.getByLabelText("Отправлено")).toBeInTheDocument();
   });
+
+  it("shows the protect_content notice below the thread header", async () => {
+    mount(false);
+    expect(await screen.findByText("Добрый день")).toBeInTheDocument();
+    expect(screen.getByText("Сообщения защищены от пересылки в Telegram")).toBeInTheDocument();
+  });
+
+  it("auto-grows composer textarea from rows=1 up to 120px and resets when cleared", async () => {
+    mount(false);
+    await screen.findByText("Добрый день");
+    const textarea = screen.getByLabelText("Сообщение") as HTMLTextAreaElement;
+    expect(textarea).toHaveAttribute("rows", "1");
+
+    let currentScrollHeight = 72;
+    Object.defineProperty(textarea, "scrollHeight", {
+      configurable: true,
+      get: () => currentScrollHeight,
+    });
+
+    fireEvent.change(textarea, { target: { value: "Первая строка\nВторая строка\nТретья строка" } });
+    expect(textarea.style.height).toBe("72px");
+
+    currentScrollHeight = 220;
+    fireEvent.change(textarea, { target: { value: "Много\n".repeat(10) } });
+    expect(textarea.style.height).toBe("120px");
+
+    currentScrollHeight = 36;
+    fireEvent.change(textarea, { target: { value: "" } });
+    expect(textarea.style.height).toBe("36px");
+  });
+
+  it("shows floating jump-to-bottom button when scrolled up and scrolls to bottom on click", async () => {
+    mount(false);
+    await screen.findByText("Добрый день");
+    const timeline = screen.getByLabelText("История переписки");
+
+    Object.defineProperty(timeline, "scrollHeight", { configurable: true, value: 1000 });
+    Object.defineProperty(timeline, "clientHeight", { configurable: true, value: 400 });
+    Object.defineProperty(timeline, "scrollTop", { configurable: true, writable: true, value: 200 });
+
+    const scrollTo = vi.fn();
+    timeline.scrollTo = scrollTo;
+
+    expect(screen.queryByRole("button", { name: "Вниз к новым" })).toBeNull();
+
+    fireEvent.scroll(timeline);
+    const jumpButton = await screen.findByRole("button", { name: "Вниз к новым" });
+    fireEvent.click(jumpButton);
+    expect(scrollTo).toHaveBeenCalledWith({ top: 1000, behavior: "smooth" });
+
+    timeline.scrollTop = 600;
+    fireEvent.scroll(timeline);
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Вниз к новым" })).toBeNull());
+  });
 });

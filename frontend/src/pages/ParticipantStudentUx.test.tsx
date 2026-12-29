@@ -297,7 +297,8 @@ describe("Student UX Stage 1 improvements", () => {
         "/participant/tasks/t-3?ctf=comp-7&topic=Web",
       );
 
-      const attachmentLink = screen.getByRole("link", { name: "challenge_archive.zip" });
+      expect(screen.getByText("challenge_archive.zip")).toBeInTheDocument();
+      const attachmentLink = screen.getByRole("link", { name: "Скачать" });
       expect(attachmentLink).toHaveAttribute("download", "challenge_archive.zip");
 
       const flagInput = screen.getByPlaceholderText("CTF{...}");
@@ -562,7 +563,9 @@ describe("Student UX Stage 1 improvements", () => {
       expect(await screen.findByText("Crypto Warmup")).toBeInTheDocument();
       expect(screen.getByText("50 б.")).toBeInTheDocument();
       expect(screen.getAllByText("Лёгкая").length).toBeGreaterThanOrEqual(2);
-      expect(screen.getByRole("link", { name: "Открыть задачу «Crypto Warmup»" })).toHaveAttribute(
+      expect(
+        screen.getByRole("link", { name: "Открыть задание «Crypto Warmup»" }),
+      ).toHaveAttribute(
         "href",
         "/participant/tasks/t-1?ctf=comp-99",
       );

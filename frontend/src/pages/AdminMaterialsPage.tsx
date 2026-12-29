@@ -542,13 +542,18 @@ export const AdminMaterialsPage = () => {
         isOpen={Boolean(deletingMaterial)}
         title="Удалить материал?"
         description={
-          deletingMaterial
-            ? `Материал «${deletingMaterial.title}» и файл ${deletingMaterial.originalFilename} будут удалены без возможности восстановления.`
-            : ""
+          deletingMaterial ? (
+            <>
+              Материал <span className="font-semibold text-foreground">«{deletingMaterial.title}»</span> и файл{" "}
+              <span className="font-medium text-foreground">{deletingMaterial.originalFilename}</span> будут удалены
+              без возможности восстановления.
+            </>
+          ) : undefined
         }
         confirmLabel="Удалить"
-        isLoading={Boolean(deletingMaterial && busyId === deletingMaterial.id)}
+        cancelLabel="Отмена"
         variant="danger"
+        isLoading={deletingMaterial !== null && busyId === deletingMaterial.id}
         onConfirm={() => void handleConfirmDelete()}
         onCancel={() => {
           if (!deletingMaterial || busyId !== deletingMaterial.id) {

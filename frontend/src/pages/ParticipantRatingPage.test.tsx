@@ -14,18 +14,22 @@ vi.mock("@/entities/notification/model/toastStore", () => ({
   useToastStore: () => ({ push: mockPush }),
 }));
 
+const defaultCurrentUser = {
+  id: "u-1",
+  username: "ivan_nick",
+  email: "ivan@example.com",
+  fullName: "Иванов Иван Иванович",
+  role: "participant",
+  backendRole: "STUDENT",
+  isBlocked: false,
+  status: "active",
+};
+
+let mockCurrentUser: Record<string, unknown> = { ...defaultCurrentUser };
+
 vi.mock("@/features/auth/model/authStore", () => ({
   useAuthStore: () => ({
-    currentUser: {
-      id: "u-1",
-      username: "ivan_nick",
-      email: "ivan@example.com",
-      fullName: "Иванов Иван Иванович",
-      role: "participant",
-      backendRole: "STUDENT",
-      isBlocked: false,
-      status: "active",
-    },
+    currentUser: mockCurrentUser,
   }),
 }));
 
@@ -67,6 +71,7 @@ vi.mock("@/shared/api/services/leaderboard", () => ({
 describe("ParticipantRatingPage CTF scoreboard", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockCurrentUser = { ...defaultCurrentUser };
     vi.mocked(competitionsApi.getAll).mockResolvedValue([]);
     vi.mocked(scoreAdjustmentsApi.getAll).mockResolvedValue([]);
   });
@@ -388,5 +393,69 @@ describe("ParticipantRatingPage CTF scoreboard", () => {
 
     await user.selectOptions(screen.getByLabelText("Соревнование CTF"), "c1");
     expect(screen.getByTestId("location-search")).toHaveTextContent("ctf=c1");
+  });
+
+  it("supports sorting on scoreboard columns and matches strictly by studentId when both are present", async () => {
+    mockCurrentUser = {
+      ...defaultCurrentUser,
+      studentId: "s-real",
+    };
+
+    vi.mocked(connectSseStream).mockImplementation((_url, options) => {
+      options?.onFallback?.();
+      return vi.fn();
+    });
+    vi.mocked(leaderboardApi.getAll).mockResolvedValue([
+      {
+        studentId: "s-other",
+        place: 1,
+        participant: "ivan_nick",
+        fullName: "Иванов Иван Иванович",
+        group: "БИСТ-22-1",
+        score: 200,
+        solved: 4,
+        lPercent: 0,
+        kPercent: 0,
+        cPercent: 100,
+        sScore: 0,
+        isEligible: false,
+        recommendedGrade: null,
+      },
+      {
+        studentId: "s-real",
+        place: 2,
+        participant: "real_ivan",
+        fullName: "Настоящий Иван",
+        group: "БИСТ-22-2",
+        score: 80,
+        solved: 2,
+        lPercent: 0,
+        kPercent: 0,
+        cPercent: 50,
+        sScore: 0,
+        isEligible: false,
+        recommendedGrade: null,
+      },
+    ]);
+
+    const user = userEvent.setup();
+    render(<ParticipantRatingPage />);
+
+    await user.click(screen.getByRole("tab", { name: "Табло CTF и история корректировок" }));
+
+    const table = await screen.findAllByRole("table").then((tables) => tables[0]);
+
+    // Strict studentId match highlights s-real, NOT s-other with same name/username
+    const otherRow = within(table).getByText("Иванов Иван Иванович").closest("tr");
+    const realRow = within(table).getByText("Настоящий Иван").closest("tr");
+    expect(otherRow).not.toHaveClass("highlighted-row");
+    expect(realRow).toHaveClass("highlighted-row");
+
+    // Sort by Баллы CTF ascending: Настоящий Иван (80) before Иванов Иван Иванович (200)
+    const scoreSortBtn = within(table).getByRole("button", { name: "Баллы CTF" });
+    await user.click(scoreSortBtn);
+    const bodyRows = within(table).getAllByRole("row").slice(1);
+    expect(within(bodyRows[0]).getByText("Настоящий Иван")).toBeInTheDocument();
+    expect(within(bodyRows[1]).getByText("Иванов Иван Иванович")).toBeInTheDocument();
   });
 });

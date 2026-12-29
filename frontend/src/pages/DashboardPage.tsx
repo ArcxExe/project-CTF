@@ -102,7 +102,17 @@ export const DashboardPage = () => {
   }, [loadStats]);
 
   const statusTone = !isOnline || loadError ? "danger" : isRefreshing ? "warning" : "success";
-  const statusLabel = !isOnline || loadError ? "Нет связи" : isRefreshing ? "Обновление" : "Live";
+  const statusLabel =
+    !isOnline || loadError
+      ? "Нет связи"
+      : isRefreshing
+        ? "Обновление"
+        : lastUpdatedAt
+          ? `Обновлено ${lastUpdatedAt.toLocaleTimeString("ru-RU", {
+              hour: "2-digit",
+              minute: "2-digit",
+            })}`
+          : "Загружено";
   const statusTitle = !isOnline
     ? "Нет подключения к сети"
     : loadError
@@ -114,7 +124,12 @@ export const DashboardPage = () => {
   const statusActions = (
     <div className="flex items-center gap-2">
       <span title={statusTitle}>
-        <Badge tone={statusTone}>{statusLabel}</Badge>
+        <Badge tone={statusTone} className="tabular-nums">
+          {statusTone === "success" && (
+            <span className="h-2 w-2 shrink-0 rounded-full bg-success" aria-hidden="true" />
+          )}
+          <span>{statusLabel}</span>
+        </Badge>
       </span>
       <Button
         type="button"

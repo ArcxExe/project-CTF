@@ -6,12 +6,10 @@ import {
   Clock,
   Eye,
   EyeOff,
-  FileDown,
   Flag,
   History,
   ListChecks,
   Lock,
-  Paperclip,
   RefreshCw,
   Snowflake,
   Target,
@@ -25,7 +23,7 @@ import { TaskHintsSection } from "@/features/challenges/ui/TaskHintsSection";
 import { SeasonalBrandIcon } from "@/features/seasonal/ui/SeasonalBrandIcon";
 import { SeasonalToggle } from "@/features/seasonal/ui/SeasonalToggle";
 import { ThemeToggle } from "@/features/theme/ui/ThemeToggle";
-import { ApiError, authTokenStorage, connectSseStream } from "@/shared/api/client";
+import { ApiError, authTokenStorage, connectSseStream, type SseConnectionStatus } from "@/shared/api/client";
 import { attemptsApi } from "@/shared/api/services/attempts";
 import type { AttemptHistoryEntry, FlagRateLimitStatus } from "@/shared/api/services/attempts";
 import { challengesApi } from "@/shared/api/services/challenges";
@@ -48,6 +46,8 @@ import { Loader } from "@/shared/ui/Loader/Loader";
 import { CollapsibleDescription } from "@/shared/ui/CollapsibleDescription/CollapsibleDescription";
 import { MarkdownContent } from "@/shared/ui/MarkdownContent/MarkdownContent";
 import { PageHeader } from "@/shared/ui/PageHeader/PageHeader";
+import { LiveStatusBadge } from "@/shared/ui/LiveStatusBadge/LiveStatusBadge";
+import { TaskAttachments } from "@/shared/ui/TaskAttachments/TaskAttachments";
 import {
   CompetitionCountdown,
   useCurrentTime,
@@ -879,19 +879,6 @@ export const ParticipantTestPage = () => {
   );
 };
 
-const getAttachmentFilename = (att: string): string => {
-  const cleaned = att.split(/[?#]/)[0] ?? att;
-  const lastSegment = cleaned.split("/").filter(Boolean).pop();
-  if (!lastSegment) {
-    return att;
-  }
-  try {
-    return decodeURIComponent(lastSegment);
-  } catch {
-    return lastSegment;
-  }
-};
-
 export const ParticipantTaskPage = () => {
   const { taskId } = useParams();
   const navigate = useNavigate();
@@ -1349,45 +1336,7 @@ export const ParticipantTaskPage = () => {
               <TaskHintsSection taskId={task.id} />
             </div>
 
-            <div className="grid gap-2.5 rounded-sm border border-dashed border-border bg-muted p-3.5 sm:p-4">
-              <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
-                <Paperclip className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
-                <span>Материалы</span>
-              </div>
-              {task.attachments && task.attachments.length > 0 ? (
-                <ul className="grid gap-2 text-sm">
-                  {task.attachments.map((att, idx) => {
-                    const isLink = /^https?:\/\//i.test(att) || att.startsWith("/");
-                    const fileName = getAttachmentFilename(att);
-                    return (
-                      <li key={idx} className="min-w-0 break-all">
-                        {isLink ? (
-                          <a
-                            href={att}
-                            download={fileName}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1.5 font-medium text-primary underline underline-offset-2 hover:text-primary-hover"
-                          >
-                            <FileDown className="h-4 w-4 shrink-0" aria-hidden="true" />
-                            <span>{fileName}</span>
-                          </a>
-                        ) : (
-                          <span className="inline-flex items-center gap-1.5 text-foreground">
-                            <FileDown className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-                            <span>{att}</span>
-                          </span>
-                        )}
-                      </li>
-                    );
-                  })}
-                </ul>
-              ) : (
-                <span className="text-sm text-muted-foreground">
-                  Дополнительные файлы не прикреплены.
-                </span>
-              )}
-            </div>
+            <TaskAttachments attachments={task.attachments} />
           </div>
         </Card>
 
@@ -1552,6 +1501,7 @@ const ParticipantRatingPageContent = ({
   const [groupFilter, setGroupFilter] = useState("");
   const [scrollToMePending, setScrollToMePending] = useState(false);
   const scoreboardRef = useRef<HTMLDivElement>(null);
+  const [sseStatus, setSseStatus] = useState<SseConnectionStatus>("connecting");
 
   const ctfMetaLoadedRef = useRef(false);
 
@@ -1666,6 +1616,7 @@ const ParticipantRatingPageContent = ({
       : "/api/leaderboard/live";
 
     const closeSse = connectSseStream(sseUrl, {
+      onStatusChange: setSseStatus,
       events: {
         INIT: (event) => {
           parseAndSetRows(event.data);
@@ -1797,6 +1748,7 @@ const ParticipantRatingPageContent = ({
           <PageHeader
             title="Табло CTF и история корректировок"
             subtitle="Таблица результатов участников выбранного соревнования и журнал начислений/списаний баллов."
+            actions={<LiveStatusBadge status={sseStatus} />}
           />
           {competitions.length > 0 && (
             <Card>
@@ -1888,31 +1840,41 @@ const ParticipantRatingPageContent = ({
               </div>
 
               <DataTable
+                getRowKey={(row) => row.studentId || row.participant}
+                densityToggle
+                maxHeightClassName="max-h-[65vh]"
                 columns={[
                   {
                     key: "place",
                     title: "Место",
+                    sortable: true,
+                    sortValue: (row: LeaderboardRow) => row.place,
                     render: (row: any) => <span className="tabular-nums font-semibold">{row.place}</span>,
                   },
                   {
                     key: "participant",
                     title: "Участник",
+                    sortable: true,
+                    sortValue: (row: LeaderboardRow) => row.fullName?.trim() || row.participant,
                     render: (row: LeaderboardRow) => row.fullName?.trim() || row.participant,
                   },
                   { key: "group", title: "Группа" },
                   {
                     key: "score",
                     title: "Баллы CTF",
+                    sortable: true,
+                    sortValue: (row: LeaderboardRow) => row.score,
                     render: (row: any) => <span className="tabular-nums font-semibold">{row.score}</span>,
                   },
                   {
                     key: "solved",
                     title: "Решено",
+                    sortable: true,
+                    sortValue: (row: LeaderboardRow) => row.solved,
                     render: (row: any) => <span className="tabular-nums">{row.solved}</span>,
                   },
                 ]}
                 rows={filteredRows}
-                getRowKey={(row) => row.studentId ?? row.participant}
                 rowClassName={(row) => (isCurrentUserRow(row, currentUser) ? "highlighted-row" : "")}
               />
             </div>
@@ -1924,6 +1886,7 @@ const ParticipantRatingPageContent = ({
               subtitle="Записи о ручном изменении баллов участников преподавателями."
             />
             <DataTable
+              getRowKey={(row) => row.id}
               columns={[
                 { key: "participant", title: "Участник" },
                 {
@@ -1950,7 +1913,6 @@ const ParticipantRatingPageContent = ({
                   },
                 },
               ]}
-              getRowKey={(row) => row.id}
               rows={visibleAdjustments.map((adj) => ({
                 id: adj.id,
                 participant: `${adj.studentName} (${adj.username})`,

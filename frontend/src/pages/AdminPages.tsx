@@ -6,7 +6,7 @@ import { useToastStore } from "@/entities/notification/model/toastStore";
 import { cn } from "@/shared/lib/cn";
 import { getCompetitionWindowState } from "@/shared/lib/competitionWindow";
 import { useUrlSearchQuery } from "@/shared/lib/useUrlSearchQuery";
-import { connectSseStream } from "@/shared/api/client";
+import { connectSseStream, type SseConnectionStatus } from "@/shared/api/client";
 import { adminChallengesApi } from "@/shared/api/services/challenges";
 import type { Challenge, TaskImportResultDto } from "@/shared/api/services/challenges";
 import { adminCompetitionsApi } from "@/shared/api/services/competitions";
@@ -33,6 +33,7 @@ import { MarkdownEditor } from "@/shared/ui/MarkdownEditor/MarkdownEditor";
 import { MarkdownContent } from "@/shared/ui/MarkdownContent/MarkdownContent";
 import { Modal } from "@/shared/ui/Modal/Modal";
 import { PageHeader } from "@/shared/ui/PageHeader/PageHeader";
+import { LiveStatusBadge } from "@/shared/ui/LiveStatusBadge/LiveStatusBadge";
 import "./pages.css";
 
 import { groupsApi } from "@/shared/api/services/groups";
@@ -3585,6 +3586,7 @@ const AdminRatingPageContent = ({
   const [isLoading, setIsLoading] = useState(false);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [preselectedStudentId, setPreselectedStudentId] = useState<string | null>(null);
+  const [sseStatus, setSseStatus] = useState<SseConnectionStatus>("connecting");
 
   const loadData = async () => {
     try {
@@ -3667,6 +3669,7 @@ const AdminRatingPageContent = ({
       : "/api/leaderboard/live";
 
     const closeSse = connectSseStream(sseUrl, {
+      onStatusChange: setSseStatus,
       events: {
         INIT: (event) => {
           parseAndSetRows(event.data);
@@ -3765,15 +3768,18 @@ const AdminRatingPageContent = ({
             title="Рейтинг CTF и корректировки"
             subtitle="Административный вид рейтинга с возможностью ручной корректировки баллов участников."
             actions={
-              <Button
-                onClick={() => {
-                  setPreselectedStudentId(null);
-                  setIsModalOpen(true);
-                }}
-              >
-                <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
-                <span>Корректировка баллов</span>
-              </Button>
+              <div className="flex flex-wrap items-center gap-2">
+                <LiveStatusBadge status={sseStatus} />
+                <Button
+                  onClick={() => {
+                    setPreselectedStudentId(null);
+                    setIsModalOpen(true);
+                  }}
+                >
+                  <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span>Корректировка баллов</span>
+                </Button>
+              </div>
             }
           />
 
