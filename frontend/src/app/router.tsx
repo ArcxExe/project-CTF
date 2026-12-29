@@ -134,6 +134,9 @@ const ParticipantWrappedPage = lazy(() =>
     default: m.ParticipantWrappedPage,
   })),
 );
+const ArchVmPage = lazy(() =>
+  import("@/pages/ArchVmPage").then((m) => ({ default: m.ArchVmPage })),
+);
 
 const withSuspense = (element: ReactNode) => (
   <Suspense fallback={<Loader label="Загрузка..." />}>{element}</Suspense>
@@ -154,6 +157,14 @@ export const router = createBrowserRouter([
       {
         path: "/register",
         element: withSuspense(<RegisterPage />),
+      },
+      {
+        path: "/arch",
+        element: (
+          <RoleGuard allowedRoles={["admin", "participant"]}>
+            {withSuspense(<ArchVmPage />)}
+          </RoleGuard>
+        ),
       },
       {
         path: "/admin",
