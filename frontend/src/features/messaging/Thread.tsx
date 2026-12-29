@@ -7,9 +7,9 @@ import {
   CircleCheck,
   HelpCircle,
   Info,
-  Lock,
   Maximize2,
   MessageSquareText,
+  PanelRight,
   Paperclip,
   Pin,
   PinOff,
@@ -26,6 +26,7 @@ import { ChatAttachmentItem } from "./ChatAttachmentItem";
 import { ClearHistory } from "./ClearHistory";
 import { ExpandedComposerModal } from "./ExpandedComposerModal";
 import { Avatar } from "./Inbox";
+import { ThreadFilesSidebar } from "./ThreadFilesSidebar";
 import {
   ATTACHMENT_ACCEPT,
   MAX_ATTACHMENT_SIZE_BYTES,
@@ -117,9 +118,10 @@ interface Props {
   showProfile: boolean;
   profile: (open: boolean) => void;
   paused: boolean;
+  onSidebarChange?: (open: boolean) => void;
 }
 
-export function Thread({ contact: c, teacher, close, showProfile, profile, paused }: Props) {
+export function Thread({ contact: c, teacher, close, showProfile, profile, paused, onSidebarChange }: Props) {
   const [id, setId] = useState(c.conversationId);
   const [history, set] = useState<History>();
   const [error, fail] = useState("");
@@ -129,6 +131,11 @@ export function Thread({ contact: c, teacher, close, showProfile, profile, pause
   const [previewAttachment, setPreviewAttachment] = useState<Attachment | null>(null);
   const [expandedEditorOpen, setExpandedEditorOpen] = useState(false);
   const [showMdHint, setShowMdHint] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(() =>
+    typeof window === "undefined" ? true : window.innerWidth >= (teacher ? 1280 : 1024),
+  );
+  const [highlightedMsgId, setHighlightedMsgId] = useState<number | null>(null);
+  const highlightTimerRef = useRef<number | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
@@ -206,6 +213,40 @@ export function Thread({ contact: c, teacher, close, showProfile, profile, pause
     }).catch(e => { if (live) fail(errorText(e)); });
     return () => { live = false; };
   }, [id, revision, teacher, box]);
+
+  useEffect(() => {
+    onSidebarChange?.(sidebarOpen);
+  }, [sidebarOpen, onSidebarChange]);
+
+  useEffect(() => {
+    return () => {
+      if (highlightTimerRef.current !== null) {
+        window.clearTimeout(highlightTimerRef.current);
+      }
+    };
+  }, []);
+
+  function jumpToMessage(msgId: number) {
+    const target = box.current?.querySelector<HTMLElement>(`#msg-${msgId}`);
+    if (!target) return;
+    if (typeof target.scrollIntoView === "function") {
+      target.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+    if (highlightTimerRef.current !== null) {
+      window.clearTimeout(highlightTimerRef.current);
+    }
+    setHighlightedMsgId(null);
+    window.requestAnimationFrame(() => {
+      setHighlightedMsgId(msgId);
+      highlightTimerRef.current = window.setTimeout(() => {
+        setHighlightedMsgId(null);
+        highlightTimerRef.current = null;
+      }, 1850);
+    });
+    if (typeof window !== "undefined" && window.innerWidth < 900) {
+      setSidebarOpen(false);
+    }
+  }
 
   useLayoutEffect(() => {
     const root = box.current;
@@ -374,268 +415,335 @@ export function Thread({ contact: c, teacher, close, showProfile, profile, pause
 
   const canSend = Boolean(history && (draft.trim() || selectedFile));
 
-  return <section className="msg-thread">
-    <header>
-      {teacher && <button type="button" className="msg-icon msg-back" title="Назад к диалогам" aria-label="Назад к диалогам" onClick={close}>
-        <ArrowLeft aria-hidden="true" />
-      </button>}
-      <Avatar name={title} />
-      <div className="msg-text"><strong>{title}</strong><small>{teacher ? subtitle(c) : "Чат виден всем преподавателям"}</small></div>
-      <button
-        type="button"
-        className="msg-icon"
-        disabled={!id}
-        title="Поиск по переписке"
-        aria-label="Поиск по переписке"
-        onClick={() => {
-          setSearchOpen((prev) => !prev);
-          if (searchOpen) {
-            setSearchQuery("");
-            setSearchResults(null);
-          }
-        }}
-      >
-        <Search aria-hidden="true" />
-      </button>
-      {teacher && <>
-        {c.waiting && last && (!last.fromTeacher || last.broadcast) && !history?.newer &&
-          <button type="button" className="msg-icon" disabled={busy} title="Закрыть вопрос без ответа" aria-label="Закрыть вопрос без ответа" onClick={() =>
-            change("preferences", { resolveThrough: last.id })}><CircleCheck aria-hidden="true" /></button>}
-        <button type="button" className="msg-icon" disabled={!id || busy}
-          title={c.pinned ? "Открепить" : "Закрепить"} aria-label={c.pinned ? "Открепить" : "Закрепить"}
-          onClick={() => change("preferences", { pinned: !c.pinned })}>
-          {c.pinned ? <PinOff aria-hidden="true" /> : <Pin aria-hidden="true" />}
-        </button>
-        <button type="button" className="msg-icon" disabled={!id} title="Профиль и успеваемость" aria-label="Профиль и успеваемость" onClick={() => profile(true)}>
-          <Info aria-hidden="true" />
-        </button>
-        <button type="button" className="msg-icon msg-clear" disabled={!id || busy} title="Очистить историю студента" aria-label="Очистить историю студента"
-          onClick={() => setClearing(true)}><Trash2 aria-hidden="true" /></button>
-      </>}
-    </header>
-    <div className="msg-protect-notice">
-      <Lock size={13} aria-hidden="true" />
-      <span>Сообщения защищены от пересылки в Telegram</span>
-    </div>
-    {searchOpen && (
-      <div className="flex flex-col gap-2 border-b border-border bg-muted/40 px-3 py-2">
-        <div className="flex items-center gap-2">
-          <Search size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
-          <input
-            type="search"
-            aria-label="Поиск сообщений"
-            placeholder="Поиск по сообщениям…"
-            className="ui-input min-h-[32px] flex-1 px-2.5 py-1 text-xs"
-            value={searchQuery}
-            onChange={(e) => void runSearch(e.target.value)}
-          />
-          {searchQuery && (
+  return <section className={"msg-thread" + (sidebarOpen ? "" : " sidebar-hidden")}>
+    <div className="msg-thread-body">
+      <div className="msg-main">
+        <header className="msg-thread-header">
+          <div className="msg-peer-info">
+            {teacher && <button type="button" className="msg-header-btn msg-back" title="Назад к диалогам" aria-label="Назад к диалогам" onClick={close}>
+              <ArrowLeft aria-hidden="true" />
+            </button>}
+            <div className="msg-avatar-wrap">
+              <Avatar name={title} />
+              <span className="msg-status-dot" aria-hidden="true" />
+            </div>
+            <div className="msg-text">
+              <div className="msg-peer-title-row">
+                <strong>{title}</strong>
+                <span className="msg-pill-tag">{teacher ? c.groupName : "Преподаватель"}</span>
+              </div>
+              <small>{teacher ? subtitle(c) : "Чат виден всем преподавателям"}</small>
+            </div>
+          </div>
+          <div className="msg-header-actions">
             <button
               type="button"
-              className="msg-icon"
-              aria-label="Очистить поиск"
+              className={searchOpen ? "msg-header-btn active" : "msg-header-btn"}
+              disabled={!id}
+              title="Поиск по переписке"
+              aria-label="Поиск по переписке"
+              aria-pressed={searchOpen}
               onClick={() => {
-                setSearchQuery("");
-                setSearchResults(null);
+                setSearchOpen((prev) => !prev);
+                if (searchOpen) {
+                  setSearchQuery("");
+                  setSearchResults(null);
+                }
               }}
             >
-              <X size={14} aria-hidden="true" />
+              <Search aria-hidden="true" />
             </button>
-          )}
-        </div>
-        {searching && <small className="text-muted-foreground">Ищем…</small>}
-        {!searching && searchResults !== null && (
-          searchResults.length === 0 ? (
-            <small className="text-muted-foreground">Совпадений не найдено</small>
-          ) : (
-            <div className="max-h-40 space-y-1.5 overflow-y-auto">
-              {searchResults.map((match) => (
-                <div key={match.id} className="rounded-sm border border-border bg-surface px-2.5 py-1.5 text-xs">
-                  <div className="truncate text-foreground">{stripMarkdown(match.body) || match.body}</div>
-                  <div className="text-[11px] text-muted-foreground">
-                    {match.fromTeacher ? (match.authorName ?? "Преподаватель") : "Студент"} · {clock(new Date(match.sentAt))}
-                  </div>
-                </div>
-              ))}
+            {teacher && <>
+              {c.waiting && last && (!last.fromTeacher || last.broadcast) && !history?.newer &&
+                <button type="button" className="msg-header-btn" disabled={busy} title="Закрыть вопрос без ответа" aria-label="Закрыть вопрос без ответа" onClick={() =>
+                  change("preferences", { resolveThrough: last.id })}><CircleCheck aria-hidden="true" /></button>}
+              <button type="button" className={c.pinned ? "msg-header-btn active" : "msg-header-btn"} disabled={!id || busy}
+                title={c.pinned ? "Открепить" : "Закрепить"} aria-label={c.pinned ? "Открепить" : "Закрепить"}
+                onClick={() => change("preferences", { pinned: !c.pinned })}>
+                {c.pinned ? <PinOff aria-hidden="true" /> : <Pin aria-hidden="true" />}
+              </button>
+              <button type="button" className="msg-header-btn" disabled={!id} title="Профиль и успеваемость" aria-label="Профиль и успеваемость" onClick={() => profile(true)}>
+                <Info aria-hidden="true" />
+              </button>
+              <button type="button" className="msg-header-btn msg-clear" disabled={!id || busy} title="Очистить историю студента" aria-label="Очистить историю студента"
+                onClick={() => setClearing(true)}><Trash2 aria-hidden="true" /></button>
+            </>}
+            <button
+              type="button"
+              className={sidebarOpen ? "msg-header-btn active" : "msg-header-btn"}
+              title="Файлы и информация"
+              aria-label="Файлы и информация"
+              aria-pressed={sidebarOpen}
+              onClick={() => setSidebarOpen((prev) => !prev)}
+            >
+              <PanelRight aria-hidden="true" />
+            </button>
+          </div>
+        </header>
+        {searchOpen && (
+          <div className="msg-search-panel">
+            <div className="flex items-center gap-2">
+              <Search size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+              <input
+                type="search"
+                aria-label="Поиск сообщений"
+                placeholder="Поиск по сообщениям…"
+                className="ui-input min-h-[34px] flex-1 px-2.5 py-1 text-xs"
+                value={searchQuery}
+                onChange={(e) => void runSearch(e.target.value)}
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  className="msg-header-btn"
+                  aria-label="Очистить поиск"
+                  onClick={() => {
+                    setSearchQuery("");
+                    setSearchResults(null);
+                  }}
+                >
+                  <X size={14} aria-hidden="true" />
+                </button>
+              )}
             </div>
-          )
-        )}
-      </div>
-    )}
-    {error && <div role="alert" className="msg-error">{error} <button type="button" onClick={refreshChat}>Обновить</button></div>}
-    <div className="msg-timeline-wrap">
-      <div className="msg-timeline" ref={box} aria-label="История переписки" onScroll={handleTimelineScroll}>
-        {history?.older && <button type="button" className="msg-load" disabled={paging} onClick={earlier}>Загрузить предыдущие</button>}
-        {!messages.length && !error && <div className="msg-empty"><MessageSquareText size={34} aria-hidden="true" />
-            {history ? (teacher || c.studentCanWrite !== false ? "Напишите первое сообщение" : "Пока нет сообщений") : "Загружаем переписку…"}</div>}
-        {messages.map((m, i) => {
-          const own = m.fromTeacher === teacher;
-          const author = m.authorId ? history?.authors?.[m.authorId] ?? m.authorName : m.authorName;
-          const date = new Date(m.sentAt);
-          const read = m.id <= (history?.peerRead ?? 0);
-          return <Fragment key={m.id}>
-            {(!i || new Date(messages[i - 1].sentAt).toDateString() !== date.toDateString()) &&
-              <div className="msg-day">{date.toLocaleDateString("ru", { day: "numeric", month: "long", year: "numeric" })}</div>}
-            {m.id === divider && <div className="msg-divider">Новые сообщения</div>}
-            <article className={"msg-bubble" + (own ? " mine" : "")} data-incoming={own ? undefined : m.id}>
-              {(() => {
-                const hideDuplicateFilename = Boolean(
-                  m.attachments &&
-                    m.attachments.length === 1 &&
-                    m.body.trim() === m.attachments[0].fileName,
-                );
-                return !hideDuplicateFilename && m.body.trim() ? (
-                  <MarkdownContent content={m.body} compact className="msg-markdown" />
-                ) : null;
-              })()}
-              {m.attachments && m.attachments.length > 0 && (
-                <div className="space-y-1.5">
-                  {m.attachments.map((att) => (
-                    <ChatAttachmentItem
-                      key={att.id}
-                      attachment={att}
-                      own={own}
-                      onPreview={setPreviewAttachment}
-                    />
+            {searching && <small className="text-muted-foreground">Ищем…</small>}
+            {!searching && searchResults !== null && (
+              searchResults.length === 0 ? (
+                <small className="text-muted-foreground">Совпадений не найдено</small>
+              ) : (
+                <div className="max-h-40 space-y-1.5 overflow-y-auto">
+                  {searchResults.map((match) => (
+                    <button
+                      type="button"
+                      key={match.id}
+                      onClick={() => jumpToMessage(match.id)}
+                      className="block w-full rounded-sm border border-border bg-surface px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-surface-hover"
+                    >
+                      <div className="truncate text-foreground">{stripMarkdown(match.body) || match.body}</div>
+                      <div className="text-[11px] text-muted-foreground">
+                        {match.fromTeacher ? (match.authorName ?? "Преподаватель") : "Студент"} · {clock(new Date(match.sentAt))}
+                      </div>
+                    </button>
                   ))}
                 </div>
-              )}
-              <footer>{m.fromTeacher && author && author + " · "}{m.broadcast && "Рассылка · "}{m.telegram && teacher && "Telegram · "}{clock(date)}
-                {own && (read ? <CheckCheck size={15} aria-label="Прочитано" /> : <Check size={15} aria-label="Отправлено" />)}
-              </footer>
-            </article>
-          </Fragment>;
-        })}
-        {history?.newer && <button type="button" className="msg-load" onClick={() => { loadMore.current = true; refreshChat(); }}>
-          Ещё сообщения <ArrowDown size={14} aria-hidden="true" />
-        </button>}
-      </div>
-      {showJump && <button type="button" className="msg-jump-bottom" onClick={handleJumpBottom}>
-        <ArrowDown size={14} aria-hidden="true" />
-        Вниз к новым
-      </button>}
-    </div>
-    {c.studentCanWrite === false && <div role="status" className="msg-readonly">
-      {teacher ? "Студенту отключена отправка сообщений. Вы можете писать." :
-        "Преподаватель отключил отправку сообщений. Переписка доступна для чтения."}
-    </div>}
-    {(teacher || c.studentCanWrite !== false) && <div className="msg-composer">
-      <input
-        ref={fileInputRef}
-        type="file"
-        className="hidden"
-        accept={ATTACHMENT_ACCEPT}
-        onChange={handleFileChange}
-      />
-      {selectedFile && (
-        <div className="msg-selected-file">
-          {selectedFilePreviewUrl ? (
-            <img
-              src={selectedFilePreviewUrl}
-              alt={selectedFile.name}
-              className="msg-selected-thumb"
-            />
-          ) : (
-            <Paperclip size={14} className="shrink-0 text-primary" aria-hidden="true" />
-          )}
-          <span className="min-w-0 flex-1 truncate text-xs font-medium">{selectedFile.name}</span>
-          <span className="shrink-0 text-[11px] text-muted-foreground">({formatFileSize(selectedFile.size)})</span>
-          <button
-            type="button"
-            aria-label="Убрать вложение"
-            onClick={() => setSelectedFile(null)}
-            className="msg-selected-remove"
-          >
-            <X size={14} aria-hidden="true" />
-          </button>
+              )
+            )}
+          </div>
+        )}
+        {error && <div role="alert" className="msg-error">{error} <button type="button" onClick={refreshChat}>Обновить</button></div>}
+        <div className="msg-timeline-wrap">
+          <div className="msg-timeline" ref={box} aria-label="История переписки" onScroll={handleTimelineScroll}>
+            {history?.older && <button type="button" className="msg-load" disabled={paging} onClick={earlier}>Загрузить предыдущие</button>}
+            {!messages.length && !error && <div className="msg-empty"><MessageSquareText size={34} aria-hidden="true" />
+                {history ? (teacher || c.studentCanWrite !== false ? "Напишите первое сообщение" : "Пока нет сообщений") : "Загружаем переписку…"}</div>}
+            {messages.map((m, i) => {
+              const own = m.fromTeacher === teacher;
+              const author = m.authorId ? history?.authors?.[m.authorId] ?? m.authorName : m.authorName;
+              const date = new Date(m.sentAt);
+              const dateKey = date.toDateString();
+              const prev = messages[i - 1];
+              const next = messages[i + 1];
+              const isNewDay = !prev || new Date(prev.sentAt).toDateString() !== dateKey;
+              const isNextNewDay = !next || new Date(next.sentAt).toDateString() !== dateKey;
+              const prevAuthor = prev ? (prev.authorId ? history?.authors?.[prev.authorId] ?? prev.authorName : prev.authorName) : undefined;
+              const nextAuthor = next ? (next.authorId ? history?.authors?.[next.authorId] ?? next.authorName : next.authorName) : undefined;
+              const isGroupStart =
+                isNewDay ||
+                m.id === divider ||
+                prev.fromTeacher !== m.fromTeacher ||
+                prevAuthor !== author;
+              const isGroupEnd =
+                isNextNewDay ||
+                next.id === divider ||
+                next.fromTeacher !== m.fromTeacher ||
+                nextAuthor !== author;
+              const read = m.id <= (history?.peerRead ?? 0);
+              const incomingLabel = teacher ? c.fullName : (author ?? c.teacherName);
+              const hideDuplicateFilename = Boolean(
+                m.attachments &&
+                  m.attachments.length === 1 &&
+                  m.body.trim() === m.attachments[0].fileName,
+              );
+              return <Fragment key={m.id}>
+                {isNewDay &&
+                  <div className="msg-day">{date.toLocaleDateString("ru", { day: "numeric", month: "long", year: "numeric" })}</div>}
+                {m.id === divider && <div className="msg-divider">Новые сообщения</div>}
+                <div
+                  id={`msg-${m.id}`}
+                  className={
+                    "msg-row " +
+                    (own ? "out" : "in") +
+                    (isGroupStart ? " group-start" : "") +
+                    (isGroupEnd ? " group-end" : "") +
+                    (highlightedMsgId === m.id ? " jump-highlight" : "")
+                  }
+                >
+                  {!own && isGroupStart && incomingLabel && (
+                    <div className="msg-author-label">{incomingLabel}</div>
+                  )}
+                  <article className={"msg-bubble" + (own ? " mine" : "")} data-incoming={own ? undefined : m.id}>
+                    {!hideDuplicateFilename && m.body.trim() ? (
+                      <MarkdownContent content={m.body} compact className="msg-markdown" />
+                    ) : null}
+                    {m.attachments && m.attachments.length > 0 && (
+                      <div className="space-y-1.5">
+                        {m.attachments.map((att) => (
+                          <ChatAttachmentItem
+                            key={att.id}
+                            attachment={att}
+                            own={own}
+                            onPreview={setPreviewAttachment}
+                          />
+                        ))}
+                      </div>
+                    )}
+                    <footer>{m.fromTeacher && author && author + " · "}{m.broadcast && "Рассылка · "}{m.telegram && teacher && "Telegram · "}{clock(date)}
+                      {own && (read ? <CheckCheck size={15} aria-label="Прочитано" /> : <Check size={15} aria-label="Отправлено" />)}
+                    </footer>
+                  </article>
+                </div>
+              </Fragment>;
+            })}
+            {history?.newer && <button type="button" className="msg-load" onClick={() => { loadMore.current = true; refreshChat(); }}>
+              Ещё сообщения <ArrowDown size={14} aria-hidden="true" />
+            </button>}
+          </div>
+          {showJump && <button type="button" className="msg-jump-bottom" onClick={handleJumpBottom}>
+            <ArrowDown size={14} aria-hidden="true" />
+            Вниз к новым
+          </button>}
         </div>
-      )}
-      {showMdHint && (
-        <div className="msg-md-hint" role="note">
-          <span>
-            <code>**жирный**</code> · <code>*курсив*</code> · <code>`код`</code> ·{" "}
-            <code>```блок кода```</code> · <code>- список</code> ·{" "}
-            <code>[ссылка](https://…)</code>
-          </span>
-          <button
-            type="button"
-            aria-label="Скрыть подсказку"
-            onClick={() => setShowMdHint(false)}
-            className="msg-md-hint-close"
-          >
-            <X size={13} aria-hidden="true" />
-          </button>
-        </div>
-      )}
-      <div className="msg-composer-box">
-        <div className="msg-composer-top">
-          <textarea
-            ref={composerRef}
-            rows={1}
-            aria-label="Сообщение"
-            maxLength={3000}
-            placeholder="Напишите сообщение…"
-            value={draft}
-            readOnly={busy}
-            onChange={e => edit(e.target.value)}
-            onPaste={handlePaste}
-            onKeyDown={e => {
-              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && !window.matchMedia?.("(pointer: coarse)").matches) {
-                e.preventDefault();
-                if (history) void send();
-              }
-            }}
+        {c.studentCanWrite === false && <div role="status" className="msg-readonly">
+          {teacher ? "Студенту отключена отправка сообщений. Вы можете писать." :
+            "Преподаватель отключил отправку сообщений. Переписка доступна для чтения."}
+        </div>}
+        {(teacher || c.studentCanWrite !== false) && <div className="msg-composer">
+          <input
+            ref={fileInputRef}
+            type="file"
+            className="hidden"
+            accept={ATTACHMENT_ACCEPT}
+            onChange={handleFileChange}
           />
-          <button
-            type="button"
-            className="msg-composer-expand"
-            disabled={!history || busy}
-            title="Открыть полный редактор"
-            aria-label="Открыть полный редактор"
-            onClick={() => setExpandedEditorOpen(true)}
-          >
-            <Maximize2 size={16} aria-hidden="true" />
-          </button>
-        </div>
-        <div className="msg-composer-bar">
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              className="msg-composer-tool"
-              disabled={!history || busy}
-              title="Прикрепить файл (до 5 МБ)"
-              aria-label="Прикрепить файл"
-              onClick={() => fileInputRef.current?.click()}
-            >
-              <Paperclip size={18} aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              className="msg-composer-tool"
-              aria-expanded={showMdHint}
-              title="Подсказка по Markdown"
-              aria-label="Подсказка по Markdown"
-              onClick={() => setShowMdHint(prev => !prev)}
-            >
-              <HelpCircle size={17} aria-hidden="true" />
-            </button>
+          {selectedFile && (
+            <div className="msg-selected-file">
+              {selectedFilePreviewUrl ? (
+                <img
+                  src={selectedFilePreviewUrl}
+                  alt={selectedFile.name}
+                  className="msg-selected-thumb"
+                />
+              ) : (
+                <Paperclip size={14} className="shrink-0 text-primary" aria-hidden="true" />
+              )}
+              <span className="min-w-0 flex-1 truncate text-xs font-medium">{selectedFile.name}</span>
+              <span className="shrink-0 text-[11px] text-muted-foreground">({formatFileSize(selectedFile.size)})</span>
+              <button
+                type="button"
+                aria-label="Убрать вложение"
+                onClick={() => setSelectedFile(null)}
+                className="msg-selected-remove"
+              >
+                <X size={14} aria-hidden="true" />
+              </button>
+            </div>
+          )}
+          {showMdHint && (
+            <div className="msg-md-hint" role="note">
+              <span>
+                <code>**жирный**</code> · <code>*курсив*</code> · <code>`код`</code> ·{" "}
+                <code>```блок кода```</code> · <code>- список</code> ·{" "}
+                <code>[ссылка](https://…)</code>
+              </span>
+              <button
+                type="button"
+                aria-label="Скрыть подсказку"
+                onClick={() => setShowMdHint(false)}
+                className="msg-md-hint-close"
+              >
+                <X size={13} aria-hidden="true" />
+              </button>
+            </div>
+          )}
+          <div className="msg-composer-box">
+            <div className="msg-composer-top">
+              <textarea
+                ref={composerRef}
+                rows={1}
+                aria-label="Сообщение"
+                maxLength={3000}
+                placeholder="Напишите сообщение… (Enter — отправить, Shift+Enter — перенос)"
+                value={draft}
+                readOnly={busy}
+                onChange={e => edit(e.target.value)}
+                onPaste={handlePaste}
+                onKeyDown={e => {
+                  if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && !window.matchMedia?.("(pointer: coarse)").matches) {
+                    e.preventDefault();
+                    if (history) void send();
+                  }
+                }}
+              />
+              <button
+                type="button"
+                className="msg-composer-expand"
+                disabled={!history || busy}
+                title="Открыть полный редактор"
+                aria-label="Открыть полный редактор"
+                onClick={() => setExpandedEditorOpen(true)}
+              >
+                <Maximize2 size={16} aria-hidden="true" />
+              </button>
+            </div>
+            <div className="msg-composer-bar">
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  className="msg-tool-btn"
+                  disabled={!history || busy}
+                  title="Прикрепить файл (до 5 МБ)"
+                  aria-label="Прикрепить файл"
+                  onClick={() => fileInputRef.current?.click()}
+                >
+                  <Paperclip size={15} aria-hidden="true" />
+                  <span>Файл</span>
+                </button>
+                <button
+                  type="button"
+                  className="msg-composer-tool"
+                  aria-expanded={showMdHint}
+                  title="Подсказка по Markdown"
+                  aria-label="Подсказка по Markdown"
+                  onClick={() => setShowMdHint(prev => !prev)}
+                >
+                  <HelpCircle size={16} aria-hidden="true" />
+                </button>
+              </div>
+              <div className="flex items-center gap-2">
+                {draft.length > 2800 && <small className="text-xs text-muted-foreground">{draft.length}/3000</small>}
+                <button
+                  type="button"
+                  className="msg-send-btn"
+                  disabled={!canSend || busy}
+                  title="Отправить"
+                  aria-label="Отправить"
+                  onClick={() => void send()}
+                >
+                  <span>Отправить</span>
+                  <Send size={14} aria-hidden="true" />
+                </button>
+              </div>
+            </div>
           </div>
-          <div className="flex items-center gap-2">
-            {draft.length > 2800 && <small className="text-xs text-muted-foreground">{draft.length}/3000</small>}
-            <button
-              type="button"
-              className="msg-primary msg-composer-send"
-              disabled={!canSend || busy}
-              title="Отправить"
-              aria-label="Отправить"
-              onClick={() => void send()}
-            >
-              <Send size={18} aria-hidden="true" />
-            </button>
-          </div>
-        </div>
+        </div>}
       </div>
-    </div>}
+      <ThreadFilesSidebar
+        messages={messages}
+        open={sidebarOpen}
+        onClose={() => setSidebarOpen(false)}
+        onJumpToMessage={jumpToMessage}
+      />
+    </div>
     <AttachmentPreviewModal
       attachment={previewAttachment}
       onClose={() => setPreviewAttachment(null)}

@@ -732,7 +732,7 @@ describe("Переписка", () => {
     });
 
     const { container } = render(<MemoryRouter><MessagesPage /></MemoryRouter>);
-    await screen.findByText("notes.md");
+    await screen.findAllByText("notes.md");
 
     // Accepts .md file when browser provides empty MIME type
     const fileInput = container.querySelector('input[type="file"]') as HTMLInputElement;
@@ -798,5 +798,87 @@ describe("Переписка", () => {
       ),
     );
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("renders right files sidebar with filters, animated jump-to-message, toggle, and omits code button", async () => {
+    const createUrl = vi.fn(() => "blob:mock-thumb");
+    const revokeUrl = vi.fn();
+    Object.defineProperty(URL, "createObjectURL", { configurable: true, value: createUrl });
+    Object.defineProperty(URL, "revokeObjectURL", { configurable: true, value: revokeUrl });
+
+    vi.spyOn(globalThis, "fetch").mockResolvedValue({
+      ok: true,
+      blob: async () => new Blob(["img"], { type: "image/png" }),
+    } as Response);
+
+    useAuthStore.setState({ currentUser: {
+      id: "student", role: "participant", fullName: "Тест", email: "", isBlocked: false,
+    } });
+    vi.spyOn(api, "apiRequest").mockImplementation(async path => {
+      if (path === "/api/messages") return [base];
+      return {
+        messages: [
+          {
+            id: 10,
+            body: "guide.pdf",
+            sentAt: base.sentAt,
+            fromTeacher: true,
+            attachments: [{ id: "att-1", fileName: "guide.pdf", contentType: "application/pdf", sizeBytes: 2048 }],
+          },
+          {
+            id: 11,
+            body: "screen.png",
+            sentAt: base.sentAt,
+            fromTeacher: false,
+            attachments: [{ id: "att-2", fileName: "screen.png", contentType: "image/png", sizeBytes: 1024 }],
+          },
+        ],
+        selfRead: 0, peerRead: 0, older: false, newer: false,
+      };
+    });
+
+    const { container } = render(<MemoryRouter><MessagesPage /></MemoryRouter>);
+    await screen.findByText("Файлы и медиа");
+
+    // Composer has "Файл" and "Отправить" buttons and NO "Код" button
+    expect(screen.getByRole("button", { name: "Прикрепить файл" })).toHaveTextContent("Файл");
+    expect(screen.getByRole("button", { name: "Отправить" })).toHaveTextContent("Отправить");
+    expect(screen.queryByRole("button", { name: /Код/i })).toBeNull();
+
+    const sidebar = screen.getByRole("complementary", { name: "Файлы и информация" });
+    expect(sidebar).toHaveTextContent("guide.pdf");
+    expect(sidebar).toHaveTextContent("screen.png");
+
+    // Filter tabs: Фото / Файлы / Все
+    fireEvent.click(screen.getByRole("tab", { name: "Фото" }));
+    expect(sidebar).toHaveTextContent("screen.png");
+    expect(sidebar).not.toHaveTextContent("guide.pdf");
+
+    fireEvent.click(screen.getByRole("tab", { name: "Файлы" }));
+    expect(sidebar).toHaveTextContent("guide.pdf");
+    expect(sidebar).not.toHaveTextContent("screen.png");
+
+    fireEvent.click(screen.getByRole("tab", { name: "Все" }));
+    expect(sidebar).toHaveTextContent("guide.pdf");
+    expect(sidebar).toHaveTextContent("screen.png");
+
+    // Jump to message with highlight animation
+    const targetRow = container.querySelector("#msg-10") as HTMLElement;
+    const scrollIntoView = vi.fn();
+    targetRow.scrollIntoView = scrollIntoView;
+    const jumpBtn = Array.from(sidebar.querySelectorAll(".msg-file-item")).find(
+      (el) => el.textContent?.includes("guide.pdf"),
+    ) as HTMLElement;
+    fireEvent.click(jumpBtn);
+    expect(scrollIntoView).toHaveBeenCalledWith({ behavior: "smooth", block: "center" });
+    await waitFor(() => expect(targetRow.classList.contains("jump-highlight")).toBe(true));
+
+    // Toggle sidebar visibility
+    const toggleBtn = screen.getByRole("button", { name: "Файлы и информация" });
+    fireEvent.click(toggleBtn);
+    expect(sidebar).toHaveAttribute("aria-hidden", "true");
+    expect(container.querySelector(".msg-shell.student")).toHaveClass("sidebar-hidden");
+    fireEvent.click(toggleBtn);
+    expect(sidebar).toHaveAttribute("aria-hidden", "false");
   });
 });

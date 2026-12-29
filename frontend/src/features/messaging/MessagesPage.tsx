@@ -15,6 +15,7 @@ export default function MessagesPage() {
   const teacher = user?.role === "admin";
   const [params, navigate] = useSearchParams();
   const [settings, configure] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(true);
   const [contacts, set] = useState<Contact[]>();
   const [error, fail] = useState("");
   const revision = useContext(Revision);
@@ -31,12 +32,13 @@ export default function MessagesPage() {
     {error && <button type="button" className="msg-link" onClick={refreshChat}>Обновить</button>}</div>;
   return <>
     {error && <div role="alert" className="msg-error">{error} <button onClick={refreshChat}>Повторить</button></div>}
-    <div className={"msg-shell " + (teacher ? "staff" : "student") + (active ? " selected" : "")}>
+    <div className={"msg-shell " + (teacher ? "staff" : "student") + (active ? " selected" : "") + (!teacher && !sidebarOpen ? " sidebar-hidden" : "")}>
       {teacher && <Inbox contacts={contacts} selected={active?.studentId}
         select={student => navigate({ student })} settings={() => configure(true)} />}
       {active ? <Thread key={[active.studentId, active.accountId, active.teacherId].join("-")}
         contact={active} teacher={teacher} close={() => navigate({})} paused={settings}
         showProfile={teacher && params.get("profile") === "1"}
+        onSidebarChange={setSidebarOpen}
         profile={open => navigate(open ? { student: active.studentId, profile: "1" } : { student: active.studentId }, { replace: true })} />
         : <div className="msg-empty">
           <MessagesSquare size={40} strokeWidth={1.5} />

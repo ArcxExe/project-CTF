@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Download, Eye, FileCode2, FileText, ImageIcon, Paperclip } from "lucide-react";
+import { Download, Eye, FileCode2, ImageIcon, Paperclip } from "lucide-react";
 import {
   fetchAttachmentBlob,
   formatFileSize,
@@ -69,6 +69,17 @@ export function ChatAttachmentItem({ attachment, own, onPreview }: ChatAttachmen
     ? "msg-attachment-card msg-attachment-card--mine"
     : "msg-attachment-card";
 
+  const extLabel = isPdf
+    ? "PDF"
+    : isMarkdown
+      ? "MD"
+      : (() => {
+          const dot = attachment.fileName.lastIndexOf(".");
+          return dot > 0 && dot < attachment.fileName.length - 1
+            ? attachment.fileName.slice(dot + 1).toUpperCase().slice(0, 4)
+            : "FILE";
+        })();
+
   if (isImage) {
     if (imageStatus === "loading") {
       return (
@@ -84,7 +95,7 @@ export function ChatAttachmentItem({ attachment, own, onPreview }: ChatAttachmen
 
     if (imageStatus === "ready" && imageUrl) {
       return (
-        <div className="msg-attachment-image-wrap">
+        <div className="msg-img-card">
           <button
             type="button"
             className="msg-attachment-img-btn"
@@ -97,7 +108,7 @@ export function ChatAttachmentItem({ attachment, own, onPreview }: ChatAttachmen
               className="msg-attachment-img"
             />
           </button>
-          <div className="msg-attachment-image-meta">
+          <div className="msg-img-caption">
             <span className="truncate">
               {attachment.fileName} · {formatFileSize(attachment.sizeBytes)}
             </span>
@@ -153,13 +164,13 @@ export function ChatAttachmentItem({ attachment, own, onPreview }: ChatAttachmen
 
   return (
     <div className={cardClass}>
-      <div className="msg-attachment-icon" aria-hidden="true">
+      <div className={`msg-doc-ext${isPdf ? " pdf" : isMarkdown ? " md" : ""}`} aria-hidden="true">
         {isMarkdown ? (
-          <FileCode2 size={18} />
-        ) : isPdf ? (
-          <FileText size={18} />
+          <FileCode2 size={16} />
+        ) : isPdf || extLabel === "FILE" ? (
+          extLabel === "FILE" ? <Paperclip size={16} /> : <span>{extLabel}</span>
         ) : (
-          <Paperclip size={18} />
+          <span>{extLabel}</span>
         )}
       </div>
       <div className="min-w-0 flex-1">
