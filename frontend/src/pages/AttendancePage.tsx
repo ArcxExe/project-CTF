@@ -1178,30 +1178,32 @@ export const AdminAttendancePage = () => {
         )}
       </Modal>
 
-      <Card>
-        <p className="text-xs leading-relaxed text-muted-foreground sm:text-sm">
-          {viewMode === "table" ? (
-            <>
-              Одиночный клик по ячейке циклически меняет статус: пусто →{" "}
-              <strong className="text-foreground">П</strong> (присутствовал) →{" "}
-              <strong className="text-foreground">Н</strong> (пропуск) →{" "}
-              <strong className="text-foreground">У</strong> (уважительная причина) → пусто.
-              Правый клик (ПКМ) открывает быстрое меню выбора статуса и вызова редактора
-              примечания. Двойной клик открывает окно редактирования примечания (например, номера
-              справки) без сброса статуса.{" "}
-            </>
-          ) : (
-            <>
-              В режиме «По занятию» выберите тип и номер занятия, затем отмечайте присутствие
-              кнопками <strong className="text-foreground">П</strong> /{" "}
-              <strong className="text-foreground">Н</strong> /{" "}
-              <strong className="text-foreground">У</strong> или добавляйте примечание.{" "}
-            </>
-          )}
-          Процент посещаемости рассчитывается как доля присутствий от числа проведённых (отмеченных)
-          занятий.
-        </p>
-      </Card>
+      {activeTab === "sheet" && (
+        <Card>
+          <p className="text-xs leading-relaxed text-muted-foreground sm:text-sm">
+            {viewMode === "table" ? (
+              <>
+                Одиночный клик по ячейке циклически меняет статус: пусто →{" "}
+                <strong className="text-foreground">П</strong> (присутствовал) →{" "}
+                <strong className="text-foreground">Н</strong> (пропуск) →{" "}
+                <strong className="text-foreground">У</strong> (уважительная причина) → пусто.
+                Правый клик (ПКМ) открывает быстрое меню выбора статуса и вызова редактора
+                примечания. Двойной клик открывает окно редактирования примечания (например, номера
+                справки) без сброса статуса.{" "}
+              </>
+            ) : (
+              <>
+                В режиме «По занятию» выберите тип и номер занятия, затем отмечайте присутствие
+                кнопками <strong className="text-foreground">П</strong> /{" "}
+                <strong className="text-foreground">Н</strong> /{" "}
+                <strong className="text-foreground">У</strong> или добавляйте примечание.{" "}
+              </>
+            )}
+            Процент посещаемости рассчитывается как доля присутствий от числа проведённых (отмеченных)
+            занятий.
+          </p>
+        </Card>
+      )}
     </div>
   );
 };

@@ -11,6 +11,9 @@ import { AdminAttendancePage } from "./AttendancePage";
 vi.mock("@/shared/api/services/attendance");
 vi.mock("@/shared/api/services/groups");
 vi.mock("@/shared/api/services/streams");
+vi.mock("@/features/schedule/ui/AdminSchedulePanel", () => ({
+  AdminSchedulePanel: () => <div data-testid="admin-schedule-panel">Schedule</div>,
+}));
 
 const baseRow: StudentAttendanceRow = {
   studentId: "s1",
@@ -232,5 +235,24 @@ describe("AdminAttendancePage", () => {
         cycleNumber: 1,
       });
     });
+  });
+
+  it("hides attendance table legend/hint card on the Schedule tab", async () => {
+    render(
+      <MemoryRouter>
+        <AdminAttendancePage />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => expect(screen.getByText("Алиса Смирнова")).toBeInTheDocument());
+    expect(
+      screen.getByText(/Одиночный клик по ячейке циклически меняет статус/i),
+    ).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("tab", { name: "Расписание" }));
+    expect(screen.getByTestId("admin-schedule-panel")).toBeInTheDocument();
+    expect(
+      screen.queryByText(/Одиночный клик по ячейке циклически меняет статус/i),
+    ).not.toBeInTheDocument();
   });
 });
