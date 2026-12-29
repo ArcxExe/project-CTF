@@ -17,6 +17,8 @@ const REQUIRED_POSITIVE_NUMBER_FIELDS = [
   "memorySizeMb",
 ] as const;
 
+const OPTIONAL_STRING_FIELDS = ["biosUrl", "vgaBiosUrl"] as const;
+
 export class ArchManifestMissingError extends Error {
   constructor(message = "Arch VM manifest is not available (HTTP 404).") {
     super(message);
@@ -56,7 +58,16 @@ function validateManifest(payload: unknown): ArchVmManifest {
     }
   }
 
-  return {
+  for (const field of OPTIONAL_STRING_FIELDS) {
+    const value = record[field];
+    if (value !== undefined && (typeof value !== "string" || value.trim().length === 0)) {
+      throw new Error(
+        `Invalid Arch VM manifest: optional field "${field}" must be a non-empty string.`,
+      );
+    }
+  }
+
+  const manifest: ArchVmManifest = {
     imageVersion: record.imageVersion as string,
     builtAt: record.builtAt as string,
     diskSizeBytes: record.diskSizeBytes as number,
@@ -66,6 +77,15 @@ function validateManifest(payload: unknown): ArchVmManifest {
     diskUrl: record.diskUrl as string,
     cmdline: record.cmdline as string,
   };
+
+  if (record.biosUrl !== undefined) {
+    manifest.biosUrl = record.biosUrl as string;
+  }
+  if (record.vgaBiosUrl !== undefined) {
+    manifest.vgaBiosUrl = record.vgaBiosUrl as string;
+  }
+
+  return manifest;
 }
 
 export async function fetchArchManifest(

@@ -3,8 +3,8 @@ import type { ArchVmManifest } from "../model/archVmTypes";
 
 const ARCH_VM_RUNTIME_BASE = "/arch-vm-runtime";
 const V86_WASM_PATH = `${ARCH_VM_RUNTIME_BASE}/v86.wasm`;
-const V86_BIOS_URL = `${ARCH_VM_RUNTIME_BASE}/seabios.bin`;
-const V86_VGA_BIOS_URL = `${ARCH_VM_RUNTIME_BASE}/vgabios.bin`;
+const DEFAULT_BIOS_URL = "/arch-vm/seabios.bin";
+const DEFAULT_VGA_BIOS_URL = "/arch-vm/vgabios.bin";
 
 export interface ArchVmController {
   saveState(): Promise<ArrayBuffer>;
@@ -79,10 +79,10 @@ export async function createV86ArchController(
     },
     wasm_path: V86_WASM_PATH,
     bios: {
-      url: V86_BIOS_URL,
+      url: manifest.biosUrl ?? DEFAULT_BIOS_URL,
     },
     vga_bios: {
-      url: V86_VGA_BIOS_URL,
+      url: manifest.vgaBiosUrl ?? DEFAULT_VGA_BIOS_URL,
     },
     autostart: !initialState,
   }) as V86WithNetworkAdapter;

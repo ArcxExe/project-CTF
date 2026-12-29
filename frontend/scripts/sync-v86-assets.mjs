@@ -4,25 +4,21 @@ import { fileURLToPath } from "node:url";
 
 const scriptsDir = path.dirname(fileURLToPath(import.meta.url));
 const frontendRoot = path.resolve(scriptsDir, "..");
-const v86Dir = path.join(frontendRoot, "node_modules", "v86");
+const v86BuildDir = path.join(frontendRoot, "node_modules", "v86", "build");
 const outputDir = path.join(frontendRoot, "public", "arch-vm-runtime");
 
 const REQUIRED_ASSETS = [
   {
     name: "v86.wasm",
-    source: path.join(v86Dir, "build", "v86.wasm"),
+    source: path.join(v86BuildDir, "v86.wasm"),
   },
 ];
 
-// Note: v86 npm packages omit bios/*.bin; copy them when present and warn if missing.
-const BIOS_ASSETS = [
+// v86 derives the non-SIMD fallback path by replacing "v86.wasm" with "v86-fallback.wasm".
+const OPTIONAL_ASSETS = [
   {
-    name: "seabios.bin",
-    source: path.join(v86Dir, "bios", "seabios.bin"),
-  },
-  {
-    name: "vgabios.bin",
-    source: path.join(v86Dir, "bios", "vgabios.bin"),
+    name: "v86-fallback.wasm",
+    source: path.join(v86BuildDir, "v86-fallback.wasm"),
   },
 ];
 
@@ -37,20 +33,8 @@ for (const asset of REQUIRED_ASSETS) {
   copyFileSync(asset.source, path.join(outputDir, asset.name));
 }
 
-const missingBios = [];
-for (const asset of BIOS_ASSETS) {
-  const destination = path.join(outputDir, asset.name);
+for (const asset of OPTIONAL_ASSETS) {
   if (existsSync(asset.source)) {
-    copyFileSync(asset.source, destination);
-  } else if (!existsSync(destination)) {
-    missingBios.push(asset.name);
+    copyFileSync(asset.source, path.join(outputDir, asset.name));
   }
-}
-
-if (missingBios.length > 0) {
-  console.warn(
-    `[sync-v86-assets] Missing BIOS ROM(s) not bundled in npm package "v86": ${missingBios.join(
-      ", ",
-    )}. Place them in frontend/public/arch-vm-runtime/ (from copy/v86 bios/) before running the Arch VM.`,
-  );
 }

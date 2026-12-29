@@ -7,6 +7,8 @@ export interface ArchVmManifest {
   initrdUrl: string;
   diskUrl: string;
   cmdline: string;
+  biosUrl?: string;
+  vgaBiosUrl?: string;
 }
 
 export interface ArchSnapshotMeta {

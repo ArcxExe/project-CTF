@@ -128,4 +128,40 @@ describe("fetchArchManifest", () => {
       new RegExp(field),
     );
   });
+
+  it("preserves optional valid biosUrl and vgaBiosUrl when present", async () => {
+    const manifestWithBios: ArchVmManifest = {
+      ...VALID_MANIFEST,
+      biosUrl: "/arch-vm/custom-seabios.bin",
+      vgaBiosUrl: "/arch-vm/custom-vgabios.bin",
+    };
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(makeResponse(JSON.stringify(manifestWithBios)));
+
+    await expect(fetchArchManifest(fetchMock)).resolves.toEqual(manifestWithBios);
+  });
+
+  it.each([
+    ["biosUrl", ""],
+    ["biosUrl", "   "],
+    ["biosUrl", 123],
+    ["biosUrl", null],
+    ["vgaBiosUrl", ""],
+    ["vgaBiosUrl", "   "],
+    ["vgaBiosUrl", false],
+    ["vgaBiosUrl", null],
+  ] as const)(
+    "throws descriptive error when optional %s has invalid value %s",
+    async (field, value) => {
+      const invalid: Record<string, unknown> = { ...VALID_MANIFEST, [field]: value };
+      const fetchMock = vi
+        .fn<typeof fetch>()
+        .mockResolvedValue(makeResponse(JSON.stringify(invalid)));
+
+      await expect(fetchArchManifest(fetchMock)).rejects.toThrow(
+        new RegExp(field),
+      );
+    },
+  );
 });
