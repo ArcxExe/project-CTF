@@ -1,9 +1,10 @@
 import { Eye, Pencil } from "lucide-react";
 import type { GradebookRowDto } from "@/shared/api/services/gradebook";
 import { cn } from "@/shared/lib/cn";
-import { Badge, type BadgeProps } from "@/shared/ui/Badge/Badge";
+import { Badge } from "@/shared/ui/Badge/Badge";
 import { Button } from "@/shared/ui/Button/Button";
 import { Card } from "@/shared/ui/Card/Card";
+import "./gradebook.css";
 
 export const LAB_MAX_SCORES: Record<number, { total: number; raw: number; defense: number }> = {
   1: { total: 10, raw: 8, defense: 2 },
@@ -97,11 +98,54 @@ export const formatRangeDecimal = (values: number[]): string => {
   return `${formatCommaDecimal(min)}–${formatCommaDecimal(max)}`;
 };
 
-const GRADE_TONE: Record<number, NonNullable<BadgeProps["tone"]>> = {
-  5: "success",
-  4: "info",
-  3: "warning",
-  2: "danger",
+export const AdmissionBadge = ({
+  row,
+  labsCount,
+}: {
+  row: GradebookRowDto;
+  labsCount: number;
+}) => {
+  const accepted = row.acceptedLabsCount ?? 0;
+  if (row.isEligible) {
+    return (
+      <span className="gb-admit-pill gb-admit-pill--ok tabular-nums">
+        Допуск {accepted}/{labsCount} ✓{accepted < labsCount ? " (вручную)" : ""}
+      </span>
+    );
+  }
+  if (accepted > 0) {
+    return (
+      <span className="gb-admit-pill gb-admit-pill--part tabular-nums">
+        ЛР {accepted}/{labsCount}
+      </span>
+    );
+  }
+  return (
+    <span
+      className="gb-admit-pill gb-admit-pill--no tabular-nums"
+      title={row.totalLab > 0 ? "Зачёт по ЛР не подтверждён" : undefined}
+    >
+      ЛР 0/{labsCount}
+    </span>
+  );
+};
+
+export const PerfProgressBar = ({ value }: { value: number }) => {
+  const clamped = Math.max(0, Math.min(100, Number.isFinite(value) ? value : 0));
+  const color =
+    clamped >= 68
+      ? "var(--gb-green)"
+      : clamped >= 50
+        ? "var(--gb-amber)"
+        : "var(--gb-red)";
+  return (
+    <div className="gb-perf-bar" aria-hidden="true">
+      <div
+        className="gb-perf-fill"
+        style={{ width: `${clamped}%`, backgroundColor: color }}
+      />
+    </div>
+  );
 };
 
 export const GradeBadge = ({
@@ -115,9 +159,10 @@ export const GradeBadge = ({
   label?: string;
   labsCount?: number;
 }) => {
-  const tone = GRADE_TONE[grade] ?? "danger";
+  const gradeClass = grade >= 5 ? "g-5" : grade === 4 ? "g-4" : grade === 3 ? "g-3" : "g-2";
   return (
     <span
+      className={cn("gb-grade-badge", gradeClass)}
       title={
         isEligible
           ? `Допущен (${labsCount}/${labsCount} ЛР). ${label}: ${grade}`
@@ -126,9 +171,7 @@ export const GradeBadge = ({
             : `Не зачтены все ${labsCount} обязательных ЛР — оценка 2 (недопуск)`
       }
     >
-      <Badge tone={tone} className="min-w-[32px] justify-center font-bold tabular-nums">
-        {grade}
-      </Badge>
+      {grade}
     </span>
   );
 };
@@ -218,21 +261,15 @@ export const GradebookMobileCards = ({
                   {row.status === "disqualified" && <Badge tone="danger">Дисквалифицирован</Badge>}
                   {isDirty && <Badge tone="warning">Не сохранено</Badge>}
                 </div>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  {row.groupName || "Без группы"}
-                  {showCurriculumMeta ? ` · ${rowLabsCount} ЛР · ${rowKtCount} КТ` : ""}
-                  {row.pairNumber != null ? ` · Пара ${row.pairNumber}` : ""} · Допуск ЛР:{" "}
-                  <span className="tabular-nums">
-                    {row.acceptedLabsCount ?? 0}/{rowLabsCount}
-                  </span>{" "}
-                  {row.isEligible
-                    ? row.acceptedLabsCount >= rowLabsCount
-                      ? "✓"
-                      : "✓ (вручную)"
-                    : row.totalLab > 0 && row.acceptedLabsCount === 0
-                      ? "✗ (зачёт не подтверждён)"
-                      : "✗"}
-                </p>
+                <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+                  <span>{row.groupName || "Без группы"}</span>
+                  {showCurriculumMeta && (
+                    <span>· {rowLabsCount} ЛР · {rowKtCount} КТ</span>
+                  )}
+                  {row.pairNumber != null && <span>· Пара {row.pairNumber}</span>}
+                  <span>·</span>
+                  <AdmissionBadge row={row} labsCount={rowLabsCount} />
+                </div>
               </div>
 
               <div className="flex shrink-0 flex-col items-end gap-1">
@@ -251,7 +288,12 @@ export const GradebookMobileCards = ({
                 <div className="text-[11px] uppercase tracking-wide text-muted-foreground">
                   ЛР (сумма)
                 </div>
-                <div className="mt-0.5 text-sm font-semibold text-foreground tabular-nums">
+                <div
+                  className={cn(
+                    "mt-0.5 text-sm font-semibold text-foreground tabular-nums",
+                    row.totalLab === 0 && "gb-is-zero",
+                  )}
+                >
                   {formatCommaDecimal(row.totalLab)}
                   <span className="ml-1 text-xs font-normal text-muted-foreground">
                     ({formatCommaDecimal(row.lPercent)}%)
@@ -263,7 +305,12 @@ export const GradebookMobileCards = ({
                 <div className="text-[11px] uppercase tracking-wide text-muted-foreground">
                   КТ (сумма)
                 </div>
-                <div className="mt-0.5 text-sm font-semibold text-foreground tabular-nums">
+                <div
+                  className={cn(
+                    "mt-0.5 text-sm font-semibold text-foreground tabular-nums",
+                    row.totalKt === 0 && "gb-is-zero",
+                  )}
+                >
                   {formatCommaDecimal(row.totalKt)}
                   <span className="ml-1 text-xs font-normal text-muted-foreground">
                     ({formatCommaDecimal(row.kPercent)}%)
@@ -275,7 +322,12 @@ export const GradebookMobileCards = ({
                 <div className="text-[11px] uppercase tracking-wide text-muted-foreground">
                   Итог баллов
                 </div>
-                <div className="mt-0.5 text-sm font-semibold text-foreground tabular-nums">
+                <div
+                  className={cn(
+                    "mt-0.5 text-sm font-semibold text-foreground tabular-nums",
+                    row.totalPoints === 0 && "gb-is-zero",
+                  )}
+                >
                   {formatCommaDecimal(row.totalPoints)}
                 </div>
               </div>
@@ -284,8 +336,16 @@ export const GradebookMobileCards = ({
                 <div className="text-[11px] uppercase tracking-wide text-muted-foreground">
                   Успеваемость S
                 </div>
-                <div className="mt-0.5 text-sm font-semibold text-primary tabular-nums">
-                  {formatCommaDecimal(row.sScore)}%
+                <div className="mt-0.5 flex flex-col gap-1">
+                  <span
+                    className={cn(
+                      "text-sm font-semibold text-primary tabular-nums",
+                      row.sScore === 0 && "gb-is-zero",
+                    )}
+                  >
+                    {formatCommaDecimal(row.sScore)}%
+                  </span>
+                  <PerfProgressBar value={row.sScore} />
                 </div>
               </div>
             </div>

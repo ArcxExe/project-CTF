@@ -258,8 +258,8 @@ describe("GradebookView", () => {
 
     const bodyCells = Array.from(container.querySelectorAll("tbody tr:first-child td"));
     const bodyValues = bodyCells.slice(-5, -1).map((td) => td.textContent?.trim());
-    // Успеваемость=30,00; Оценка(накоп.)=3; Экзамен=select(4); Итоговая оценка=4
-    expect(bodyValues[0]).toBe("30,00");
+    // Успеваемость=30,00%; Оценка(накоп.)=3; Экзамен=select(4); Итоговая оценка=4
+    expect(bodyValues[0]).toBe("30,00%");
     expect(bodyValues[1]).toBe("3");
     expect(bodyValues[3]).toBe("4");
 
@@ -267,7 +267,7 @@ describe("GradebookView", () => {
     expect(examSelect.value).toBe("4");
 
     await userEvent.selectOptions(examSelect, "5");
-    await userEvent.click(screen.getByRole("button", { name: "Сохранить*" }));
+    await userEvent.click(screen.getByRole("button", { name: "Сохранить" }));
 
     await waitFor(() => {
       expect(gradebookApi.updateStudentRow).toHaveBeenCalledWith(
@@ -280,7 +280,7 @@ describe("GradebookView", () => {
     });
 
     await userEvent.selectOptions(examSelect, "");
-    await userEvent.click(screen.getByRole("button", { name: "Сохранить*" }));
+    await userEvent.click(screen.getByRole("button", { name: "Сохранить" }));
 
     await waitFor(() => {
       expect(gradebookApi.updateStudentRow).toHaveBeenLastCalledWith(
@@ -358,7 +358,7 @@ describe("GradebookView", () => {
     ];
 
     const tableNames = Array.from(container.querySelectorAll("tbody tr")).map((tr) =>
-      tr.querySelector("td:nth-child(3) span")?.textContent?.trim(),
+      tr.querySelector("td:nth-child(2) span")?.textContent?.trim(),
     );
     expect(tableNames).toEqual(expectedOrder);
 
@@ -480,7 +480,7 @@ describe("GradebookView", () => {
     expect(screen.queryByRole("columnheader", { name: "ЛР 4" })).not.toBeInTheDocument();
     expect(screen.getByRole("columnheader", { name: "КТ 2" })).toBeInTheDocument();
     expect(screen.queryByRole("columnheader", { name: "КТ 3" })).not.toBeInTheDocument();
-    expect(screen.getByText(/Допуск ЛР: 3\/3 ✓/)).toBeInTheDocument();
+    expect(screen.getByText(/Допуск 3\/3 ✓/)).toBeInTheDocument();
 
     const footerText = container.querySelector("tfoot")?.textContent ?? "";
     expect(footerText).toContain("34,00");
@@ -490,7 +490,7 @@ describe("GradebookView", () => {
     const lab3Input = screen.getByLabelText("ЛР 3 — Борис Волков");
     await user.clear(lab3Input);
     await user.type(lab3Input, "10");
-    await user.click(screen.getByRole("button", { name: "Сохранить*" }));
+    await user.click(screen.getByRole("button", { name: "Сохранить" }));
 
     await waitFor(() => {
       expect(gradebookApi.updateStudentRow).toHaveBeenCalledWith(
@@ -557,7 +557,7 @@ describe("GradebookView", () => {
     expect(screen.getByText("92,00*")).toBeInTheDocument();
     expect(screen.getByText("55,00*")).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Сохранить*" }));
+    await user.click(screen.getByRole("button", { name: "Сохранить" }));
     await waitFor(() => {
       expect(gradebookApi.updateStudentRow).toHaveBeenCalledWith(
         "s-10",
@@ -625,8 +625,8 @@ describe("GradebookView", () => {
     await waitFor(() => expect(screen.getByText("Алиса Первая")).toBeInTheDocument());
 
     expect(screen.getByText(/ЛР по плану группы \(3–8, макс\. 34–143\), КТ \(2–4\)/)).toBeInTheDocument();
-    expect(screen.getByText(/Допуск ЛР: 3\/3/)).toBeInTheDocument();
-    expect(screen.getByText(/Допуск ЛР: 4\/8/)).toBeInTheDocument();
+    expect(screen.getByText(/Допуск 3\/3 ✓/)).toBeInTheDocument();
+    expect(screen.getByText(/ЛР 4\/8/)).toBeInTheDocument();
 
     // Group A does not render editable inputs for ЛР 4..8 or КТ 3..4
     expect(screen.queryByLabelText("ЛР 4 — Алиса Первая")).not.toBeInTheDocument();
@@ -685,5 +685,186 @@ describe("GradebookView", () => {
     expect(gradebookApi.getMyGradebookRow).not.toHaveBeenCalled();
     expect(container.querySelectorAll('[data-current-student="true"]')).toHaveLength(0);
     expect(screen.queryByText("Вы")).not.toBeInTheDocument();
+  });
+
+  it("renders 4-card KPI strip in both admin and student views and updates on filter", async () => {
+    const user = userEvent.setup();
+    const secondRow: GradebookRowDto = {
+      ...sampleRow,
+      studentId: "s2",
+      rowNumber: 2,
+      fullName: "Алиса Смирнова",
+      isEligible: true,
+      acceptedLabsCount: 8,
+      totalPoints: 100,
+      sScore: 80,
+    };
+    vi.mocked(gradebookApi.getGradebook).mockResolvedValue([sampleRow, secondRow]);
+
+    const { unmount } = render(<GradebookView editable />);
+    await waitFor(() => expect(screen.getByText("Борис Волков")).toBeInTheDocument());
+
+    const kpi = screen.getByTestId("gradebook-kpi-strip");
+    expect(within(kpi).getByText("Студентов")).toBeInTheDocument();
+    expect(within(kpi).getByText("2")).toBeInTheDocument();
+    expect(within(kpi).getByText("Допуск ЛР (8/8)")).toBeInTheDocument();
+    expect(within(kpi).getByText("50%")).toBeInTheDocument();
+    expect(within(kpi).getByText("78,50")).toBeInTheDocument();
+    expect(within(kpi).getByText("55,0%")).toBeInTheDocument();
+
+    const searchInput = screen.getByLabelText("Поиск по ФИО, группе или токену");
+    await user.type(searchInput, "Алиса");
+    expect(within(kpi).getAllByText("1").length).toBeGreaterThanOrEqual(1);
+    expect(within(kpi).getByText("100%")).toBeInTheDocument();
+    expect(within(kpi).getByText("80,0%")).toBeInTheDocument();
+    unmount();
+
+    render(<GradebookView editable={false} />);
+    await waitFor(() => expect(screen.getByText("Алиса Смирнова")).toBeInTheDocument());
+    expect(screen.getByTestId("gradebook-kpi-strip")).toBeInTheDocument();
+  });
+
+  it("opens unified Экспорт dropdown and triggers XLSX and CSV exports", async () => {
+    const user = userEvent.setup();
+    vi.mocked(gradebookApi.exportXlsx).mockResolvedValue();
+    vi.mocked(gradebookApi.exportCsv).mockResolvedValue();
+
+    render(<GradebookView editable />);
+    await waitFor(() => expect(screen.getByText("Борис Волков")).toBeInTheDocument());
+
+    const exportBtn = screen.getByRole("button", { name: /Экспорт/i });
+    expect(exportBtn).toHaveClass("gb-export-btn");
+    await user.click(exportBtn);
+
+    await user.click(screen.getByRole("menuitem", { name: /Экспорт Excel/i }));
+    await waitFor(() => expect(gradebookApi.exportXlsx).toHaveBeenCalledTimes(1));
+
+    await user.click(exportBtn);
+    await user.click(screen.getByRole("menuitem", { name: /Экспорт CSV/i }));
+    await waitFor(() => expect(gradebookApi.exportCsv).toHaveBeenCalledTimes(1));
+  });
+
+  it("supports dirty state checkmarks, floating bar discard and save-all", async () => {
+    const user = userEvent.setup();
+    const secondRow: GradebookRowDto = {
+      ...sampleRow,
+      studentId: "s2",
+      rowNumber: 2,
+      fullName: "Алиса Смирнова",
+    };
+    vi.mocked(gradebookApi.getGradebook).mockResolvedValue([sampleRow, secondRow]);
+    vi.mocked(gradebookApi.updateStudentRow).mockImplementation(async (id) => ({
+      ...(id === "s1" ? sampleRow : secondRow),
+    }));
+
+    const { container } = render(<GradebookView editable />);
+    await waitFor(() => expect(screen.getByText("Борис Волков")).toBeInTheDocument());
+
+    // Initially quiet checkmarks, no row Save button, no floating bar
+    expect(screen.queryByRole("button", { name: "Сохранить" })).not.toBeInTheDocument();
+    expect(screen.getAllByLabelText("Сохранено")).toHaveLength(2);
+    expect(screen.queryByTestId("gradebook-dirty-bar")).not.toBeInTheDocument();
+
+    const kt1Input = screen.getByLabelText("КТ 1 — Борис Волков") as HTMLInputElement;
+    await user.clear(kt1Input);
+    await user.type(kt1Input, "22");
+
+    expect(container.querySelectorAll("tbody tr.gb-row-dirty")).toHaveLength(1);
+    expect(screen.getByRole("button", { name: "Сохранить" })).toBeInTheDocument();
+    const dirtyBar = screen.getByTestId("gradebook-dirty-bar");
+    expect(dirtyBar).toHaveTextContent("Изменено строк: 1");
+
+    // Discard reverts the value and hides the floating bar
+    await user.click(within(dirtyBar).getByRole("button", { name: "Отменить" }));
+    expect(screen.queryByTestId("gradebook-dirty-bar")).not.toBeInTheDocument();
+    expect(kt1Input.value).toBe("15");
+
+    // Edit both rows and save all
+    await user.clear(kt1Input);
+    await user.type(kt1Input, "20");
+    const kt1Second = screen.getByLabelText("КТ 1 — Алиса Смирнова");
+    await user.clear(kt1Second);
+    await user.type(kt1Second, "18");
+
+    expect(screen.getByTestId("gradebook-dirty-bar")).toHaveTextContent("Изменено строк: 2");
+    await user.click(screen.getByRole("button", { name: "Сохранить все" }));
+    await waitFor(() => expect(gradebookApi.updateStudentRow).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.queryByTestId("gradebook-dirty-bar")).not.toBeInTheDocument());
+  });
+
+  it("navigates down the same column on Enter key like Excel", async () => {
+    const user = userEvent.setup();
+    const secondRow: GradebookRowDto = {
+      ...sampleRow,
+      studentId: "s2",
+      rowNumber: 2,
+      fullName: "Влад Петров",
+    };
+    vi.mocked(gradebookApi.getGradebook).mockResolvedValue([sampleRow, secondRow]);
+
+    render(<GradebookView editable />);
+    await waitFor(() => expect(screen.getByText("Влад Петров")).toBeInTheDocument());
+
+    const firstLab1 = screen.getByLabelText("ЛР 1 — Борис Волков");
+    const secondLab1 = screen.getByLabelText("ЛР 1 — Влад Петров");
+    await user.click(firstLab1);
+    await user.keyboard("{Enter}");
+    expect(secondLab1).toHaveFocus();
+  });
+
+  it("renders compact token button with popover editor and saves updated token", async () => {
+    const user = userEvent.setup();
+    vi.mocked(gradebookApi.updateStudentRow).mockResolvedValue({
+      ...sampleRow,
+      token: "NEW-TOK",
+    });
+
+    render(<GradebookView editable />);
+    await waitFor(() => expect(screen.getByText("Борис Волков")).toBeInTheDocument());
+
+    const tokenBtn = screen.getByRole("button", { name: "Токен — Борис Волков" });
+    expect(tokenBtn).toHaveTextContent("Актив.");
+    await user.click(tokenBtn);
+
+    const tokenInput = screen.getByLabelText("Значение токена — Борис Волков");
+    await user.clear(tokenInput);
+    await user.type(tokenInput, "NEW-TOK");
+    await user.click(screen.getByRole("button", { name: "Готово" }));
+
+    await user.click(screen.getByRole("button", { name: "Сохранить" }));
+    await waitFor(() =>
+      expect(gradebookApi.updateStudentRow).toHaveBeenCalledWith(
+        "s1",
+        expect.objectContaining({ token: "NEW-TOK" }),
+      ),
+    );
+  });
+
+  it("applies sticky columns 1-2, dimmed zero values, and performance progress bar thresholds", async () => {
+    const rows: GradebookRowDto[] = [
+      { ...sampleRow, studentId: "s1", fullName: "Аня Красная", sScore: 30, kt3: 0 },
+      { ...sampleRow, studentId: "s2", fullName: "Боря Жёлтый", sScore: 55 },
+      { ...sampleRow, studentId: "s3", fullName: "Вика Зелёная", sScore: 80 },
+    ];
+    vi.mocked(gradebookApi.getGradebook).mockResolvedValue(rows);
+
+    const { container } = render(<GradebookView editable={false} />);
+    await waitFor(() => expect(screen.getByText("Аня Красная")).toBeInTheDocument());
+
+    const headers = Array.from(container.querySelectorAll("thead th"));
+    expect(headers[0].textContent?.trim()).toBe("№");
+    expect(headers[0]).toHaveClass("gb-sticky-1");
+    expect(headers[1].textContent?.trim()).toBe("ФИО студента");
+    expect(headers[1]).toHaveClass("gb-sticky-2");
+    expect(headers[2].textContent?.trim()).toBe("Пара");
+
+    // Zero value dimmed in read-only mode
+    expect(container.querySelectorAll(".gb-is-zero").length).toBeGreaterThan(0);
+
+    const fills = Array.from(container.querySelectorAll(".gb-perf-fill")) as HTMLElement[];
+    expect(fills).toHaveLength(3);
+    expect(fills[0].style.backgroundColor).toContain("--gb-red");
+    expect(fills[1].style.backgroundColor).toContain("--gb-amber");
+    expect(fills[2].style.backgroundColor).toContain("--gb-green");
   });
 });
