@@ -145,12 +145,50 @@ export interface BulkActionResponse {
   errors: string[];
 }
 
-export type StudentBulkAction = "CHANGE_GROUP" | "BLOCK" | "UNBLOCK";
+export type StudentBulkAction =
+  | "CHANGE_GROUP"
+  | "BLOCK"
+  | "UNBLOCK"
+  | "SET_OUT_OF_RATING"
+  | "DISQUALIFY"
+  | "APPROVE_BINDING"
+  | "REJECT_BINDING";
 
 export interface StudentBulkActionPayload {
   ids: string[];
   action: StudentBulkAction;
   groupId?: string;
+}
+
+export interface StudentPageFilterParams {
+  page?: number;
+  size?: number;
+  firstName?: string;
+  lastName?: string;
+  studentCode?: string;
+  search?: string;
+  groupId?: string;
+  flowId?: string;
+  status?: Student["status"] | string;
+}
+
+export interface AdminStudentAttempt {
+  id: string;
+  taskId: string;
+  taskTitle: string;
+  competitionId?: string | null;
+  competitionTitle?: string | null;
+  submittedFlag?: string | null;
+  isCorrect: boolean;
+  scoreAwarded?: number | null;
+  submittedAt: string;
+  signals: string[];
+}
+
+export interface AdminStudentAttemptFilters {
+  taskId?: string;
+  isCorrect?: boolean;
+  limit?: number;
 }
 
 export const studentsApi = {
@@ -174,13 +212,7 @@ export const studentsApi = {
     });
   },
 
-  async getPage(params?: {
-    page?: number;
-    size?: number;
-    firstName?: string;
-    lastName?: string;
-    studentCode?: string;
-  }): Promise<StudentPageResult> {
+  async getPage(params?: StudentPageFilterParams): Promise<StudentPageResult> {
     const page = params?.page ?? 0;
     const size = params?.size ?? 50;
     const searchParams = new URLSearchParams();
@@ -189,6 +221,14 @@ export const studentsApi = {
     if (params?.firstName) searchParams.set("firstName", params.firstName);
     if (params?.lastName) searchParams.set("lastName", params.lastName);
     if (params?.studentCode) searchParams.set("studentCode", params.studentCode);
+    if (params?.search) searchParams.set("search", params.search);
+    if (params?.groupId) searchParams.set("groupId", params.groupId);
+    if (params?.flowId) searchParams.set("flowId", params.flowId);
+    if (params?.status) {
+      const normalizedStatus =
+        backendStatusMap[params.status as Student["status"]] ?? params.status.toUpperCase();
+      searchParams.set("status", normalizedStatus);
+    }
 
     const response = await apiRequest<
       SpringPageResponse<BackendStudentResponse> | BackendStudentResponse[]
@@ -213,6 +253,30 @@ export const studentsApi = {
       totalElements: response?.totalElements ?? content.length,
       totalPages: response?.totalPages ?? 1,
     };
+  },
+
+  async getStudentsPage(params?: StudentPageFilterParams): Promise<StudentPageResult> {
+    return this.getPage(params);
+  },
+
+  async getStudentAttempts(
+    studentId: string,
+    filters?: AdminStudentAttemptFilters,
+  ): Promise<AdminStudentAttempt[]> {
+    const searchParams = new URLSearchParams();
+    if (filters?.taskId) searchParams.set("taskId", filters.taskId);
+    if (typeof filters?.isCorrect === "boolean") {
+      searchParams.set("isCorrect", String(filters.isCorrect));
+    }
+    if (typeof filters?.limit === "number") {
+      searchParams.set("limit", String(filters.limit));
+    }
+    const qs = searchParams.toString();
+    const url = qs
+      ? `/api/admin/students/${encodeURIComponent(studentId)}/attempts?${qs}`
+      : `/api/admin/students/${encodeURIComponent(studentId)}/attempts`;
+    const response = await apiRequest<AdminStudentAttempt[]>(url);
+    return Array.isArray(response) ? response : [];
   },
 
   async getAll(): Promise<Student[]> {

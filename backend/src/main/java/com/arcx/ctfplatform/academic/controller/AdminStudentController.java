@@ -1,6 +1,7 @@
 package com.arcx.ctfplatform.academic.controller;
 
 import java.io.IOException;
+import java.util.List;
 import java.util.UUID;
 
 import org.springframework.data.domain.Page;
@@ -20,8 +21,10 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
+import com.arcx.ctfplatform.academic.dto.AdminStudentAttemptDto;
 import com.arcx.ctfplatform.academic.dto.StudentBulkActionRequest;
 import com.arcx.ctfplatform.academic.dto.StudentResponse;
+import com.arcx.ctfplatform.academic.entity.StudentStatus;
 import com.arcx.ctfplatform.common.response.BulkActionResponse;
 import com.arcx.ctfplatform.academic.dto.StudentStatusUpdateRequest;
 import com.arcx.ctfplatform.academic.dto.StudentCreateRequest;
@@ -81,8 +84,23 @@ public class AdminStudentController {
             @RequestParam(required = false) String firstName,
             @RequestParam(required = false) String lastName,
             @RequestParam(required = false) String studentCode,
+            @RequestParam(required = false) String search,
+            @RequestParam(required = false) UUID groupId,
+            @RequestParam(required = false) UUID flowId,
+            @RequestParam(required = false) StudentStatus status,
             @PageableDefault(size = 10) Pageable pageable) {
-        return ResponseEntity.ok(studentService.getStudents(firstName, lastName, studentCode, pageable));
+        return ResponseEntity.ok(studentService.getStudents(
+                firstName, lastName, studentCode, search, groupId, flowId, status, pageable));
+    }
+
+    @GetMapping("/{id}/attempts")
+    @PreAuthorize("hasAnyRole('ADMIN', 'INSTRUCTOR')")
+    public ResponseEntity<List<AdminStudentAttemptDto>> getStudentAttempts(
+            @PathVariable UUID id,
+            @RequestParam(required = false) UUID taskId,
+            @RequestParam(required = false) Boolean isCorrect,
+            @RequestParam(required = false, defaultValue = "200") Integer limit) {
+        return ResponseEntity.ok(studentService.getStudentAttempts(id, taskId, isCorrect, limit));
     }
 
     @PatchMapping("/{id}/status")
