@@ -227,4 +227,69 @@ class KtScoreCalculatorTest {
                 List.of(attempt1, attempt2), Map.of(kt1Id, kt1));
         assertThat(slots[0]).isEqualTo(30.0);
     }
+
+    @org.junit.jupiter.api.Test
+    @DisplayName("Manual KT score of 50 above 25 max does not inflate slot max and counts 50 in totalKt")
+    void manualScoreAboveSlotMaxDoesNotInflateKtMax() {
+        UUID kt1Id = UUID.randomUUID();
+        Test kt1 = Test.builder()
+                .id(kt1Id)
+                .title("КТ1")
+                .type(TestType.CONTROL_POINT)
+                .ktNumber(1)
+                .status(TestStatus.PUBLISHED)
+                .build();
+
+        Student boosted = Student.builder()
+                .id(UUID.randomUUID())
+                .studentCode("S-boost")
+                .status(StudentStatus.ACTIVE)
+                .kt1(50.0)
+                .kt1ManualOverride(true)
+                .build();
+        Student peer = Student.builder()
+                .id(UUID.randomUUID())
+                .studentCode("S-peer")
+                .status(StudentStatus.ACTIVE)
+                .kt1(25.0)
+                .kt1ManualOverride(true)
+                .build();
+
+        // Case 1: KT1 test exists with question max 25
+        KtScoreCalculator.KtMaxProfile profileWithTest = KtScoreCalculator.computeMaxProfile(
+                List.of(boosted, peer),
+                List.of(kt1),
+                List.of(),
+                Map.of(kt1Id, 25)
+        );
+        assertThat(profileWithTest.kt1Max()).isEqualTo(25.0);
+        assertThat(profileWithTest.totalKtMax()).isEqualTo(25.0);
+
+        KtScoreCalculator.StudentKtResult boostedRes = KtScoreCalculator.computeStudentKt(
+                boosted, List.of(), Map.of(kt1Id, kt1), profileWithTest);
+        assertThat(boostedRes.kt1()).isEqualTo(50.0);
+        assertThat(boostedRes.totalKt()).isEqualTo(50.0);
+        assertThat(boostedRes.kPercent()).isEqualTo(100.0);
+
+        KtScoreCalculator.StudentKtResult peerRes = KtScoreCalculator.computeStudentKt(
+                peer, List.of(), Map.of(kt1Id, kt1), profileWithTest);
+        assertThat(peerRes.kt1()).isEqualTo(25.0);
+        assertThat(peerRes.kPercent()).isEqualTo(100.0);
+
+        // Case 2: No KT tests with questions yet (default curriculum: 4 KTs x 25 = 100)
+        KtScoreCalculator.KtMaxProfile profileNoTests = KtScoreCalculator.computeMaxProfile(
+                List.of(boosted, peer),
+                List.of(),
+                List.of(),
+                Map.of()
+        );
+        assertThat(profileNoTests.kt1Max()).isEqualTo(25.0);
+        assertThat(profileNoTests.totalKtMax()).isEqualTo(100.0);
+
+        KtScoreCalculator.StudentKtResult boostedNoTest = KtScoreCalculator.computeStudentKt(
+                boosted, List.of(), Map.of(), profileNoTests);
+        assertThat(boostedNoTest.kt1()).isEqualTo(50.0);
+        assertThat(boostedNoTest.totalKt()).isEqualTo(50.0);
+        assertThat(boostedNoTest.kPercent()).isEqualTo(50.0);
+    }
 }

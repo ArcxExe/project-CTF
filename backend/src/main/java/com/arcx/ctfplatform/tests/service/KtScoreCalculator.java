@@ -336,10 +336,8 @@ public final class KtScoreCalculator {
             for (int i = 0; i < ktCount; i++) {
                 double defaultSlotMax = safeCurriculum.ktMaxScore(i + 1);
                 if (maxManual[i] > 0.0) {
-                    if (slotMax[i] > 0.0) {
-                        slotMax[i] = Math.max(slotMax[i], maxManual[i]);
-                    } else {
-                        slotMax[i] = Math.max(defaultSlotMax, maxManual[i]);
+                    if (slotMax[i] <= 0.0) {
+                        slotMax[i] = defaultSlotMax;
                     }
                     slotConfigured[i] = true;
                 }
@@ -356,18 +354,15 @@ public final class KtScoreCalculator {
                 }
             }
         } else {
-            double[] maxAttemptBySlot = new double[ktCount];
             for (Test t : activeKtTests) {
                 double maxAttempt = maxAttemptScoreByTest.getOrDefault(t.getId(), 0.0);
                 Integer ktNum = t.getEffectiveKtNumber();
-                if (ktNum != null && ktNum >= 1 && ktNum <= ktCount) {
-                    maxAttemptBySlot[ktNum - 1] = Math.max(maxAttemptBySlot[ktNum - 1], maxAttempt);
-                } else if (maxAttempt > 0.0) {
+                if ((ktNum == null || ktNum < 1 || ktNum > ktCount) && maxAttempt > 0.0) {
                     unslottedMax.merge(t.getId(), Math.max(DEFAULT_MANUAL_KT_MAX, maxAttempt), Math::max);
                 }
             }
             for (int i = 0; i < ktCount; i++) {
-                slotMax[i] = Math.max(safeCurriculum.ktMaxScore(i + 1), Math.max(maxManual[i], maxAttemptBySlot[i]));
+                slotMax[i] = safeCurriculum.ktMaxScore(i + 1);
             }
         }
 
