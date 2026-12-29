@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { deliver, deliverEvents, eventNotification, receive, notification } from '../tgcloud/lib/chat.js';
+import { markdownToTelegramHtml } from '../tgcloud/lib/markdown.js';
 
 const origin = 'https://school.example';
 const item = { messageId: 6, studentId: 'student', chatId: 42, fullName: 'Иванов Иван Иванович',
@@ -157,4 +158,93 @@ test('teacher reply, broadcast and event notifications format cleanly and fallba
   assert.equal(wrappedEvent.text, '<b>✨ Итоги семестра — Осень 2026</b>\n\n&lt;b&gt;test&lt;/b&gt;');
   assert.equal(wrappedEvent.reply_markup.inline_keyboard[0][0].text, 'Открыть итоги семестра');
   assert.equal(wrappedEvent.reply_markup.inline_keyboard[0][0].url, origin + '/participant/wrapped');
+});
+
+test('markdownToTelegramHtml converts Markdown safely and preserves code and snake_case', () => {
+  const input = [
+    '# Заголовок',
+    '**Жирный** *курсив* _ещё_ ~~зачёркнутый~~ `a < b & **no**`',
+    'snake_case_var и CTF{flag_name}',
+    '> Цитата 1',
+    '> Цитата 2',
+    '- пункт один',
+    '- [x] готово',
+    '- [ ] не готово',
+    '[**Документация**](https://example.com/a_b?x=1&y=2)',
+    '[опасно](javascript:alert(1))',
+    '<script>alert(1)</script>',
+    '```js',
+    'const x = "**not bold**" && y < 3;',
+    '```',
+  ].join('\n');
+
+  const html = markdownToTelegramHtml(input);
+  assert.match(html, /<b>Заголовок<\/b>/);
+  assert.match(html, /<b>Жирный<\/b> <i>курсив<\/i> <i>ещё<\/i> <s>зачёркнутый<\/s>/);
+  assert.match(html, /<code>a &lt; b &amp; \*\*no\*\*<\/code>/);
+  assert.match(html, /snake_case_var и CTF\{flag_name\}/);
+  assert.match(html, /<blockquote>Цитата 1\nЦитата 2<\/blockquote>/);
+  assert.match(html, /• пункт один/);
+  assert.match(html, /☑ готово/);
+  assert.match(html, /☐ не готово/);
+  assert.match(html, /<a href="https:\/\/example\.com\/a_b\?x=1&amp;y=2"><b>Документация<\/b><\/a>/);
+  assert.doesNotMatch(html, /javascript:/);
+  assert.match(html, /опасно/);
+  assert.match(html, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
+  assert.match(html, /<pre><code class="language-js">const x = "\*\*not bold\*\*" &amp;&amp; y &lt; 3;<\/code><\/pre>/);
+});
+
+test('chat notification renders Markdown as HTML, escapes metadata, and falls back to plain text on overflow or 400', async () => {
+  const mdMsg = notification({
+    messageId: 12, chatId: 99, fromTeacher: true, broadcast: false,
+    authorName: 'Иван <A>', body: '**Привет**, смотри `ls -la` и [ссылку](https://example.com)',
+  }, origin);
+  assert.equal(mdMsg.parse_mode, 'HTML');
+  assert.match(mdMsg.text, /Иван &lt;A&gt;\n\n<b>Привет<\/b>, смотри <code>ls -la<\/code> и <a href="https:\/\/example\.com">ссылку<\/a>/);
+
+  // Overflowing HTML (>4096 chars from escaped entities) falls back cleanly to plain text
+  const hugeBody = '<'.repeat(1200);
+  const overflow = notification({
+    messageId: 13, chatId: 99, fromTeacher: true, broadcast: false,
+    authorName: 'Иван', body: hugeBody,
+  }, origin);
+  assert.equal(overflow.parse_mode, undefined);
+  assert.ok(overflow.text.length <= 3800);
+
+  // Parse entity error retries without parse_mode while keeping reply_markup
+  const sent = [];
+  const apiParseFallback = {
+    sendMessage: async data => {
+      sent.push(data);
+      if (data.parse_mode) {
+        throw Object.assign(new Error("Bad Request: can't parse entities"), { code: 400, permanentRecipient: false });
+      }
+      return { message_id: 77 };
+    },
+  };
+  const post = async action => action === 'claim'
+    ? [{ ...item, body: '**bold** text' }]
+    : undefined;
+  await deliver(post, apiParseFallback, new Map(), origin);
+  assert.equal(sent.length, 2);
+  assert.equal(sent[0].parse_mode, 'HTML');
+  assert.equal(sent[1].parse_mode, undefined);
+  assert.ok(sent[1].reply_markup);
+  assert.match(sent[1].text, /\*\*bold\*\* text/);
+
+  // Combined button + parse error retries cleanly to bare plain text
+  const sentBoth = [];
+  const apiBothFail = {
+    sendMessage: async data => {
+      sentBoth.push(data);
+      if (data.parse_mode || data.reply_markup) {
+        throw Object.assign(new Error('Bad Request: invalid'), { code: 400, permanentRecipient: false });
+      }
+      return { message_id: 88 };
+    },
+  };
+  await deliver(post, apiBothFail, new Map(), origin);
+  assert.equal(sentBoth.length, 3);
+  assert.equal(sentBoth[2].parse_mode, undefined);
+  assert.equal(sentBoth[2].reply_markup, undefined);
 });

@@ -1,5 +1,6 @@
 import { broadcastMessage } from './broadcast.js';
 import { LocalError } from '../../local-adapter.mjs';
+import { escapeHtml, isTelegramParseError, markdownToTelegramHtml } from './markdown.js';
 
 const eventIcons = {
   TEST_OPENED: '📝',
@@ -38,26 +39,50 @@ const eventButtonLabels = {
   WRAPPED_SUMMARY: 'Открыть итоги семестра',
 };
 
-function escapeHtml(value) {
-  return String(value ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;');
-}
-
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 function clampText(text, maxLength = 3800) {
   return text.length <= maxLength ? text : text.slice(0, maxLength - 1) + '…';
 }
 
-async function sendWithButtonFallback(api, payload) {
+function stripParseMode(payload, plainFallbackText) {
+  const { parse_mode, ...withoutParseMode } = payload;
+  if (plainFallbackText !== undefined) {
+    withoutParseMode.text = plainFallbackText;
+  }
+  return withoutParseMode;
+}
+
+async function sendWithButtonFallback(api, payload, plainFallbackText) {
   try {
     return await api.sendMessage(payload);
   } catch (err) {
-    if (err?.code === 400 && !err.permanentRecipient && payload.reply_markup) {
+    if (err?.code !== 400 || err.permanentRecipient) {
+      throw err;
+    }
+    const shouldDropParseFirst = Boolean(payload.parse_mode) && (isTelegramParseError(err) || !payload.reply_markup);
+    if (shouldDropParseFirst) {
+      const plainPayload = stripParseMode(payload, plainFallbackText);
+      try {
+        return await api.sendMessage(plainPayload);
+      } catch (retryErr) {
+        if (retryErr?.code === 400 && !retryErr.permanentRecipient && plainPayload.reply_markup) {
+          const { reply_markup, ...barePayload } = plainPayload;
+          return api.sendMessage(barePayload);
+        }
+        throw retryErr;
+      }
+    }
+    if (payload.reply_markup) {
       const { reply_markup, ...withoutButtons } = payload;
-      return api.sendMessage(withoutButtons);
+      try {
+        return await api.sendMessage(withoutButtons);
+      } catch (retryErr) {
+        if (retryErr?.code === 400 && !retryErr.permanentRecipient && withoutButtons.parse_mode) {
+          return api.sendMessage(stripParseMode(withoutButtons, plainFallbackText));
+        }
+        throw retryErr;
+      }
     }
     throw err;
   }
@@ -137,37 +162,47 @@ export async function receive(message, post) {
   }
 }
 
-export function notification(item, origin) {
+function notificationParts(item) {
   if (item.fromTeacher) {
     const header = item.broadcast ? '📣 Объявление от преподавателя' : '💬 Ответ преподавателя';
-    const text = clampText([header, item.authorName, item.body].filter(Boolean).join('\n\n'));
-    const payload = {
-      chat_id: item.chatId,
-      text,
-      protect_content: true,
-      link_preview_options: { is_disabled: true },
-    };
-    if (origin) {
-      payload.reply_markup = {
-        inline_keyboard: [[{ text: 'Открыть чат', url: origin + '/participant/messages' }]],
-      };
-    }
-    return payload;
+    return { header, meta: item.authorName || null, body: item.body || null };
   }
-
   const profile = item.fullName && [
     item.fullName, item.studyYear ? item.studyYear + ' курс' : 'Курс не указан',
     item.groupName, item.pairNumber && 'Пара ' + item.pairNumber,
   ].filter(Boolean).join(' · ');
+  return { header: '💬 Новое сообщение от студента', meta: profile || null, body: item.body || null };
+}
+
+function plainNotificationText(item) {
+  const { header, meta, body } = notificationParts(item);
+  return clampText([header, meta, body].filter(Boolean).join('\n\n'));
+}
+
+export function notification(item, origin) {
+  const { header, meta, body } = notificationParts(item);
+  const htmlParts = [escapeHtml(header)];
+  if (meta) htmlParts.push(escapeHtml(meta));
+  if (body) htmlParts.push(markdownToTelegramHtml(clampText(String(body), 3000)));
+  const htmlText = htmlParts.join('\n\n');
+  const useHtml = htmlText.length <= 4096;
+
   const payload = {
     chat_id: item.chatId,
-    text: clampText(['💬 Новое сообщение от студента', profile, item.body].filter(Boolean).join('\n\n')),
+    text: useHtml ? htmlText : plainNotificationText(item),
+    ...(useHtml ? { parse_mode: 'HTML' } : {}),
     protect_content: true,
     link_preview_options: { is_disabled: true },
   };
   if (origin) {
-    const url = origin + '/admin/messages?student=' + item.studentId;
-    payload.reply_markup = { inline_keyboard: [[{ text: 'Открыть диалог', url }, { text: 'Профиль', url: url + '&profile=1' }]] };
+    if (item.fromTeacher) {
+      payload.reply_markup = {
+        inline_keyboard: [[{ text: 'Открыть чат', url: origin + '/participant/messages' }]],
+      };
+    } else {
+      const url = origin + '/admin/messages?student=' + item.studentId;
+      payload.reply_markup = { inline_keyboard: [[{ text: 'Открыть диалог', url }, { text: 'Профиль', url: url + '&profile=1' }]] };
+    }
   }
   return payload;
 }
@@ -203,7 +238,7 @@ export async function deliver(post, api, kv, origin) {
     try {
       let telegramMessage = await kv.get(receipt);
       if (!telegramMessage) {
-        const sent = await sendWithButtonFallback(api, notification(item, origin));
+        const sent = await sendWithButtonFallback(api, notification(item, origin), plainNotificationText(item));
         telegramMessage = sent.message_id;
         // Reuse the receipt if the platform was unavailable after sendMessage.
         await kv.set(receipt, telegramMessage, { ttl: 90000 });
