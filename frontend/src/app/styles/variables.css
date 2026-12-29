@@ -31,6 +31,8 @@
   --input-border: #cbd5e1;
   --ring: rgb(var(--ring-rgb));
   --shadow: 0 8px 24px rgba(15, 23, 42, 0.06);
+  --popover-bg: #ffffff;
+  --popover-shadow: 0 18px 40px rgba(15, 23, 42, 0.14);
   --radius-sm: 10px;
   --radius-md: 16px;
   --radius-lg: 22px;
@@ -75,6 +77,8 @@
   --input-bg: #0f172a;
   --input-border: #334155;
   --shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+  --popover-bg: #151e30;
+  --popover-shadow: 0 20px 50px rgba(0, 0, 0, 0.55);
   --chat-out-bg: #182b47;
   --chat-out-border: rgba(96, 165, 250, 0.28);
   --chat-out-text: #eef4ff;
@@ -115,6 +119,8 @@
   --input-bg: #121316;
   --input-border: #363a44;
   --shadow: 0 12px 32px rgba(0, 0, 0, 0.42);
+  --popover-bg: #1e2026;
+  --popover-shadow: 0 20px 50px rgba(0, 0, 0, 0.6);
   --chat-out-bg: #1b283b;
   --chat-out-border: rgba(96, 165, 250, 0.26);
   --chat-out-text: #f1f5f9;
@@ -155,6 +161,8 @@
   --input-bg: #111110;
   --input-border: #3d3b37;
   --shadow: 0 12px 32px rgba(0, 0, 0, 0.42);
+  --popover-bg: #232220;
+  --popover-shadow: 0 20px 50px rgba(0, 0, 0, 0.6);
   --chat-out-bg: #262c38;
   --chat-out-border: rgba(147, 197, 253, 0.22);
   --chat-out-text: #f3f1ec;

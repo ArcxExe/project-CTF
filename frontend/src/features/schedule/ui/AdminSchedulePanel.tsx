@@ -25,6 +25,14 @@ import type { ScheduleScope, ScheduleSession } from "@/shared/types/schedule";
 import { Badge } from "@/shared/ui/Badge/Badge";
 import { Button } from "@/shared/ui/Button/Button";
 import { Card } from "@/shared/ui/Card/Card";
+import {
+  DatePicker,
+  TimePicker,
+  addMinutesClamped,
+  formatDurationRu,
+  parseTimeToMinutes,
+  shiftEndTimePreservingDuration,
+} from "@/shared/ui/DateTimePicker";
 import { Input } from "@/shared/ui/Input/Input";
 import { Loader } from "@/shared/ui/Loader/Loader";
 import { Modal } from "@/shared/ui/Modal/Modal";
@@ -64,17 +72,6 @@ function toLocalTimeInput(date: Date): string {
   const h = String(date.getHours()).padStart(2, "0");
   const min = String(date.getMinutes()).padStart(2, "0");
   return `${h}:${min}`;
-}
-
-function addMinutesToTime(time: string, minutesToAdd: number): string {
-  const [hStr, mStr] = time.split(":");
-  const h = Number(hStr);
-  const m = Number(mStr);
-  if (!Number.isFinite(h) || !Number.isFinite(m)) return time;
-  const total = (h * 60 + m + minutesToAdd) % (24 * 60);
-  const nh = String(Math.floor(total / 60)).padStart(2, "0");
-  const nm = String(total % 60).padStart(2, "0");
-  return `${nh}:${nm}`;
 }
 
 function buildIso(dateStr: string, timeStr: string): string {
@@ -212,7 +209,7 @@ export const AdminSchedulePanel = ({
       title: "",
       date: toLocalDateInput(startDate),
       startTime,
-      endTime: addMinutesToTime(startTime, 90),
+      endTime: addMinutesClamped(startTime, 90),
       location: "",
       description: "",
       materialIds: [],
@@ -385,6 +382,13 @@ export const AdminSchedulePanel = ({
     }
     return 30;
   }, [form.scope, form.groupId, form.sessionType, groups]);
+
+  const durationHint = useMemo(() => {
+    const startMin = parseTimeToMinutes(form.startTime);
+    const endMin = parseTimeToMinutes(form.endTime);
+    if (startMin === null || endMin === null || endMin <= startMin) return "";
+    return formatDurationRu(endMin - startMin);
+  }, [form.startTime, form.endTime]);
 
   const toggleMaterial = (id: string) => {
     setForm((curr) => ({
@@ -706,44 +710,39 @@ export const AdminSchedulePanel = ({
             required
           />
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <label className="ui-field">
-              <span className="ui-field__label">Дата</span>
-              <input
-                type="date"
-                className="ui-input"
-                value={form.date}
-                onChange={(e) => setForm((curr) => ({ ...curr, date: e.target.value }))}
-                required
-              />
-            </label>
-            <label className="ui-field">
-              <span className="ui-field__label">Начало</span>
-              <input
-                type="time"
-                className="ui-input"
-                value={form.startTime}
-                onChange={(e) => {
-                  const nextStart = e.target.value;
-                  setForm((curr) => ({
-                    ...curr,
-                    startTime: nextStart,
-                    endTime: editingSession ? curr.endTime : addMinutesToTime(nextStart, 90),
-                  }));
-                }}
-                required
-              />
-            </label>
-            <label className="ui-field">
-              <span className="ui-field__label">Окончание</span>
-              <input
-                type="time"
-                className="ui-input"
-                value={form.endTime}
-                onChange={(e) => setForm((curr) => ({ ...curr, endTime: e.target.value }))}
-                required
-              />
-            </label>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1.35fr_1fr_1fr]">
+            <DatePicker
+              label="Дата"
+              value={form.date}
+              onChange={(date) => setForm((curr) => ({ ...curr, date }))}
+              align="left"
+            />
+            <TimePicker
+              mode="start"
+              label="Начало"
+              value={form.startTime}
+              onChange={(nextStart) =>
+                setForm((curr) => ({
+                  ...curr,
+                  startTime: nextStart,
+                  endTime: shiftEndTimePreservingDuration(
+                    curr.startTime,
+                    curr.endTime,
+                    nextStart,
+                  ),
+                }))
+              }
+              align="left"
+            />
+            <TimePicker
+              mode="end"
+              label="Конец"
+              labelHint={durationHint}
+              value={form.endTime}
+              startTime={form.startTime}
+              onChange={(endTime) => setForm((curr) => ({ ...curr, endTime }))}
+              align="right"
+            />
           </div>
 
           <Input
