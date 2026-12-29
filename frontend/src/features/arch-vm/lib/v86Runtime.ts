@@ -5,6 +5,24 @@ const ARCH_VM_RUNTIME_BASE = "/arch-vm-runtime";
 const V86_WASM_PATH = `${ARCH_VM_RUNTIME_BASE}/v86.wasm`;
 const DEFAULT_BIOS_URL = "/arch-vm/seabios.bin";
 const DEFAULT_VGA_BIOS_URL = "/arch-vm/vgabios.bin";
+export const ARCH_DNS_QUERY_URL = "/arch-wisp/dns-query";
+
+const ETH_HEADER_BYTES = 14;
+const IPV4_MIN_HEADER_BYTES = 20;
+const UDP_HEADER_BYTES = 8;
+const DNS_MIN_HEADER_BYTES = 12;
+const ETH_TYPE_IPV4 = 0x0800;
+const IP_PROTO_UDP = 17;
+const DNS_PORT = 53;
+
+export interface ParsedDnsQueryFrame {
+  srcMac: Uint8Array;
+  dstMac: Uint8Array;
+  srcIp: Uint8Array;
+  dstIp: Uint8Array;
+  srcPort: number;
+  dnsPayload: Uint8Array;
+}
 
 export interface ArchVmController {
   saveState(): Promise<ArrayBuffer>;
@@ -19,6 +37,7 @@ export interface ArchVmController {
 export interface CreateV86ArchControllerOptions {
   manifest: ArchVmManifest;
   relayUrl: string;
+  dnsQueryUrl?: string;
   onSerialByte: (byte: number) => void;
   onEmulatorReady?: () => void;
   onNetworkStatus?: (status: "connected" | "disconnected") => void;
@@ -34,6 +53,8 @@ export interface CreateV86ArchControllerOptions {
 interface V86WispAdapter {
   wispws?: WebSocket | null;
   register_ws?: (url: string) => void;
+  send?: (data: Uint8Array) => void;
+  receive?: (data: Uint8Array) => void;
 }
 
 type V86WithNetworkAdapter = V86 & {
@@ -65,12 +86,130 @@ export function withImageVersion(url: string, imageVersion: string): string {
   return `${baseAndQuery}?v=${encodeURIComponent(trimmedVersion)}${hash}`;
 }
 
+export function extractDnsQueryFrame(
+  frame: Uint8Array,
+): ParsedDnsQueryFrame | null {
+  if (
+    frame.byteLength <
+    ETH_HEADER_BYTES + IPV4_MIN_HEADER_BYTES + UDP_HEADER_BYTES + DNS_MIN_HEADER_BYTES
+  ) {
+    return null;
+  }
+
+  const view = new DataView(frame.buffer, frame.byteOffset, frame.byteLength);
+  if (view.getUint16(12, false) !== ETH_TYPE_IPV4) {
+    return null;
+  }
+
+  const versionAndIhl = frame[ETH_HEADER_BYTES];
+  if ((versionAndIhl >> 4) !== 4) {
+    return null;
+  }
+  const ihl = (versionAndIhl & 0x0f) * 4;
+  if (ihl < IPV4_MIN_HEADER_BYTES) {
+    return null;
+  }
+
+  const ipTotalLen = view.getUint16(ETH_HEADER_BYTES + 2, false);
+  if (
+    ipTotalLen < ihl + UDP_HEADER_BYTES + DNS_MIN_HEADER_BYTES ||
+    ETH_HEADER_BYTES + ipTotalLen > frame.byteLength
+  ) {
+    return null;
+  }
+
+  if (frame[ETH_HEADER_BYTES + 9] !== IP_PROTO_UDP) {
+    return null;
+  }
+
+  const udpOffset = ETH_HEADER_BYTES + ihl;
+  const srcPort = view.getUint16(udpOffset, false);
+  const dstPort = view.getUint16(udpOffset + 2, false);
+  if (dstPort !== DNS_PORT) {
+    return null;
+  }
+
+  const udpLen = view.getUint16(udpOffset + 4, false);
+  if (
+    udpLen < UDP_HEADER_BYTES + DNS_MIN_HEADER_BYTES ||
+    ihl + udpLen > ipTotalLen
+  ) {
+    return null;
+  }
+
+  const dnsStart = udpOffset + UDP_HEADER_BYTES;
+  const dnsLen = udpLen - UDP_HEADER_BYTES;
+
+  return {
+    dstMac: frame.slice(0, 6),
+    srcMac: frame.slice(6, 12),
+    srcIp: frame.slice(ETH_HEADER_BYTES + 12, ETH_HEADER_BYTES + 16),
+    dstIp: frame.slice(ETH_HEADER_BYTES + 16, ETH_HEADER_BYTES + 20),
+    srcPort,
+    dnsPayload: frame.slice(dnsStart, dnsStart + dnsLen),
+  };
+}
+
+function computeIpv4HeaderChecksum(frame: Uint8Array, ipOffset: number): number {
+  let sum = 0;
+  for (let i = 0; i < IPV4_MIN_HEADER_BYTES; i += 2) {
+    sum += (frame[ipOffset + i] << 8) | frame[ipOffset + i + 1];
+  }
+  while (sum > 0xffff) {
+    sum = (sum & 0xffff) + (sum >>> 16);
+  }
+  return (~sum) & 0xffff;
+}
+
+export function buildDnsReplyFrame(
+  query: ParsedDnsQueryFrame,
+  dnsResponse: Uint8Array,
+): Uint8Array {
+  const udpLen = UDP_HEADER_BYTES + dnsResponse.byteLength;
+  const ipTotalLen = IPV4_MIN_HEADER_BYTES + udpLen;
+  const frame = new Uint8Array(ETH_HEADER_BYTES + ipTotalLen);
+  const view = new DataView(frame.buffer);
+
+  // Ethernet header
+  frame.set(query.srcMac, 0);
+  frame.set(query.dstMac, 6);
+  view.setUint16(12, ETH_TYPE_IPV4, false);
+
+  // IPv4 header
+  frame[ETH_HEADER_BYTES] = 0x45;
+  frame[ETH_HEADER_BYTES + 1] = 0x00;
+  view.setUint16(ETH_HEADER_BYTES + 2, ipTotalLen, false);
+  view.setUint16(ETH_HEADER_BYTES + 4, 0, false);
+  view.setUint16(ETH_HEADER_BYTES + 6, 0x4000, false);
+  frame[ETH_HEADER_BYTES + 8] = 64;
+  frame[ETH_HEADER_BYTES + 9] = IP_PROTO_UDP;
+  view.setUint16(ETH_HEADER_BYTES + 10, 0, false);
+  frame.set(query.dstIp, ETH_HEADER_BYTES + 12);
+  frame.set(query.srcIp, ETH_HEADER_BYTES + 16);
+  view.setUint16(
+    ETH_HEADER_BYTES + 10,
+    computeIpv4HeaderChecksum(frame, ETH_HEADER_BYTES),
+    false,
+  );
+
+  // UDP header (checksum 0 is valid for IPv4 per RFC 768)
+  const udpOffset = ETH_HEADER_BYTES + IPV4_MIN_HEADER_BYTES;
+  view.setUint16(udpOffset, DNS_PORT, false);
+  view.setUint16(udpOffset + 2, query.srcPort, false);
+  view.setUint16(udpOffset + 4, udpLen, false);
+  view.setUint16(udpOffset + 6, 0, false);
+
+  frame.set(dnsResponse, udpOffset + UDP_HEADER_BYTES);
+  return frame;
+}
+
 export async function createV86ArchController(
   options: CreateV86ArchControllerOptions,
 ): Promise<ArchVmController> {
   const {
     manifest,
     relayUrl,
+    dnsQueryUrl = ARCH_DNS_QUERY_URL,
     onSerialByte,
     onEmulatorReady,
     onNetworkStatus,
@@ -112,6 +251,8 @@ export async function createV86ArchController(
 
   let destroyed = false;
   let detachSocketListeners: (() => void) | null = null;
+  let hookedAdapter: V86WispAdapter | null = null;
+  let originalRegisterWs: ((url: string) => void) | null = null;
 
   const attachSocketListeners = (socket: WebSocket | null | undefined): void => {
     detachSocketListeners?.();
@@ -152,32 +293,86 @@ export async function createV86ArchController(
     }
   };
 
-  const wispAdapter = emulator.network_adapter;
-  const originalRegisterWs =
-    typeof wispAdapter?.register_ws === "function"
-      ? wispAdapter.register_ws.bind(wispAdapter)
-      : null;
+  // v86 constructs `emulator.network_adapter` asynchronously once wasm loads (before
+  // `emulator-ready` fires), so hook idempotently both upfront and on `emulator-ready`.
+  const hookNetworkAdapter = (): void => {
+    const adapter = emulator.network_adapter;
+    if (!adapter || adapter === hookedAdapter) {
+      return;
+    }
+    hookedAdapter = adapter;
 
-  if (wispAdapter && originalRegisterWs) {
-    // Also blocks v86's internal 10s onclose timer from reconnecting after destroy()
-    // or clobbering an already connecting/open socket replaced by reconnectNetwork().
-    wispAdapter.register_ws = (url: string): void => {
-      if (destroyed) {
-        return;
-      }
-      const existing = wispAdapter.wispws;
-      if (
-        existing &&
-        (existing.readyState === WebSocket.OPEN ||
-          existing.readyState === WebSocket.CONNECTING)
-      ) {
-        return;
-      }
-      originalRegisterWs(url);
-      attachSocketListeners(wispAdapter.wispws);
-    };
-    attachSocketListeners(wispAdapter.wispws);
-  }
+    const boundRegisterWs =
+      typeof adapter.register_ws === "function"
+        ? adapter.register_ws.bind(adapter)
+        : null;
+    originalRegisterWs = boundRegisterWs;
+
+    if (boundRegisterWs) {
+      // Also blocks v86's internal 10s onclose timer from reconnecting after destroy()
+      // or clobbering an already connecting/open socket replaced by reconnectNetwork().
+      adapter.register_ws = (url: string): void => {
+        if (destroyed) {
+          return;
+        }
+        const existing = adapter.wispws;
+        if (
+          existing &&
+          (existing.readyState === WebSocket.OPEN ||
+            existing.readyState === WebSocket.CONNECTING)
+        ) {
+          return;
+        }
+        boundRegisterWs(url);
+        attachSocketListeners(adapter.wispws);
+      };
+      attachSocketListeners(adapter.wispws);
+    }
+
+    // Intercept guest UDP:53 DNS queries before v86's built-in DoH handler tries to fetch
+    // https://cloudflare-dns.com/dns-query (which is blocked by our strict CSP connect-src)
+    // and forward them to our same-origin authenticated arch-wisp DoH endpoint instead.
+    const originalSend =
+      typeof adapter.send === "function" ? adapter.send.bind(adapter) : null;
+    const receiveFrame =
+      typeof adapter.receive === "function" ? adapter.receive.bind(adapter) : null;
+
+    if (originalSend && receiveFrame) {
+      adapter.send = (frame: Uint8Array): void => {
+        if (destroyed) {
+          return;
+        }
+        const dnsQuery = extractDnsQueryFrame(frame);
+        if (!dnsQuery) {
+          originalSend(frame);
+          return;
+        }
+        void (async () => {
+          try {
+            const body = new Uint8Array(dnsQuery.dnsPayload.byteLength);
+            body.set(dnsQuery.dnsPayload);
+            const response = await fetch(dnsQueryUrl, {
+              method: "POST",
+              credentials: "same-origin",
+              headers: { "Content-Type": "application/dns-message" },
+              body,
+            });
+            if (destroyed || !response.ok) {
+              return;
+            }
+            const dnsReply = new Uint8Array(await response.arrayBuffer());
+            if (!destroyed && dnsReply.byteLength >= DNS_MIN_HEADER_BYTES) {
+              receiveFrame(buildDnsReplyFrame(dnsQuery, dnsReply));
+            }
+          } catch {
+            // Transient DNS failures are ignored; the guest resolver retries automatically.
+          }
+        })();
+      };
+    }
+  };
+
+  hookNetworkAdapter();
 
   const handleSerialByte = (byte: number): void => {
     if (!destroyed) {
@@ -192,6 +387,7 @@ export async function createV86ArchController(
   };
 
   const handleEmulatorReady = (): void => {
+    hookNetworkAdapter();
     void (async () => {
       try {
         if (destroyed) {
@@ -232,10 +428,11 @@ export async function createV86ArchController(
       }
     },
     reconnectNetwork(): void {
-      if (destroyed || !wispAdapter || !originalRegisterWs) {
+      hookNetworkAdapter();
+      if (destroyed || !hookedAdapter || !originalRegisterWs) {
         return;
       }
-      const currentSocket = wispAdapter.wispws;
+      const currentSocket = hookedAdapter.wispws;
       detachSocketListeners?.();
       detachSocketListeners = null;
 
@@ -247,12 +444,12 @@ export async function createV86ArchController(
         } catch {
           // Ignore close errors while replacing a broken socket.
         }
-        wispAdapter.wispws = null;
+        hookedAdapter.wispws = null;
       }
 
       onNetworkStatus?.("disconnected");
       originalRegisterWs(relayUrl);
-      attachSocketListeners(wispAdapter.wispws);
+      attachSocketListeners(hookedAdapter.wispws);
     },
     stop(): Promise<void> {
       return emulator.stop();

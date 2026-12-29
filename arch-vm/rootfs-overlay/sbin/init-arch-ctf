@@ -96,7 +96,7 @@ if command -v dhcpcd >/dev/null 2>&1; then
         if command -v ip >/dev/null 2>&1; then
             ip link set eth0 up 2>/dev/null || true
         fi
-        dhcpcd -q -b -t 10 eth0 >/dev/null 2>&1 || true
+        dhcpcd -q -4 -A -b -t 10 eth0 >/dev/null 2>&1 || true
     ) &
     ok "Started dhcpcd on eth0 (background)"
 else

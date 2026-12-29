@@ -68,6 +68,11 @@ export default defineConfig({
         changeOrigin: true,
         rewrite: (requestPath) => requestPath.replace(/^\/ws\/arch-wisp/, "/wisp"),
       },
+      "/arch-wisp/dns-query": {
+        target: "http://127.0.0.1:8085",
+        changeOrigin: true,
+        rewrite: () => "/dns-query",
+      },
       "/arch-vm": {
         target: process.env.ARCH_VM_ASSETS_ORIGIN || "http://127.0.0.1:8086",
         changeOrigin: true,

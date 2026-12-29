@@ -159,3 +159,74 @@ test("createArchWispServer configures wisp options for SSRF protection and limit
     assert.equal(isBlacklisted(allowed), false, `expected ${allowed} to be allowed`);
   }
 });
+
+function buildDnsQuery(name, txId = 0x1234) {
+  const labels = name.split(".").flatMap((part) => {
+    const buf = Buffer.from(part, "ascii");
+    return [buf.length, ...buf];
+  });
+  return Buffer.from([
+    (txId >> 8) & 0xff, txId & 0xff,
+    0x01, 0x00, // standard query, RD=1
+    0x00, 0x01, // QDCOUNT=1
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    ...labels, 0x00,
+    0x00, 0x01, // QTYPE=A
+    0x00, 0x01, // QCLASS=IN
+  ]);
+}
+
+test("POST /dns-query forwards public DNS queries and refuses internal hostnames", async (t) => {
+  const forwarded = [];
+  const { server, port } = await startServer({
+    dnsForwarder: async (query) => {
+      forwarded.push(query);
+      const reply = Buffer.from(query);
+      reply.writeUInt16BE(0x8180, 2); // QR=1, RD=1, RA=1, NOERROR
+      return reply;
+    },
+  });
+  t.after(() => stopServer(server));
+
+  const publicQuery = buildDnsQuery("example.com", 0xabcd);
+  const okRes = await fetch(`http://127.0.0.1:${port}/dns-query`, {
+    method: "POST",
+    headers: { "Content-Type": "application/dns-message" },
+    body: publicQuery,
+  });
+  assert.equal(okRes.status, 200);
+  assert.equal(okRes.headers.get("content-type"), "application/dns-message");
+  const okBuf = Buffer.from(await okRes.arrayBuffer());
+  assert.equal(okBuf.readUInt16BE(0), 0xabcd);
+  assert.equal(okBuf.readUInt16BE(2) & 0x000f, 0); // NOERROR
+  assert.equal(forwarded.length, 1);
+
+  for (const blockedName of ["backend", "postgres", "db.internal", "service.local", "localhost"]) {
+    const blockedQuery = buildDnsQuery(blockedName, 0x4321);
+    const blockedRes = await fetch(`http://127.0.0.1:${port}/dns-query`, {
+      method: "POST",
+      headers: { "Content-Type": "application/dns-message" },
+      body: blockedQuery,
+    });
+    assert.equal(blockedRes.status, 200);
+    assert.equal(blockedRes.headers.get("content-type"), "application/dns-message");
+    const refusedBuf = Buffer.from(await blockedRes.arrayBuffer());
+    assert.equal(refusedBuf.readUInt16BE(0), 0x4321);
+    assert.equal(refusedBuf.readUInt16BE(2) & 0x800f, 0x8005, `expected REFUSED for ${blockedName}`);
+  }
+  assert.equal(forwarded.length, 1, "blocked hostnames must never hit upstream DNS");
+
+  const wrongTypeRes = await fetch(`http://127.0.0.1:${port}/dns-query`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: "{}",
+  });
+  assert.equal(wrongTypeRes.status, 415);
+
+  const malformedRes = await fetch(`http://127.0.0.1:${port}/dns-query`, {
+    method: "POST",
+    headers: { "Content-Type": "application/dns-message" },
+    body: Buffer.from([1, 2, 3]),
+  });
+  assert.equal(malformedRes.status, 400);
+});

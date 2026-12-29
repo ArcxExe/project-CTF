@@ -1,3 +1,4 @@
+import dgram from "node:dgram";
 import http from "node:http";
 import { pathToFileURL } from "node:url";
 import ipaddr from "ipaddr.js";
@@ -14,6 +15,10 @@ const DEFAULT_HOST = "0.0.0.0";
 const DEFAULT_MAX_CONNECTIONS = 64;
 const DEFAULT_MAX_STREAMS_PER_CONN = 32;
 const WISP_PATH = "/wisp/";
+const DNS_QUERY_PATH = "/dns-query";
+const MAX_DNS_QUERY_BYTES = 4096;
+const DEFAULT_DNS_SERVERS = ["1.1.1.1", "8.8.8.8"];
+const DEFAULT_DNS_TIMEOUT_MS = 2500;
 
 function parsePositiveInt(raw, fallback) {
   if (raw == null || String(raw).trim() === "") {
@@ -33,6 +38,221 @@ function parsePathname(rawUrl) {
   } catch {
     return null;
   }
+}
+
+function parseDnsServerTarget(raw) {
+  const trimmed = String(raw ?? "").trim();
+  if (!trimmed) {
+    return null;
+  }
+  if (trimmed.startsWith("[")) {
+    const closeIdx = trimmed.indexOf("]");
+    if (closeIdx < 0) {
+      return null;
+    }
+    const host = trimmed.slice(1, closeIdx);
+    if (!ipaddr.isValid(host) || ipaddr.parse(host).kind() !== "ipv6") {
+      return null;
+    }
+    const rest = trimmed.slice(closeIdx + 1);
+    if (!rest) {
+      return { host, port: 53, family: 6 };
+    }
+    if (!rest.startsWith(":")) {
+      return null;
+    }
+    const port = parsePositiveInt(rest.slice(1), 0);
+    return port >= 1 && port <= 65535 ? { host, port, family: 6 } : null;
+  }
+
+  if (ipaddr.isValid(trimmed)) {
+    const family = ipaddr.parse(trimmed).kind() === "ipv6" ? 6 : 4;
+    return { host: trimmed, port: 53, family };
+  }
+
+  const lastColon = trimmed.lastIndexOf(":");
+  if (lastColon > 0) {
+    const host = trimmed.slice(0, lastColon);
+    const port = parsePositiveInt(trimmed.slice(lastColon + 1), 0);
+    if (ipaddr.isValid(host) && ipaddr.parse(host).kind() === "ipv4" && port >= 1 && port <= 65535) {
+      return { host, port, family: 4 };
+    }
+  }
+  return null;
+}
+
+function parseDnsServers(raw) {
+  const list = Array.isArray(raw)
+    ? raw
+    : typeof raw === "string" && raw.trim().length > 0
+      ? raw.split(",")
+      : [];
+  const parsed = list.map(parseDnsServerTarget).filter(Boolean);
+  return parsed.length > 0
+    ? parsed
+    : DEFAULT_DNS_SERVERS.map(parseDnsServerTarget).filter(Boolean);
+}
+
+/**
+ * Parse question domain names from a DNS wire-format query packet.
+ * Returns null if the packet is malformed or not a DNS query.
+ * @param {Buffer} packet
+ * @returns {{ names: string[], questionEndOffset: number } | null}
+ */
+export function parseDnsQueryPacket(packet) {
+  if (!Buffer.isBuffer(packet) || packet.length < 12) {
+    return null;
+  }
+  const flags = packet.readUInt16BE(2);
+  if ((flags & 0x8000) !== 0) {
+    return null;
+  }
+  const qdcount = packet.readUInt16BE(4);
+  if (qdcount < 1 || qdcount > 16) {
+    return null;
+  }
+
+  let offset = 12;
+  const names = [];
+  for (let i = 0; i < qdcount; i += 1) {
+    const labels = [];
+    let guard = 0;
+    while (offset < packet.length) {
+      const len = packet[offset];
+      if (len === 0) {
+        offset += 1;
+        break;
+      }
+      // Reject compression pointers and reserved label types in client queries.
+      if ((len & 0xc0) !== 0 || len > 63) {
+        return null;
+      }
+      offset += 1;
+      if (offset + len > packet.length) {
+        return null;
+      }
+      labels.push(packet.subarray(offset, offset + len).toString("ascii"));
+      offset += len;
+      guard += 1;
+      if (guard > 127) {
+        return null;
+      }
+    }
+    if (offset + 4 > packet.length) {
+      return null;
+    }
+    offset += 4; // QTYPE (2) + QCLASS (2)
+    names.push(labels.join("."));
+  }
+
+  return { names, questionEndOffset: offset };
+}
+
+/**
+ * Build a DNS REFUSED (RCODE=5) wire reply for a blocked query.
+ * @param {Buffer} query
+ * @param {number} questionEndOffset
+ * @returns {Buffer}
+ */
+export function buildDnsRefusedReply(query, questionEndOffset) {
+  const reply = Buffer.from(query.subarray(0, questionEndOffset));
+  const reqFlags = query.readUInt16BE(2);
+  // QR=1, preserve OPCODE + RD, RA=1, RCODE=5 (REFUSED)
+  const respFlags = 0x8000 | (reqFlags & 0x7900) | 0x0080 | 0x0005;
+  reply.writeUInt16BE(respFlags, 2);
+  reply.writeUInt16BE(0, 6); // ANCOUNT
+  reply.writeUInt16BE(0, 8); // NSCOUNT
+  reply.writeUInt16BE(0, 10); // ARCOUNT
+  return reply;
+}
+
+function forwardDnsQueryOverUdp(query, targets, timeoutMs = DEFAULT_DNS_TIMEOUT_MS) {
+  const queryId = query.readUInt16BE(0);
+  const tryTarget = (target) =>
+    new Promise((resolve, reject) => {
+      const socket = dgram.createSocket(target.family === 6 ? "udp6" : "udp4");
+      let settled = false;
+      const finish = (err, msg) => {
+        if (settled) {
+          return;
+        }
+        settled = true;
+        clearTimeout(timer);
+        try {
+          socket.close();
+        } catch {
+          // Ignore already-closed socket.
+        }
+        if (err) {
+          reject(err);
+        } else {
+          resolve(msg);
+        }
+      };
+
+      const timer = setTimeout(() => {
+        finish(new Error(`DNS upstream timeout (${target.host}:${target.port})`));
+      }, timeoutMs);
+
+      socket.on("error", (err) => finish(err));
+      socket.on("message", (msg) => {
+        if (msg.length >= 12 && msg.readUInt16BE(0) === queryId) {
+          finish(null, msg);
+        }
+      });
+
+      socket.send(query, target.port, target.host, (err) => {
+        if (err) {
+          finish(err);
+        }
+      });
+    });
+
+  return (async () => {
+    let lastError = new Error("No DNS upstream servers configured");
+    for (const target of targets) {
+      try {
+        return await tryTarget(target);
+      } catch (err) {
+        lastError = err;
+      }
+    }
+    throw lastError;
+  })();
+}
+
+function readRequestBody(req, maxBytes) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let total = 0;
+    let rejected = false;
+
+    req.on("data", (chunk) => {
+      if (rejected) {
+        return;
+      }
+      total += chunk.length;
+      if (total > maxBytes) {
+        rejected = true;
+        const err = new Error("Payload Too Large");
+        err.statusCode = 413;
+        reject(err);
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on("end", () => {
+      if (!rejected) {
+        resolve(Buffer.concat(chunks, total));
+      }
+    });
+    req.on("error", (err) => {
+      if (!rejected) {
+        rejected = true;
+        reject(err);
+      }
+    });
+  });
 }
 
 const hostnameBlacklistEntry = {
@@ -80,12 +300,18 @@ export function createArchWispServer(config = {}) {
   const blockedPorts = config.blockedPorts instanceof Set
     ? new Set(config.blockedPorts)
     : parseBlockedPorts();
+  const dnsServers = parseDnsServers(config.dnsServers);
+  const dnsTimeoutMs = parsePositiveInt(config.dnsTimeoutMs, DEFAULT_DNS_TIMEOUT_MS);
+  const dnsForwarder =
+    typeof config.dnsForwarder === "function"
+      ? config.dnsForwarder
+      : (query) => forwardDnsQueryOverUdp(query, dnsServers, dnsTimeoutMs);
 
   configureWispOptions({ maxStreamsPerConn, blockedPorts });
 
   let activeConnections = 0;
 
-  const server = http.createServer((req, res) => {
+  const server = http.createServer(async (req, res) => {
     const pathname = parsePathname(req.url);
     if (req.method === "GET" && pathname === "/healthz") {
       res.writeHead(200, {
@@ -93,6 +319,70 @@ export function createArchWispServer(config = {}) {
         "Content-Length": "2",
       });
       res.end("ok");
+      return;
+    }
+
+    if (req.method === "POST" && pathname === DNS_QUERY_PATH) {
+      const contentType = String(req.headers["content-type"] ?? "").toLowerCase();
+      if (!contentType.startsWith("application/dns-message")) {
+        res.writeHead(415, {
+          "Content-Type": "text/plain; charset=utf-8",
+          "Content-Length": "22",
+        });
+        res.end("unsupported media type");
+        return;
+      }
+
+      let body;
+      try {
+        body = await readRequestBody(req, MAX_DNS_QUERY_BYTES);
+      } catch (err) {
+        const status = err?.statusCode === 413 ? 413 : 400;
+        const msg = status === 413 ? "payload too large" : "bad request";
+        res.writeHead(status, {
+          "Content-Type": "text/plain; charset=utf-8",
+          "Content-Length": String(msg.length),
+        });
+        res.end(msg);
+        return;
+      }
+
+      const parsed = parseDnsQueryPacket(body);
+      if (!parsed) {
+        res.writeHead(400, {
+          "Content-Type": "text/plain; charset=utf-8",
+          "Content-Length": "17",
+        });
+        res.end("invalid dns query");
+        return;
+      }
+
+      if (parsed.names.some((name) => isBlockedHostname(name))) {
+        const refused = buildDnsRefusedReply(body, parsed.questionEndOffset);
+        res.writeHead(200, {
+          "Content-Type": "application/dns-message",
+          "Cache-Control": "no-store",
+          "Content-Length": String(refused.length),
+        });
+        res.end(refused);
+        return;
+      }
+
+      try {
+        const reply = await dnsForwarder(body);
+        res.writeHead(200, {
+          "Content-Type": "application/dns-message",
+          "Cache-Control": "no-store",
+          "Content-Length": String(reply.length),
+        });
+        res.end(reply);
+      } catch {
+        res.writeHead(502, {
+          "Content-Type": "text/plain; charset=utf-8",
+          "Content-Length": "11",
+        });
+        res.end("bad gateway");
+      }
       return;
     }
 
@@ -151,6 +441,7 @@ if (isMain) {
     DEFAULT_MAX_STREAMS_PER_CONN,
   );
   const blockedPorts = parseBlockedPorts(process.env.WISP_BLOCKED_PORTS);
+  const dnsServers = process.env.WISP_DNS_SERVERS;
 
   const server = createArchWispServer({
     port,
@@ -158,6 +449,7 @@ if (isMain) {
     maxConnections,
     maxStreamsPerConn,
     blockedPorts,
+    dnsServers,
   });
 
   server.listen(port, host, () => {
