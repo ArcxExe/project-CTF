@@ -1,10 +1,15 @@
 package com.arcx.ctfplatform.academic.entity;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
 import org.hibernate.Hibernate;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
+
+import com.arcx.ctfplatform.academic.model.GroupCurriculum;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -62,9 +67,25 @@ public class AcademicGroup {
     @Builder.Default
     private Integer maxLabs = 0;
 
+    @Column(name = "kt_count", nullable = false)
+    @Builder.Default
+    private Integer ktCount = GroupCurriculum.DEFAULT_KT_COUNT;
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "lab_configs", columnDefinition = "jsonb")
+    private List<GroupCurriculum.GroupLabConfig> labConfigs;
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "kt_configs", columnDefinition = "jsonb")
+    private List<GroupCurriculum.GroupKtConfig> ktConfigs;
+
     @Column(name = "ctf_norm", nullable = false)
     @Builder.Default
     private Integer ctfNorm = DEFAULT_CTF_NORM;
+
+    public GroupCurriculum resolveCurriculum() {
+        return GroupCurriculum.resolve(this);
+    }
 
     public static int resolveCtfNorm(AcademicGroup group) {
         if (group == null || group.getCtfNorm() == null

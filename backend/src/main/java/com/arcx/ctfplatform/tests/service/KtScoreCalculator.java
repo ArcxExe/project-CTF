@@ -2,7 +2,9 @@ package com.arcx.ctfplatform.tests.service;
 
 import com.arcx.ctfplatform.academic.entity.AcademicGroup;
 import com.arcx.ctfplatform.academic.entity.Student;
+import com.arcx.ctfplatform.academic.entity.StudentKtScore;
 import com.arcx.ctfplatform.academic.entity.StudentStatus;
+import com.arcx.ctfplatform.academic.model.GroupCurriculum;
 import com.arcx.ctfplatform.common.visibility.AudienceScope;
 import com.arcx.ctfplatform.tests.entity.QuizAttempt;
 import com.arcx.ctfplatform.tests.entity.QuizAttemptStatus;
@@ -38,8 +40,37 @@ public final class KtScoreCalculator {
             double kt3Max,
             double kt4Max,
             double totalKtMax,
-            Map<UUID, Double> unslottedMaxByTestId
+            Map<UUID, Double> unslottedMaxByTestId,
+            int ktCount,
+            Map<Integer, Double> slotMaxScores
     ) {
+        public KtMaxProfile(
+                double kt1Max,
+                double kt2Max,
+                double kt3Max,
+                double kt4Max,
+                double totalKtMax,
+                Map<UUID, Double> unslottedMaxByTestId
+        ) {
+            this(
+                    kt1Max, kt2Max, kt3Max, kt4Max, totalKtMax, unslottedMaxByTestId,
+                    GroupCurriculum.DEFAULT_KT_COUNT,
+                    Map.of(1, kt1Max, 2, kt2Max, 3, kt3Max, 4, kt4Max)
+            );
+        }
+
+        public double maxForSlot(int ktNumber) {
+            if (slotMaxScores != null && slotMaxScores.containsKey(ktNumber)) {
+                return slotMaxScores.get(ktNumber);
+            }
+            return switch (ktNumber) {
+                case 1 -> kt1Max;
+                case 2 -> kt2Max;
+                case 3 -> kt3Max;
+                case 4 -> kt4Max;
+                default -> 0.0;
+            };
+        }
     }
 
     public record StudentKtResult(
@@ -48,8 +79,24 @@ public final class KtScoreCalculator {
             double kt3,
             double kt4,
             double totalKt,
-            double kPercent
+            double kPercent,
+            int ktCount,
+            Map<Integer, Double> slotScores
     ) {
+        public StudentKtResult(
+                double kt1,
+                double kt2,
+                double kt3,
+                double kt4,
+                double totalKt,
+                double kPercent
+        ) {
+            this(
+                    kt1, kt2, kt3, kt4, totalKt, kPercent,
+                    GroupCurriculum.DEFAULT_KT_COUNT,
+                    Map.of(1, kt1, 2, kt2, 3, kt3, 4, kt4)
+            );
+        }
     }
 
     public static Map<UUID, Integer> computeQuestionMaxScores(Collection<QuizQuestion> questions) {
@@ -120,6 +167,19 @@ public final class KtScoreCalculator {
             List<QuizAttempt> allQuizAttempts,
             Map<UUID, Integer> questionPointsByTestId
     ) {
+        return computeMaxProfilesByAudience(
+                students, groupMap, allTests, allQuizAttempts, questionPointsByTestId, Collections.emptyMap()
+        );
+    }
+
+    public static Map<AudienceScope.StudentAudience, KtMaxProfile> computeMaxProfilesByAudience(
+            List<Student> students,
+            Map<UUID, AcademicGroup> groupMap,
+            List<Test> allTests,
+            List<QuizAttempt> allQuizAttempts,
+            Map<UUID, Integer> questionPointsByTestId,
+            Map<UUID, Map<Integer, StudentKtScore>> extraKtScoresByStudent
+    ) {
         List<Student> safeStudents = students != null ? students : Collections.emptyList();
         Map<UUID, AcademicGroup> safeGroups = groupMap != null ? groupMap : Collections.emptyMap();
         List<Test> safeTests = allTests != null ? allTests : Collections.emptyList();
@@ -169,9 +229,12 @@ public final class KtScoreCalculator {
                             || (qa.getQuizId() != null && scopedTestIds.contains(qa.getQuizId()))))
                     .toList();
 
+            GroupCurriculum bucketCurriculum = aud.groupId() != null
+                    ? GroupCurriculum.resolve(safeGroups.get(aud.groupId()))
+                    : GroupCurriculum.DEFAULT;
             profiles.put(
                     aud,
-                    computeMaxProfile(bucketStudents, scopedTests, scopedAttempts, questionPointsByTestId)
+                    computeMaxProfile(bucketStudents, scopedTests, scopedAttempts, questionPointsByTestId, bucketCurriculum, extraKtScoresByStudent)
             );
         }
 
@@ -193,10 +256,24 @@ public final class KtScoreCalculator {
             List<QuizAttempt> allQuizAttempts,
             Map<UUID, Integer> questionPointsByTestId
     ) {
+        return computeMaxProfile(students, allTests, allQuizAttempts, questionPointsByTestId, GroupCurriculum.DEFAULT, Collections.emptyMap());
+    }
+
+    public static KtMaxProfile computeMaxProfile(
+            List<Student> students,
+            List<Test> allTests,
+            List<QuizAttempt> allQuizAttempts,
+            Map<UUID, Integer> questionPointsByTestId,
+            GroupCurriculum curriculum,
+            Map<UUID, Map<Integer, StudentKtScore>> extraKtScoresByStudent
+    ) {
+        GroupCurriculum safeCurriculum = curriculum != null ? curriculum : GroupCurriculum.DEFAULT;
+        int ktCount = Math.max(1, Math.min(safeCurriculum.ktCount(), GroupCurriculum.MAX_KT_COUNT));
         List<Student> safeStudents = students != null ? students : Collections.emptyList();
         List<Test> safeTests = allTests != null ? allTests : Collections.emptyList();
         List<QuizAttempt> safeAttempts = allQuizAttempts != null ? allQuizAttempts : Collections.emptyList();
         Map<UUID, Integer> qPoints = questionPointsByTestId != null ? questionPointsByTestId : Collections.emptyMap();
+        Map<UUID, Map<Integer, StudentKtScore>> safeExtra = extraKtScoresByStudent != null ? extraKtScoresByStudent : Collections.emptyMap();
 
         Set<UUID> testsWithCompletedAttempts = new HashSet<>();
         Map<UUID, Double> maxAttemptScoreByTest = new HashMap<>();
@@ -208,15 +285,19 @@ public final class KtScoreCalculator {
             }
         }
 
-        double[] maxManual = new double[4];
+        double[] maxManual = new double[ktCount];
         for (Student s : safeStudents) {
             if (s == null || !isRatedActiveStudent(s)) {
                 continue;
             }
-            maxManual[0] = Math.max(maxManual[0], clampManualKt(s.getKt1()));
-            maxManual[1] = Math.max(maxManual[1], clampManualKt(s.getKt2()));
-            maxManual[2] = Math.max(maxManual[2], clampManualKt(s.getKt3()));
-            maxManual[3] = Math.max(maxManual[3], clampManualKt(s.getKt4()));
+            Map<Integer, StudentKtScore> studentExtras = s.getId() != null
+                    ? safeExtra.getOrDefault(s.getId(), Collections.emptyMap())
+                    : Collections.emptyMap();
+            for (int slot = 1; slot <= ktCount; slot++) {
+                double maxAllowed = Math.max(MAX_MANUAL_KT_SCORE, safeCurriculum.ktMaxScore(slot));
+                double score = readManualKtScore(s, slot, studentExtras);
+                maxManual[slot - 1] = Math.max(maxManual[slot - 1], Math.min(clampNonNegative(score), maxAllowed));
+            }
         }
 
         List<Test> allKtTests = safeTests.stream()
@@ -232,8 +313,8 @@ public final class KtScoreCalculator {
         boolean hasKtTestWithQuestions = activeKtTests.stream()
                 .anyMatch(t -> qPoints.getOrDefault(t.getId(), 0) > 0);
 
-        double[] slotMax = new double[4];
-        boolean[] slotConfigured = new boolean[4];
+        double[] slotMax = new double[ktCount];
+        boolean[] slotConfigured = new boolean[ktCount];
         Map<UUID, Double> unslottedMax = new HashMap<>();
 
         if (hasKtTestWithQuestions) {
@@ -245,19 +326,20 @@ public final class KtScoreCalculator {
                     continue;
                 }
                 Integer ktNum = t.getEffectiveKtNumber();
-                if (ktNum != null && ktNum >= 1 && ktNum <= 4) {
+                if (ktNum != null && ktNum >= 1 && ktNum <= ktCount) {
                     slotMax[ktNum - 1] = Math.max(slotMax[ktNum - 1], testMax);
                     slotConfigured[ktNum - 1] = true;
                 } else {
                     unslottedMax.merge(t.getId(), testMax, Math::max);
                 }
             }
-            for (int i = 0; i < 4; i++) {
+            for (int i = 0; i < ktCount; i++) {
+                double defaultSlotMax = safeCurriculum.ktMaxScore(i + 1);
                 if (maxManual[i] > 0.0) {
                     if (slotMax[i] > 0.0) {
                         slotMax[i] = Math.max(slotMax[i], maxManual[i]);
                     } else {
-                        slotMax[i] = Math.max(DEFAULT_MANUAL_KT_MAX, maxManual[i]);
+                        slotMax[i] = Math.max(defaultSlotMax, maxManual[i]);
                     }
                     slotConfigured[i] = true;
                 }
@@ -267,39 +349,74 @@ public final class KtScoreCalculator {
                     continue;
                 }
                 Integer ktNum = t.getEffectiveKtNumber();
-                if (ktNum != null && ktNum >= 1 && ktNum <= 4 && !slotConfigured[ktNum - 1]) {
+                if (ktNum != null && ktNum >= 1 && ktNum <= ktCount && !slotConfigured[ktNum - 1]) {
                     int draftQSum = qPoints.getOrDefault(t.getId(), 0);
-                    double plannedSlotMax = draftQSum > 0 ? (double) draftQSum : DEFAULT_MANUAL_KT_MAX;
+                    double plannedSlotMax = draftQSum > 0 ? (double) draftQSum : safeCurriculum.ktMaxScore(ktNum);
                     slotMax[ktNum - 1] = Math.max(slotMax[ktNum - 1], plannedSlotMax);
                 }
             }
         } else {
-            double[] maxAttemptBySlot = new double[4];
+            double[] maxAttemptBySlot = new double[ktCount];
             for (Test t : activeKtTests) {
                 double maxAttempt = maxAttemptScoreByTest.getOrDefault(t.getId(), 0.0);
                 Integer ktNum = t.getEffectiveKtNumber();
-                if (ktNum != null && ktNum >= 1 && ktNum <= 4) {
+                if (ktNum != null && ktNum >= 1 && ktNum <= ktCount) {
                     maxAttemptBySlot[ktNum - 1] = Math.max(maxAttemptBySlot[ktNum - 1], maxAttempt);
                 } else if (maxAttempt > 0.0) {
                     unslottedMax.merge(t.getId(), Math.max(DEFAULT_MANUAL_KT_MAX, maxAttempt), Math::max);
                 }
             }
-            for (int i = 0; i < 4; i++) {
-                slotMax[i] = Math.max(DEFAULT_MANUAL_KT_MAX, Math.max(maxManual[i], maxAttemptBySlot[i]));
+            for (int i = 0; i < ktCount; i++) {
+                slotMax[i] = Math.max(safeCurriculum.ktMaxScore(i + 1), Math.max(maxManual[i], maxAttemptBySlot[i]));
             }
         }
 
-        double totalKtMax = slotMax[0] + slotMax[1] + slotMax[2] + slotMax[3]
-                + unslottedMax.values().stream().mapToDouble(Double::doubleValue).sum();
+        double totalKtMax = unslottedMax.values().stream().mapToDouble(Double::doubleValue).sum();
+        Map<Integer, Double> slotMaxMap = new java.util.LinkedHashMap<>();
+        for (int i = 0; i < ktCount; i++) {
+            double rounded = roundToTwoDecimals(slotMax[i]);
+            slotMaxMap.put(i + 1, rounded);
+            totalKtMax += rounded;
+        }
 
         return new KtMaxProfile(
-                roundToTwoDecimals(slotMax[0]),
-                roundToTwoDecimals(slotMax[1]),
-                roundToTwoDecimals(slotMax[2]),
-                roundToTwoDecimals(slotMax[3]),
+                slotMaxMap.getOrDefault(1, 0.0),
+                slotMaxMap.getOrDefault(2, 0.0),
+                slotMaxMap.getOrDefault(3, 0.0),
+                slotMaxMap.getOrDefault(4, 0.0),
                 roundToTwoDecimals(totalKtMax),
-                unslottedMax
+                unslottedMax,
+                ktCount,
+                Collections.unmodifiableMap(slotMaxMap)
         );
+    }
+
+    private static double readManualKtScore(Student student, int slot, Map<Integer, StudentKtScore> extras) {
+        StudentKtScore extra = extras != null ? extras.get(slot) : null;
+        if (extra != null) {
+            return extra.getScore();
+        }
+        return switch (slot) {
+            case 1 -> student.getKt1();
+            case 2 -> student.getKt2();
+            case 3 -> student.getKt3();
+            case 4 -> student.getKt4();
+            default -> 0.0;
+        };
+    }
+
+    private static boolean readManualKtOverride(Student student, int slot, Map<Integer, StudentKtScore> extras) {
+        StudentKtScore extra = extras != null ? extras.get(slot) : null;
+        if (extra != null) {
+            return extra.isManualOverride();
+        }
+        return switch (slot) {
+            case 1 -> student.isKt1ManualOverride();
+            case 2 -> student.isKt2ManualOverride();
+            case 3 -> student.isKt3ManualOverride();
+            case 4 -> student.isKt4ManualOverride();
+            default -> false;
+        };
     }
 
     public static double[] computeOnlineSlotScores(
@@ -332,18 +449,29 @@ public final class KtScoreCalculator {
             Map<UUID, Test> testMap,
             KtMaxProfile maxProfile
     ) {
-        double[] slotKt = new double[] {
-                roundToTwoDecimals(clampManualKt(student.getKt1())),
-                roundToTwoDecimals(clampManualKt(student.getKt2())),
-                roundToTwoDecimals(clampManualKt(student.getKt3())),
-                roundToTwoDecimals(clampManualKt(student.getKt4()))
-        };
-        boolean[] manualOverrides = new boolean[] {
-                student.isKt1ManualOverride(),
-                student.isKt2ManualOverride(),
-                student.isKt3ManualOverride(),
-                student.isKt4ManualOverride()
-        };
+        return computeStudentKt(student, studentQuizzes, testMap, maxProfile, GroupCurriculum.DEFAULT, Collections.emptyMap());
+    }
+
+    public static StudentKtResult computeStudentKt(
+            Student student,
+            List<QuizAttempt> studentQuizzes,
+            Map<UUID, Test> testMap,
+            KtMaxProfile maxProfile,
+            GroupCurriculum curriculum,
+            Map<Integer, StudentKtScore> extraKtScores
+    ) {
+        GroupCurriculum safeCurriculum = curriculum != null ? curriculum : GroupCurriculum.DEFAULT;
+        int ktCount = maxProfile != null && maxProfile.ktCount() > 0
+                ? Math.max(1, Math.min(maxProfile.ktCount(), GroupCurriculum.MAX_KT_COUNT))
+                : safeCurriculum.ktCount();
+        double[] slotKt = new double[ktCount];
+        boolean[] manualOverrides = new boolean[ktCount];
+        for (int slot = 1; slot <= ktCount; slot++) {
+            double maxAllowed = Math.max(MAX_MANUAL_KT_SCORE, safeCurriculum.ktMaxScore(slot));
+            double raw = readManualKtScore(student, slot, extraKtScores);
+            slotKt[slot - 1] = roundToTwoDecimals(Math.min(clampNonNegative(raw), maxAllowed));
+            manualOverrides[slot - 1] = readManualKtOverride(student, slot, extraKtScores);
+        }
         Map<UUID, Double> unslottedKt = new HashMap<>();
 
         if (studentQuizzes != null && testMap != null) {
@@ -355,7 +483,7 @@ public final class KtScoreCalculator {
                                 ? roundToTwoDecimals(clampNonNegative(qa.getScore()))
                                 : 0.0;
                         Integer ktNum = t.getEffectiveKtNumber();
-                        if (ktNum != null && ktNum >= 1 && ktNum <= 4) {
+                        if (ktNum != null && ktNum >= 1 && ktNum <= ktCount) {
                             int idx = ktNum - 1;
                             if (!manualOverrides[idx]) {
                                 slotKt[idx] = Math.max(slotKt[idx], qScore);
@@ -368,22 +496,28 @@ public final class KtScoreCalculator {
             }
         }
 
-        double totalKt = roundToTwoDecimals(
-                slotKt[0] + slotKt[1] + slotKt[2] + slotKt[3]
-                        + unslottedKt.values().stream().mapToDouble(Double::doubleValue).sum()
-        );
+        double totalKt = unslottedKt.values().stream().mapToDouble(Double::doubleValue).sum();
+        Map<Integer, Double> slotScoreMap = new java.util.LinkedHashMap<>();
+        for (int i = 0; i < ktCount; i++) {
+            double rounded = roundToTwoDecimals(slotKt[i]);
+            slotScoreMap.put(i + 1, rounded);
+            totalKt += rounded;
+        }
+        totalKt = roundToTwoDecimals(totalKt);
         double maxTotalKt = maxProfile != null ? maxProfile.totalKtMax() : 0.0;
         double kPercent = maxTotalKt > 0.0
                 ? roundToTwoDecimals(Math.max(0.0, Math.min((totalKt / maxTotalKt) * 100.0, 100.0)))
                 : 0.0;
 
         return new StudentKtResult(
-                slotKt[0],
-                slotKt[1],
-                slotKt[2],
-                slotKt[3],
+                slotScoreMap.getOrDefault(1, 0.0),
+                slotScoreMap.getOrDefault(2, 0.0),
+                slotScoreMap.getOrDefault(3, 0.0),
+                slotScoreMap.getOrDefault(4, 0.0),
                 totalKt,
-                kPercent
+                kPercent,
+                ktCount,
+                Collections.unmodifiableMap(slotScoreMap)
         );
     }
 

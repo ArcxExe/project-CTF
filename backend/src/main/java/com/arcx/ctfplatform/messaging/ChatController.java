@@ -179,7 +179,11 @@ public class ChatController {
         var row = gradebook.getMyGradebookRow(pair.accountName())
                 .filter(r -> pair.studentId().equals(r.studentId())).orElseThrow(ChatService::denied);
         return new Progress(row.acceptedLabsCount(), pair.maxLabs(), row.ctfScore(),
-                List.of(row.kt1(), row.kt2(), row.kt3(), row.kt4()));
+                row.ktScores() != null && !row.ktScores().isEmpty()
+                        ? java.util.stream.IntStream.rangeClosed(1, row.ktCount())
+                                .mapToObj(slot -> row.ktScores().getOrDefault(slot, 0.0))
+                                .toList()
+                        : List.of(row.kt1(), row.kt2(), row.kt3(), row.kt4()));
     }
 
     @GetMapping("/routing")

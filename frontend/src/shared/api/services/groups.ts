@@ -1,6 +1,6 @@
 import { apiRequest } from "@/shared/api/client";
 import { DEFAULT_CTF_NORM } from "@/shared/api/services/gradingSettings";
-import type { Group } from "@/shared/types/education";
+import type { Group, GroupKtConfig, GroupLabConfig } from "@/shared/types/education";
 
 /** Matches backend AcademicGroupResponseDTO (academic/group/dto/AcademicGroupResponseDTO.java) */
 interface BackendGroupResponse {
@@ -9,6 +9,11 @@ interface BackendGroupResponse {
   createdAt: string;
   streamId: string | null;
   maxLabs?: number;
+  labsCount?: number;
+  ktCount?: number;
+  maxLabScore?: number;
+  labConfigs?: GroupLabConfig[];
+  ktConfigs?: GroupKtConfig[];
   ctfNorm?: number;
 }
 
@@ -17,6 +22,9 @@ export interface GroupPayload {
   name: string;
   streamId?: string;
   maxLabs?: number;
+  ktCount?: number;
+  labConfigs?: GroupLabConfig[];
+  ktConfigs?: GroupKtConfig[];
   ctfNorm?: number;
 }
 
@@ -25,6 +33,11 @@ const toGroup = (response: BackendGroupResponse): Group => ({
   name: response.name,
   streamId: response.streamId ?? undefined,
   maxLabs: response.maxLabs,
+  labsCount: response.labsCount,
+  ktCount: response.ktCount,
+  maxLabScore: response.maxLabScore,
+  labConfigs: response.labConfigs,
+  ktConfigs: response.ktConfigs,
   ctfNorm: response.ctfNorm ?? DEFAULT_CTF_NORM,
   createdAt: response.createdAt,
 });

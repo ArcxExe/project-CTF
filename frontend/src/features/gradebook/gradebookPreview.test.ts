@@ -119,4 +119,34 @@ describe("computeGradebookRowPreview", () => {
     expect(preview.sScore).toBe(3.5);
     expect(preview.finalGrade).toBe(2);
   });
+
+  it("supports custom per-group labsCount, maxLabScore, and ktCount", () => {
+    const preview = computeGradebookRowPreview(
+      baseRow({
+        labsCount: 5,
+        maxLabScore: 80,
+        ktCount: 6,
+        maxTotalKt: 150,
+        maxKtScores: { 1: 20, 2: 20, 3: 25, 4: 25, 5: 30, 6: 30 },
+        cPercent: 100,
+      }),
+      {
+        labs: { 1: "12", 2: "15", 3: "18", 4: "20", 5: "15", 6: "99" },
+        kt1: "0",
+        kt2: "0",
+        kt3: "0",
+        kt4: "0",
+        kts: { 1: "20", 2: "20", 3: "25", 4: "25", 5: "30", 6: "30" },
+        examScore: "",
+      },
+    );
+
+    expect(preview.totalLab).toBe(80);
+    expect(preview.lPercent).toBe(100);
+    expect(preview.totalKt).toBe(150);
+    expect(preview.kPercent).toBe(100);
+    expect(preview.totalPoints).toBe(230);
+    expect(preview.sScore).toBe(100);
+    expect(preview.finalGrade).toBe(5);
+  });
 });

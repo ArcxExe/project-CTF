@@ -3,8 +3,11 @@ package com.arcx.ctfplatform.leaderboard.service;
 import com.arcx.ctfplatform.academic.entity.AcademicGroup;
 import com.arcx.ctfplatform.academic.entity.GradingScale;
 import com.arcx.ctfplatform.academic.entity.Student;
+import com.arcx.ctfplatform.academic.entity.StudentKtScore;
 import com.arcx.ctfplatform.academic.entity.StudentStatus;
+import com.arcx.ctfplatform.academic.model.GroupCurriculum;
 import com.arcx.ctfplatform.academic.repository.AcademicGroupRepository;
+import com.arcx.ctfplatform.academic.repository.StudentKtScoreRepository;
 import com.arcx.ctfplatform.academic.repository.StudentRepository;
 import com.arcx.ctfplatform.academic.service.GradingService;
 import com.arcx.ctfplatform.academic.service.StudentScoreCalculator;
@@ -88,8 +91,28 @@ public class LeaderboardService {
     @Autowired(required = false)
     private QuizQuestionRepository quizQuestionRepository;
 
+    @Autowired(required = false)
+    private StudentKtScoreRepository studentKtScoreRepository;
+
     public void setQuizQuestionRepository(QuizQuestionRepository quizQuestionRepository) {
         this.quizQuestionRepository = quizQuestionRepository;
+    }
+
+    private Map<Integer, StudentKtScore> loadExtraKtScoresForStudent(UUID studentId) {
+        if (studentKtScoreRepository == null || studentId == null) {
+            return Collections.emptyMap();
+        }
+        List<StudentKtScore> rows = studentKtScoreRepository.findAllByStudentId(studentId);
+        if (rows == null || rows.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        Map<Integer, StudentKtScore> map = new HashMap<>();
+        for (StudentKtScore row : rows) {
+            if (row != null) {
+                map.put(row.getKtNumber(), row);
+            }
+        }
+        return map;
     }
 
     private record Subscriber(
@@ -1211,6 +1234,8 @@ public class LeaderboardService {
             }
 
             int studentCtfNorm = AcademicGroup.resolveStudentCtfNorm(student, groupMap);
+            GroupCurriculum curriculum = GroupCurriculum.resolveForStudent(student, groupMap);
+            Map<Integer, StudentKtScore> extraKtScores = loadExtraKtScoresForStudent(student.getId());
             StudentScoreCalculator.StudentMetrics metrics = StudentScoreCalculator.calculateSummedMetrics(
                     student,
                     bLab,
@@ -1227,7 +1252,10 @@ public class LeaderboardService {
                     studentFlowId,
                     gradingService,
                     preloadedScales,
-                    studentCtfNorm
+                    studentCtfNorm,
+                    curriculum.maxLabScore(),
+                    curriculum,
+                    extraKtScores
             );
 
             computedRows.add(buildComputedRow(

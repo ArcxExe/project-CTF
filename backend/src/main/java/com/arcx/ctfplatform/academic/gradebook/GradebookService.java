@@ -3,8 +3,11 @@ package com.arcx.ctfplatform.academic.gradebook;
 import com.arcx.ctfplatform.academic.entity.AcademicGroup;
 import com.arcx.ctfplatform.academic.entity.GradingScale;
 import com.arcx.ctfplatform.academic.entity.Student;
+import com.arcx.ctfplatform.academic.entity.StudentKtScore;
 import com.arcx.ctfplatform.academic.entity.StudentStatus;
+import com.arcx.ctfplatform.academic.model.GroupCurriculum;
 import com.arcx.ctfplatform.academic.repository.AcademicGroupRepository;
+import com.arcx.ctfplatform.academic.repository.StudentKtScoreRepository;
 import com.arcx.ctfplatform.academic.repository.StudentRepository;
 import com.arcx.ctfplatform.academic.service.GradingService;
 import com.arcx.ctfplatform.academic.service.StudentScoreCalculator;
@@ -120,6 +123,13 @@ public class GradebookService {
     private CompetitionRepository competitionRepository;
 
     @Autowired(required = false)
+    private StudentKtScoreRepository studentKtScoreRepository;
+
+    public void setStudentKtScoreRepository(StudentKtScoreRepository studentKtScoreRepository) {
+        this.studentKtScoreRepository = studentKtScoreRepository;
+    }
+
+    @Autowired(required = false)
     private com.arcx.ctfplatform.audit.service.AuditService auditService;
 
     public void setQuizQuestionRepository(QuizQuestionRepository quizQuestionRepository) {
@@ -169,13 +179,19 @@ public class GradebookService {
                 ? quizQuestionRepository.findAll()
                 : Collections.emptyList();
         Map<UUID, Integer> questionPointsByTestId = KtScoreCalculator.computeQuestionMaxScores(allQuestions);
+        List<UUID> allStudentIds = allStudents.stream()
+                .map(Student::getId)
+                .filter(Objects::nonNull)
+                .toList();
+        Map<UUID, Map<Integer, StudentKtScore>> allExtraKtByStudent = loadExtraKtScoresByStudent(allStudentIds);
         Map<AudienceScope.StudentAudience, KtScoreCalculator.KtMaxProfile> ktMaxProfilesByAudience =
                 KtScoreCalculator.computeMaxProfilesByAudience(
                         allStudents,
                         groupMap,
                         allTests,
                         allQuizAttempts,
-                        questionPointsByTestId
+                        questionPointsByTestId,
+                        allExtraKtByStudent
                 );
         KtScoreCalculator.KtMaxProfile defaultKtMaxProfile =
                 ktMaxProfilesByAudience.get(AudienceScope.StudentAudience.NONE);
@@ -209,6 +225,7 @@ public class GradebookService {
                 .stream()
                 .filter(sl -> sl.getStudent() != null && sl.getStudent().getId() != null)
                 .collect(Collectors.groupingBy(sl -> sl.getStudent().getId()));
+        Map<UUID, Map<Integer, StudentKtScore>> extraKtByStudent = loadExtraKtScoresByStudent(studentIds);
 
         Map<UUID, LabScoreService.StudentLabSummary> labSummaries =
                 labScoreService.getLabSummariesForStudents(studentIds);
@@ -261,7 +278,8 @@ public class GradebookService {
                     adjustmentsByStudent.getOrDefault(student.getId(), Collections.emptyList()),
                     labsByStudent.get(student.getId()),
                     labSummaries.get(student.getId()),
-                    preloadedScales
+                    preloadedScales,
+                    extraKtByStudent.getOrDefault(student.getId(), Collections.emptyMap())
             ));
         }
         return rows;
@@ -332,42 +350,52 @@ public class GradebookService {
             student.setPairNumber(req.pairNumber() > 0 ? req.pairNumber() : null);
         }
 
-        if (req.kt1() != null || req.kt2() != null || req.kt3() != null || req.kt4() != null) {
+        GroupCurriculum curriculum = resolveStudentCurriculum(student);
+
+        Map<Integer, Double> mergedKtUpdates = new LinkedHashMap<>();
+        if (req.ktScores() != null) {
+            for (Map.Entry<Integer, Double> entry : req.ktScores().entrySet()) {
+                Integer slot = entry.getKey();
+                Double val = entry.getValue();
+                if (slot != null && slot >= 1 && slot <= curriculum.ktCount() && val != null) {
+                    validateKtInput(val, Math.max(KtScoreCalculator.MAX_MANUAL_KT_SCORE, curriculum.ktMaxScore(slot)));
+                    mergedKtUpdates.put(slot, roundToTwoDecimals(val));
+                }
+            }
+        }
+        if (req.kt1() != null) {
+            validateKtInput(req.kt1(), Math.max(KtScoreCalculator.MAX_MANUAL_KT_SCORE, curriculum.ktMaxScore(1)));
+            mergedKtUpdates.put(1, roundToTwoDecimals(req.kt1()));
+        }
+        if (req.kt2() != null && curriculum.ktCount() >= 2) {
+            validateKtInput(req.kt2(), Math.max(KtScoreCalculator.MAX_MANUAL_KT_SCORE, curriculum.ktMaxScore(2)));
+            mergedKtUpdates.put(2, roundToTwoDecimals(req.kt2()));
+        }
+        if (req.kt3() != null && curriculum.ktCount() >= 3) {
+            validateKtInput(req.kt3(), Math.max(KtScoreCalculator.MAX_MANUAL_KT_SCORE, curriculum.ktMaxScore(3)));
+            mergedKtUpdates.put(3, roundToTwoDecimals(req.kt3()));
+        }
+        if (req.kt4() != null && curriculum.ktCount() >= 4) {
+            validateKtInput(req.kt4(), Math.max(KtScoreCalculator.MAX_MANUAL_KT_SCORE, curriculum.ktMaxScore(4)));
+            mergedKtUpdates.put(4, roundToTwoDecimals(req.kt4()));
+        }
+
+        if (!mergedKtUpdates.isEmpty()) {
             List<QuizAttempt> existingQuizzes = quizAttemptRepository.findAllByStudentId(studentId);
             Map<UUID, Test> currentTestMap = loadCompleteTestMap(existingQuizzes);
+            Map<Integer, StudentKtScore> extraKtMap = loadExtraKtScoresForStudent(studentId);
             KtScoreCalculator.StudentKtResult currentKt = KtScoreCalculator.computeStudentKt(
-                    student, existingQuizzes, currentTestMap, null
+                    student, existingQuizzes, currentTestMap, null, curriculum, extraKtMap
             );
-            if (req.kt1() != null) {
-                double newKt1 = roundToTwoDecimals(req.kt1());
-                if (Math.abs(newKt1 - currentKt.kt1()) >= 0.005) {
-                    ktChanges.add("КТ1: " + formatScore(currentKt.kt1()) + " → " + formatScore(newKt1));
-                    student.setKt1(newKt1);
-                    student.setKt1ManualOverride(true);
-                }
-            }
-            if (req.kt2() != null) {
-                double newKt2 = roundToTwoDecimals(req.kt2());
-                if (Math.abs(newKt2 - currentKt.kt2()) >= 0.005) {
-                    ktChanges.add("КТ2: " + formatScore(currentKt.kt2()) + " → " + formatScore(newKt2));
-                    student.setKt2(newKt2);
-                    student.setKt2ManualOverride(true);
-                }
-            }
-            if (req.kt3() != null) {
-                double newKt3 = roundToTwoDecimals(req.kt3());
-                if (Math.abs(newKt3 - currentKt.kt3()) >= 0.005) {
-                    ktChanges.add("КТ3: " + formatScore(currentKt.kt3()) + " → " + formatScore(newKt3));
-                    student.setKt3(newKt3);
-                    student.setKt3ManualOverride(true);
-                }
-            }
-            if (req.kt4() != null) {
-                double newKt4 = roundToTwoDecimals(req.kt4());
-                if (Math.abs(newKt4 - currentKt.kt4()) >= 0.005) {
-                    ktChanges.add("КТ4: " + formatScore(currentKt.kt4()) + " → " + formatScore(newKt4));
-                    student.setKt4(newKt4);
-                    student.setKt4ManualOverride(true);
+            for (Map.Entry<Integer, Double> entry : mergedKtUpdates.entrySet()) {
+                int slot = entry.getKey();
+                double newVal = entry.getValue();
+                double oldVal = currentKt.slotScores() != null
+                        ? currentKt.slotScores().getOrDefault(slot, 0.0)
+                        : 0.0;
+                if (Math.abs(newVal - oldVal) >= 0.005) {
+                    ktChanges.add("КТ" + slot + ": " + formatScore(oldVal) + " → " + formatScore(newVal));
+                    applyManualKtScore(student, slot, newVal);
                 }
             }
         }
@@ -395,13 +423,13 @@ public class GradebookService {
         if (req.labScores() != null) {
             for (Map.Entry<Integer, Double> entry : req.labScores().entrySet()) {
                 int labNum = entry.getKey();
-                if (labNum < 1 || labNum > 8 || entry.getValue() == null) {
+                if (labNum < 1 || labNum > curriculum.labsCount() || entry.getValue() == null) {
                     continue;
                 }
                 if (Double.isNaN(entry.getValue()) || Double.isInfinite(entry.getValue())) {
                     throw new IllegalArgumentException("Lab score must be a finite number");
                 }
-                LabScoreService.LabSpec spec = LabScoreService.getLabSpec(labNum);
+                LabScoreService.LabSpec spec = LabScoreService.getLabSpec(labNum, curriculum);
                 double clampedScore = roundToTwoDecimals(Math.max(0.0, Math.min(entry.getValue(), spec.maxTotal())));
                 Optional<StudentLab> existingLabOpt = studentLabRepository.findByStudentIdAndLabNumber(studentId, labNum);
                 boolean hasExplicitAccepted = req.labAccepted() != null
@@ -477,13 +505,13 @@ public class GradebookService {
         if (req.labAccepted() != null && !req.labAccepted().isEmpty()) {
             for (Map.Entry<Integer, Boolean> entry : req.labAccepted().entrySet()) {
                 int labNum = entry.getKey();
-                if (labNum < 1 || labNum > 8 || entry.getValue() == null) {
+                if (labNum < 1 || labNum > curriculum.labsCount() || entry.getValue() == null) {
                     continue;
                 }
                 if (req.labScores() != null && req.labScores().get(labNum) != null) {
                     continue;
                 }
-                LabScoreService.LabSpec spec = LabScoreService.getLabSpec(labNum);
+                LabScoreService.LabSpec spec = LabScoreService.getLabSpec(labNum, curriculum);
                 Optional<StudentLab> existingLabOpt = studentLabRepository.findByStudentIdAndLabNumber(studentId, labNum);
                 boolean oldAccepted = existingLabOpt.map(StudentLab::isAccepted).orElse(false);
                 double curScore = existingLabOpt.map(StudentLab::getScore).orElse(0.0);
@@ -679,7 +707,8 @@ public class GradebookService {
             }
         }
 
-        LabScoreService.LabSpec spec = LabScoreService.getLabSpec(req.labNumber());
+        GroupCurriculum curriculum = resolveStudentCurriculum(student);
+        LabScoreService.LabSpec spec = LabScoreService.getLabSpec(req.labNumber(), curriculum);
         double newScore = updatedLabOpt.map(StudentLab::getScore).orElseGet(() -> {
             double clampedRaw = Math.max(0.0, Math.min(req.rawScore(), spec.maxRawScore()));
             double clampedDef = Math.max(0.0, Math.min(req.defenseScore(), spec.maxDefenseScore()));
@@ -748,24 +777,45 @@ public class GradebookService {
     @Transactional(readOnly = true)
     public byte[] exportCsv(UUID groupId, UUID flowId) {
         List<GradebookRowDto> rows = getGradebook(groupId, flowId);
+        int maxLabs = rows.stream().mapToInt(GradebookRowDto::labsCount).max().orElse(GroupCurriculum.DEFAULT_LABS_COUNT);
+        int maxKts = rows.stream().mapToInt(GradebookRowDto::ktCount).max().orElse(GroupCurriculum.DEFAULT_KT_COUNT);
+        List<String> headers = new ArrayList<>();
+        headers.add("№ п/п");
+        headers.add("Пара");
+        headers.add("ФИО студента");
+        for (int i = 1; i <= maxLabs; i++) headers.add("ЛР " + i);
+        headers.add("Общее ЛР");
+        for (int i = 1; i <= maxKts; i++) headers.add("КТ " + i);
+        headers.add("Общее КТ");
+        headers.add("Итог баллов");
+        headers.add("CTF");
+        headers.add("Токен");
+        headers.add("Успеваемость");
+        headers.add("Оценка");
+        headers.add("Экзамен");
+        headers.add("Итоговая оценка");
+
         StringBuilder sb = new StringBuilder();
         sb.append('\uFEFF'); // UTF-8 BOM for Excel Cyrillic compatibility
-        sb.append(String.join(",", EXPORT_HEADERS.stream().map(this::escapeCsv).toList())).append("\n");
+        sb.append(String.join(",", headers.stream().map(this::escapeCsv).toList())).append("\n");
 
         for (GradebookRowDto r : rows) {
-            List<String> cols = new ArrayList<>(24);
+            List<String> cols = new ArrayList<>(headers.size());
             cols.add(String.valueOf(r.rowNumber()));
             cols.add(r.pairNumber() != null ? String.valueOf(r.pairNumber()) : "");
             cols.add(escapeCsv(r.fullName()));
-            for (int i = 1; i <= 8; i++) {
+            for (int i = 1; i <= maxLabs; i++) {
                 GradebookRowDto.LabCellDto cell = r.labs().get(i);
-                cols.add(formatDecimal(cell != null ? cell.score() : 0.0));
+                cols.add(i <= r.labsCount() ? formatDecimal(cell != null ? cell.score() : 0.0) : "");
             }
             cols.add(formatDecimal(r.totalLab()));
-            cols.add(formatDecimal(r.kt1()));
-            cols.add(formatDecimal(r.kt2()));
-            cols.add(formatDecimal(r.kt3()));
-            cols.add(formatDecimal(r.kt4()));
+            for (int i = 1; i <= maxKts; i++) {
+                if (i <= r.ktCount()) {
+                    cols.add(formatDecimal(r.ktScores() != null ? r.ktScores().getOrDefault(i, 0.0) : 0.0));
+                } else {
+                    cols.add("");
+                }
+            }
             cols.add(formatDecimal(r.totalKt()));
             cols.add(formatDecimal(r.totalPoints()));
             cols.add(formatDecimal(r.ctfCoeff()));
@@ -777,40 +827,37 @@ public class GradebookService {
             sb.append(String.join(",", cols)).append("\n");
         }
 
-        double maxKt1 = rows.isEmpty() ? 25.0 : rows.get(0).maxKt1();
-        double maxKt2 = rows.isEmpty() ? 25.0 : rows.get(0).maxKt2();
-        double maxKt3 = rows.isEmpty() ? 25.0 : rows.get(0).maxKt3();
-        double maxKt4 = rows.isEmpty() ? 25.0 : rows.get(0).maxKt4();
+        double maxLabSum = rows.isEmpty() ? 143.0 : rows.stream().mapToDouble(GradebookRowDto::maxLabScore).max().orElse(143.0);
         double maxTotalKt = rows.isEmpty() ? 100.0 : rows.get(0).maxTotalKt();
-        double maxTotalPoints = rows.isEmpty() ? 243.0 : rows.get(0).maxTotalPoints();
+        double maxTotalPoints = rows.isEmpty() ? 243.0 : roundToTwoDecimals(maxLabSum + maxTotalKt);
 
-        // MAX footer row matching attached Рейтинг spreadsheet
-        List<String> maxRow = List.of(
-                "",
-                "",
-                "MAX",
-                formatDecimal(10.0),
-                formatDecimal(12.0),
-                formatDecimal(12.0),
-                formatDecimal(15.0),
-                formatDecimal(24.0),
-                formatDecimal(28.0),
-                formatDecimal(20.0),
-                formatDecimal(22.0),
-                formatDecimal(143.0),
-                formatCompactNumber(maxKt1),
-                formatCompactNumber(maxKt2),
-                formatCompactNumber(maxKt3),
-                formatCompactNumber(maxKt4),
-                formatDecimal(maxTotalKt),
-                formatDecimal(maxTotalPoints),
-                formatDecimal(1.0),
-                "",
-                "100.00",
-                "5",
-                "5",
-                "5"
-        );
+        List<String> maxRow = new ArrayList<>(headers.size());
+        maxRow.add("");
+        maxRow.add("");
+        maxRow.add("MAX");
+        for (int i = 1; i <= maxLabs; i++) {
+            double labMax = 0.0;
+            for (GradebookRowDto r : rows) {
+                GradebookRowDto.LabCellDto c = r.labs().get(i);
+                if (c != null) labMax = Math.max(labMax, c.maxScore());
+            }
+            if (labMax <= 0.0) labMax = GroupCurriculum.defaultLabConfig(i).maxTotal();
+            maxRow.add(formatDecimal(labMax));
+        }
+        maxRow.add(formatDecimal(maxLabSum));
+        for (int i = 1; i <= maxKts; i++) {
+            double slotMax = rows.isEmpty() ? GroupCurriculum.DEFAULT_KT_MAX_SCORE
+                    : (rows.get(0).maxKtScores() != null ? rows.get(0).maxKtScores().getOrDefault(i, 0.0) : 0.0);
+            maxRow.add(formatCompactNumber(slotMax));
+        }
+        maxRow.add(formatDecimal(maxTotalKt));
+        maxRow.add(formatDecimal(maxTotalPoints));
+        maxRow.add(formatDecimal(1.0));
+        maxRow.add("");
+        maxRow.add("100.00");
+        maxRow.add("5");
+        maxRow.add("5");
+        maxRow.add("5");
         sb.append(String.join(",", maxRow)).append("\n");
         return sb.toString().getBytes(StandardCharsets.UTF_8);
     }
@@ -820,20 +867,41 @@ public class GradebookService {
         List<GradebookRowDto> rows = getGradebook(groupId, flowId);
         List<List<Object>> sheetRows = new ArrayList<>(rows.size() + 1);
 
+        int maxLabs = rows.stream().mapToInt(GradebookRowDto::labsCount).max().orElse(GroupCurriculum.DEFAULT_LABS_COUNT);
+        int maxKts = rows.stream().mapToInt(GradebookRowDto::ktCount).max().orElse(GroupCurriculum.DEFAULT_KT_COUNT);
+        List<String> headers = new ArrayList<>();
+        headers.add("№ п/п");
+        headers.add("Пара");
+        headers.add("ФИО студента");
+        for (int i = 1; i <= maxLabs; i++) headers.add("ЛР " + i);
+        headers.add("Общее ЛР");
+        for (int i = 1; i <= maxKts; i++) headers.add("КТ " + i);
+        headers.add("Общее КТ");
+        headers.add("Итог баллов");
+        headers.add("CTF");
+        headers.add("Токен");
+        headers.add("Успеваемость");
+        headers.add("Оценка");
+        headers.add("Экзамен");
+        headers.add("Итоговая оценка");
+
         for (GradebookRowDto r : rows) {
-            List<Object> cols = new ArrayList<>(24);
+            List<Object> cols = new ArrayList<>(headers.size());
             cols.add(r.rowNumber());
             cols.add(r.pairNumber() != null ? r.pairNumber() : "");
             cols.add(r.fullName());
-            for (int i = 1; i <= 8; i++) {
+            for (int i = 1; i <= maxLabs; i++) {
                 GradebookRowDto.LabCellDto cell = r.labs().get(i);
-                cols.add(cell != null ? cell.score() : 0.0);
+                cols.add(i <= r.labsCount() ? (cell != null ? cell.score() : 0.0) : "");
             }
             cols.add(r.totalLab());
-            cols.add(r.kt1());
-            cols.add(r.kt2());
-            cols.add(r.kt3());
-            cols.add(r.kt4());
+            for (int i = 1; i <= maxKts; i++) {
+                if (i <= r.ktCount()) {
+                    cols.add(r.ktScores() != null ? r.ktScores().getOrDefault(i, 0.0) : 0.0);
+                } else {
+                    cols.add("");
+                }
+            }
             cols.add(r.totalKt());
             cols.add(r.totalPoints());
             cols.add(r.ctfCoeff());
@@ -845,30 +913,29 @@ public class GradebookService {
             sheetRows.add(cols);
         }
 
-        double maxKt1 = rows.isEmpty() ? 25.0 : rows.get(0).maxKt1();
-        double maxKt2 = rows.isEmpty() ? 25.0 : rows.get(0).maxKt2();
-        double maxKt3 = rows.isEmpty() ? 25.0 : rows.get(0).maxKt3();
-        double maxKt4 = rows.isEmpty() ? 25.0 : rows.get(0).maxKt4();
+        double maxLabSum = rows.isEmpty() ? 143.0 : rows.stream().mapToDouble(GradebookRowDto::maxLabScore).max().orElse(143.0);
         double maxTotalKt = rows.isEmpty() ? 100.0 : rows.get(0).maxTotalKt();
-        double maxTotalPoints = rows.isEmpty() ? 243.0 : rows.get(0).maxTotalPoints();
+        double maxTotalPoints = rows.isEmpty() ? 243.0 : roundToTwoDecimals(maxLabSum + maxTotalKt);
 
-        List<Object> maxRow = new ArrayList<>(24);
+        List<Object> maxRow = new ArrayList<>(headers.size());
         maxRow.add("");
         maxRow.add("");
         maxRow.add("MAX");
-        maxRow.add(10.0);
-        maxRow.add(12.0);
-        maxRow.add(12.0);
-        maxRow.add(15.0);
-        maxRow.add(24.0);
-        maxRow.add(28.0);
-        maxRow.add(20.0);
-        maxRow.add(22.0);
-        maxRow.add(143.0);
-        maxRow.add(maxKt1 == Math.floor(maxKt1) ? (int) maxKt1 : maxKt1);
-        maxRow.add(maxKt2 == Math.floor(maxKt2) ? (int) maxKt2 : maxKt2);
-        maxRow.add(maxKt3 == Math.floor(maxKt3) ? (int) maxKt3 : maxKt3);
-        maxRow.add(maxKt4 == Math.floor(maxKt4) ? (int) maxKt4 : maxKt4);
+        for (int i = 1; i <= maxLabs; i++) {
+            double labMax = 0.0;
+            for (GradebookRowDto r : rows) {
+                GradebookRowDto.LabCellDto c = r.labs().get(i);
+                if (c != null) labMax = Math.max(labMax, c.maxScore());
+            }
+            if (labMax <= 0.0) labMax = GroupCurriculum.defaultLabConfig(i).maxTotal();
+            maxRow.add(labMax);
+        }
+        maxRow.add(maxLabSum);
+        for (int i = 1; i <= maxKts; i++) {
+            double slotMax = rows.isEmpty() ? GroupCurriculum.DEFAULT_KT_MAX_SCORE
+                    : (rows.get(0).maxKtScores() != null ? rows.get(0).maxKtScores().getOrDefault(i, 0.0) : 0.0);
+            maxRow.add(slotMax == Math.floor(slotMax) ? (int) slotMax : slotMax);
+        }
         maxRow.add(maxTotalKt);
         maxRow.add(maxTotalPoints);
         maxRow.add(1.0);
@@ -879,7 +946,7 @@ public class GradebookService {
         maxRow.add(5);
         sheetRows.add(maxRow);
 
-        return SimpleXlsxUtil.writeSheet("Рейтинг", EXPORT_HEADERS, sheetRows);
+        return SimpleXlsxUtil.writeSheet("Рейтинг", headers, sheetRows);
     }
 
     private Map<UUID, Test> loadCompleteTestMap(List<QuizAttempt> studentQuizzes) {
@@ -998,11 +1065,19 @@ public class GradebookService {
                 .filter(t -> t != null && (AudienceScope.isTestVisibleToStudent(t, studentAudience)
                         || (t.getId() != null && completedQuizIds.contains(t.getId()))))
                 .toList();
+        GroupCurriculum studentCurriculum = GroupCurriculum.resolveForStudent(student, groupMap);
+        List<UUID> peerIds = peerStudents.stream()
+                .map(Student::getId)
+                .filter(Objects::nonNull)
+                .toList();
+        Map<UUID, Map<Integer, StudentKtScore>> peerExtraKt = loadExtraKtScoresByStudent(peerIds);
         KtScoreCalculator.KtMaxProfile ktMaxProfile = KtScoreCalculator.computeMaxProfile(
                 peerStudents,
                 scopedTests,
                 ktAttempts,
-                questionPointsByTestId
+                questionPointsByTestId,
+                studentCurriculum,
+                peerExtraKt
         );
 
         List<Competition> competitions = competitionRepository != null
@@ -1059,7 +1134,35 @@ public class GradebookService {
             LabScoreService.StudentLabSummary preloadedLabSummary,
             Optional<List<GradingScale>> preloadedScales
     ) {
+        return buildRowForStudent(
+                student, rowNumber, groupMap, attempts, quizzes, testMap, ktMaxProfile,
+                studentCompetitions, studentAudience, taskScope, claims, adjustments,
+                preloadedLabs, preloadedLabSummary, preloadedScales,
+                loadExtraKtScoresForStudent(student.getId())
+        );
+    }
+
+    private GradebookRowDto buildRowForStudent(
+            Student student,
+            int rowNumber,
+            Map<UUID, AcademicGroup> groupMap,
+            List<Attempt> attempts,
+            List<QuizAttempt> quizzes,
+            Map<UUID, Test> testMap,
+            KtScoreCalculator.KtMaxProfile ktMaxProfile,
+            Collection<Competition> studentCompetitions,
+            AudienceScope.StudentAudience studentAudience,
+            StudentScoreCalculator.CompetitionTaskScope taskScope,
+            List<PromoCodeClaim> claims,
+            List<ScoreAdjustment> adjustments,
+            List<StudentLab> preloadedLabs,
+            LabScoreService.StudentLabSummary preloadedLabSummary,
+            Optional<List<GradingScale>> preloadedScales,
+            Map<Integer, StudentKtScore> extraKtScores
+    ) {
         boolean isDisqualified = student.getStatus() == StudentStatus.DISQUALIFIED;
+        AcademicGroup group = student.getGroupId() != null ? groupMap.get(student.getGroupId()) : null;
+        GroupCurriculum curriculum = GroupCurriculum.resolveForStudent(student, groupMap);
 
         List<StudentLab> studentLabs = isDisqualified
                 ? Collections.emptyList()
@@ -1071,8 +1174,8 @@ public class GradebookService {
 
         Map<Integer, GradebookRowDto.LabCellDto> labCells = new LinkedHashMap<>();
         int acceptedCount = 0;
-        for (int i = 1; i <= 8; i++) {
-            LabScoreService.LabSpec spec = LabScoreService.getLabSpec(i);
+        for (int i = 1; i <= curriculum.labsCount(); i++) {
+            LabScoreService.LabSpec spec = LabScoreService.getLabSpec(i, curriculum);
             StudentLab sl = labByNum.get(i);
             double score = sl != null ? roundToTwoDecimals(sl.getScore()) : 0.0;
             double rawScore = sl != null ? roundToTwoDecimals(sl.getRawScore()) : 0.0;
@@ -1108,7 +1211,6 @@ public class GradebookService {
                     : labScoreService.isEligible(student.getId());
         }
 
-        AcademicGroup group = student.getGroupId() != null ? groupMap.get(student.getGroupId()) : null;
         UUID studentFlowId = group != null ? group.getStreamId() : null;
         int studentCtfNorm = AcademicGroup.resolveStudentCtfNorm(student, groupMap);
 
@@ -1128,13 +1230,33 @@ public class GradebookService {
                 studentFlowId,
                 gradingService,
                 preloadedScales,
-                studentCtfNorm
+                studentCtfNorm,
+                curriculum.maxLabScore(),
+                curriculum,
+                extraKtScores
         );
 
         double maxTotalKt = ktMaxProfile.totalKtMax();
-        double maxTotalPoints = roundToTwoDecimals(143.0 + maxTotalKt);
+        double maxTotalPoints = roundToTwoDecimals(curriculum.maxLabScore() + maxTotalKt);
         String groupName = group != null ? group.getName() : "Без группы";
         String statusStr = student.getStatus() != null ? student.getStatus().name().toLowerCase(Locale.ROOT) : "active";
+
+        Map<Integer, Double> ktScoresMap = new LinkedHashMap<>();
+        Map<Integer, Double> maxKtScoresMap = new LinkedHashMap<>();
+        for (int slot = 1; slot <= curriculum.ktCount(); slot++) {
+            double sc = metrics.ktResult().slotScores() != null
+                    ? metrics.ktResult().slotScores().getOrDefault(slot, 0.0)
+                    : switch (slot) {
+                        case 1 -> metrics.ktResult().kt1();
+                        case 2 -> metrics.ktResult().kt2();
+                        case 3 -> metrics.ktResult().kt3();
+                        case 4 -> metrics.ktResult().kt4();
+                        default -> 0.0;
+                    };
+            ktScoresMap.put(slot, roundToTwoDecimals(sc));
+            double maxSc = ktMaxProfile != null ? ktMaxProfile.maxForSlot(slot) : curriculum.ktMaxScore(slot);
+            maxKtScoresMap.put(slot, roundToTwoDecimals(maxSc > 0.0 ? maxSc : curriculum.ktMaxScore(slot)));
+        }
 
         return new GradebookRowDto(
                 student.getId(),
@@ -1172,8 +1294,99 @@ public class GradebookService {
                 maxTotalKt,
                 maxTotalPoints,
                 studentCtfNorm,
-                metrics.cumulativeGrade()
+                metrics.cumulativeGrade(),
+                curriculum.labsCount(),
+                curriculum.maxLabScore(),
+                curriculum.ktCount(),
+                Collections.unmodifiableMap(ktScoresMap),
+                Collections.unmodifiableMap(maxKtScoresMap)
         );
+    }
+
+    private GroupCurriculum resolveStudentCurriculum(Student student) {
+        if (student == null) {
+            return GroupCurriculum.DEFAULT;
+        }
+        if (student.getGroupId() != null) {
+            Optional<AcademicGroup> grp = academicGroupRepository.findById(student.getGroupId());
+            if (grp.isPresent()) {
+                return GroupCurriculum.resolve(grp.get());
+            }
+        }
+        return GroupCurriculum.resolveForStudent(student, null);
+    }
+
+    private Map<UUID, Map<Integer, StudentKtScore>> loadExtraKtScoresByStudent(List<UUID> studentIds) {
+        if (studentKtScoreRepository == null || studentIds == null || studentIds.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        List<StudentKtScore> rows = studentKtScoreRepository.findAllByStudentIdIn(studentIds);
+        if (rows == null || rows.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        Map<UUID, Map<Integer, StudentKtScore>> map = new HashMap<>();
+        for (StudentKtScore row : rows) {
+            if (row == null) continue;
+            UUID sid = row.getStudentId() != null ? row.getStudentId() : (row.getStudent() != null ? row.getStudent().getId() : null);
+            if (sid != null) {
+                map.computeIfAbsent(sid, k -> new HashMap<>()).put(row.getKtNumber(), row);
+            }
+        }
+        return map;
+    }
+
+    private Map<Integer, StudentKtScore> loadExtraKtScoresForStudent(UUID studentId) {
+        if (studentKtScoreRepository == null || studentId == null) {
+            return Collections.emptyMap();
+        }
+        List<StudentKtScore> rows = studentKtScoreRepository.findAllByStudentId(studentId);
+        if (rows == null || rows.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        Map<Integer, StudentKtScore> map = new HashMap<>();
+        for (StudentKtScore row : rows) {
+            if (row != null) {
+                map.put(row.getKtNumber(), row);
+            }
+        }
+        return map;
+    }
+
+    private void applyManualKtScore(Student student, int slot, double newVal) {
+        if (slot == 1) {
+            student.setKt1(newVal);
+            student.setKt1ManualOverride(true);
+        } else if (slot == 2) {
+            student.setKt2(newVal);
+            student.setKt2ManualOverride(true);
+        } else if (slot == 3) {
+            student.setKt3(newVal);
+            student.setKt3ManualOverride(true);
+        } else if (slot == 4) {
+            student.setKt4(newVal);
+            student.setKt4ManualOverride(true);
+        }
+        if (studentKtScoreRepository != null && student.getId() != null) {
+            StudentKtScore record = studentKtScoreRepository.findByStudentIdAndKtNumber(student.getId(), slot)
+                    .orElseGet(() -> StudentKtScore.builder()
+                            .student(student)
+                            .ktNumber(slot)
+                            .build());
+            record.setScore(newVal);
+            record.setManualOverride(true);
+            studentKtScoreRepository.save(record);
+        }
+    }
+
+    private void validateKtInput(Double val, double maxAllowed) {
+        if (val == null) {
+            return;
+        }
+        if (Double.isNaN(val) || Double.isInfinite(val) || val < 0.0 || val > maxAllowed) {
+            throw new IllegalArgumentException(
+                    String.format(Locale.US, "KT score must be between 0 and %.0f", maxAllowed)
+            );
+        }
     }
 
     private String formatCompactNumber(double val) {

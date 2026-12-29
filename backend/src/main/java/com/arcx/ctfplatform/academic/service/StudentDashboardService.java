@@ -11,6 +11,7 @@ import com.arcx.ctfplatform.academic.entity.AcademicGroup;
 import com.arcx.ctfplatform.academic.entity.GradingScale;
 import com.arcx.ctfplatform.academic.entity.Student;
 import com.arcx.ctfplatform.academic.entity.StudentStatus;
+import com.arcx.ctfplatform.academic.model.GroupCurriculum;
 import com.arcx.ctfplatform.academic.gradebook.GradebookRowDto;
 import com.arcx.ctfplatform.academic.gradebook.GradebookService;
 import com.arcx.ctfplatform.academic.repository.StudentRepository;
@@ -122,6 +123,7 @@ public class StudentDashboardService {
 
         List<MaterialSummary> recentMaterials = loadRecentMaterials(flowId, groupId);
 
+        GroupCurriculum curriculum = GroupCurriculum.resolveForStudent(student, null);
         if (status == StudentStatus.PENDING_BINDING_VERIFICATION || status == StudentStatus.BLOCKED) {
             List<GradeTarget> defaultTargets = buildDefaultGradeTargets(0.0, null);
             return new StudentDashboardResponse(
@@ -133,13 +135,13 @@ public class StudentDashboardService {
                     3,
                     50.0,
                     0.0,
-                    StudentScoreCalculator.MAX_LAB_SCORE,
+                    curriculum.maxLabScore(),
                     0,
                     0.0,
                     List.of(),
                     List.of(),
                     List.of(),
-                    new LabsSummary(0, TOTAL_LABS_COUNT, 0),
+                    new LabsSummary(0, curriculum.labsCount(), 0),
                     recentMaterials,
                     defaultTargets
             );
@@ -258,7 +260,7 @@ public class StudentDashboardService {
                 nextTarget.nextGrade(),
                 nextTarget.pointsToNextGrade(),
                 labScore,
-                StudentScoreCalculator.MAX_LAB_SCORE,
+                curriculum.maxLabScore(),
                 ctfScore,
                 ktScore,
                 activeCompetitions,

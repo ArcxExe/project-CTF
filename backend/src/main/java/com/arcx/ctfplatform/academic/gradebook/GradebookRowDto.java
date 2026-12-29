@@ -1,5 +1,6 @@
 package com.arcx.ctfplatform.academic.gradebook;
 
+import com.arcx.ctfplatform.academic.model.GroupCurriculum;
 import com.arcx.ctfplatform.academic.service.StudentScoreCalculator;
 import java.util.Map;
 import java.util.UUID;
@@ -40,8 +41,66 @@ public record GradebookRowDto(
         double maxTotalKt,
         double maxTotalPoints,
         int ctfNorm,
-        int cumulativeGrade
+        int cumulativeGrade,
+        int labsCount,
+        double maxLabScore,
+        int ktCount,
+        Map<Integer, Double> ktScores,
+        Map<Integer, Double> maxKtScores
 ) {
+    public GradebookRowDto(
+            UUID studentId,
+            int rowNumber,
+            Integer pairNumber,
+            String fullName,
+            String studentCode,
+            UUID groupId,
+            String groupName,
+            String status,
+            Map<Integer, LabCellDto> labs,
+            double totalLab,
+            int acceptedLabsCount,
+            boolean isEligible,
+            double lPercent,
+            double kt1,
+            double kt2,
+            double kt3,
+            double kt4,
+            double totalKt,
+            double kPercent,
+            double totalPoints,
+            int ctfScore,
+            double ctfCoeff,
+            double cPercent,
+            String token,
+            double sScore,
+            Integer examScore,
+            Integer recommendedGrade,
+            int grade,
+            double maxKt1,
+            double maxKt2,
+            double maxKt3,
+            double maxKt4,
+            double maxTotalKt,
+            double maxTotalPoints,
+            int ctfNorm,
+            int cumulativeGrade
+    ) {
+        this(
+                studentId, rowNumber, pairNumber, fullName, studentCode, groupId, groupName, status,
+                labs, totalLab, acceptedLabsCount, isEligible, lPercent,
+                kt1, kt2, kt3, kt4, totalKt, kPercent, totalPoints,
+                ctfScore, ctfCoeff, cPercent, token, sScore, examScore, recommendedGrade, grade,
+                maxKt1, maxKt2, maxKt3, maxKt4, maxTotalKt, maxTotalPoints,
+                ctfNorm, cumulativeGrade,
+                labs != null && !labs.isEmpty() ? labs.size() : GroupCurriculum.DEFAULT_LABS_COUNT,
+                StudentScoreCalculator.MAX_LAB_SCORE,
+                GroupCurriculum.DEFAULT_KT_COUNT,
+                Map.of(1, kt1, 2, kt2, 3, kt3, 4, kt4),
+                Map.of(1, maxKt1, 2, maxKt2, 3, maxKt3, 4, maxKt4)
+        );
+    }
+
     public GradebookRowDto(
             UUID studentId,
             int rowNumber,
@@ -88,6 +147,7 @@ public record GradebookRowDto(
                 ctfNorm, grade
         );
     }
+
     public GradebookRowDto(
             UUID studentId,
             int rowNumber,
@@ -130,7 +190,7 @@ public record GradebookRowDto(
                 kt1, kt2, kt3, kt4, totalKt, kPercent, totalPoints,
                 ctfScore, ctfCoeff, cPercent, token, sScore, examScore, recommendedGrade, grade,
                 maxKt1, maxKt2, maxKt3, maxKt4, maxTotalKt, maxTotalPoints,
-                StudentScoreCalculator.DEFAULT_CTF_NORM
+                StudentScoreCalculator.DEFAULT_CTF_NORM, grade
         );
     }
 
@@ -210,7 +270,12 @@ public record GradebookRowDto(
                 maxTotalKt,
                 maxTotalPoints,
                 ctfNorm,
-                cumulativeGrade
+                cumulativeGrade,
+                labsCount,
+                maxLabScore,
+                ktCount,
+                ktScores,
+                maxKtScores
         );
     }
 

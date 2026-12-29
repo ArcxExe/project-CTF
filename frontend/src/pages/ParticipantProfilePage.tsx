@@ -326,7 +326,7 @@ export const ParticipantProfilePage = () => {
     <div className="space-y-5">
       <PageHeader
         title="Профиль студента и успеваемость"
-        subtitle={`Сводка баллов по регламенту курса: Лабораторные (${maxLabScore.toFixed(0)} б.), Контрольные точки (КТ 1–4), CTF (${ctfNorm} б.), Успеваемость S% и Посещаемость.`}
+        subtitle={`Сводка баллов по регламенту курса: Лабораторные (${maxLabScore.toFixed(0)} б.), Контрольные точки (КТ 1–${myGradebook?.ktCount ?? 4}), CTF (${ctfNorm} б.), Успеваемость S% и Посещаемость.`}
         actions={<Badge tone={statusMeta.tone}>{statusMeta.label}</Badge>}
       />
 
@@ -427,7 +427,7 @@ export const ParticipantProfilePage = () => {
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0 space-y-1">
               <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                Контрольные точки (КТ 1–4)
+                Контрольные точки (КТ 1–{myGradebook?.ktCount ?? 4})
               </p>
               <div className="flex items-baseline gap-1.5 tabular-nums">
                 <span className="text-3xl font-bold tracking-tight text-foreground">

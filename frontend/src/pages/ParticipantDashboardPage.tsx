@@ -342,7 +342,7 @@ export const ParticipantDashboardPage = () => {
                 </h2>
                 <p className="m-0 text-sm text-muted-foreground tabular-nums">
                   {isPreviewActive && whatIfResult.cumulativeGrade === null && whatIfContext?.examScore === null
-                    ? "Недопуск: отметьте зачёт всех 8 ЛР, чтобы увидеть накопительную оценку."
+                    ? `Недопуск: отметьте зачёт всех ${labsTotal} ЛР, чтобы увидеть накопительную оценку.`
                     : displayedGrade === null
                       ? "Оценка появится после подтверждения привязки и зачёта лабораторных работ."
                       : displayedNextGrade !== null && displayedPointsToNext !== null

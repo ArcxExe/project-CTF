@@ -1,6 +1,7 @@
 package com.arcx.ctfplatform.students.service.lab;
 
 import com.arcx.ctfplatform.academic.entity.Student;
+import com.arcx.ctfplatform.academic.model.GroupCurriculum;
 import com.arcx.ctfplatform.academic.repository.StudentRepository;
 import com.arcx.ctfplatform.audit.service.AuditService;
 import com.arcx.ctfplatform.common.response.BulkActionResponse;
@@ -100,6 +101,7 @@ public class StudentLabManagementService {
 
         List<AdminStudentLabSummaryDto> summaries = new ArrayList<>(students.size());
         for (Student s : students) {
+            GroupCurriculum curriculum = GroupCurriculum.resolveForStudent(s, null);
             List<StudentLab> labs = labsByStudent.getOrDefault(s.getId(), Collections.emptyList());
             LabScore ls = labScoresByStudent.get(s.getId());
             Map<Integer, StudentLab> byNum = indexLabsByNumber(labs);
@@ -107,9 +109,9 @@ public class StudentLabManagementService {
             int acceptedCount = 0;
             int pendingCount = 0;
             int notStartedCount = 0;
-            List<AdminStudentLabSummaryDto.LabCellSummary> cells = new ArrayList<>(8);
-            for (int num = 1; num <= 8; num++) {
-                LabScoreService.LabSpec spec = LabScoreService.getLabSpec(num);
+            List<AdminStudentLabSummaryDto.LabCellSummary> cells = new ArrayList<>(curriculum.labsCount());
+            for (int num = 1; num <= curriculum.labsCount(); num++) {
+                LabScoreService.LabSpec spec = LabScoreService.getLabSpec(num, curriculum);
                 StudentLab sl = byNum.get(num);
                 double score = sl != null ? LabScoreService.roundToTwoDecimals(sl.getScore()) : 0.0;
                 boolean accepted = sl != null && sl.isAccepted();
@@ -125,8 +127,9 @@ public class StudentLabManagementService {
             }
 
             double totalScore = computeTotalScore(labs, ls);
-            double lPercent = LabScoreService.roundToTwoDecimals(Math.min(100.0, Math.max(0.0, (totalScore / MAX_TOTAL_SCORE) * 100.0)));
-            boolean eligible = computeEligibility(labs, ls);
+            double maxLabScore = curriculum.maxLabScore() > 0.0 ? curriculum.maxLabScore() : MAX_TOTAL_SCORE;
+            double lPercent = LabScoreService.roundToTwoDecimals(Math.min(100.0, Math.max(0.0, (totalScore / maxLabScore) * 100.0)));
+            boolean eligible = computeEligibility(labs, ls, curriculum.labsCount());
 
             summaries.add(new AdminStudentLabSummaryDto(
                     s.getId(),
@@ -156,8 +159,9 @@ public class StudentLabManagementService {
 
     @Transactional
     public StudentLabsOverviewDto updateLabCredit(UUID studentId, int labNumber, boolean accepted, String reason) {
-        LabScoreService.LabSpec spec = LabScoreService.getLabSpec(labNumber);
         Student student = loadStudentOrThrow(studentId);
+        GroupCurriculum curriculum = GroupCurriculum.resolveForStudent(student, null);
+        LabScoreService.LabSpec spec = LabScoreService.getLabSpec(labNumber, curriculum);
         LabScoreService.ActorInfo actor = labScoreService.resolveCurrentActor();
 
         StudentLab lab = studentLabRepository.findByStudentIdAndLabNumber(studentId, labNumber)
@@ -219,6 +223,7 @@ public class StudentLabManagementService {
     @Transactional
     public StudentLabsOverviewDto acceptAllScoredLabs(UUID studentId, String reason) {
         Student student = loadStudentOrThrow(studentId);
+        GroupCurriculum curriculum = GroupCurriculum.resolveForStudent(student, null);
         LabScoreService.ActorInfo actor = labScoreService.resolveCurrentActor();
         List<StudentLab> allLabs = new ArrayList<>(safeList(studentLabRepository.findAllByStudentId(studentId)));
         Map<Integer, StudentLab> byNum = indexLabsByNumber(allLabs);
@@ -228,7 +233,7 @@ public class StudentLabManagementService {
                 : "Массовое подтверждение зачётов по ЛР с баллами";
 
         int acceptedCount = 0;
-        for (int num = 1; num <= 8; num++) {
+        for (int num = 1; num <= curriculum.labsCount(); num++) {
             StudentLab lab = byNum.get(num);
             if (lab == null || lab.isAccepted() || lab.getScore() <= 0.0) {
                 continue;
@@ -267,10 +272,11 @@ public class StudentLabManagementService {
     }
 
     private void recalculateEligibilityAndSave(Student student, List<StudentLab> labs) {
+        GroupCurriculum curriculum = GroupCurriculum.resolveForStudent(student, null);
         LabScore labScore = labScoreRepository.findByStudentId(student.getId())
                 .orElseGet(() -> LabScore.builder().student(student).build());
         labScore.setManualEligibilityOverride(false);
-        labScore.setEligible(areAllEightLabsAccepted(labs));
+        labScore.setEligible(areAllLabsAccepted(labs, curriculum.labsCount()));
         if (!labScore.isManualScoreOverride()) {
             double total = labs.stream().mapToDouble(StudentLab::getScore).sum();
             labScore.setScore((int) Math.round(LabScoreService.roundToTwoDecimals(total)));
@@ -280,6 +286,7 @@ public class StudentLabManagementService {
 
     private StudentLabsOverviewDto buildOverview(UUID studentId, boolean anonymizeActors) {
         Student student = loadStudentOrThrow(studentId);
+        GroupCurriculum curriculum = GroupCurriculum.resolveForStudent(student, null);
         List<StudentLab> labs = safeList(studentLabRepository.findAllByStudentId(studentId));
         LabScore ls = labScoreRepository.findByStudentId(studentId).orElse(null);
         List<StudentLabHistory> historyRows = safeList(
@@ -323,9 +330,9 @@ public class StudentLabManagementService {
         int acceptedCount = 0;
         int pendingCount = 0;
         int notStartedCount = 0;
-        List<LabDetailItemDto> items = new ArrayList<>(8);
-        for (int num = 1; num <= 8; num++) {
-            LabScoreService.LabSpec spec = LabScoreService.getLabSpec(num);
+        List<LabDetailItemDto> items = new ArrayList<>(curriculum.labsCount());
+        for (int num = 1; num <= curriculum.labsCount(); num++) {
+            LabScoreService.LabSpec spec = LabScoreService.getLabSpec(num, curriculum);
             StudentLab sl = byNum.get(num);
             double score = sl != null ? LabScoreService.roundToTwoDecimals(sl.getScore()) : 0.0;
             double rawScore = sl != null ? LabScoreService.roundToTwoDecimals(sl.getRawScore()) : 0.0;
@@ -360,8 +367,9 @@ public class StudentLabManagementService {
         }
 
         double totalScore = computeTotalScore(labs, ls);
-        double lPercent = LabScoreService.roundToTwoDecimals(Math.min(100.0, Math.max(0.0, (totalScore / MAX_TOTAL_SCORE) * 100.0)));
-        boolean eligible = computeEligibility(labs, ls);
+        double maxLabScore = curriculum.maxLabScore() > 0.0 ? curriculum.maxLabScore() : MAX_TOTAL_SCORE;
+        double lPercent = LabScoreService.roundToTwoDecimals(Math.min(100.0, Math.max(0.0, (totalScore / maxLabScore) * 100.0)));
+        boolean eligible = computeEligibility(labs, ls, curriculum.labsCount());
 
         return new StudentLabsOverviewDto(
                 student.getId(),
@@ -371,7 +379,7 @@ public class StudentLabManagementService {
                 resolveGroupName(student),
                 resolveStudentStatus(student),
                 totalScore,
-                MAX_TOTAL_SCORE,
+                maxLabScore,
                 lPercent,
                 acceptedCount,
                 pendingCount,
@@ -398,14 +406,14 @@ public class StudentLabManagementService {
         return labScore != null ? LabScoreService.roundToTwoDecimals((double) labScore.getScore()) : 0.0;
     }
 
-    private boolean computeEligibility(List<StudentLab> labs, LabScore labScore) {
+    private boolean computeEligibility(List<StudentLab> labs, LabScore labScore, int labsCount) {
         if (labScore != null && labScore.isManualEligibilityOverride()) {
             return labScore.isEligible();
         }
-        return areAllEightLabsAccepted(labs) || (labScore != null && labScore.isEligible());
+        return areAllLabsAccepted(labs, labsCount) || (labScore != null && labScore.isEligible());
     }
 
-    private boolean areAllEightLabsAccepted(List<StudentLab> labs) {
+    private boolean areAllLabsAccepted(List<StudentLab> labs, int labsCount) {
         if (labs == null || labs.isEmpty()) {
             return false;
         }
@@ -413,7 +421,7 @@ public class StudentLabManagementService {
                 .filter(StudentLab::isAccepted)
                 .map(StudentLab::getLabNumber)
                 .collect(Collectors.toSet());
-        for (int i = 1; i <= 8; i++) {
+        for (int i = 1; i <= labsCount; i++) {
             if (!acceptedNums.contains(i)) {
                 return false;
             }

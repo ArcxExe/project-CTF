@@ -49,6 +49,11 @@ export interface GradebookRowDto {
   maxTotalKt?: number;
   maxTotalPoints?: number;
   ctfNorm?: number;
+  labsCount?: number;
+  maxLabScore?: number;
+  ktCount?: number;
+  ktScores?: Record<number, number>;
+  maxKtScores?: Record<number, number>;
 }
 
 export interface GradebookUpdateRequest {
@@ -59,6 +64,7 @@ export interface GradebookUpdateRequest {
   kt2?: number;
   kt3?: number;
   kt4?: number;
+  ktScores?: Record<number, number>;
   token?: string;
   examScore?: number | null;
   clearExamScore?: boolean;
