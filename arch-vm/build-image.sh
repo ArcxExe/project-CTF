@@ -71,14 +71,31 @@ run_inside_container() {
         exit 1
     fi
 
+    CLEANUP_WORK_DIR="${work_dir}"
+    CLEANUP_GPG_DIR="${gpg_dir}"
+    CLEANUP_TMP_IMG="${out_dir}/.arch.img.tmp"
+    local tmp_img="${CLEANUP_TMP_IMG}"
+
     cleanup() {
-        rm -rf "${work_dir}"
+        if command -v gpgconf >/dev/null 2>&1 && [[ -n "${CLEANUP_GPG_DIR:-}" && -d "${CLEANUP_GPG_DIR}" ]]; then
+            gpgconf --homedir "${CLEANUP_GPG_DIR}" --kill all 2>/dev/null || true
+        fi
+        if [[ -n "${CLEANUP_TMP_IMG:-}" ]]; then
+            rm -f "${CLEANUP_TMP_IMG}"
+        fi
+        if [[ -n "${CLEANUP_WORK_DIR:-}" ]]; then
+            rm -rf "${CLEANUP_WORK_DIR}"
+        fi
     }
     trap cleanup EXIT
 
     rm -rf "${work_dir}"
+    rm -f "${tmp_img}"
     mkdir -p "${out_dir}" "${rootfs}" "${bootstrap_root}" "${gpg_dir}" "${cache_dir}" \
-        "${rootfs}/var/lib/pacman" "${rootfs}/etc/pacman.d"
+        "${rootfs}/var/lib/pacman" "${rootfs}/etc/pacman.d" \
+        "${rootfs}/proc" "${rootfs}/sys" "${rootfs}/dev" "${rootfs}/dev/pts" \
+        "${rootfs}/run" "${rootfs}/tmp"
+    chmod 1777 "${rootfs}/tmp"
 
     cp "${overlay_dir}/etc/pacman.d/mirrorlist" "${work_dir}/mirrorlist"
 
@@ -105,6 +122,7 @@ EOF
     echo "==> Bootstrapping archlinux32-keyring..."
     pacman --config "${work_dir}/pacman-bootstrap.conf" \
         --root "${bootstrap_root}" \
+        --noscriptlet \
         --noconfirm -Sy archlinux32-keyring
 
     local keyring_src="${bootstrap_root}/usr/share/pacman/keyrings"
@@ -184,9 +202,13 @@ EOF
 /dev/sda  /  ext4  rw,noatime  0 1
 EOF
 
-    mkdir -p "${rootfs}/proc" "${rootfs}/sys" "${rootfs}/dev" "${rootfs}/dev/pts" \
-        "${rootfs}/run" "${rootfs}/tmp" "${rootfs}/var/lib/dhcpcd"
-    chmod 1777 "${rootfs}/tmp"
+    mkdir -p "${rootfs}/var/lib/dhcpcd"
+
+    # Guard against any scriptlet writing a regular file to /dev/null when /dev is unmounted.
+    if [[ -e "${rootfs}/dev/null" && ! -c "${rootfs}/dev/null" ]]; then
+        echo "WARN: Removing non-character-device ${rootfs}/dev/null created during package install" >&2
+        rm -f "${rootfs}/dev/null"
+    fi
 
     # Locate installed kernel and modules version inside rootfs.
     local vmlinuz_src
@@ -236,6 +258,26 @@ EOF
         cp "${fallback_initrd}" "${out_dir}/initramfs.img"
     fi
 
+    # Remove duplicate kernel/initramfs from /boot inside rootfs (v86 boots /out/vmlinuz and /out/initramfs.img directly).
+    rm -f "${rootfs}/boot"/vmlinuz-* "${rootfs}/boot"/initramfs-*.img
+
+    # Re-check /dev/null after chroot mkinitcpio in unprivileged builds without pseudo-fs mounts.
+    if [[ -e "${rootfs}/dev/null" && ! -c "${rootfs}/dev/null" ]]; then
+        echo "WARN: Removing non-character-device ${rootfs}/dev/null created during initramfs build" >&2
+        rm -f "${rootfs}/dev/null"
+    fi
+
+    # Populate guest /etc/pacman.d/gnupg so pacman -Sy / -S verifies signatures inside v86.
+    # This shared ephemeral local master key is used only for throwaway browser VM instances.
+    echo "==> Populating guest /etc/pacman.d/gnupg..."
+    if command -v gpgconf >/dev/null 2>&1; then
+        gpgconf --homedir "${gpg_dir}" --kill all 2>/dev/null || true
+    fi
+    rm -rf "${rootfs}/etc/pacman.d/gnupg"
+    cp -a "${gpg_dir}" "${rootfs}/etc/pacman.d/gnupg"
+    rm -f "${rootfs}/etc/pacman.d/gnupg"/S.* "${rootfs}/etc/pacman.d/gnupg"/*.lock
+    chmod 700 "${rootfs}/etc/pacman.d/gnupg"
+
     echo "==> Copying v86 BIOS ROMs..."
     cp "${bios_dir}/seabios.bin" "${out_dir}/seabios.bin"
     cp "${bios_dir}/vgabios.bin" "${out_dir}/vgabios.bin"
@@ -246,10 +288,11 @@ EOF
     # Keep rootfs clean before packing into ext4 image.
     rm -rf "${rootfs}/var/cache/pacman/pkg/"* "${rootfs}/var/log/pacman.log"
 
-    echo "==> Creating raw ext4 disk image (${disk_size_mb}MB) with mke2fs -t ext4 -d..."
-    rm -f "${out_dir}/arch.img"
-    truncate -s "${disk_size_mb}M" "${out_dir}/arch.img"
-    mke2fs -t ext4 -F -L arch-ctf -d "${rootfs}" "${out_dir}/arch.img"
+    echo "==> Creating raw ext4 disk image (${disk_size_mb}MB) with mke2fs -t ext4 -m 0 -d..."
+    rm -f "${tmp_img}"
+    truncate -s "${disk_size_mb}M" "${tmp_img}"
+    mke2fs -t ext4 -m 0 -F -L arch-ctf -d "${rootfs}" "${tmp_img}"
+    mv -f "${tmp_img}" "${out_dir}/arch.img"
 
     local disk_size_bytes
     disk_size_bytes="$(stat -c '%s' "${out_dir}/arch.img")"

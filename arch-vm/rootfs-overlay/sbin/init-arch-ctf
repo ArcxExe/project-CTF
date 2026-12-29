@@ -69,17 +69,24 @@ if mount -o remount,rw / 2>/dev/null; then
 fi
 
 if [ -r /etc/hostname ]; then
-    hostname "$(cat /etc/hostname)" 2>/dev/null || true
+    read -r host_name < /etc/hostname || host_name="arch-ctf"
 else
-    hostname arch-ctf 2>/dev/null || true
+    host_name="arch-ctf"
 fi
-ok "Set hostname to $(hostname)"
+[ -n "$host_name" ] || host_name="arch-ctf"
+if [ -w /proc/sys/kernel/hostname ]; then
+    printf '%s\n' "$host_name" > /proc/sys/kernel/hostname
+    ok "Set hostname to $(uname -n)"
+else
+    warn "Could not set hostname via /proc/sys/kernel/hostname"
+fi
 
 if command -v ip >/dev/null 2>&1; then
     ip link set lo up 2>/dev/null && ok "Started loopback interface" || warn "Failed to bring up lo"
 fi
 
 if command -v modprobe >/dev/null 2>&1; then
+    modprobe virtio_pci 2>/dev/null || true
     modprobe virtio_net 2>/dev/null || true
 fi
 
@@ -100,9 +107,9 @@ printf '\n\033[0;90m%s\033[0m\n\n' "$(uname -a)"
 
 while true; do
     if command -v setsid >/dev/null 2>&1; then
-        setsid -c /bin/bash -l </dev/ttyS0 >/dev/ttyS0 2>&1 || /bin/bash -l </dev/ttyS0 >/dev/ttyS0 2>&1
+        setsid -c /bin/bash -l </dev/ttyS0 >/dev/ttyS0 2>&1 || true
     else
-        /bin/bash -l </dev/ttyS0 >/dev/ttyS0 2>&1
+        /bin/bash -l </dev/ttyS0 >/dev/ttyS0 2>&1 || true
     fi
     sleep 1
 done
