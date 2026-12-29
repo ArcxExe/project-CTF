@@ -12,9 +12,16 @@ import {
 import { useToastStore } from "@/entities/notification/model/toastStore";
 import {
   formatCommaDecimal,
+  formatCompactDecimal,
+  formatRangeDecimal,
   GradeBadge,
   GradebookMobileCards,
-  LAB_MAX_SCORES,
+  resolveRowKtCount,
+  resolveRowKtScore,
+  resolveRowLabsCount,
+  resolveRowLabSpec,
+  resolveRowMaxKtScore,
+  resolveRowMaxLabScore,
 } from "@/features/gradebook/GradebookMobileCards";
 import {
   computeGradebookRowPreview,
@@ -54,10 +61,7 @@ interface GradebookViewProps {
 interface RowDraft {
   pairNumber: string;
   labs: Record<number, string>;
-  kt1: string;
-  kt2: string;
-  kt3: string;
-  kt4: string;
+  kts: Record<number, string>;
   token: string;
   examScore: string;
 }
@@ -106,11 +110,6 @@ export const GradebookView = ({
   const { push } = useToastStore();
   const showToken = !(hideToken ?? !editable);
   const showScopeFilters = !(hideScopeFilters ?? !editable);
-  const resolvedSubtitle =
-    subtitle ??
-    (showToken
-      ? "Сводная ведомость успеваемости по регламенту курса: ЛР 1–8 (макс. 143), КТ 1–4, Итог баллов, CTF, Токен, Успеваемость S%, Оценка, Экзамен и Итоговая оценка"
-      : "Сводная ведомость успеваемости вашей группы по регламенту курса: ЛР 1–8 (макс. 143), КТ 1–4, Итог баллов, CTF, Успеваемость S%, Оценка, Экзамен и Итоговая оценка");
 
   const [rows, setRows] = useState<GradebookRowDto[]>([]);
   const [groups, setGroups] = useState<Group[]>([]);
@@ -151,6 +150,8 @@ export const GradebookView = ({
     studentId: string;
     studentName: string;
     labNumber: number;
+    maxRawScore: number;
+    maxDefenseScore: number;
     rawScore: string;
     defenseScore: string;
     penaltyCoefficient: string;
@@ -228,9 +229,10 @@ export const GradebookView = ({
     }
   };
 
-  const selectedGroupNorm = selectedGroupId
-    ? groups.find((g) => g.id === selectedGroupId)?.ctfNorm
+  const selectedGroup = selectedGroupId
+    ? groups.find((g) => g.id === selectedGroupId)
     : undefined;
+  const selectedGroupNorm = selectedGroup?.ctfNorm;
   const scopedFallbackNorms = selectedGroupId
     ? [selectedGroupNorm]
     : (selectedStreamId
@@ -245,19 +247,110 @@ export const GradebookView = ({
   const headerCtfNormFormula =
     headerNormInfo.singleNorm != null ? headerNormInfo.label : `N_CTF (${headerNormInfo.label})`;
 
+  const visibleLabsCount = useMemo(() => {
+    if (rows.length > 0) {
+      return Math.max(...rows.map(resolveRowLabsCount));
+    }
+    if (selectedGroup?.labsCount && selectedGroup.labsCount > 0) {
+      return selectedGroup.labsCount;
+    }
+    return 8;
+  }, [rows, selectedGroup]);
+
+  const visibleKtsCount = useMemo(() => {
+    if (rows.length > 0) {
+      return Math.max(...rows.map(resolveRowKtCount));
+    }
+    if (selectedGroup?.ktCount && selectedGroup.ktCount > 0) {
+      return selectedGroup.ktCount;
+    }
+    return 4;
+  }, [rows, selectedGroup]);
+
+  const labNumbers = useMemo(
+    () => Array.from({ length: visibleLabsCount }, (_, i) => i + 1),
+    [visibleLabsCount],
+  );
+  const ktNumbers = useMemo(
+    () => Array.from({ length: visibleKtsCount }, (_, i) => i + 1),
+    [visibleKtsCount],
+  );
+
+  const hasMixedCurriculum = useMemo(() => {
+    if (rows.length <= 1) return false;
+    return (
+      new Set(rows.map(resolveRowLabsCount)).size > 1 ||
+      new Set(rows.map(resolveRowKtCount)).size > 1 ||
+      new Set(rows.map(resolveRowMaxLabScore)).size > 1
+    );
+  }, [rows]);
+
+  const resolvedSubtitle = useMemo(() => {
+    if (subtitle) return subtitle;
+    const prefix = showToken
+      ? "Сводная ведомость успеваемости"
+      : "Сводная ведомость успеваемости вашей группы";
+    const tail = `Итог баллов, CTF${showToken ? ", Токен" : ""}, Успеваемость S%, Оценка, Экзамен и Итоговая оценка`;
+
+    if (rows.length === 0) {
+      if (selectedGroup) {
+        const gLabs = selectedGroup.labsCount && selectedGroup.labsCount > 0 ? selectedGroup.labsCount : 8;
+        const gKts = selectedGroup.ktCount && selectedGroup.ktCount > 0 ? selectedGroup.ktCount : 4;
+        const labRange = gLabs === 1 ? "ЛР 1" : `ЛР 1–${gLabs}`;
+        const ktRange = gKts === 1 ? "КТ 1" : `КТ 1–${gKts}`;
+        const maxPart =
+          selectedGroup.maxLabScore && selectedGroup.maxLabScore > 0
+            ? ` (макс. ${formatCompactDecimal(selectedGroup.maxLabScore)})`
+            : "";
+        return `${prefix}: ${labRange}${maxPart}, ${ktRange}, ${tail}`;
+      }
+      return `${prefix} по учебному плану: ЛР, КТ, ${tail}`;
+    }
+
+    const labCounts = rows.map(resolveRowLabsCount);
+    const minLabs = Math.min(...labCounts);
+    const maxLabs = Math.max(...labCounts);
+    const labMaxScores = rows.map(resolveRowMaxLabScore);
+    const minLabMax = Math.min(...labMaxScores);
+    const maxLabMax = Math.max(...labMaxScores);
+    const ktCounts = rows.map(resolveRowKtCount);
+    const minKts = Math.min(...ktCounts);
+    const maxKts = Math.max(...ktCounts);
+
+    const labMaxLabel =
+      Math.abs(maxLabMax - minLabMax) < 0.005
+        ? `макс. ${formatCompactDecimal(minLabMax)}`
+        : `макс. ${formatCompactDecimal(minLabMax)}–${formatCompactDecimal(maxLabMax)}`;
+    const labLabel =
+      minLabs === maxLabs
+        ? `${minLabs === 1 ? "ЛР 1" : `ЛР 1–${minLabs}`} (${labMaxLabel})`
+        : `ЛР по плану группы (${minLabs}–${maxLabs}, ${labMaxLabel})`;
+    const ktLabel =
+      minKts === maxKts
+        ? minKts === 1
+          ? "КТ 1"
+          : `КТ 1–${minKts}`
+        : `КТ (${minKts}–${maxKts})`;
+
+    return `${prefix}: ${labLabel}, ${ktLabel}, ${tail}`;
+  }, [rows, selectedGroup, showToken, subtitle]);
+
   const buildRowDraft = (r: GradebookRowDto): RowDraft => {
+    const rowLabsCount = resolveRowLabsCount(r);
     const labMap: Record<number, string> = {};
-    for (let i = 1; i <= 8; i++) {
+    for (let i = 1; i <= rowLabsCount; i++) {
       const cell: LabCellDto | undefined = r.labs?.[i];
       labMap[i] = cell ? String(cell.score) : "0";
+    }
+    const rowKtCount = resolveRowKtCount(r);
+    const ktMap: Record<number, string> = {};
+    for (let slot = 1; slot <= rowKtCount; slot++) {
+      ktMap[slot] = String(resolveRowKtScore(r, slot));
     }
     return {
       pairNumber: r.pairNumber != null ? String(r.pairNumber) : "",
       labs: labMap,
-      kt1: String(r.kt1 ?? 0),
-      kt2: String(r.kt2 ?? 0),
-      kt3: String(r.kt3 ?? 0),
-      kt4: String(r.kt4 ?? 0),
+      kts: ktMap,
       token: r.token ?? "",
       examScore: r.examScore != null ? String(r.examScore) : "",
     };
@@ -326,17 +419,22 @@ export const GradebookView = ({
   };
 
   const validateRowDraft = (
+    row: GradebookRowDto,
     d: RowDraft,
   ): { error: string } | { examScorePayload: number | null; clearExamScore: boolean } => {
     if (d.token.trim().length > 64) {
       return { error: "Токен не должен превышать 64 символа" };
     }
 
-    for (const ktNum of [1, 2, 3, 4] as const) {
-      const rawVal = d[`kt${ktNum}`].trim().replace(",", ".");
+    const rowKtCount = resolveRowKtCount(row);
+    for (let ktNum = 1; ktNum <= rowKtCount; ktNum++) {
+      const maxAllowed = Math.max(100, resolveRowMaxKtScore(row, ktNum));
+      const rawVal = (d.kts[ktNum] ?? "0").trim().replace(",", ".");
       const parsedKt = rawVal === "" ? 0 : Number(rawVal);
-      if (!Number.isFinite(parsedKt) || parsedKt < 0 || parsedKt > 100) {
-        return { error: `Балл за КТ ${ktNum} должен быть в диапазоне от 0 до 100` };
+      if (!Number.isFinite(parsedKt) || parsedKt < 0 || parsedKt > maxAllowed) {
+        return {
+          error: `Балл за КТ ${ktNum} должен быть в диапазоне от 0 до ${formatCompactDecimal(maxAllowed)}`,
+        };
       }
     }
 
@@ -358,10 +456,11 @@ export const GradebookView = ({
     studentId: string,
     options?: { silentSuccess?: boolean; silentError?: boolean },
   ): Promise<{ ok: true } | { ok: false; error: string }> => {
+    const row = rows.find((r) => r.studentId === studentId);
     const d = drafts[studentId];
-    if (!d) return { ok: false, error: "Черновик строки не найден" };
+    if (!row || !d) return { ok: false, error: "Черновик строки не найден" };
 
-    const validation = validateRowDraft(d);
+    const validation = validateRowDraft(row, d);
     if ("error" in validation) {
       if (!options?.silentError) {
         push({ title: validation.error, variant: "error" });
@@ -370,19 +469,26 @@ export const GradebookView = ({
     }
 
     try {
+      const rowLabsCount = resolveRowLabsCount(row);
       const labScores: Record<number, number> = {};
-      for (let i = 1; i <= 8; i++) {
-        labScores[i] = parseNum(d.labs[i]);
+      for (let i = 1; i <= rowLabsCount; i++) {
+        labScores[i] = parseNum(d.labs[i] ?? "0");
+      }
+      const rowKtCount = resolveRowKtCount(row);
+      const ktScores: Record<number, number> = {};
+      for (let slot = 1; slot <= rowKtCount; slot++) {
+        ktScores[slot] = parseNum(d.kts[slot] ?? "0");
       }
       const pairInt = d.pairNumber.trim() ? parseInt(d.pairNumber.trim(), 10) : null;
 
       const updated = await gradebookApi.updateStudentRow(studentId, {
         pairNumber: pairInt && pairInt > 0 ? pairInt : 0,
         labScores,
-        kt1: parseNum(d.kt1),
-        kt2: parseNum(d.kt2),
-        kt3: parseNum(d.kt3),
-        kt4: parseNum(d.kt4),
+        ktScores,
+        ...(rowKtCount >= 1 ? { kt1: ktScores[1] } : {}),
+        ...(rowKtCount >= 2 ? { kt2: ktScores[2] } : {}),
+        ...(rowKtCount >= 3 ? { kt3: ktScores[3] } : {}),
+        ...(rowKtCount >= 4 ? { kt4: ktScores[4] } : {}),
         token: d.token,
         examScore: validation.examScorePayload,
         clearExamScore: validation.clearExamScore,
@@ -452,12 +558,14 @@ export const GradebookView = ({
 
   const openLabDetailModal = (row: GradebookRowDto, labNumber: number) => {
     const cell = row.labs?.[labNumber];
-    const spec = LAB_MAX_SCORES[labNumber];
+    const spec = resolveRowLabSpec(row, labNumber);
     setLabModal({
       open: true,
       studentId: row.studentId,
       studentName: row.fullName,
       labNumber,
+      maxRawScore: spec.raw,
+      maxDefenseScore: spec.defense,
       rawScore: String(cell?.rawScore ?? spec.raw),
       defenseScore: String(cell?.defenseScore ?? spec.defense),
       penaltyCoefficient: String(cell?.penaltyCoefficient ?? 1.0),
@@ -849,6 +957,7 @@ export const GradebookView = ({
           rows={filteredRows}
           editable={editable}
           showToken={showToken}
+          showCurriculumMeta={hasMixedCurriculum}
           dirtyRows={dirtyRows}
           hasActiveFilters={hasActiveFilters}
           hasGroupOrStreamFilter={Boolean(selectedGroupId || selectedStreamId)}
@@ -871,31 +980,41 @@ export const GradebookView = ({
                   >
                     ФИО студента
                   </th>
-                  {[1, 2, 3, 4, 5, 6, 7, 8].map((labNum) => (
-                    <th
-                      key={labNum}
-                      className={TABLE_CELL_CLASS}
-                      title={`Макс: ${LAB_MAX_SCORES[labNum].total} б. (выполнение ${LAB_MAX_SCORES[labNum].raw} + защита ${LAB_MAX_SCORES[labNum].defense})`}
-                    >
-                      ЛР {labNum}
-                    </th>
-                  ))}
+                  {labNumbers.map((labNum) => {
+                    const specs = rows
+                      .filter((r) => labNum <= resolveRowLabsCount(r))
+                      .map((r) => resolveRowLabSpec(r, labNum));
+                    let titleText = "Лабораторная работа";
+                    if (specs.length > 0) {
+                      const totals = specs.map((s) => s.total);
+                      const minTotal = Math.min(...totals);
+                      const maxTotal = Math.max(...totals);
+                      if (Math.abs(maxTotal - minTotal) < 0.005) {
+                        const s = specs[0];
+                        titleText = `Макс: ${formatCompactDecimal(s.total)} б. (выполнение ${formatCompactDecimal(s.raw)} + защита ${formatCompactDecimal(s.defense)})`;
+                      } else {
+                        titleText = `Макс: ${formatCompactDecimal(minTotal)}–${formatCompactDecimal(maxTotal)} б. (зависит от группы)`;
+                      }
+                    }
+                    return (
+                      <th key={labNum} className={TABLE_CELL_CLASS} title={titleText}>
+                        ЛР {labNum}
+                      </th>
+                    );
+                  })}
                   <th className={cn(TABLE_CELL_CLASS, "bg-blue-500/[0.12] font-bold")}>
                     Общее ЛР
                   </th>
-                  {[1, 2, 3, 4].map((ktNum) => {
-                    const maxKey = `maxKt${ktNum}` as "maxKt1" | "maxKt2" | "maxKt3" | "maxKt4";
-                    const maxKtVal = rows[0]?.[maxKey];
+                  {ktNumbers.map((ktNum) => {
+                    const maxVals = rows
+                      .filter((r) => ktNum <= resolveRowKtCount(r))
+                      .map((r) => resolveRowMaxKtScore(r, ktNum));
+                    let titleText = "Контрольная точка";
+                    if (maxVals.length > 0) {
+                      titleText = `Макс: ${formatRangeDecimal(maxVals)} б.`;
+                    }
                     return (
-                      <th
-                        key={ktNum}
-                        className={TABLE_CELL_CLASS}
-                        title={
-                          maxKtVal != null
-                            ? `Макс: ${formatCommaDecimal(maxKtVal)} б.`
-                            : "Контрольная точка"
-                        }
-                      >
+                      <th key={ktNum} className={TABLE_CELL_CLASS} title={titleText}>
                         КТ {ktNum}
                       </th>
                     );
@@ -905,7 +1024,17 @@ export const GradebookView = ({
                   </th>
                   <th
                     className={cn(TABLE_CELL_CLASS, "bg-amber-500/[0.14] font-bold")}
-                    title={`Общее ЛР + Общее КТ (макс. ${formatCommaDecimal(rows[0]?.maxTotalPoints ?? 243)})`}
+                    title={
+                      rows.length > 0
+                        ? `Общее ЛР + Общее КТ (макс. ${formatRangeDecimal(
+                            rows.map(
+                              (r) =>
+                                r.maxTotalPoints ??
+                                resolveRowMaxLabScore(r) + (r.maxTotalKt ?? 100),
+                            ),
+                          )})`
+                        : "Общее ЛР + Общее КТ"
+                    }
                   >
                     Итог баллов
                   </th>
@@ -948,7 +1077,7 @@ export const GradebookView = ({
                 {filteredRows.length === 0 ? (
                   <tr>
                     <td
-                      colSpan={23 + (showToken ? 1 : 0) + (editable ? 1 : 0)}
+                      colSpan={11 + visibleLabsCount + visibleKtsCount + (showToken ? 1 : 0) + (editable ? 1 : 0)}
                       className="px-4 py-8 text-center text-sm text-muted-foreground"
                     >
                       {hasActiveFilters ? (
@@ -973,22 +1102,31 @@ export const GradebookView = ({
                   filteredRows.map((row, idx) => {
                     const draft = drafts[row.studentId];
                     const isDirty = Boolean(dirtyRows[row.studentId]);
+                    const rowLabsCount = resolveRowLabsCount(row);
+                    const rowKtCount = resolveRowKtCount(row);
                     const hasScoreEdits = (() => {
                       if (!editable || !isDirty || !draft) return false;
-                      for (let i = 1; i <= 8; i++) {
+                      for (let i = 1; i <= rowLabsCount; i++) {
                         const serverScore = row.labs?.[i] ? String(row.labs[i].score) : "0";
                         if ((draft.labs[i] ?? "0") !== serverScore) return true;
                       }
-                      return (
-                        draft.kt1 !== String(row.kt1 ?? 0) ||
-                        draft.kt2 !== String(row.kt2 ?? 0) ||
-                        draft.kt3 !== String(row.kt3 ?? 0) ||
-                        draft.kt4 !== String(row.kt4 ?? 0)
-                      );
+                      for (let slot = 1; slot <= rowKtCount; slot++) {
+                        const serverKt = String(resolveRowKtScore(row, slot));
+                        if ((draft.kts[slot] ?? "0") !== serverKt) return true;
+                      }
+                      return false;
                     })();
                     const preview =
                       hasScoreEdits && draft
-                        ? computeGradebookRowPreview(row, draft)
+                        ? computeGradebookRowPreview(row, {
+                            labs: draft.labs,
+                            kt1: draft.kts[1] ?? "0",
+                            kt2: draft.kts[2] ?? "0",
+                            kt3: draft.kts[3] ?? "0",
+                            kt4: draft.kts[4] ?? "0",
+                            kts: draft.kts,
+                            examScore: draft.examScore,
+                          })
                         : null;
                     const rowBgClass = isDirty
                       ? "bg-primary/[0.06]"
@@ -1040,9 +1178,11 @@ export const GradebookView = ({
                             )}
                           </div>
                           <div className="text-[11px] font-normal text-muted-foreground">
-                            {row.groupName} • Допуск ЛР: {row.acceptedLabsCount}/8{" "}
+                            {row.groupName}
+                            {hasMixedCurriculum ? ` • ${rowLabsCount} ЛР, ${rowKtCount} КТ` : ""} •
+                            Допуск ЛР: {row.acceptedLabsCount}/{rowLabsCount}{" "}
                             {row.isEligible
-                              ? row.acceptedLabsCount >= 8
+                              ? row.acceptedLabsCount >= rowLabsCount
                                 ? "✓"
                                 : "✓ (вручную)"
                               : row.totalLab > 0 && row.acceptedLabsCount === 0
@@ -1051,8 +1191,23 @@ export const GradebookView = ({
                           </div>
                         </td>
 
-                        {[1, 2, 3, 4, 5, 6, 7, 8].map((labNum) => {
+                        {labNumbers.map((labNum) => {
+                          if (labNum > rowLabsCount) {
+                            return (
+                              <td
+                                key={labNum}
+                                className={cn(
+                                  TABLE_CELL_CLASS,
+                                  "bg-muted/60 text-muted-foreground/60 select-none",
+                                )}
+                                title={`Не входит в учебный план группы ${row.groupName} (всего ЛР: ${rowLabsCount})`}
+                              >
+                                —
+                              </td>
+                            );
+                          }
                           const cell = row.labs?.[labNum];
+                          const labSpec = resolveRowLabSpec(row, labNum);
                           const accepted = cell?.accepted ?? false;
                           return (
                             <td
@@ -1069,7 +1224,7 @@ export const GradebookView = ({
                                     type="number"
                                     step="0.25"
                                     min={0}
-                                    max={LAB_MAX_SCORES[labNum].total}
+                                    max={labSpec.total}
                                     className={COMPACT_INPUT_CLASS}
                                     value={draft.labs[labNum] ?? "0"}
                                     aria-label={`ЛР ${labNum} — ${row.fullName}`}
@@ -1097,8 +1252,8 @@ export const GradebookView = ({
                                 <span
                                   title={
                                     accepted
-                                      ? `Зачтено (${formatCommaDecimal(cell?.score)} / ${LAB_MAX_SCORES[labNum].total})`
-                                      : `Не зачтено (${formatCommaDecimal(cell?.score)} / ${LAB_MAX_SCORES[labNum].total})`
+                                      ? `Зачтено (${formatCommaDecimal(cell?.score)} / ${formatCompactDecimal(labSpec.total)})`
+                                      : `Не зачтено (${formatCommaDecimal(cell?.score)} / ${formatCompactDecimal(labSpec.total)})`
                                   }
                                 >
                                   {formatCommaDecimal(cell?.score)}
@@ -1128,8 +1283,22 @@ export const GradebookView = ({
                           </div>
                         </td>
 
-                        {([1, 2, 3, 4] as const).map((ktNum) => {
-                          const fieldKey = `kt${ktNum}` as "kt1" | "kt2" | "kt3" | "kt4";
+                        {ktNumbers.map((ktNum) => {
+                          if (ktNum > rowKtCount) {
+                            return (
+                              <td
+                                key={ktNum}
+                                className={cn(
+                                  TABLE_CELL_CLASS,
+                                  "bg-muted/60 text-muted-foreground/60 select-none",
+                                )}
+                                title={`Не входит в учебный план группы ${row.groupName} (всего КТ: ${rowKtCount})`}
+                              >
+                                —
+                              </td>
+                            );
+                          }
+                          const maxKtAllowed = Math.max(100, resolveRowMaxKtScore(row, ktNum));
                           return (
                             <td key={ktNum} className={cn(TABLE_CELL_CLASS, "tabular-nums")}>
                               {editable && draft ? (
@@ -1137,19 +1306,22 @@ export const GradebookView = ({
                                   type="number"
                                   step="0.5"
                                   min={0}
-                                  max={100}
+                                  max={maxKtAllowed}
                                   className={COMPACT_INPUT_CLASS}
-                                  value={draft[fieldKey]}
+                                  value={draft.kts[ktNum] ?? "0"}
                                   aria-label={`КТ ${ktNum} — ${row.fullName}`}
                                   onChange={(e) =>
                                     updateDraftField(row.studentId, (prev) => ({
                                       ...prev,
-                                      [fieldKey]: e.target.value,
+                                      kts: {
+                                        ...prev.kts,
+                                        [ktNum]: e.target.value,
+                                      },
                                     }))
                                   }
                                 />
                               ) : (
-                                formatCommaDecimal(row[fieldKey])
+                                formatCommaDecimal(resolveRowKtScore(row, ktNum))
                               )}
                             </td>
                           );
@@ -1235,6 +1407,7 @@ export const GradebookView = ({
                           <GradeBadge
                             grade={preview ? preview.cumulativeGrade : (row.cumulativeGrade ?? row.grade)}
                             isEligible={row.isEligible}
+                            labsCount={rowLabsCount}
                             label="Оценка по накопительной системе"
                           />
                         </td>
@@ -1270,6 +1443,7 @@ export const GradebookView = ({
                           <GradeBadge
                             grade={preview ? preview.finalGrade : resolveFinalGrade(row, draft, editable)}
                             isEligible={row.isEligible}
+                            labsCount={rowLabsCount}
                             label="Итоговая оценка"
                           />
                         </td>
@@ -1309,32 +1483,48 @@ export const GradebookView = ({
                   >
                     MAX
                   </td>
-                  <td className={TABLE_CELL_CLASS}>10,00</td>
-                  <td className={TABLE_CELL_CLASS}>12,00</td>
-                  <td className={TABLE_CELL_CLASS}>12,00</td>
-                  <td className={TABLE_CELL_CLASS}>15,00</td>
-                  <td className={TABLE_CELL_CLASS}>24,00</td>
-                  <td className={TABLE_CELL_CLASS}>28,00</td>
-                  <td className={TABLE_CELL_CLASS}>20,00</td>
-                  <td className={TABLE_CELL_CLASS}>22,00</td>
-                  <td className={cn(TABLE_CELL_CLASS, "bg-blue-500/[0.14]")}>143,00</td>
-                  <td className={TABLE_CELL_CLASS}>
-                    {rows[0]?.maxKt1 != null ? formatCommaDecimal(rows[0].maxKt1) : "25"}
+                  {labNumbers.map((labNum) => {
+                    const maxVals = rows
+                      .filter((r) => labNum <= resolveRowLabsCount(r))
+                      .map((r) => resolveRowLabSpec(r, labNum).total);
+                    return (
+                      <td key={labNum} className={TABLE_CELL_CLASS}>
+                        {maxVals.length > 0 ? formatRangeDecimal(maxVals) : "—"}
+                      </td>
+                    );
+                  })}
+                  <td className={cn(TABLE_CELL_CLASS, "bg-blue-500/[0.14]")}>
+                    {rows.length > 0
+                      ? formatRangeDecimal(rows.map(resolveRowMaxLabScore))
+                      : "143,00"}
                   </td>
-                  <td className={TABLE_CELL_CLASS}>
-                    {rows[0]?.maxKt2 != null ? formatCommaDecimal(rows[0].maxKt2) : "25"}
-                  </td>
-                  <td className={TABLE_CELL_CLASS}>
-                    {rows[0]?.maxKt3 != null ? formatCommaDecimal(rows[0].maxKt3) : "25"}
-                  </td>
-                  <td className={TABLE_CELL_CLASS}>
-                    {rows[0]?.maxKt4 != null ? formatCommaDecimal(rows[0].maxKt4) : "25"}
-                  </td>
+                  {ktNumbers.map((ktNum) => {
+                    const maxVals = rows
+                      .filter((r) => ktNum <= resolveRowKtCount(r))
+                      .map((r) => resolveRowMaxKtScore(r, ktNum));
+                    return (
+                      <td key={ktNum} className={TABLE_CELL_CLASS}>
+                        {maxVals.length > 0 ? formatRangeDecimal(maxVals) : "—"}
+                      </td>
+                    );
+                  })}
                   <td className={cn(TABLE_CELL_CLASS, "bg-purple-500/[0.14]")}>
-                    {formatCommaDecimal(rows[0]?.maxTotalKt ?? 100)}
+                    {rows.length > 0
+                      ? formatRangeDecimal(
+                          rows.map((r) => r.maxTotalKt ?? 100),
+                        )
+                      : "100,00"}
                   </td>
                   <td className={cn(TABLE_CELL_CLASS, "bg-amber-500/[0.16]")}>
-                    {formatCommaDecimal(rows[0]?.maxTotalPoints ?? 243)}
+                    {rows.length > 0
+                      ? formatRangeDecimal(
+                          rows.map(
+                            (r) =>
+                              r.maxTotalPoints ??
+                              resolveRowMaxLabScore(r) + (r.maxTotalKt ?? 100),
+                          ),
+                        )
+                      : "243,00"}
                   </td>
                   <td className={TABLE_CELL_CLASS}>1,00</td>
                   {showToken && <td className={TABLE_CELL_CLASS}></td>}
@@ -1357,7 +1547,12 @@ export const GradebookView = ({
         title={detailRow ? `${detailRow.fullName} — Ведомость` : "Карточка студента"}
         onClose={() => setDetailStudentId(null)}
       >
-        {detailRow && (
+        {detailRow && (() => {
+          const detailLabsCount = resolveRowLabsCount(detailRow);
+          const detailKtCount = resolveRowKtCount(detailRow);
+          const detailLabNumbers = Array.from({ length: detailLabsCount }, (_, i) => i + 1);
+          const detailKtNumbers = Array.from({ length: detailKtCount }, (_, i) => i + 1);
+          return (
           <div className="space-y-4">
             <div className="grid grid-cols-2 gap-3 rounded-sm border border-border bg-muted p-3 sm:grid-cols-4">
               <div>
@@ -1373,7 +1568,7 @@ export const GradebookView = ({
                   Допуск ЛР
                 </div>
                 <div className="mt-0.5 text-sm font-medium text-foreground tabular-nums">
-                  {detailRow.acceptedLabsCount ?? 0}/8{" "}
+                  {detailRow.acceptedLabsCount ?? 0}/{detailLabsCount}{" "}
                   {detailRow.isEligible ? (
                     <Badge tone="success">Допущен</Badge>
                   ) : (
@@ -1398,6 +1593,7 @@ export const GradebookView = ({
                   <GradeBadge
                     grade={resolveFinalGrade(detailRow, detailDraft ?? undefined, editable)}
                     isEligible={detailRow.isEligible}
+                    labsCount={detailLabsCount}
                     label="Итоговая оценка"
                   />
                   <span className="text-xs text-muted-foreground tabular-nums">
@@ -1468,8 +1664,9 @@ export const GradebookView = ({
                     </span>
                   </div>
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    {[1, 2, 3, 4, 5, 6, 7, 8].map((labNum) => {
+                    {detailLabNumbers.map((labNum) => {
                       const accepted = detailRow.labs?.[labNum]?.accepted ?? false;
+                      const labSpec = resolveRowLabSpec(detailRow, labNum);
                       return (
                         <div
                           key={labNum}
@@ -1480,11 +1677,11 @@ export const GradebookView = ({
                         >
                           <div className="min-w-0 flex-1">
                             <Input
-                              label={`ЛР ${labNum} (макс. ${LAB_MAX_SCORES[labNum].total})`}
+                              label={`ЛР ${labNum} (макс. ${formatCompactDecimal(labSpec.total)})`}
                               type="number"
                               step="0.25"
                               min={0}
-                              max={LAB_MAX_SCORES[labNum].total}
+                              max={labSpec.total}
                               value={detailDraft.labs[labNum] ?? "0"}
                               onChange={(e) =>
                                 updateDraftField(detailRow.studentId, (prev) => ({
@@ -1523,8 +1720,8 @@ export const GradebookView = ({
                     </span>
                   </div>
                   <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                    {([1, 2, 3, 4] as const).map((ktNum) => {
-                      const fieldKey = `kt${ktNum}` as "kt1" | "kt2" | "kt3" | "kt4";
+                    {detailKtNumbers.map((ktNum) => {
+                      const maxKtAllowed = Math.max(100, resolveRowMaxKtScore(detailRow, ktNum));
                       return (
                         <Input
                           key={ktNum}
@@ -1532,12 +1729,15 @@ export const GradebookView = ({
                           type="number"
                           step="0.5"
                           min={0}
-                          max={100}
-                          value={detailDraft[fieldKey]}
+                          max={maxKtAllowed}
+                          value={detailDraft.kts[ktNum] ?? "0"}
                           onChange={(e) =>
                             updateDraftField(detailRow.studentId, (prev) => ({
                               ...prev,
-                              [fieldKey]: e.target.value,
+                              kts: {
+                                ...prev.kts,
+                                [ktNum]: e.target.value,
+                              },
                             }))
                           }
                         />
@@ -1584,8 +1784,9 @@ export const GradebookView = ({
                     </span>
                   </div>
                   <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-                    {[1, 2, 3, 4, 5, 6, 7, 8].map((labNum) => {
+                    {detailLabNumbers.map((labNum) => {
                       const cell = detailRow.labs?.[labNum];
+                      const labSpec = resolveRowLabSpec(detailRow, labNum);
                       const accepted = cell?.accepted ?? false;
                       return (
                         <div
@@ -1600,7 +1801,7 @@ export const GradebookView = ({
                             <span>{accepted ? "✓" : "—"}</span>
                           </div>
                           <div className="mt-1 text-sm font-semibold text-foreground tabular-nums">
-                            {formatCommaDecimal(cell?.score)} / {LAB_MAX_SCORES[labNum].total}
+                            {formatCommaDecimal(cell?.score)} / {formatCompactDecimal(labSpec.total)}
                           </div>
                         </div>
                       );
@@ -1617,17 +1818,14 @@ export const GradebookView = ({
                     </span>
                   </div>
                   <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-                    {([1, 2, 3, 4] as const).map((ktNum) => {
-                      const fieldKey = `kt${ktNum}` as "kt1" | "kt2" | "kt3" | "kt4";
-                      return (
-                        <div key={ktNum} className="rounded-sm border border-border bg-surface p-2.5">
-                          <div className="text-xs text-muted-foreground">КТ {ktNum}</div>
-                          <div className="mt-1 text-sm font-semibold text-foreground tabular-nums">
-                            {formatCommaDecimal(detailRow[fieldKey])}
-                          </div>
+                    {detailKtNumbers.map((ktNum) => (
+                      <div key={ktNum} className="rounded-sm border border-border bg-surface p-2.5">
+                        <div className="text-xs text-muted-foreground">КТ {ktNum}</div>
+                        <div className="mt-1 text-sm font-semibold text-foreground tabular-nums">
+                          {formatCommaDecimal(resolveRowKtScore(detailRow, ktNum))}
                         </div>
-                      );
-                    })}
+                      </div>
+                    ))}
                   </div>
                 </div>
 
@@ -1656,7 +1854,8 @@ export const GradebookView = ({
               </div>
             )}
           </div>
-        )}
+          );
+        })()}
       </Modal>
 
       {/* Detailed Lab Calculator Modal */}
@@ -1673,23 +1872,23 @@ export const GradebookView = ({
           <div className="grid gap-4">
             <div className="rounded-sm border border-border bg-muted p-3 text-xs leading-relaxed text-muted-foreground sm:text-sm">
               Норматив ЛР {labModal.labNumber}: выполнение макс.{" "}
-              <strong className="text-foreground">{LAB_MAX_SCORES[labModal.labNumber].raw} б.</strong>{" "}
-              (минимум для зачёта 40% ={" "}
-              {(LAB_MAX_SCORES[labModal.labNumber].raw * 0.4).toFixed(1)} б.), защита макс.{" "}
               <strong className="text-foreground">
-                {LAB_MAX_SCORES[labModal.labNumber].defense} б.
+                {formatCompactDecimal(labModal.maxRawScore)} б.
               </strong>{" "}
-              (минимум для зачёта 50% ={" "}
-              {(LAB_MAX_SCORES[labModal.labNumber].defense * 0.5).toFixed(1)} б.). При несданной
-              защите итоговый балл ограничивается 60% от максимума.
+              (минимум для зачёта 40% = {(labModal.maxRawScore * 0.4).toFixed(1)} б.), защита макс.{" "}
+              <strong className="text-foreground">
+                {formatCompactDecimal(labModal.maxDefenseScore)} б.
+              </strong>{" "}
+              (минимум для зачёта 50% = {(labModal.maxDefenseScore * 0.5).toFixed(1)} б.). При
+              несданной защите итоговый балл ограничивается 60% от максимума.
             </div>
 
             <Input
-              label={`Балл за выполнение (0 – ${LAB_MAX_SCORES[labModal.labNumber].raw})`}
+              label={`Балл за выполнение (0 – ${formatCompactDecimal(labModal.maxRawScore)})`}
               type="number"
               step="0.5"
               min={0}
-              max={LAB_MAX_SCORES[labModal.labNumber].raw}
+              max={labModal.maxRawScore}
               value={labModal.rawScore}
               onChange={(e) =>
                 setLabModal((curr) => (curr ? { ...curr, rawScore: e.target.value } : null))
@@ -1697,11 +1896,11 @@ export const GradebookView = ({
             />
 
             <Input
-              label={`Балл за индивидуальную защиту (0 – ${LAB_MAX_SCORES[labModal.labNumber].defense})`}
+              label={`Балл за индивидуальную защиту (0 – ${formatCompactDecimal(labModal.maxDefenseScore)})`}
               type="number"
               step="0.5"
               min={0}
-              max={LAB_MAX_SCORES[labModal.labNumber].defense}
+              max={labModal.maxDefenseScore}
               value={labModal.defenseScore}
               onChange={(e) =>
                 setLabModal((curr) => (curr ? { ...curr, defenseScore: e.target.value } : null))
@@ -1759,7 +1958,7 @@ export const GradebookView = ({
             <strong className="text-foreground">«Рейтинг»</strong> (колонки{" "}
             <code className="font-mono">№ п/п</code>, <code className="font-mono">Пара</code>,{" "}
             <code className="font-mono">ФИО студента</code>,{" "}
-            <code className="font-mono">ЛР 1..8</code>, <code className="font-mono">КТ 1..4</code>,{" "}
+            <code className="font-mono">ЛР 1..N</code>, <code className="font-mono">КТ 1..M</code>,{" "}
             <code className="font-mono">Токен</code>), а также стандартные списки студентов.
             Итоговая строка <code className="font-mono">MAX</code> пропускается автоматически.
           </div>

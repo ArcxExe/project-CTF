@@ -9,6 +9,7 @@ import static org.mockito.Mockito.when;
 import com.arcx.ctfplatform.academic.entity.AcademicGroup;
 import com.arcx.ctfplatform.academic.entity.Student;
 import com.arcx.ctfplatform.academic.entity.StudentStatus;
+import com.arcx.ctfplatform.academic.model.GroupCurriculum;
 import com.arcx.ctfplatform.academic.repository.AcademicGroupRepository;
 import com.arcx.ctfplatform.academic.repository.StudentRepository;
 import com.arcx.ctfplatform.academic.service.GradingService;
@@ -1206,5 +1207,56 @@ class GradebookServiceTest {
         assertThat(saved.getReason()).contains("Выполнение");
         assertThat(saved.getReason()).contains("защита");
         assertThat(saved.getReason()).contains("коэфф.");
+    }
+
+    @Test
+    @DisplayName("getGradebook for custom 3-lab / 2-KT group excludes old labs > 3 and computes 19/34 (55.88%) with eligibility true")
+    void getGradebookRespectsCustomThreeLabTwoKtCurriculum() {
+        AcademicGroup customGroup = AcademicGroup.builder()
+                .id(groupId)
+                .name("3-104")
+                .maxLabs(3)
+                .ktCount(2)
+                .labConfigs(List.of(
+                        new GroupCurriculum.GroupLabConfig(1, 8.0, 2.0),
+                        new GroupCurriculum.GroupLabConfig(2, 10.0, 2.0),
+                        new GroupCurriculum.GroupLabConfig(3, 10.0, 2.0)
+                ))
+                .ktConfigs(List.of(
+                        new GroupCurriculum.GroupKtConfig(1, 20.0),
+                        new GroupCurriculum.GroupKtConfig(2, 30.0)
+                ))
+                .build();
+        student.setAcademicGroup(customGroup);
+
+        List<StudentLab> labs = List.of(
+                StudentLab.builder().student(student).labNumber(1).score(5.0).isAccepted(true).build(),
+                StudentLab.builder().student(student).labNumber(2).score(6.0).isAccepted(true).build(),
+                StudentLab.builder().student(student).labNumber(3).score(8.0).isAccepted(true).build(),
+                StudentLab.builder().student(student).labNumber(4).score(10.0).isAccepted(false).build(),
+                StudentLab.builder().student(student).labNumber(5).score(12.0).isAccepted(false).build()
+        );
+
+        when(studentRepository.findAll()).thenReturn(List.of(student));
+        when(academicGroupRepository.findAll()).thenReturn(List.of(customGroup));
+        when(attemptRepository.findAll()).thenReturn(List.of());
+        when(quizAttemptRepository.findAll()).thenReturn(List.of());
+        when(testRepository.findAll()).thenReturn(List.of());
+        when(promoCodeClaimRepository.findAllWithPromoCode()).thenReturn(List.of());
+        when(scoreAdjustmentRepository.findAll()).thenReturn(List.of());
+        when(studentLabRepository.findAllByStudentIdIn(List.of(student.getId()))).thenReturn(labs);
+        when(labScoreRepository.findAllByStudentIdIn(List.of(student.getId()))).thenReturn(List.of());
+
+        List<GradebookRowDto> rows = gradebookService.getGradebook(groupId, null);
+
+        assertThat(rows).hasSize(1);
+        GradebookRowDto row = rows.get(0);
+        assertThat(row.labs().keySet()).containsExactly(1, 2, 3);
+        assertThat(row.totalLab()).isEqualTo(19.0);
+        assertThat(row.lPercent()).isEqualTo(55.88);
+        assertThat(row.acceptedLabsCount()).isEqualTo(3);
+        assertThat(row.isEligible()).isTrue();
+        assertThat(row.labsCount()).isEqualTo(3);
+        assertThat(row.ktCount()).isEqualTo(2);
     }
 }

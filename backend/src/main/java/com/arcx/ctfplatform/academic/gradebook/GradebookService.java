@@ -227,8 +227,14 @@ public class GradebookService {
                 .collect(Collectors.groupingBy(sl -> sl.getStudent().getId()));
         Map<UUID, Map<Integer, StudentKtScore>> extraKtByStudent = loadExtraKtScoresByStudent(studentIds);
 
+        Map<UUID, GroupCurriculum> curriculumByStudent = new HashMap<>(students.size());
+        for (Student s : students) {
+            if (s != null && s.getId() != null) {
+                curriculumByStudent.put(s.getId(), GroupCurriculum.resolveForStudent(s, groupMap));
+            }
+        }
         Map<UUID, LabScoreService.StudentLabSummary> labSummaries =
-                labScoreService.getLabSummariesForStudents(studentIds);
+                labScoreService.getLabSummariesForStudents(studentIds, curriculumByStudent);
         if (labSummaries == null) {
             labSummaries = Collections.emptyMap();
         }
@@ -828,7 +834,7 @@ public class GradebookService {
         }
 
         double maxLabSum = rows.isEmpty() ? 143.0 : rows.stream().mapToDouble(GradebookRowDto::maxLabScore).max().orElse(143.0);
-        double maxTotalKt = rows.isEmpty() ? 100.0 : rows.get(0).maxTotalKt();
+        double maxTotalKt = rows.isEmpty() ? 100.0 : rows.stream().mapToDouble(GradebookRowDto::maxTotalKt).max().orElse(100.0);
         double maxTotalPoints = rows.isEmpty() ? 243.0 : roundToTwoDecimals(maxLabSum + maxTotalKt);
 
         List<String> maxRow = new ArrayList<>(headers.size());
@@ -846,8 +852,13 @@ public class GradebookService {
         }
         maxRow.add(formatDecimal(maxLabSum));
         for (int i = 1; i <= maxKts; i++) {
+            final int slot = i;
             double slotMax = rows.isEmpty() ? GroupCurriculum.DEFAULT_KT_MAX_SCORE
-                    : (rows.get(0).maxKtScores() != null ? rows.get(0).maxKtScores().getOrDefault(i, 0.0) : 0.0);
+                    : rows.stream()
+                            .filter(r -> slot <= r.ktCount())
+                            .mapToDouble(r -> r.maxKtScores() != null ? r.maxKtScores().getOrDefault(slot, 0.0) : 0.0)
+                            .max()
+                            .orElse(0.0);
             maxRow.add(formatCompactNumber(slotMax));
         }
         maxRow.add(formatDecimal(maxTotalKt));
@@ -914,7 +925,7 @@ public class GradebookService {
         }
 
         double maxLabSum = rows.isEmpty() ? 143.0 : rows.stream().mapToDouble(GradebookRowDto::maxLabScore).max().orElse(143.0);
-        double maxTotalKt = rows.isEmpty() ? 100.0 : rows.get(0).maxTotalKt();
+        double maxTotalKt = rows.isEmpty() ? 100.0 : rows.stream().mapToDouble(GradebookRowDto::maxTotalKt).max().orElse(100.0);
         double maxTotalPoints = rows.isEmpty() ? 243.0 : roundToTwoDecimals(maxLabSum + maxTotalKt);
 
         List<Object> maxRow = new ArrayList<>(headers.size());
@@ -932,8 +943,13 @@ public class GradebookService {
         }
         maxRow.add(maxLabSum);
         for (int i = 1; i <= maxKts; i++) {
+            final int slot = i;
             double slotMax = rows.isEmpty() ? GroupCurriculum.DEFAULT_KT_MAX_SCORE
-                    : (rows.get(0).maxKtScores() != null ? rows.get(0).maxKtScores().getOrDefault(i, 0.0) : 0.0);
+                    : rows.stream()
+                            .filter(r -> slot <= r.ktCount())
+                            .mapToDouble(r -> r.maxKtScores() != null ? r.maxKtScores().getOrDefault(slot, 0.0) : 0.0)
+                            .max()
+                            .orElse(0.0);
             maxRow.add(slotMax == Math.floor(slotMax) ? (int) slotMax : slotMax);
         }
         maxRow.add(maxTotalKt);
@@ -1000,10 +1016,11 @@ public class GradebookService {
 
         List<PromoCodeClaim> claims = promoCodeClaimRepository.findAllByStudentIdWithPromoCode(student.getId());
         List<ScoreAdjustment> adjustments = scoreAdjustmentRepository.findAllByStudentId(student.getId());
+        GroupCurriculum studentCurriculum = GroupCurriculum.resolveForStudent(student, groupMap);
         List<StudentLab> studentLabs = studentLabRepository.findAllByStudentId(student.getId());
         LabScoreService.StudentLabSummary labSummary = new LabScoreService.StudentLabSummary(
-                labScoreService.getFinalLabScore(student.getId()),
-                labScoreService.isEligible(student.getId())
+                labScoreService.getFinalLabScore(student.getId(), studentCurriculum),
+                labScoreService.isEligible(student.getId(), studentCurriculum)
         );
         Optional<List<GradingScale>> preloadedScales = gradingService.loadPreloadedScales();
         if (preloadedScales == null) {
@@ -1065,7 +1082,6 @@ public class GradebookService {
                 .filter(t -> t != null && (AudienceScope.isTestVisibleToStudent(t, studentAudience)
                         || (t.getId() != null && completedQuizIds.contains(t.getId()))))
                 .toList();
-        GroupCurriculum studentCurriculum = GroupCurriculum.resolveForStudent(student, groupMap);
         List<UUID> peerIds = peerStudents.stream()
                 .map(Student::getId)
                 .filter(Objects::nonNull)

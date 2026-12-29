@@ -25,6 +25,7 @@ import com.arcx.ctfplatform.common.config.IMapping;
 import com.arcx.ctfplatform.common.storage.FileStorageService;
 import com.arcx.ctfplatform.leaderboard.service.LeaderboardService;
 import com.arcx.ctfplatform.materials.repository.CourseMaterialRepository;
+import com.arcx.ctfplatform.students.service.lab.LabScoreService;
 import com.arcx.ctfplatform.users.entity.User;
 
 import lombok.RequiredArgsConstructor;
@@ -49,12 +50,19 @@ public class AcademicGroupService {
     @Autowired(required = false)
     private AuditService auditService;
 
+    @Autowired(required = false)
+    private LabScoreService labScoreService;
+
     public void setLeaderboardService(LeaderboardService leaderboardService) {
         this.leaderboardService = leaderboardService;
     }
 
     public void setAuditService(AuditService auditService) {
         this.auditService = auditService;
+    }
+
+    public void setLabScoreService(LabScoreService labScoreService) {
+        this.labScoreService = labScoreService;
     }
 
     @Transactional(readOnly = true)
@@ -149,6 +157,11 @@ public class AcademicGroupService {
                     "labs=" + oldCurriculum.labsCount() + "/" + oldCurriculum.maxLabScore() + ",kt=" + oldCurriculum.ktCount(),
                     "labs=" + newCurriculum.labsCount() + "/" + newCurriculum.maxLabScore() + ",kt=" + newCurriculum.ktCount()
             );
+            if (labScoreService != null
+                    && (oldCurriculum.labsCount() != newCurriculum.labsCount()
+                    || !oldCurriculum.labConfigs().equals(newCurriculum.labConfigs()))) {
+                labScoreService.recalculateAggregatedLabScoresForGroup(academicGroup.getId());
+            }
         }
         broadcastLeaderboardUpdate();
 

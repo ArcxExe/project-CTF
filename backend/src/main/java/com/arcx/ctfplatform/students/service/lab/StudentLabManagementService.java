@@ -126,7 +126,7 @@ public class StudentLabManagementService {
                 cells.add(new AdminStudentLabSummaryDto.LabCellSummary(num, score, spec.maxTotal(), accepted, status));
             }
 
-            double totalScore = computeTotalScore(labs, ls);
+            double totalScore = computeTotalScore(labs, ls, curriculum);
             double maxLabScore = curriculum.maxLabScore() > 0.0 ? curriculum.maxLabScore() : MAX_TOTAL_SCORE;
             double lPercent = LabScoreService.roundToTwoDecimals(Math.min(100.0, Math.max(0.0, (totalScore / maxLabScore) * 100.0)));
             boolean eligible = computeEligibility(labs, ls, curriculum.labsCount());
@@ -366,7 +366,7 @@ public class StudentLabManagementService {
             ));
         }
 
-        double totalScore = computeTotalScore(labs, ls);
+        double totalScore = computeTotalScore(labs, ls, curriculum);
         double maxLabScore = curriculum.maxLabScore() > 0.0 ? curriculum.maxLabScore() : MAX_TOTAL_SCORE;
         double lPercent = LabScoreService.roundToTwoDecimals(Math.min(100.0, Math.max(0.0, (totalScore / maxLabScore) * 100.0)));
         boolean eligible = computeEligibility(labs, ls, curriculum.labsCount());
@@ -395,13 +395,25 @@ public class StudentLabManagementService {
                 .orElseThrow(() -> new IllegalArgumentException("Student not found: " + studentId));
     }
 
-    private double computeTotalScore(List<StudentLab> labs, LabScore labScore) {
+    private double computeTotalScore(List<StudentLab> labs, LabScore labScore, GroupCurriculum curriculum) {
+        if (labScore != null && labScore.isManualScoreOverride()) {
+            return LabScoreService.roundToTwoDecimals((double) labScore.getScore());
+        }
         if (labs != null && !labs.isEmpty()) {
-            double sum = LabScoreService.roundToTwoDecimals(labs.stream().mapToDouble(StudentLab::getScore).sum());
-            if (labScore != null && (labScore.isManualScoreOverride() || labScore.getScore() != (int) Math.round(sum))) {
+            GroupCurriculum safe = curriculum != null ? curriculum : GroupCurriculum.DEFAULT;
+            double allSum = LabScoreService.roundToTwoDecimals(labs.stream().mapToDouble(StudentLab::getScore).sum());
+            double activeSum = LabScoreService.roundToTwoDecimals(
+                    labs.stream()
+                            .filter(l -> l != null && safe.hasLab(l.getLabNumber()))
+                            .mapToDouble(StudentLab::getScore)
+                            .sum()
+            );
+            if (labScore != null
+                    && labScore.getScore() != (int) Math.round(allSum)
+                    && labScore.getScore() != (int) Math.round(activeSum)) {
                 return LabScoreService.roundToTwoDecimals((double) labScore.getScore());
             }
-            return sum;
+            return Math.max(0.0, activeSum);
         }
         return labScore != null ? LabScoreService.roundToTwoDecimals((double) labScore.getScore()) : 0.0;
     }
@@ -410,7 +422,10 @@ public class StudentLabManagementService {
         if (labScore != null && labScore.isManualEligibilityOverride()) {
             return labScore.isEligible();
         }
-        return areAllLabsAccepted(labs, labsCount) || (labScore != null && labScore.isEligible());
+        if (labs != null && !labs.isEmpty()) {
+            return areAllLabsAccepted(labs, labsCount);
+        }
+        return labScore != null && labScore.isEligible();
     }
 
     private boolean areAllLabsAccepted(List<StudentLab> labs, int labsCount) {

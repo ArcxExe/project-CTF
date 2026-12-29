@@ -432,4 +432,216 @@ describe("GradebookView", () => {
       expect(screen.getByText("Борис Волков")).toBeInTheDocument();
     });
   });
+
+  it("adapts columns, subtitle, MAX row, eligibility, and save payload for custom 3-lab / 2-KT group", async () => {
+    const user = userEvent.setup();
+    const customRow: GradebookRowDto = {
+      ...sampleRow,
+      studentId: "s-3",
+      groupId: "g-3",
+      groupName: "3-104",
+      labsCount: 3,
+      maxLabScore: 34,
+      ktCount: 2,
+      labs: {
+        1: { labNumber: 1, score: 5, maxScore: 10, rawScore: 4, maxRawScore: 8, defenseScore: 1, maxDefenseScore: 2, penaltyCoefficient: 1, accepted: true },
+        2: { labNumber: 2, score: 6, maxScore: 12, rawScore: 5, maxRawScore: 10, defenseScore: 1, maxDefenseScore: 2, penaltyCoefficient: 1, accepted: true },
+        3: { labNumber: 3, score: 8, maxScore: 12, rawScore: 6, maxRawScore: 10, defenseScore: 2, maxDefenseScore: 2, penaltyCoefficient: 1, accepted: true },
+      },
+      totalLab: 19,
+      acceptedLabsCount: 3,
+      isEligible: true,
+      lPercent: 55.88,
+      kt1: 10,
+      kt2: 15,
+      kt3: 0,
+      kt4: 0,
+      ktScores: { 1: 10, 2: 15 },
+      maxKtScores: { 1: 20, 2: 30 },
+      maxKt1: 20,
+      maxKt2: 30,
+      maxKt3: 0,
+      maxKt4: 0,
+      maxTotalKt: 50,
+      maxTotalPoints: 84,
+      totalKt: 25,
+      kPercent: 50,
+      totalPoints: 44,
+    };
+
+    vi.mocked(gradebookApi.getGradebook).mockResolvedValue([customRow]);
+    vi.mocked(gradebookApi.updateStudentRow).mockResolvedValue(customRow);
+
+    const { container } = render(<GradebookView editable />);
+    await waitFor(() => expect(screen.getByText("Борис Волков")).toBeInTheDocument());
+
+    expect(screen.getByText(/ЛР 1–3 \(макс\. 34\), КТ 1–2/)).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "ЛР 3" })).toBeInTheDocument();
+    expect(screen.queryByRole("columnheader", { name: "ЛР 4" })).not.toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "КТ 2" })).toBeInTheDocument();
+    expect(screen.queryByRole("columnheader", { name: "КТ 3" })).not.toBeInTheDocument();
+    expect(screen.getByText(/Допуск ЛР: 3\/3 ✓/)).toBeInTheDocument();
+
+    const footerText = container.querySelector("tfoot")?.textContent ?? "";
+    expect(footerText).toContain("34,00");
+    expect(footerText).toContain("50,00");
+    expect(footerText).not.toContain("143,00");
+
+    const lab3Input = screen.getByLabelText("ЛР 3 — Борис Волков");
+    await user.clear(lab3Input);
+    await user.type(lab3Input, "10");
+    await user.click(screen.getByRole("button", { name: "Сохранить*" }));
+
+    await waitFor(() => {
+      expect(gradebookApi.updateStudentRow).toHaveBeenCalledWith(
+        "s-3",
+        expect.objectContaining({
+          labScores: { 1: 5, 2: 6, 3: 10 },
+          ktScores: { 1: 10, 2: 15 },
+        }),
+      );
+    });
+  });
+
+  it("supports expanded 10-lab / 6-KT group including live preview, save, and lab calculator modal", async () => {
+    const user = userEvent.setup();
+    const labs: GradebookRowDto["labs"] = {};
+    for (let i = 1; i <= 10; i++) {
+      labs[i] = {
+        labNumber: i,
+        score: i <= 8 ? 10 : 0,
+        maxScore: 12,
+        rawScore: 8,
+        maxRawScore: 10,
+        defenseScore: 2,
+        maxDefenseScore: 2,
+        penaltyCoefficient: 1,
+        accepted: i <= 8,
+      };
+    }
+    const expandedRow: GradebookRowDto = {
+      ...sampleRow,
+      studentId: "s-10",
+      labsCount: 10,
+      maxLabScore: 120,
+      ktCount: 6,
+      labs,
+      totalLab: 80,
+      acceptedLabsCount: 8,
+      isEligible: false,
+      ktScores: { 1: 10, 2: 10, 3: 10, 4: 10, 5: 5, 6: 0 },
+      maxKtScores: { 1: 20, 2: 20, 3: 20, 4: 20, 5: 20, 6: 20 },
+      maxTotalKt: 120,
+      maxTotalPoints: 240,
+      totalKt: 45,
+    };
+
+    vi.mocked(gradebookApi.getGradebook).mockResolvedValue([expandedRow]);
+    vi.mocked(gradebookApi.updateStudentRow).mockResolvedValue(expandedRow);
+
+    render(<GradebookView editable />);
+    await waitFor(() => expect(screen.getByText("Борис Волков")).toBeInTheDocument());
+
+    expect(screen.getByRole("columnheader", { name: "ЛР 9" })).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "ЛР 10" })).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "КТ 5" })).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "КТ 6" })).toBeInTheDocument();
+
+    const lab9Input = screen.getByLabelText("ЛР 9 — Борис Волков");
+    await user.clear(lab9Input);
+    await user.type(lab9Input, "12");
+    const kt5Input = screen.getByLabelText("КТ 5 — Борис Волков");
+    await user.clear(kt5Input);
+    await user.type(kt5Input, "15");
+
+    expect(screen.getByText("92,00*")).toBeInTheDocument();
+    expect(screen.getByText("55,00*")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Сохранить*" }));
+    await waitFor(() => {
+      expect(gradebookApi.updateStudentRow).toHaveBeenCalledWith(
+        "s-10",
+        expect.objectContaining({
+          labScores: expect.objectContaining({ 9: 12, 10: 0 }),
+          ktScores: expect.objectContaining({ 5: 15, 6: 0 }),
+        }),
+      );
+    });
+
+    await user.click(screen.getByRole("button", { name: "Подробный расчёт ЛР 9 — Борис Волков" }));
+    expect(await screen.findByText(/Расчёт ЛР 9 по регламенту/)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Балл за выполнение \(0 – 10\)/)).toBeInTheDocument();
+  });
+
+  it("renders mixed groups cleanly with inactive N/A cells and shrinks columns when filtering to one group", async () => {
+    const user = userEvent.setup();
+    const groupARow: GradebookRowDto = {
+      ...sampleRow,
+      studentId: "s-a",
+      fullName: "Алиса Первая",
+      groupId: "g-a",
+      groupName: "3-104",
+      labsCount: 3,
+      maxLabScore: 34,
+      ktCount: 2,
+      labs: {
+        1: { labNumber: 1, score: 10, maxScore: 10, rawScore: 8, maxRawScore: 8, defenseScore: 2, maxDefenseScore: 2, penaltyCoefficient: 1, accepted: true },
+        2: { labNumber: 2, score: 12, maxScore: 12, rawScore: 10, maxRawScore: 10, defenseScore: 2, maxDefenseScore: 2, penaltyCoefficient: 1, accepted: true },
+        3: { labNumber: 3, score: 12, maxScore: 12, rawScore: 10, maxRawScore: 10, defenseScore: 2, maxDefenseScore: 2, penaltyCoefficient: 1, accepted: true },
+      },
+      totalLab: 34,
+      acceptedLabsCount: 3,
+      isEligible: true,
+      ktScores: { 1: 15, 2: 20 },
+      maxKtScores: { 1: 25, 2: 25 },
+      maxTotalKt: 50,
+      maxTotalPoints: 84,
+    };
+    const groupBRow: GradebookRowDto = {
+      ...sampleRow,
+      studentId: "s-b",
+      fullName: "Борис Второй",
+      groupId: "g-b",
+      groupName: "ИБ-108",
+      labsCount: 8,
+      maxLabScore: 143,
+      ktCount: 4,
+      acceptedLabsCount: 4,
+      isEligible: false,
+      maxTotalKt: 100,
+      maxTotalPoints: 243,
+    };
+
+    vi.mocked(groupsApi.getAll).mockResolvedValue([
+      { id: "g-a", name: "3-104", ctfNorm: 40, labsCount: 3, ktCount: 2, maxLabScore: 34 } as never,
+      { id: "g-b", name: "ИБ-108", ctfNorm: 40, labsCount: 8, ktCount: 4, maxLabScore: 143 } as never,
+    ]);
+    vi.mocked(gradebookApi.getGradebook).mockImplementation(async (groupId) => {
+      if (groupId === "g-a") return [groupARow];
+      return [groupARow, groupBRow];
+    });
+
+    const { container } = render(<GradebookView editable />);
+    await waitFor(() => expect(screen.getByText("Алиса Первая")).toBeInTheDocument());
+
+    expect(screen.getByText(/ЛР по плану группы \(3–8, макс\. 34–143\), КТ \(2–4\)/)).toBeInTheDocument();
+    expect(screen.getByText(/Допуск ЛР: 3\/3/)).toBeInTheDocument();
+    expect(screen.getByText(/Допуск ЛР: 4\/8/)).toBeInTheDocument();
+
+    // Group A does not render editable inputs for ЛР 4..8 or КТ 3..4
+    expect(screen.queryByLabelText("ЛР 4 — Алиса Первая")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("КТ 3 — Алиса Первая")).not.toBeInTheDocument();
+    // Group B renders editable inputs for ЛР 4..8 and КТ 3..4
+    expect(screen.getByLabelText("ЛР 4 — Борис Второй")).toBeInTheDocument();
+    expect(screen.getByLabelText("КТ 3 — Борис Второй")).toBeInTheDocument();
+
+    const footerText = container.querySelector("tfoot")?.textContent ?? "";
+    expect(footerText).toContain("34,00–143,00");
+
+    await user.selectOptions(screen.getByLabelText("Учебная группа"), "g-a");
+    await waitFor(() => {
+      expect(screen.queryByRole("columnheader", { name: "ЛР 4" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("columnheader", { name: "КТ 3" })).not.toBeInTheDocument();
+    });
+  });
 });

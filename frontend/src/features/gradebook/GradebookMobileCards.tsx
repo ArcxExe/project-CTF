@@ -15,10 +15,85 @@ export const LAB_MAX_SCORES: Record<number, { total: number; raw: number; defens
   8: { total: 22, raw: 18, defense: 4 },
 };
 
+export const getDefaultLabSpec = (
+  labNumber: number,
+): { total: number; raw: number; defense: number } =>
+  LAB_MAX_SCORES[labNumber] ?? { total: 12, raw: 10, defense: 2 };
+
+export const resolveRowLabsCount = (row: GradebookRowDto): number => {
+  if (row.labsCount && row.labsCount > 0) return row.labsCount;
+  const keyCount = Object.keys(row.labs ?? {}).length;
+  return keyCount > 8 ? keyCount : 8;
+};
+
+export const resolveRowKtCount = (row: GradebookRowDto): number => {
+  if (row.ktCount && row.ktCount > 0) return row.ktCount;
+  return 4;
+};
+
+export const resolveRowMaxLabScore = (row: GradebookRowDto): number => {
+  if (row.maxLabScore && row.maxLabScore > 0) return row.maxLabScore;
+  return 143;
+};
+
+export const resolveRowLabSpec = (
+  row: GradebookRowDto,
+  labNumber: number,
+): { total: number; raw: number; defense: number } => {
+  const cell = row.labs?.[labNumber];
+  const fallback = getDefaultLabSpec(labNumber);
+  if (!cell) return fallback;
+  const raw = cell.maxRawScore > 0 ? cell.maxRawScore : fallback.raw;
+  const defense = cell.maxDefenseScore > 0 ? cell.maxDefenseScore : fallback.defense;
+  const total = cell.maxScore > 0 ? cell.maxScore : raw + defense;
+  return { total, raw, defense };
+};
+
+export const resolveRowKtScore = (row: GradebookRowDto, slot: number): number => {
+  if (row.ktScores && row.ktScores[slot] != null) return row.ktScores[slot];
+  if (slot === 1) return row.kt1 ?? 0;
+  if (slot === 2) return row.kt2 ?? 0;
+  if (slot === 3) return row.kt3 ?? 0;
+  if (slot === 4) return row.kt4 ?? 0;
+  return 0;
+};
+
+export const resolveRowMaxKtScore = (row: GradebookRowDto, slot: number): number => {
+  if (row.maxKtScores && row.maxKtScores[slot] != null && row.maxKtScores[slot] > 0) {
+    return row.maxKtScores[slot];
+  }
+  if (slot === 1 && row.maxKt1 != null && row.maxKt1 > 0) return row.maxKt1;
+  if (slot === 2 && row.maxKt2 != null && row.maxKt2 > 0) return row.maxKt2;
+  if (slot === 3 && row.maxKt3 != null && row.maxKt3 > 0) return row.maxKt3;
+  if (slot === 4 && row.maxKt4 != null && row.maxKt4 > 0) return row.maxKt4;
+  return 25;
+};
+
 export const formatCommaDecimal = (val: number | undefined | null, digits = 2): string => {
   const num = Number(val ?? 0);
   if (!Number.isFinite(num)) return "0,00";
   return num.toFixed(digits).replace(".", ",");
+};
+
+export const formatCompactDecimal = (val: number | undefined | null): string => {
+  const num = Number(val ?? 0);
+  if (!Number.isFinite(num)) return "0";
+  const rounded = Math.round((num + Number.EPSILON) * 100) / 100;
+  if (Math.abs(rounded - Math.round(rounded)) < 1e-9) {
+    return String(Math.round(rounded));
+  }
+  return rounded.toFixed(2).replace(/0$/, "").replace(".", ",");
+};
+
+export const formatRangeDecimal = (values: number[]): string => {
+  const finite = values.filter((v) => Number.isFinite(v));
+  if (finite.length === 0) return "0,00";
+  const min = Math.min(...finite);
+  const max = Math.max(...finite);
+  if (Math.abs(max - min) < 0.005) {
+    return formatCommaDecimal(min);
+  }
+  return `${formatCommaDecimal(min)}–${formatCommaDecimal(max)}`;
 };
 
 const GRADE_TONE: Record<number, NonNullable<BadgeProps["tone"]>> = {
@@ -32,20 +107,22 @@ export const GradeBadge = ({
   grade,
   isEligible,
   label = "Итоговая оценка",
+  labsCount = 8,
 }: {
   grade: number;
   isEligible: boolean;
   label?: string;
+  labsCount?: number;
 }) => {
   const tone = GRADE_TONE[grade] ?? "danger";
   return (
     <span
       title={
         isEligible
-          ? `Допущен (8/8 ЛР). ${label}: ${grade}`
+          ? `Допущен (${labsCount}/${labsCount} ЛР). ${label}: ${grade}`
           : grade > 2
             ? `${label}: ${grade} (по экзамену)`
-            : "Не зачтены все 8 обязательных ЛР — оценка 2 (недопуск)"
+            : `Не зачтены все ${labsCount} обязательных ЛР — оценка 2 (недопуск)`
       }
     >
       <Badge tone={tone} className="min-w-[32px] justify-center font-bold tabular-nums">
@@ -59,6 +136,7 @@ export interface GradebookMobileCardsProps {
   rows: GradebookRowDto[];
   editable: boolean;
   showToken?: boolean;
+  showCurriculumMeta?: boolean;
   dirtyRows: Record<string, boolean>;
   hasActiveFilters: boolean;
   hasGroupOrStreamFilter: boolean;
@@ -70,6 +148,7 @@ export const GradebookMobileCards = ({
   rows,
   editable,
   showToken = true,
+  showCurriculumMeta = false,
   dirtyRows,
   hasActiveFilters,
   hasGroupOrStreamFilter,
@@ -107,6 +186,8 @@ export const GradebookMobileCards = ({
     ) : (
       rows.map((row) => {
         const isDirty = Boolean(dirtyRows[row.studentId]);
+        const rowLabsCount = resolveRowLabsCount(row);
+        const rowKtCount = resolveRowKtCount(row);
         return (
           <Card key={row.studentId} className="space-y-3">
             <div className="flex items-start justify-between gap-3">
@@ -123,10 +204,13 @@ export const GradebookMobileCards = ({
                 </div>
                 <p className="mt-1 text-xs text-muted-foreground">
                   {row.groupName || "Без группы"}
+                  {showCurriculumMeta ? ` · ${rowLabsCount} ЛР · ${rowKtCount} КТ` : ""}
                   {row.pairNumber != null ? ` · Пара ${row.pairNumber}` : ""} · Допуск ЛР:{" "}
-                  <span className="tabular-nums">{row.acceptedLabsCount ?? 0}/8</span>{" "}
+                  <span className="tabular-nums">
+                    {row.acceptedLabsCount ?? 0}/{rowLabsCount}
+                  </span>{" "}
                   {row.isEligible
-                    ? row.acceptedLabsCount >= 8
+                    ? row.acceptedLabsCount >= rowLabsCount
                       ? "✓"
                       : "✓ (вручную)"
                     : row.totalLab > 0 && row.acceptedLabsCount === 0
@@ -136,7 +220,12 @@ export const GradebookMobileCards = ({
               </div>
 
               <div className="flex shrink-0 flex-col items-end gap-1">
-                <GradeBadge grade={row.grade} isEligible={row.isEligible} label="Итоговая оценка" />
+                <GradeBadge
+                  grade={row.grade}
+                  isEligible={row.isEligible}
+                  labsCount={rowLabsCount}
+                  label="Итоговая оценка"
+                />
                 <span className="text-[11px] text-muted-foreground">Итоговая</span>
               </div>
             </div>

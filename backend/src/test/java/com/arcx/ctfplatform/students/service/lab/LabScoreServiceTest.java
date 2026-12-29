@@ -1,6 +1,8 @@
 package com.arcx.ctfplatform.students.service.lab;
 
+import com.arcx.ctfplatform.academic.entity.AcademicGroup;
 import com.arcx.ctfplatform.academic.entity.Student;
+import com.arcx.ctfplatform.academic.model.GroupCurriculum;
 import com.arcx.ctfplatform.academic.repository.StudentRepository;
 import com.arcx.ctfplatform.audit.service.AuditService;
 import com.arcx.ctfplatform.students.entity.lab.LabHistorySource;
@@ -547,5 +549,150 @@ class LabScoreServiceTest {
                         && Boolean.TRUE.equals(h.getNewAccepted())
         ));
         verify(historyRepo, never()).save(argThat((StudentLabHistory h) -> h.getLabNumber() == 1));
+    }
+
+    @Test
+    @DisplayName("Custom 3-lab curriculum excludes labs > 3 from final score and grants eligibility at 3/3")
+    void customThreeLabCurriculumExcludesExtraLabsAndUsesThreeForEligibility() {
+        AcademicGroup threeLabGroup = AcademicGroup.builder()
+                .id(UUID.randomUUID())
+                .name("3-104")
+                .maxLabs(3)
+                .labConfigs(List.of(
+                        new GroupCurriculum.GroupLabConfig(1, 8.0, 2.0),
+                        new GroupCurriculum.GroupLabConfig(2, 10.0, 2.0),
+                        new GroupCurriculum.GroupLabConfig(3, 10.0, 2.0)
+                ))
+                .build();
+        Student groupStudent = Student.builder()
+                .id(studentId)
+                .studentCode("STU-100")
+                .academicGroup(threeLabGroup)
+                .build();
+        List<StudentLab> labs = List.of(
+                StudentLab.builder().student(groupStudent).labNumber(1).score(5.0).isAccepted(true).build(),
+                StudentLab.builder().student(groupStudent).labNumber(2).score(6.0).isAccepted(true).build(),
+                StudentLab.builder().student(groupStudent).labNumber(3).score(8.0).isAccepted(true).build(),
+                StudentLab.builder().student(groupStudent).labNumber(4).score(10.0).isAccepted(false).build(),
+                StudentLab.builder().student(groupStudent).labNumber(5).score(12.0).isAccepted(false).build()
+        );
+        LabScore staleSummary = LabScore.builder()
+                .student(groupStudent)
+                .score(41)
+                .isEligible(false)
+                .manualScoreOverride(false)
+                .manualEligibilityOverride(false)
+                .build();
+
+        when(studentRepository.findByIdWithAcademicGroup(studentId)).thenReturn(Optional.of(groupStudent));
+        when(studentLabRepository.findAllByStudentId(studentId)).thenReturn(labs);
+        when(labScoreRepository.findByStudentId(studentId)).thenReturn(Optional.of(staleSummary));
+
+        assertThat(labScoreService.getFinalLabScore(studentId)).isEqualTo(19.0);
+        assertThat(labScoreService.isEligible(studentId)).isTrue();
+    }
+
+    @Test
+    @DisplayName("Expanded 10-lab curriculum revokes stale eligibility for 8/10 and records lab #9")
+    void expandedTenLabCurriculumHandlesEligibilityAndLab9() {
+        AcademicGroup tenLabGroup = AcademicGroup.builder()
+                .id(UUID.randomUUID())
+                .name("ИБ-10")
+                .maxLabs(10)
+                .labConfigs(GroupCurriculum.buildDefaultLabConfigs(10))
+                .build();
+        Student groupStudent = Student.builder()
+                .id(studentId)
+                .studentCode("STU-10")
+                .academicGroup(tenLabGroup)
+                .build();
+        List<StudentLab> eightLabs = new ArrayList<>();
+        for (int i = 1; i <= 8; i++) {
+            eightLabs.add(StudentLab.builder().student(groupStudent).labNumber(i).score(10.0).isAccepted(true).build());
+        }
+        LabScore staleEligible = LabScore.builder()
+                .student(groupStudent)
+                .score(80)
+                .isEligible(true)
+                .manualEligibilityOverride(false)
+                .build();
+
+        when(studentRepository.findByIdWithAcademicGroup(studentId)).thenReturn(Optional.of(groupStudent));
+        when(studentLabRepository.findAllByStudentId(studentId)).thenReturn(eightLabs);
+        when(labScoreRepository.findByStudentId(studentId)).thenReturn(Optional.of(staleEligible));
+
+        assertThat(labScoreService.isEligible(studentId)).isFalse();
+
+        when(studentLabRepository.findByStudentIdAndLabNumber(studentId, 9)).thenReturn(Optional.empty());
+        labScoreService.recordLab(studentId, 9, 10.0, 2.0, 1.0);
+
+        verify(studentLabRepository).save(argThat(lab ->
+                lab.getLabNumber() == 9
+                        && lab.isAccepted()
+                        && Math.abs(lab.getMaxRawScore() - 10.0) < 0.001
+                        && Math.abs(lab.getMaxDefenseScore() - 2.0) < 0.001
+                        && Math.abs(lab.getScore() - 12.0) < 0.001
+        ));
+    }
+
+    @Test
+    @DisplayName("recalculateAggregatedLabScoresForGroup updates non-override LabScore and preserves manual overrides")
+    void recalculateAggregatedLabScoresForGroupPreservesOverrides() {
+        UUID groupId = UUID.randomUUID();
+        AcademicGroup threeLabGroup = AcademicGroup.builder()
+                .id(groupId)
+                .name("3-104")
+                .maxLabs(3)
+                .labConfigs(List.of(
+                        new GroupCurriculum.GroupLabConfig(1, 8.0, 2.0),
+                        new GroupCurriculum.GroupLabConfig(2, 10.0, 2.0),
+                        new GroupCurriculum.GroupLabConfig(3, 10.0, 2.0)
+                ))
+                .build();
+        UUID autoId = UUID.randomUUID();
+        UUID manualId = UUID.randomUUID();
+        Student autoStudent = Student.builder().id(autoId).academicGroup(threeLabGroup).build();
+        Student manualStudent = Student.builder().id(manualId).academicGroup(threeLabGroup).build();
+
+        LabScore autoScore = LabScore.builder()
+                .id(UUID.randomUUID())
+                .student(autoStudent)
+                .score(41)
+                .isEligible(false)
+                .manualScoreOverride(false)
+                .manualEligibilityOverride(false)
+                .build();
+        LabScore manualScore = LabScore.builder()
+                .id(UUID.randomUUID())
+                .student(manualStudent)
+                .score(30)
+                .isEligible(false)
+                .manualScoreOverride(true)
+                .manualEligibilityOverride(true)
+                .build();
+
+        when(studentRepository.findByAcademicGroupId(groupId)).thenReturn(List.of(autoStudent, manualStudent));
+        when(studentLabRepository.findAllByStudentId(autoId)).thenReturn(List.of(
+                StudentLab.builder().student(autoStudent).labNumber(1).score(5.0).isAccepted(true).build(),
+                StudentLab.builder().student(autoStudent).labNumber(2).score(6.0).isAccepted(true).build(),
+                StudentLab.builder().student(autoStudent).labNumber(3).score(8.0).isAccepted(true).build(),
+                StudentLab.builder().student(autoStudent).labNumber(4).score(15.0).isAccepted(false).build()
+        ));
+        when(labScoreRepository.findByStudentId(autoId)).thenReturn(Optional.of(autoScore));
+        when(studentLabRepository.findAllByStudentId(manualId)).thenReturn(List.of(
+                StudentLab.builder().student(manualStudent).labNumber(1).score(5.0).isAccepted(true).build(),
+                StudentLab.builder().student(manualStudent).labNumber(2).score(6.0).isAccepted(true).build(),
+                StudentLab.builder().student(manualStudent).labNumber(3).score(8.0).isAccepted(true).build()
+        ));
+        when(labScoreRepository.findByStudentId(manualId)).thenReturn(Optional.of(manualScore));
+
+        labScoreService.recalculateAggregatedLabScoresForGroup(groupId);
+
+        assertThat(autoScore.getScore()).isEqualTo(19);
+        assertThat(autoScore.isEligible()).isTrue();
+        verify(labScoreRepository).save(autoScore);
+        assertThat(manualScore.getScore()).isEqualTo(30);
+        assertThat(manualScore.isEligible()).isFalse();
+        verify(labScoreRepository, never()).save(manualScore);
     }
 }

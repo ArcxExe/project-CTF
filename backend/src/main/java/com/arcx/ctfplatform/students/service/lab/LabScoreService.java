@@ -267,13 +267,39 @@ public class LabScoreService {
 
     @Transactional(readOnly = true)
     public double getFinalLabScore(UUID studentId) {
+        return getFinalLabScore(studentId, resolveCurriculumForStudent(studentId));
+    }
+
+    @Transactional(readOnly = true)
+    public double getFinalLabScore(UUID studentId, GroupCurriculum curriculum) {
+        GroupCurriculum safeCurriculum = curriculum != null ? curriculum : GroupCurriculum.DEFAULT;
         List<StudentLab> labs = studentLabRepository.findAllByStudentId(studentId);
         LabScore labScore = labScoreRepository.findByStudentId(studentId).orElse(null);
-        return computeFinalLabScore(labs, labScore);
+        return computeFinalLabScore(labs, labScore, safeCurriculum);
     }
 
     @Transactional(readOnly = true)
     public Map<UUID, StudentLabSummary> getLabSummariesForStudents(Collection<UUID> studentIds) {
+        if (studentIds == null || studentIds.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        Map<UUID, GroupCurriculum> curriculumByStudent = new HashMap<>();
+        List<Student> students = studentRepository.findAllWithAcademicGroupByIdIn(studentIds);
+        if (students != null) {
+            for (Student s : students) {
+                if (s != null && s.getId() != null) {
+                    curriculumByStudent.put(s.getId(), GroupCurriculum.resolveForStudent(s, null));
+                }
+            }
+        }
+        return getLabSummariesForStudents(studentIds, curriculumByStudent);
+    }
+
+    @Transactional(readOnly = true)
+    public Map<UUID, StudentLabSummary> getLabSummariesForStudents(
+            Collection<UUID> studentIds,
+            Map<UUID, GroupCurriculum> curriculumByStudent
+    ) {
         if (studentIds == null || studentIds.isEmpty()) {
             return Collections.emptyMap();
         }
@@ -303,45 +329,108 @@ public class LabScoreService {
             if (sid == null) {
                 continue;
             }
+            GroupCurriculum curriculum = curriculumByStudent != null
+                    ? curriculumByStudent.getOrDefault(sid, GroupCurriculum.DEFAULT)
+                    : GroupCurriculum.DEFAULT;
             List<StudentLab> labs = labsByStudent.getOrDefault(sid, Collections.emptyList());
             LabScore ls = labScoreByStudent.get(sid);
-            result.put(sid, new StudentLabSummary(computeFinalLabScore(labs, ls), computeEligibility(labs, ls)));
+            result.put(sid, new StudentLabSummary(
+                    computeFinalLabScore(labs, ls, curriculum),
+                    computeEligibility(labs, ls, curriculum)
+            ));
         }
         return result;
     }
 
-    private double computeFinalLabScore(List<StudentLab> labs, LabScore labScore) {
+    private GroupCurriculum resolveCurriculumForStudent(UUID studentId) {
+        if (studentId == null) {
+            return GroupCurriculum.DEFAULT;
+        }
+        Optional<Student> withGroup = studentRepository.findByIdWithAcademicGroup(studentId);
+        if (withGroup != null && withGroup.isPresent()) {
+            return GroupCurriculum.resolveForStudent(withGroup.get(), null);
+        }
+        Optional<Student> fallback = studentRepository.findById(studentId);
+        if (fallback != null && fallback.isPresent()) {
+            return GroupCurriculum.resolveForStudent(fallback.get(), null);
+        }
+        return GroupCurriculum.DEFAULT;
+    }
+
+    private GroupCurriculum resolveCurriculumForStudent(Student student) {
+        if (student == null) {
+            return GroupCurriculum.DEFAULT;
+        }
+        if (student.getAcademicGroup() != null && org.hibernate.Hibernate.isInitialized(student.getAcademicGroup())) {
+            return GroupCurriculum.resolve(student.getAcademicGroup());
+        }
+        return resolveCurriculumForStudent(student.getId());
+    }
+
+    private Optional<Student> findStudentWithGroupOptional(UUID studentId) {
+        if (studentId == null) {
+            return Optional.empty();
+        }
+        Optional<Student> withGroup = studentRepository.findByIdWithAcademicGroup(studentId);
+        if (withGroup != null && withGroup.isPresent()) {
+            return withGroup;
+        }
+        Optional<Student> fallback = studentRepository.findById(studentId);
+        return fallback != null ? fallback : Optional.empty();
+    }
+
+    private List<StudentLab> filterActiveLabs(List<StudentLab> labs, GroupCurriculum curriculum) {
+        if (labs == null || labs.isEmpty()) {
+            return Collections.emptyList();
+        }
+        GroupCurriculum safe = curriculum != null ? curriculum : GroupCurriculum.DEFAULT;
+        return labs.stream()
+                .filter(l -> l != null && safe.hasLab(l.getLabNumber()))
+                .toList();
+    }
+
+    private double computeFinalLabScore(List<StudentLab> labs, LabScore labScore, GroupCurriculum curriculum) {
+        if (labScore != null && labScore.isManualScoreOverride()) {
+            return roundToTwoDecimals((double) labScore.getScore());
+        }
         if (labs != null && !labs.isEmpty()) {
-            double sum = roundToTwoDecimals(labs.stream().mapToDouble(StudentLab::getScore).sum());
-            if (labScore != null && (labScore.isManualScoreOverride() || labScore.getScore() != (int) Math.round(sum))) {
+            GroupCurriculum safe = curriculum != null ? curriculum : GroupCurriculum.DEFAULT;
+            double allSum = roundToTwoDecimals(labs.stream().mapToDouble(StudentLab::getScore).sum());
+            double activeSum = roundToTwoDecimals(
+                    filterActiveLabs(labs, safe).stream().mapToDouble(StudentLab::getScore).sum()
+            );
+            if (labScore != null
+                    && labScore.getScore() != (int) Math.round(allSum)
+                    && labScore.getScore() != (int) Math.round(activeSum)) {
                 return roundToTwoDecimals((double) labScore.getScore());
             }
-            return sum;
+            return Math.max(0.0, activeSum);
         }
         return labScore != null
                 ? roundToTwoDecimals((double) labScore.getScore())
                 : 0.0;
     }
 
-    private boolean computeEligibility(List<StudentLab> labs, LabScore labScore) {
+    private boolean computeEligibility(List<StudentLab> labs, LabScore labScore, GroupCurriculum curriculum) {
         if (labScore != null && labScore.isManualEligibilityOverride()) {
             return labScore.isEligible();
         }
         if (labs != null && !labs.isEmpty()) {
-            return areAllEightLabsAccepted(labs) || (labScore != null && labScore.isEligible());
+            GroupCurriculum safe = curriculum != null ? curriculum : GroupCurriculum.DEFAULT;
+            return areAllLabsAccepted(labs, safe.labsCount());
         }
         return labScore != null && labScore.isEligible();
     }
 
-    private boolean areAllEightLabsAccepted(List<StudentLab> labs) {
-        if (labs == null || labs.isEmpty()) {
+    private boolean areAllLabsAccepted(List<StudentLab> labs, int labsCount) {
+        if (labs == null || labs.isEmpty() || labsCount <= 0) {
             return false;
         }
         Set<Integer> acceptedLabNumbers = labs.stream()
                 .filter(StudentLab::isAccepted)
                 .map(StudentLab::getLabNumber)
                 .collect(Collectors.toSet());
-        for (int i = 1; i <= 8; i++) {
+        for (int i = 1; i <= labsCount; i++) {
             if (!acceptedLabNumbers.contains(i)) {
                 return false;
             }
@@ -367,9 +456,15 @@ public class LabScoreService {
      */
     @Transactional(readOnly = true)
     public boolean isEligible(UUID studentId) {
+        return isEligible(studentId, resolveCurriculumForStudent(studentId));
+    }
+
+    @Transactional(readOnly = true)
+    public boolean isEligible(UUID studentId, GroupCurriculum curriculum) {
+        GroupCurriculum safeCurriculum = curriculum != null ? curriculum : GroupCurriculum.DEFAULT;
         List<StudentLab> labs = studentLabRepository.findAllByStudentId(studentId);
         LabScore labScore = labScoreRepository.findByStudentId(studentId).orElse(null);
-        return computeEligibility(labs, labScore);
+        return computeEligibility(labs, labScore, safeCurriculum);
     }
 
     @Transactional(readOnly = true)
@@ -400,8 +495,12 @@ public class LabScoreService {
     @Transactional
     public void recordLab(UUID studentId, int labNumber, double rawScore, double maxRawScore,
                           double defenseScore, double maxDefenseScore, double penaltyCoefficient, boolean recordHistory, boolean notify) {
-        LabSpec spec = getLabSpec(labNumber);
-        Student student = studentRepository.findById(studentId)
+        Optional<Student> studentOpt = findStudentWithGroupOptional(studentId);
+        GroupCurriculum curriculum = studentOpt
+                .map(s -> GroupCurriculum.resolveForStudent(s, null))
+                .orElse(GroupCurriculum.DEFAULT);
+        LabSpec spec = getLabSpec(labNumber, curriculum);
+        Student student = studentOpt
                 .orElseThrow(() -> new IllegalArgumentException("Student not found"));
 
         if (maxRawScore <= 0 && maxDefenseScore <= 0) {
@@ -499,7 +598,8 @@ public class LabScoreService {
     @Transactional
     public void recordLab(UUID studentId, int labNumber, double rawScore, double defenseScore,
                           double penaltyCoefficient, boolean recordHistory, boolean notify) {
-        LabSpec spec = getLabSpec(labNumber);
+        GroupCurriculum curriculum = resolveCurriculumForStudent(studentId);
+        LabSpec spec = getLabSpec(labNumber, curriculum);
         recordLab(studentId, labNumber, rawScore, spec.maxRawScore(), defenseScore, spec.maxDefenseScore(), penaltyCoefficient, recordHistory, notify);
     }
 
@@ -518,8 +618,12 @@ public class LabScoreService {
     @Transactional
     public void recordLab(UUID studentId, int labNumber, double score, boolean accepted,
                           LabHistorySource source, String reason) {
-        LabSpec spec = getLabSpec(labNumber);
-        Student student = studentRepository.findById(studentId)
+        Optional<Student> studentOpt = findStudentWithGroupOptional(studentId);
+        GroupCurriculum curriculum = studentOpt
+                .map(s -> GroupCurriculum.resolveForStudent(s, null))
+                .orElse(GroupCurriculum.DEFAULT);
+        LabSpec spec = getLabSpec(labNumber, curriculum);
+        Student student = studentOpt
                 .orElseThrow(() -> new IllegalArgumentException("Student not found"));
 
         Optional<StudentLab> existingOpt = studentLabRepository.findByStudentIdAndLabNumber(studentId, labNumber);
@@ -580,8 +684,9 @@ public class LabScoreService {
 
     @Transactional
     public void setEligibility(UUID studentId, boolean isEligible) {
-        Student student = studentRepository.findById(studentId)
+        Student student = findStudentWithGroupOptional(studentId)
                 .orElseThrow(() -> new IllegalArgumentException("Student not found"));
+        GroupCurriculum curriculum = GroupCurriculum.resolveForStudent(student, null);
         Optional<LabScore> existingLabScoreOpt = labScoreRepository.findByStudentId(studentId);
         boolean oldEligible = existingLabScoreOpt.map(LabScore::isEligible).orElse(false);
         List<StudentLab> existingLabs = studentLabRepository.findAllByStudentId(studentId);
@@ -590,8 +695,8 @@ public class LabScoreService {
         if (existingLabs != null && !existingLabs.isEmpty()) {
             Map<Integer, StudentLab> byNum = existingLabs.stream()
                     .collect(Collectors.toMap(StudentLab::getLabNumber, l -> l, (a, b) -> b));
-            for (int i = 1; i <= 8; i++) {
-                LabSpec spec = LAB_SPECS.get(i);
+            for (int i = 1; i <= curriculum.labsCount(); i++) {
+                LabSpec spec = getLabSpec(i, curriculum);
                 StudentLab sl = byNum.get(i);
                 boolean prevAccepted = sl != null && sl.isAccepted();
                 double curScore = sl != null ? sl.getScore() : 0.0;
@@ -646,18 +751,61 @@ public class LabScoreService {
     }
 
     public void updateAggregatedLabScore(Student student) {
+        GroupCurriculum curriculum = resolveCurriculumForStudent(student);
         List<StudentLab> labs = studentLabRepository.findAllByStudentId(student.getId());
-        double totalScore = labs.stream().mapToDouble(StudentLab::getScore).sum();
-        totalScore = roundToTwoDecimals(totalScore);
+        double totalScore = filterActiveLabs(labs, curriculum).stream().mapToDouble(StudentLab::getScore).sum();
+        totalScore = roundToTwoDecimals(Math.max(0.0, Math.min(totalScore, curriculum.maxLabScore())));
 
         LabScore labScore = labScoreRepository.findByStudentId(student.getId())
                 .orElseGet(() -> LabScore.builder().student(student).build());
         labScore.setScore((int) Math.round(totalScore));
         labScore.setManualScoreOverride(false);
         if (!labScore.isManualEligibilityOverride()) {
-            labScore.setEligible(areAllEightLabsAccepted(labs));
+            labScore.setEligible(areAllLabsAccepted(labs, curriculum.labsCount()));
         }
         labScoreRepository.save(labScore);
+    }
+
+    @Transactional
+    public void recalculateAggregatedLabScoresForGroup(UUID groupId) {
+        if (groupId == null) {
+            return;
+        }
+        List<Student> students = studentRepository.findByAcademicGroupId(groupId);
+        if (students == null || students.isEmpty()) {
+            return;
+        }
+        for (Student student : students) {
+            if (student == null || student.getId() == null) {
+                continue;
+            }
+            GroupCurriculum curriculum = GroupCurriculum.resolveForStudent(student, null);
+            List<StudentLab> labs = studentLabRepository.findAllByStudentId(student.getId());
+            Optional<LabScore> existingOpt = labScoreRepository.findByStudentId(student.getId());
+            if ((labs == null || labs.isEmpty()) && existingOpt.isEmpty()) {
+                continue;
+            }
+            LabScore labScore = existingOpt.orElseGet(() -> LabScore.builder().student(student).build());
+            boolean changed = false;
+            if (!labScore.isManualScoreOverride()) {
+                double activeSum = filterActiveLabs(labs, curriculum).stream().mapToDouble(StudentLab::getScore).sum();
+                int nextScore = (int) Math.round(roundToTwoDecimals(Math.max(0.0, Math.min(activeSum, curriculum.maxLabScore()))));
+                if (existingOpt.isEmpty() || labScore.getScore() != nextScore) {
+                    labScore.setScore(nextScore);
+                    changed = true;
+                }
+            }
+            if (!labScore.isManualEligibilityOverride()) {
+                boolean nextEligible = areAllLabsAccepted(labs, curriculum.labsCount());
+                if (existingOpt.isEmpty() || labScore.isEligible() != nextEligible) {
+                    labScore.setEligible(nextEligible);
+                    changed = true;
+                }
+            }
+            if (changed) {
+                labScoreRepository.save(labScore);
+            }
+        }
     }
 
     @Transactional
@@ -670,8 +818,9 @@ public class LabScoreService {
             eligible = existing.isEligible();
             manualEligibilityOverride = existing.isManualEligibilityOverride();
         } else {
+            GroupCurriculum curriculum = resolveCurriculumForStudent(studentId);
             List<StudentLab> existingLabs = studentLabRepository.findAllByStudentId(studentId);
-            eligible = areAllEightLabsAccepted(existingLabs);
+            eligible = areAllLabsAccepted(existingLabs, curriculum.labsCount());
             manualEligibilityOverride = false;
         }
         saveManualScore(studentId, score, eligible, manualEligibilityOverride, reason, adminUserId);
@@ -684,10 +833,11 @@ public class LabScoreService {
 
     private void saveManualScore(UUID studentId, int score, boolean isEligible,
                                  boolean manualEligibilityOverride, String reason, UUID adminUserId) {
-        Student student = studentRepository.findById(studentId)
+        Student student = findStudentWithGroupOptional(studentId)
                 .orElseThrow(() -> new IllegalArgumentException("Student not found"));
-
-        int clampedScore = Math.max(0, Math.min(score, 143));
+        GroupCurriculum curriculum = GroupCurriculum.resolveForStudent(student, null);
+        int maxLabScore = Math.max(1, (int) Math.round(curriculum.maxLabScore()));
+        int clampedScore = Math.max(0, Math.min(score, maxLabScore));
 
         Optional<LabScore> existingScoreOpt = labScoreRepository.findByStudentId(studentId);
         int oldScore = existingScoreOpt.map(LabScore::getScore).orElse(0);
