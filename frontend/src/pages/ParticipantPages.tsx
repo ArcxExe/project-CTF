@@ -10,7 +10,6 @@ import {
   History,
   ListChecks,
   Lock,
-  Paperclip,
   RefreshCw,
   Snowflake,
   Target,
@@ -45,6 +44,7 @@ import { Loader } from "@/shared/ui/Loader/Loader";
 import { CollapsibleDescription } from "@/shared/ui/CollapsibleDescription/CollapsibleDescription";
 import { MarkdownContent } from "@/shared/ui/MarkdownContent/MarkdownContent";
 import { PageHeader } from "@/shared/ui/PageHeader/PageHeader";
+import { TaskAttachments } from "@/shared/ui/TaskAttachments/TaskAttachments";
 import {
   CompetitionCountdown,
   useCurrentTime,
@@ -1069,36 +1069,7 @@ export const ParticipantTaskPage = () => {
               </div>
             </div>
 
-            <div className="grid gap-2.5 rounded-sm border border-dashed border-border bg-muted p-3.5 sm:p-4">
-              <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
-                <Paperclip className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
-                <span>Материалы</span>
-              </div>
-              {task.attachments && task.attachments.length > 0 ? (
-                <ul className="grid gap-2 pl-4 text-sm">
-                  {task.attachments.map((att, idx) => (
-                    <li key={idx} className="min-w-0 break-all">
-                      {/^https?:\/\//i.test(att) || att.startsWith("/") ? (
-                        <a
-                          href={att}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="font-medium text-primary underline underline-offset-2 hover:text-primary-hover"
-                        >
-                          {att}
-                        </a>
-                      ) : (
-                        <span className="text-foreground">{att}</span>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <span className="text-sm text-muted-foreground">
-                  Дополнительные файлы не прикреплены.
-                </span>
-              )}
-            </div>
+            <TaskAttachments attachments={task.attachments} />
           </div>
         </Card>
 
