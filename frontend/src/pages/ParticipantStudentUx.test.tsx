@@ -452,7 +452,9 @@ describe("Student UX Stage 1 improvements", () => {
       expect(await screen.findByText("Crypto Warmup")).toBeInTheDocument();
       expect(screen.getByText("50 б.")).toBeInTheDocument();
       expect(screen.getByText("Лёгкая")).toBeInTheDocument();
-      expect(screen.getByRole("link", { name: "Открыть →" })).toHaveAttribute(
+      expect(
+        screen.getByRole("link", { name: "Открыть задание «Crypto Warmup»" }),
+      ).toHaveAttribute(
         "href",
         "/participant/tasks/t-1?ctf=comp-99",
       );
