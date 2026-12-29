@@ -491,4 +491,42 @@ describe("ParticipantDashboardPage", () => {
       expect(screen.queryByText(/Открыть итоги/i)).not.toBeInTheDocument();
     },
   );
+
+  it("renders live ongoing class banner linking directly to schedule session", async () => {
+    const now = Date.now();
+    vi.mocked(studentDashboardApi.getDashboard).mockResolvedValue({
+      ...sampleDashboard,
+      currentSession: {
+        id: "sched-42",
+        sessionType: "PRACTICE",
+        cycleNumber: 3,
+        title: "Веб-уязвимости",
+        location: "Ауд. 402",
+        description: "Практика по SQLi",
+        startsAt: new Date(now - 10 * 60_000).toISOString(),
+        endsAt: new Date(now + 45 * 60_000).toISOString(),
+        myAttendanceStatus: null,
+        canCheckIn: true,
+        materialsCount: 2,
+      },
+    });
+    vi.mocked(wrappedApi.getStatus).mockResolvedValue({
+      available: false,
+      showBanner: false,
+      periodTitle: "Осень 2026",
+      telegramLinked: false,
+    });
+
+    render(
+      <MemoryRouter>
+        <ParticipantDashboardPage />
+      </MemoryRouter>,
+    );
+
+    const banner = await screen.findByTestId("current-class-banner");
+    expect(banner).toHaveAttribute("href", "/participant/schedule?session=sched-42");
+    expect(banner).toHaveTextContent("Идёт сейчас");
+    expect(banner).toHaveTextContent("Веб-уязвимости");
+    expect(banner).toHaveTextContent(/Осталось \d+ мин/);
+  });
 });

@@ -23,7 +23,12 @@ import { gradebookApi, type GradebookRowDto } from "@/shared/api/services/gradeb
 import { DEFAULT_CTF_NORM } from "@/shared/api/services/gradingSettings";
 import { studentDashboardApi, type StudentDashboardResponse } from "@/shared/api/services/studentDashboard";
 import { attendanceApi } from "@/shared/api/services/attendance";
-import type { StudentAttendanceRow, AttendanceStatus } from "@/shared/types/attendance";
+import {
+  buildCycleRange,
+  DEFAULT_ATTENDANCE_COUNT,
+  type StudentAttendanceRow,
+  type AttendanceStatus,
+} from "@/shared/types/attendance";
 import { Loader } from "@/shared/ui/Loader/Loader";
 import { cn } from "@/shared/lib/cn";
 import { useToastStore } from "@/entities/notification/model/toastStore";
@@ -47,6 +52,11 @@ const ATTENDANCE_LABELS: Record<
     text: "У",
     textClass: "text-warning",
     cellClass: "border-amber-500/30 bg-amber-500/[0.14] text-warning",
+  },
+  SELF_MARKED: {
+    text: "О",
+    textClass: "text-blue-600 dark:text-blue-400",
+    cellClass: "border-blue-500/35 bg-blue-500/[0.14] text-blue-600 dark:text-blue-400",
   },
 };
 
@@ -303,8 +313,24 @@ export const ParticipantProfilePage = () => {
     textClass: "text-foreground",
   };
 
-  const markedLecturesCount = Object.values(myAttendance?.lectures ?? {}).filter(Boolean).length;
-  const markedPracticesCount = Object.values(myAttendance?.practices ?? {}).filter(Boolean).length;
+  const lecturesCount =
+    myAttendance?.lecturesCount && myAttendance.lecturesCount > 0
+      ? myAttendance.lecturesCount
+      : DEFAULT_ATTENDANCE_COUNT;
+  const practicesCount =
+    myAttendance?.practicesCount && myAttendance.practicesCount > 0
+      ? myAttendance.practicesCount
+      : DEFAULT_ATTENDANCE_COUNT;
+  const totalCourseSessions = lecturesCount + practicesCount;
+  const lectureCycles = buildCycleRange(lecturesCount);
+  const practiceCycles = buildCycleRange(practicesCount);
+
+  const markedLecturesCount = Object.values(myAttendance?.lectures ?? {}).filter(
+    (s) => Boolean(s) && s !== "SELF_MARKED",
+  ).length;
+  const markedPracticesCount = Object.values(myAttendance?.practices ?? {}).filter(
+    (s) => Boolean(s) && s !== "SELF_MARKED",
+  ).length;
   const markedTotalCount = markedLecturesCount + markedPracticesCount;
   const attendedTotalCount =
     (myAttendance?.lecturesPresentCount ?? 0) + (myAttendance?.practicesPresentCount ?? 0);
@@ -794,10 +820,10 @@ export const ParticipantProfilePage = () => {
           <div className="space-y-4">
             <div className="space-y-1">
               <h3 className="text-base font-semibold text-foreground tabular-nums">
-                {`Моя посещаемость лекций и практик — ${myAttendance.attendancePercent.toFixed(1)}% от отмеченных (${attendedTotalCount}/${markedTotalCount} отм., всего по курсу: ${attendedTotalCount}/16 — лекций: ${myAttendance.lecturesPresentCount}/8, практик: ${myAttendance.practicesPresentCount}/8)`}
+                {`Моя посещаемость лекций и практик — ${myAttendance.attendancePercent.toFixed(1)}% от отмеченных (${attendedTotalCount}/${markedTotalCount} отм., всего по курсу: ${attendedTotalCount}/${totalCourseSessions} — лекций: ${myAttendance.lecturesPresentCount}/${lecturesCount}, практик: ${myAttendance.practicesPresentCount}/${practicesCount})`}
               </h3>
               <p className="text-xs leading-relaxed text-muted-foreground tabular-nums sm:text-sm">
-                Знаменатель процента — число проведённых (отмеченных в журнале) занятий ({markedTotalCount} из 16 по плану курса; присутствий: {attendedTotalCount}, уважительных пропусков: {myAttendance.excusedCount}).
+                Знаменатель процента — число проведённых (отмеченных в журнале) занятий ({markedTotalCount} из {totalCourseSessions} по плану курса; присутствий: {attendedTotalCount}, уважительных пропусков: {myAttendance.excusedCount}).
               </p>
             </div>
 
@@ -817,6 +843,10 @@ export const ParticipantProfilePage = () => {
                 <strong className="font-bold text-warning">У</strong>
                 <span>— уважительная причина</span>
               </span>
+              <span className="inline-flex items-center gap-1.5">
+                <strong className="font-bold text-blue-600 dark:text-blue-400">О</strong>
+                <span>— самоотметка (ждёт подтверждения)</span>
+              </span>
             </div>
 
             {/* Mobile & small tablet attendance cards */}
@@ -824,13 +854,17 @@ export const ParticipantProfilePage = () => {
               {[
                 {
                   key: "lec",
-                  title: "Лекции (1–8)",
+                  title: `Лекции (1–${lecturesCount})`,
+                  total: lecturesCount,
+                  cycles: lectureCycles,
                   presentCount: myAttendance.lecturesPresentCount,
                   map: myAttendance.lectures,
                 },
                 {
                   key: "prac",
-                  title: "Практики (1–8)",
+                  title: `Практики (1–${practicesCount})`,
+                  total: practicesCount,
+                  cycles: practiceCycles,
                   presentCount: myAttendance.practicesPresentCount,
                   map: myAttendance.practices,
                 },
@@ -842,11 +876,11 @@ export const ParticipantProfilePage = () => {
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-sm font-semibold text-foreground">{group.title}</span>
                     <Badge tone="neutral" className="tabular-nums">
-                      {group.presentCount} / 8
+                      {group.presentCount} / {group.total}
                     </Badge>
                   </div>
                   <div className="grid grid-cols-4 gap-2">
-                    {[1, 2, 3, 4, 5, 6, 7, 8].map((c) => {
+                    {group.cycles.map((c) => {
                       const st = group.map?.[String(c)];
                       const info = st ? ATTENDANCE_LABELS[st] : null;
                       return (
@@ -875,7 +909,7 @@ export const ParticipantProfilePage = () => {
                 <thead>
                   <tr className="border-b border-border bg-muted text-xs font-semibold text-muted-foreground">
                     <th className="px-3 py-2.5 text-left">Вид занятия</th>
-                    {[1, 2, 3, 4, 5, 6, 7, 8].map((c) => (
+                    {buildCycleRange(Math.max(lecturesCount, practicesCount)).map((c) => (
                       <th key={c} className="whitespace-nowrap px-2.5 py-2.5">
                         Занятие {c}
                       </th>
@@ -886,9 +920,16 @@ export const ParticipantProfilePage = () => {
                 <tbody className="divide-y divide-border">
                   <tr>
                     <td className="px-3 py-2.5 text-left font-semibold text-foreground">
-                      Лекции (1–8)
+                      Лекции (1–{lecturesCount})
                     </td>
-                    {[1, 2, 3, 4, 5, 6, 7, 8].map((c) => {
+                    {buildCycleRange(Math.max(lecturesCount, practicesCount)).map((c) => {
+                      if (c > lecturesCount) {
+                        return (
+                          <td key={`lec-${c}`} className="px-2.5 py-2.5 text-muted-foreground/40">
+                            ·
+                          </td>
+                        );
+                      }
                       const st = myAttendance.lectures?.[String(c)];
                       const info = st ? ATTENDANCE_LABELS[st] : null;
                       return (
@@ -904,14 +945,21 @@ export const ParticipantProfilePage = () => {
                       );
                     })}
                     <td className="px-3 py-2.5 font-bold text-foreground">
-                      {myAttendance.lecturesPresentCount} / 8
+                      {myAttendance.lecturesPresentCount} / {lecturesCount}
                     </td>
                   </tr>
                   <tr>
                     <td className="px-3 py-2.5 text-left font-semibold text-foreground">
-                      Практики (1–8)
+                      Практики (1–{practicesCount})
                     </td>
-                    {[1, 2, 3, 4, 5, 6, 7, 8].map((c) => {
+                    {buildCycleRange(Math.max(lecturesCount, practicesCount)).map((c) => {
+                      if (c > practicesCount) {
+                        return (
+                          <td key={`prac-${c}`} className="px-2.5 py-2.5 text-muted-foreground/40">
+                            ·
+                          </td>
+                        );
+                      }
                       const st = myAttendance.practices?.[String(c)];
                       const info = st ? ATTENDANCE_LABELS[st] : null;
                       return (
@@ -927,7 +975,7 @@ export const ParticipantProfilePage = () => {
                       );
                     })}
                     <td className="px-3 py-2.5 font-bold text-foreground">
-                      {myAttendance.practicesPresentCount} / 8
+                      {myAttendance.practicesPresentCount} / {practicesCount}
                     </td>
                   </tr>
                 </tbody>

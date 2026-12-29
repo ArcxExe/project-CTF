@@ -21,14 +21,17 @@ public record AcademicGroupResponseDTO(
         int ktCount,
         double maxLabScore,
         List<GroupCurriculum.GroupLabConfig> labConfigs,
-        List<GroupCurriculum.GroupKtConfig> ktConfigs) {
+        List<GroupCurriculum.GroupKtConfig> ktConfigs,
+        int lecturesCount,
+        int practicesCount) {
 
     public AcademicGroupResponseDTO(String name, UUID id, Instant createdAt, UUID streamId, Integer maxLabs) {
         this(
                 name, id, createdAt, streamId, maxLabs, AcademicGroup.DEFAULT_CTF_NORM,
                 GroupCurriculum.DEFAULT_LABS_COUNT, GroupCurriculum.DEFAULT_KT_COUNT,
                 GroupCurriculum.DEFAULT.maxLabScore(),
-                GroupCurriculum.DEFAULT_LAB_CONFIGS, GroupCurriculum.DEFAULT_KT_CONFIGS
+                GroupCurriculum.DEFAULT_LAB_CONFIGS, GroupCurriculum.DEFAULT_KT_CONFIGS,
+                AcademicGroup.DEFAULT_LECTURES_COUNT, AcademicGroup.DEFAULT_PRACTICES_COUNT
         );
     }
 
@@ -37,7 +40,27 @@ public record AcademicGroupResponseDTO(
                 name, id, createdAt, streamId, maxLabs, ctfNorm,
                 GroupCurriculum.DEFAULT_LABS_COUNT, GroupCurriculum.DEFAULT_KT_COUNT,
                 GroupCurriculum.DEFAULT.maxLabScore(),
-                GroupCurriculum.DEFAULT_LAB_CONFIGS, GroupCurriculum.DEFAULT_KT_CONFIGS
+                GroupCurriculum.DEFAULT_LAB_CONFIGS, GroupCurriculum.DEFAULT_KT_CONFIGS,
+                AcademicGroup.DEFAULT_LECTURES_COUNT, AcademicGroup.DEFAULT_PRACTICES_COUNT
+        );
+    }
+
+    public AcademicGroupResponseDTO(
+            String name,
+            UUID id,
+            Instant createdAt,
+            UUID streamId,
+            Integer maxLabs,
+            Integer ctfNorm,
+            int labsCount,
+            int ktCount,
+            double maxLabScore,
+            List<GroupCurriculum.GroupLabConfig> labConfigs,
+            List<GroupCurriculum.GroupKtConfig> ktConfigs) {
+        this(
+                name, id, createdAt, streamId, maxLabs, ctfNorm,
+                labsCount, ktCount, maxLabScore, labConfigs, ktConfigs,
+                AcademicGroup.DEFAULT_LECTURES_COUNT, AcademicGroup.DEFAULT_PRACTICES_COUNT
         );
     }
 
@@ -61,7 +84,9 @@ public record AcademicGroupResponseDTO(
                     curriculum.ktCount(),
                     curriculum.maxLabScore(),
                     curriculum.labConfigs(),
-                    curriculum.ktConfigs());
+                    curriculum.ktConfigs(),
+                    AcademicGroup.resolveLecturesCount(from),
+                    AcademicGroup.resolvePracticesCount(from));
         }
     }
 }

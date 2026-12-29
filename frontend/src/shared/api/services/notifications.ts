@@ -14,6 +14,8 @@ export type NotificationType =
   | "SCORE_ADJUSTMENT"
   | "EXAM_GRADE_UPDATED"
   | "MATERIAL_PUBLISHED"
+  | "CLASS_SCHEDULED"
+  | "CLASS_UPDATED"
   | "BINDING_STATUS"
   | "SYSTEM";
 
@@ -60,6 +62,7 @@ export interface NotificationCategoryPrefs {
   exam: boolean;
   materials: boolean;
   chat: boolean;
+  schedule?: boolean;
 }
 
 export interface NotificationPreferences {

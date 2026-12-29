@@ -24,6 +24,7 @@ const CATEGORY_ROWS: CategoryRow[] = [
   { key: "ctfScore", label: "Баллы CTF", description: "Корректировки и бонусы баллов CTF" },
   { key: "exam", label: "Экзамен", description: "Выставление и изменение оценки за экзамен" },
   { key: "materials", label: "Материалы курса", description: "Публикация новых лекций и файлов" },
+  { key: "schedule", label: "Расписание занятий", description: "Назначение и изменение лекций и практик" },
   { key: "chat", label: "Чат с преподавателем", description: "Ответы и рассылки преподавателя" },
 ];
 
@@ -362,7 +363,7 @@ export function NotificationPreferencesPanel({
                     type="checkbox"
                     aria-label={`${row.label}: тосты на сайте`}
                     className="h-4 w-4 cursor-pointer accent-primary disabled:cursor-not-allowed disabled:opacity-50"
-                    checked={prefs.siteToasts[row.key]}
+                    checked={Boolean(prefs.siteToasts[row.key] ?? true)}
                     disabled={saving || !prefs.siteToastsEnabled}
                     onChange={(e) =>
                       void applyPatch({ siteToasts: { [row.key]: e.target.checked } })
@@ -374,7 +375,7 @@ export function NotificationPreferencesPanel({
                     type="checkbox"
                     aria-label={`${row.label}: Telegram`}
                     className="h-4 w-4 cursor-pointer accent-primary disabled:cursor-not-allowed disabled:opacity-50"
-                    checked={prefs.telegram[row.key]}
+                    checked={Boolean(prefs.telegram[row.key] ?? true)}
                     disabled={saving || !tgAvailable || !prefs.telegramEnabled}
                     onChange={(e) =>
                       void applyPatch({ telegram: { [row.key]: e.target.checked } })

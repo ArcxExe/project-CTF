@@ -1,5 +1,6 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { attendanceApi } from "@/shared/api/services/attendance";
 import { groupsApi } from "@/shared/api/services/groups";
@@ -65,7 +66,7 @@ describe("AdminAttendancePage", () => {
   });
 
   it("supports mobile 'По занятию' mode marking student status via the same API", async () => {
-    render(<AdminAttendancePage />);
+    render(<MemoryRouter><AdminAttendancePage /></MemoryRouter>);
     await waitFor(() => expect(screen.getAllByText("Алиса Смирнова").length).toBeGreaterThan(0));
 
     await userEvent.click(screen.getByRole("button", { name: "По занятию" }));
@@ -88,7 +89,7 @@ describe("AdminAttendancePage", () => {
   });
 
   it("supports bulk marking in 'По занятию' mode", async () => {
-    render(<AdminAttendancePage />);
+    render(<MemoryRouter><AdminAttendancePage /></MemoryRouter>);
     await waitFor(() => expect(screen.getAllByText("Алиса Смирнова").length).toBeGreaterThan(0));
 
     await userEvent.click(screen.getByRole("button", { name: "По занятию" }));
@@ -115,7 +116,7 @@ describe("AdminAttendancePage", () => {
     const makeSheet = (status: "PRESENT" | "ABSENT" | null): StudentAttendanceRow[] =>
       [baseRow, secondRow].map((row) => ({
         ...row,
-        lectures: status ? { "1": status } : {},
+        lectures: (status ? { "1": status } : {}) as Record<string, "PRESENT" | "ABSENT" | null>,
         lecturesPresentCount: status === "PRESENT" ? 1 : 0,
         attendancePercent: status === "PRESENT" ? 100 : 0,
       }));
@@ -127,7 +128,7 @@ describe("AdminAttendancePage", () => {
       .mockResolvedValueOnce(makeSheet(null))
       .mockResolvedValueOnce(makeSheet("PRESENT"));
 
-    render(<AdminAttendancePage />);
+    render(<MemoryRouter><AdminAttendancePage /></MemoryRouter>);
     await waitFor(() => expect(screen.getByText("Алиса Смирнова")).toBeInTheDocument());
 
     // 1st click: empty -> PRESENT
@@ -190,11 +191,46 @@ describe("AdminAttendancePage", () => {
       value: 375,
     });
 
-    const { container } = render(<AdminAttendancePage />);
+    const { container } = render(<MemoryRouter><AdminAttendancePage /></MemoryRouter>);
     await waitFor(() => expect(screen.getByTestId("attendance-mobile-session")).toBeInTheDocument());
     expect(container.querySelector("table")).not.toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("button", { name: "Таблица" }));
     expect(container.querySelector("table")).toBeInTheDocument();
+  });
+
+  it("renders SELF_MARKED 'О' and confirms it via О→П button", async () => {
+    const selfMarkedRow: StudentAttendanceRow = {
+      ...baseRow,
+      lectures: { "1": "SELF_MARKED" },
+      lecturesPresentCount: 0,
+      attendancePercent: 0,
+    };
+    const confirmedRow: StudentAttendanceRow = {
+      ...baseRow,
+      lectures: { "1": "PRESENT" },
+      lecturesPresentCount: 1,
+      attendancePercent: 100,
+    };
+    vi.mocked(attendanceApi.getSheet).mockResolvedValue([selfMarkedRow]);
+    vi.mocked(attendanceApi.confirmSelfMarked).mockResolvedValue([confirmedRow]);
+
+    render(
+      <MemoryRouter>
+        <AdminAttendancePage />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => expect(screen.getByText("Алиса Смирнова")).toBeInTheDocument());
+    expect(screen.getByRole("button", { name: /Лекция 1 — Алиса Смирнова: Отметился сам/i })).toHaveTextContent("О");
+
+    await userEvent.click(screen.getByRole("button", { name: /Подтвердить О в П: Лекция 1/i }));
+    await waitFor(() => {
+      expect(attendanceApi.confirmSelfMarked).toHaveBeenCalledWith({
+        groupId: "g1",
+        sessionType: "LECTURE",
+        cycleNumber: 1,
+      });
+    });
   });
 });

@@ -15,6 +15,8 @@ interface BackendGroupResponse {
   labConfigs?: GroupLabConfig[];
   ktConfigs?: GroupKtConfig[];
   ctfNorm?: number;
+  lecturesCount?: number;
+  practicesCount?: number;
 }
 
 /** Matches backend AcademicGroupRequestDTO (academic/group/dto/AcademicGroupRequestDTO.java) */
@@ -26,6 +28,8 @@ export interface GroupPayload {
   labConfigs?: GroupLabConfig[];
   ktConfigs?: GroupKtConfig[];
   ctfNorm?: number;
+  lecturesCount?: number;
+  practicesCount?: number;
 }
 
 const toGroup = (response: BackendGroupResponse): Group => ({
@@ -39,6 +43,8 @@ const toGroup = (response: BackendGroupResponse): Group => ({
   labConfigs: response.labConfigs,
   ktConfigs: response.ktConfigs,
   ctfNorm: response.ctfNorm ?? DEFAULT_CTF_NORM,
+  lecturesCount: response.lecturesCount ?? 8,
+  practicesCount: response.practicesCount ?? 8,
   createdAt: response.createdAt,
 });
 
@@ -70,6 +76,20 @@ export const groupsApi = {
       method: "PATCH",
       body: JSON.stringify(payload),
     });
+    return toGroup(response);
+  },
+
+  async updateAttendanceCounts(
+    id: string,
+    payload: { lecturesCount: number; practicesCount: number },
+  ): Promise<Group> {
+    const response = await apiRequest<BackendGroupResponse>(
+      `/api/groups/${id}/attendance-counts`,
+      {
+        method: "PATCH",
+        body: JSON.stringify(payload),
+      },
+    );
     return toGroup(response);
   },
 

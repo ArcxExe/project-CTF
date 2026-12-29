@@ -59,6 +59,9 @@ public class StudentAttendance {
     @Column(name = "comment", length = 255)
     private String comment;
 
+    @Column(name = "self_marked_at")
+    private Instant selfMarkedAt;
+
     @Column(name = "updated_at")
     private Instant updatedAt;
 

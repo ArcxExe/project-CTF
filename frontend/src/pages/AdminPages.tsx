@@ -2794,6 +2794,8 @@ export const AdminGroupsPage = () => {
     maxLabs: "0",
     ctfNorm: String(DEFAULT_CTF_NORM),
     ktCount: "4",
+    lecturesCount: "8",
+    practicesCount: "8",
     labConfigs: DEFAULT_LAB_CONFIGS.map((c) => ({ ...c })),
     ktConfigs: resizeKtConfigs([], 4),
   };
@@ -2804,6 +2806,8 @@ export const AdminGroupsPage = () => {
     form.streamId !== initialGroupForm.streamId ||
     form.maxLabs !== initialGroupForm.maxLabs ||
     form.ctfNorm !== initialGroupForm.ctfNorm ||
+    form.lecturesCount !== initialGroupForm.lecturesCount ||
+    form.practicesCount !== initialGroupForm.practicesCount ||
     curriculumTouched;
 
   const loadData = async () => {
@@ -2832,6 +2836,8 @@ export const AdminGroupsPage = () => {
       maxLabs: "0",
       ctfNorm: String(DEFAULT_CTF_NORM),
       ktCount: "4",
+      lecturesCount: "8",
+      practicesCount: "8",
       labConfigs: DEFAULT_LAB_CONFIGS.map((c) => ({ ...c })),
       ktConfigs: resizeKtConfigs([], 4),
     };
@@ -2852,6 +2858,8 @@ export const AdminGroupsPage = () => {
       maxLabs: (g.maxLabs || 0).toString(),
       ctfNorm: String(g.ctfNorm ?? DEFAULT_CTF_NORM),
       ktCount: String(ktCount),
+      lecturesCount: String(g.lecturesCount ?? 8),
+      practicesCount: String(g.practicesCount ?? 8),
       labConfigs: Array.isArray(g.labConfigs) && g.labConfigs.length > 0
         ? g.labConfigs.map((c: GroupLabConfig) => ({ ...c }))
         : resizeLabConfigs([], labsCount),
@@ -2906,6 +2914,8 @@ export const AdminGroupsPage = () => {
 
     setIsSaving(true);
     try {
+      const parsedLectures = Number(form.lecturesCount);
+      const parsedPractices = Number(form.practicesCount);
       const payload: Parameters<typeof groupsApi.create>[0] = {
         name: form.name,
         streamId: form.streamId || undefined,
@@ -2913,6 +2923,8 @@ export const AdminGroupsPage = () => {
           ? form.labConfigs.length
           : (form.maxLabs ? Number(form.maxLabs) : 0),
         ctfNorm: parsedNorm,
+        lecturesCount: Number.isInteger(parsedLectures) && parsedLectures >= 1 && parsedLectures <= 30 ? parsedLectures : 8,
+        practicesCount: Number.isInteger(parsedPractices) && parsedPractices >= 1 && parsedPractices <= 30 ? parsedPractices : 8,
       };
       if (curriculumTouched) {
         payload.ktCount = form.ktConfigs.length;
@@ -3011,6 +3023,15 @@ export const AdminGroupsPage = () => {
             title: "Норматив CTF",
             render: (g) => <span className="tabular-nums">{g.ctfNorm ?? DEFAULT_CTF_NORM}</span>,
           },
+          {
+            key: "attendanceCounts",
+            title: "Лекции / Практики",
+            render: (g) => (
+              <span className="tabular-nums">
+                {g.lecturesCount ?? 8} / {g.practicesCount ?? 8}
+              </span>
+            ),
+          },
           { key: "actions", title: "Действия", render: (g) => (
             <div className="flex flex-wrap justify-end gap-2 md:justify-start">
               <Button
@@ -3079,6 +3100,30 @@ export const AdminGroupsPage = () => {
               inputMode="numeric"
               value={form.ctfNorm}
               onChange={(e) => setForm(c => ({...c, ctfNorm: e.target.value}))}
+              required
+            />
+          </div>
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+            <Input
+              label="Количество лекций"
+              type="number"
+              min={1}
+              max={30}
+              step={1}
+              inputMode="numeric"
+              value={form.lecturesCount}
+              onChange={(e) => setForm(c => ({...c, lecturesCount: e.target.value}))}
+              required
+            />
+            <Input
+              label="Количество практик"
+              type="number"
+              min={1}
+              max={30}
+              step={1}
+              inputMode="numeric"
+              value={form.practicesCount}
+              onChange={(e) => setForm(c => ({...c, practicesCount: e.target.value}))}
               required
             />
           </div>

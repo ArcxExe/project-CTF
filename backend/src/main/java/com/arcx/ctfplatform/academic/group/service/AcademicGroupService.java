@@ -93,6 +93,7 @@ public class AcademicGroupService {
         entity.setName(trimmedName);
         entity.setAcademicFlow(resolveAcademicFlow(request.streamId()));
         applyCurriculum(entity, request);
+        applyAttendanceCounts(entity, request);
         entity.setCtfNorm(request.ctfNorm() != null ? request.ctfNorm() : AcademicGroup.DEFAULT_CTF_NORM);
         AcademicGroup response = repository.save(entity);
 
@@ -104,6 +105,8 @@ public class AcademicGroupService {
                 "name=" + response.getName() + ",ctfNorm=" + response.getCtfNorm()
                         + ",labsCount=" + resolved.labsCount() + ",ktCount=" + resolved.ktCount()
                         + ",maxLabScore=" + resolved.maxLabScore()
+                        + ",lecturesCount=" + AcademicGroup.resolveLecturesCount(response)
+                        + ",practicesCount=" + AcademicGroup.resolvePracticesCount(response)
         );
         broadcastLeaderboardUpdate();
 
@@ -124,11 +127,14 @@ public class AcademicGroupService {
             }
         }
         int oldCtfNorm = AcademicGroup.resolveCtfNorm(academicGroup);
+        int oldLecturesCount = AcademicGroup.resolveLecturesCount(academicGroup);
+        int oldPracticesCount = AcademicGroup.resolvePracticesCount(academicGroup);
         GroupCurriculum oldCurriculum = GroupCurriculum.resolve(academicGroup);
         academicGroup.setName(trimmedName);
 
         academicGroup.setAcademicFlow(resolveAcademicFlow(request.streamId()));
         applyCurriculum(academicGroup, request);
+        applyAttendanceCounts(academicGroup, request);
         if (request.ctfNorm() != null) {
             academicGroup.setCtfNorm(request.ctfNorm());
         } else if (academicGroup.getCtfNorm() == null) {
@@ -137,7 +143,17 @@ public class AcademicGroupService {
         repository.save(academicGroup);
 
         int newCtfNorm = AcademicGroup.resolveCtfNorm(academicGroup);
+        int newLecturesCount = AcademicGroup.resolveLecturesCount(academicGroup);
+        int newPracticesCount = AcademicGroup.resolvePracticesCount(academicGroup);
         GroupCurriculum newCurriculum = GroupCurriculum.resolve(academicGroup);
+        if (oldLecturesCount != newLecturesCount || oldPracticesCount != newPracticesCount) {
+            logGroupAudit(
+                    "GROUP_ATTENDANCE_COUNTS_UPDATE",
+                    "GROUP:" + academicGroup.getId(),
+                    "lectures=" + oldLecturesCount + ",practices=" + oldPracticesCount,
+                    "lectures=" + newLecturesCount + ",practices=" + newPracticesCount
+            );
+        }
         if (oldCtfNorm != newCtfNorm) {
             logGroupAudit(
                     "GROUP_CTF_NORM_UPDATE",
@@ -271,6 +287,56 @@ public class AcademicGroupService {
             if (!Double.isFinite(cfg.maxScore()) || cfg.maxScore() <= 0.0 || cfg.maxScore() > GroupCurriculum.MAX_CONFIG_SCORE) {
                 throw new IllegalArgumentException("Макс. балл КТ должен быть больше 0 и не превышать 1000");
             }
+        }
+    }
+
+    @Transactional
+    public AcademicGroupResponseDTO updateAttendanceCounts(UUID id, int lecturesCount, int practicesCount) {
+        validateAttendanceCount(lecturesCount, "лекций");
+        validateAttendanceCount(practicesCount, "практик");
+        AcademicGroup academicGroup = repository.findById(id)
+                .orElseThrow(() -> new IllegalArgumentException("Группа не найдена"));
+        int oldLectures = AcademicGroup.resolveLecturesCount(academicGroup);
+        int oldPractices = AcademicGroup.resolvePracticesCount(academicGroup);
+        academicGroup.setLecturesCount(lecturesCount);
+        academicGroup.setPracticesCount(practicesCount);
+        repository.save(academicGroup);
+        if (oldLectures != lecturesCount || oldPractices != practicesCount) {
+            logGroupAudit(
+                    "GROUP_ATTENDANCE_COUNTS_UPDATE",
+                    "GROUP:" + academicGroup.getId(),
+                    "lectures=" + oldLectures + ",practices=" + oldPractices,
+                    "lectures=" + lecturesCount + ",practices=" + practicesCount
+            );
+        }
+        return acMappingDTO.mapping(academicGroup);
+    }
+
+    private void applyAttendanceCounts(AcademicGroup entity, AcademicGroupRequestDTO request) {
+        if (request == null) {
+            return;
+        }
+        if (request.lecturesCount() != null) {
+            validateAttendanceCount(request.lecturesCount(), "лекций");
+            entity.setLecturesCount(request.lecturesCount());
+        } else if (entity.getLecturesCount() == null) {
+            entity.setLecturesCount(AcademicGroup.DEFAULT_LECTURES_COUNT);
+        }
+        if (request.practicesCount() != null) {
+            validateAttendanceCount(request.practicesCount(), "практик");
+            entity.setPracticesCount(request.practicesCount());
+        } else if (entity.getPracticesCount() == null) {
+            entity.setPracticesCount(AcademicGroup.DEFAULT_PRACTICES_COUNT);
+        }
+    }
+
+    private void validateAttendanceCount(int count, String label) {
+        if (count < AcademicGroup.MIN_ATTENDANCE_SESSIONS || count > AcademicGroup.MAX_ATTENDANCE_SESSIONS) {
+            throw new IllegalArgumentException(
+                    "Количество " + label + " должно быть от "
+                            + AcademicGroup.MIN_ATTENDANCE_SESSIONS + " до "
+                            + AcademicGroup.MAX_ATTENDANCE_SESSIONS
+            );
         }
     }
 

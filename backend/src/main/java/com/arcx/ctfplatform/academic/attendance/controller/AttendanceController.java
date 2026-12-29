@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.arcx.ctfplatform.academic.attendance.dto.AttendanceBulkMarkRequest;
 import com.arcx.ctfplatform.academic.attendance.dto.AttendanceCellUpdateRequest;
+import com.arcx.ctfplatform.academic.attendance.dto.AttendanceConfirmSelfMarkedRequest;
 import com.arcx.ctfplatform.academic.attendance.dto.StudentAttendanceRowDto;
 import com.arcx.ctfplatform.academic.attendance.service.AttendanceService;
 import com.arcx.ctfplatform.users.entity.User;
@@ -84,6 +85,22 @@ public class AttendanceController {
                 request.sessionType(),
                 request.cycleNumber(),
                 request.defaultStatus(),
+                user != null ? user.getId() : null);
+        return ResponseEntity.ok(sheet);
+    }
+
+    /**
+     * Quick "confirm all self-marked (О → П)" for one session of a whole group.
+     */
+    @PostMapping("/confirm-self-marked")
+    @PreAuthorize("hasAnyRole('ADMIN', 'INSTRUCTOR')")
+    public ResponseEntity<List<StudentAttendanceRowDto>> confirmSelfMarked(
+            @Valid @RequestBody AttendanceConfirmSelfMarkedRequest request,
+            @AuthenticationPrincipal User user) {
+        List<StudentAttendanceRowDto> sheet = attendanceService.confirmSelfMarkedGroup(
+                request.groupId(),
+                request.sessionType(),
+                request.cycleNumber(),
                 user != null ? user.getId() : null);
         return ResponseEntity.ok(sheet);
     }

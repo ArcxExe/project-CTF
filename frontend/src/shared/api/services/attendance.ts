@@ -2,12 +2,13 @@ import { apiRequest, downloadApiFile } from "@/shared/api/client";
 import type {
   AttendanceBulkMarkPayload,
   AttendanceCellUpdatePayload,
+  AttendanceConfirmSelfMarkedPayload,
   StudentAttendanceRow,
 } from "@/shared/types/attendance";
 
 /**
  * Attendance API — /api/academic/attendance
- * Matrix sheet of 8 lectures and 8 practices for the group attendance register.
+ * Matrix sheet with dynamic per-group lectures and practices counts.
  */
 export const attendanceApi = {
   async getSheet(groupId?: string, streamId?: string): Promise<StudentAttendanceRow[]> {
@@ -38,6 +39,16 @@ export const attendanceApi = {
   /** Quick "mark all present" for one session of the whole group; returns the recalculated sheet. */
   async bulkMark(payload: AttendanceBulkMarkPayload): Promise<StudentAttendanceRow[]> {
     return apiRequest<StudentAttendanceRow[]>("/api/academic/attendance/bulk", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  },
+
+  /** Confirms all SELF_MARKED ("О") cells as PRESENT for one session of a group. */
+  async confirmSelfMarked(
+    payload: AttendanceConfirmSelfMarkedPayload,
+  ): Promise<StudentAttendanceRow[]> {
+    return apiRequest<StudentAttendanceRow[]>("/api/academic/attendance/confirm-self-marked", {
       method: "POST",
       body: JSON.stringify(payload),
     });

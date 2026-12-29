@@ -14,6 +14,8 @@ public class NotificationTimeFormatter {
     private static final Locale RU_LOCALE = Locale.forLanguageTag("ru-RU");
     private static final DateTimeFormatter SHORT_DATE_TIME =
             DateTimeFormatter.ofPattern("d MMM, HH:mm", RU_LOCALE);
+    private static final DateTimeFormatter TIME_ONLY =
+            DateTimeFormatter.ofPattern("HH:mm", RU_LOCALE);
 
     private final ZoneId zoneId;
 
@@ -23,6 +25,22 @@ public class NotificationTimeFormatter {
 
     public String format(Instant instant) {
         return formatWithZone(instant, zoneId);
+    }
+
+    public String formatRange(Instant startsAt, Instant endsAt) {
+        if (startsAt == null) {
+            return "";
+        }
+        ZoneId effectiveZone = zoneId != null ? zoneId : ZoneId.systemDefault();
+        if (endsAt == null) {
+            return SHORT_DATE_TIME.withZone(effectiveZone).format(startsAt);
+        }
+        if (startsAt.atZone(effectiveZone).toLocalDate().equals(endsAt.atZone(effectiveZone).toLocalDate())) {
+            return SHORT_DATE_TIME.withZone(effectiveZone).format(startsAt)
+                    + "–" + TIME_ONLY.withZone(effectiveZone).format(endsAt);
+        }
+        return SHORT_DATE_TIME.withZone(effectiveZone).format(startsAt)
+                + " – " + SHORT_DATE_TIME.withZone(effectiveZone).format(endsAt);
     }
 
     public static String formatDefault(Instant instant) {

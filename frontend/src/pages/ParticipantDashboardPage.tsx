@@ -5,9 +5,11 @@ import {
   Calculator,
   CalendarClock,
   ClipboardCheck,
+  Clock,
   Flag,
   FlaskConical,
   FolderOpen,
+  MapPin,
   RefreshCw,
   Sparkles,
   Target,
@@ -16,6 +18,11 @@ import {
 import { Link } from "react-router-dom";
 import { useToastStore } from "@/entities/notification/model/toastStore";
 import { useAuthStore } from "@/features/auth/model/authStore";
+import {
+  formatRemainingDuration,
+  formatSessionDate,
+  formatTimeRange,
+} from "@/features/schedule/lib/calendarExport";
 import {
   calculateWhatIf,
   createInitialWhatIfInput,
@@ -142,6 +149,12 @@ export const ParticipantDashboardPage = () => {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [isCalculatorOpen, setIsCalculatorOpen] = useState(false);
   const [whatIfInput, setWhatIfInput] = useState<WhatIfInput | null>(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowMs(Date.now()), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   const loadDashboard = useCallback(async () => {
     setIsLoading(true);
@@ -297,6 +310,80 @@ export const ParticipantDashboardPage = () => {
           dashboard={data}
         />
       )}
+
+      {data.currentSession ? (
+        <Link
+          to={`/participant/schedule?session=${data.currentSession.id}`}
+          data-testid="current-class-banner"
+          className="group flex flex-col gap-3 rounded-md border border-primary/50 bg-primary/[0.08] px-4 py-3.5 transition-colors hover:border-primary hover:bg-primary/[0.12] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:flex-row sm:items-center sm:justify-between"
+        >
+          <div className="min-w-0 space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge tone="success">Идёт сейчас</Badge>
+              <Badge tone={data.currentSession.sessionType === "LECTURE" ? "info" : "neutral"}>
+                {data.currentSession.sessionType === "LECTURE" ? "Лекция" : "Практика"} №
+                {data.currentSession.cycleNumber}
+              </Badge>
+              <span className="text-xs font-semibold text-primary tabular-nums">
+                {formatRemainingDuration(data.currentSession.endsAt, nowMs)}
+              </span>
+              {data.currentSession.myAttendanceStatus === "SELF_MARKED" && (
+                <Badge tone="info">О — отмечено</Badge>
+              )}
+              {data.currentSession.myAttendanceStatus === "PRESENT" && (
+                <Badge tone="success">П — присутствовал</Badge>
+              )}
+            </div>
+            <div className="text-base font-semibold text-foreground">
+              {data.currentSession.title}
+            </div>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground sm:text-sm">
+              <span className="inline-flex items-center gap-1.5 tabular-nums">
+                <Clock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                {formatTimeRange(data.currentSession.startsAt, data.currentSession.endsAt)}
+              </span>
+              {data.currentSession.location && (
+                <span className="inline-flex items-center gap-1.5">
+                  <MapPin className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  {data.currentSession.location}
+                </span>
+              )}
+              {data.currentSession.materialsCount > 0 && (
+                <span className="inline-flex items-center gap-1.5">
+                  <FolderOpen className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  Материалов: {data.currentSession.materialsCount}
+                </span>
+              )}
+            </div>
+          </div>
+          <span className="inline-flex shrink-0 items-center gap-1.5 self-start rounded-sm bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground sm:self-center">
+            <span>{data.currentSession.canCheckIn ? "Открыть и отметиться" : "Открыть пару"}</span>
+            <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+          </span>
+        </Link>
+      ) : data.nextSession ? (
+        <Link
+          to={`/participant/schedule?session=${data.nextSession.id}`}
+          data-testid="next-class-strip"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-sm border border-border bg-muted/50 px-4 py-2.5 text-sm transition-colors hover:border-primary hover:bg-surface-hover"
+        >
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
+            <CalendarClock className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
+            <span className="text-muted-foreground">Ближайшее занятие:</span>
+            <strong className="truncate text-foreground">
+              {data.nextSession.sessionType === "LECTURE" ? "Лекция" : "Практика"} №
+              {data.nextSession.cycleNumber} — {data.nextSession.title}
+            </strong>
+            <span className="text-xs text-muted-foreground capitalize tabular-nums">
+              {formatSessionDate(data.nextSession.startsAt)},{" "}
+              {formatTimeRange(data.nextSession.startsAt, data.nextSession.endsAt)}
+            </span>
+          </div>
+          <span className="inline-flex items-center gap-1 text-xs font-semibold text-primary">
+            Открыть <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+          </span>
+        </Link>
+      ) : null}
 
       {wrappedStatus?.available && wrappedStatus.showBanner && (
         <Link

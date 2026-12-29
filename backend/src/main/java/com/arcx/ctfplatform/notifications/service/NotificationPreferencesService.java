@@ -40,6 +40,7 @@ public class NotificationPreferencesService {
             boolean stExam,
             boolean stMaterials,
             boolean stChat,
+            boolean stSchedule,
             boolean tgTests,
             boolean tgCtf,
             boolean tgLabs,
@@ -48,6 +49,7 @@ public class NotificationPreferencesService {
             boolean tgExam,
             boolean tgMaterials,
             boolean tgChat,
+            boolean tgSchedule,
             boolean quietHoursEnabled,
             int quietHoursStart,
             int quietHoursEnd
@@ -83,8 +85,10 @@ public class NotificationPreferencesService {
                 SELECT site_toasts_enabled,
                        site_toast_tests, site_toast_ctf, site_toast_labs, site_toast_kt,
                        site_toast_ctf_score, site_toast_exam, site_toast_materials, site_toast_chat,
+                       site_toast_schedule,
                        tg_tests, tg_ctf, tg_labs, tg_kt,
                        tg_ctf_score, tg_exam, tg_materials, tg_chat,
+                       tg_schedule,
                        quiet_hours_enabled, quiet_hours_start, quiet_hours_end
                 FROM student_notification_preferences
                 WHERE user_id = ?
@@ -92,9 +96,11 @@ public class NotificationPreferencesService {
                 rs.getBoolean(1),
                 rs.getBoolean(2), rs.getBoolean(3), rs.getBoolean(4), rs.getBoolean(5),
                 rs.getBoolean(6), rs.getBoolean(7), rs.getBoolean(8), rs.getBoolean(9),
-                rs.getBoolean(10), rs.getBoolean(11), rs.getBoolean(12), rs.getBoolean(13),
-                rs.getBoolean(14), rs.getBoolean(15), rs.getBoolean(16), rs.getBoolean(17),
-                rs.getBoolean(18), rs.getInt(19), rs.getInt(20)
+                rs.getBoolean(10),
+                rs.getBoolean(11), rs.getBoolean(12), rs.getBoolean(13), rs.getBoolean(14),
+                rs.getBoolean(15), rs.getBoolean(16), rs.getBoolean(17), rs.getBoolean(18),
+                rs.getBoolean(19),
+                rs.getBoolean(20), rs.getInt(21), rs.getInt(22)
         )).optional().orElse(null);
 
         if (prefs == null) {
@@ -106,7 +112,8 @@ public class NotificationPreferencesService {
                     link.notifyGrades(),
                     link.notifyGrades(),
                     link.notifyEvents(),
-                    link.notifyChat()
+                    link.notifyChat(),
+                    link.notifyEvents()
             );
             return new NotificationPreferencesDto(
                     true,
@@ -125,11 +132,13 @@ public class NotificationPreferencesService {
                 link.enabled(),
                 new CategoryPreferences(
                         prefs.stTests(), prefs.stCtf(), prefs.stLabs(), prefs.stKt(),
-                        prefs.stCtfScore(), prefs.stExam(), prefs.stMaterials(), prefs.stChat()
+                        prefs.stCtfScore(), prefs.stExam(), prefs.stMaterials(), prefs.stChat(),
+                        prefs.stSchedule()
                 ),
                 new CategoryPreferences(
                         prefs.tgTests(), prefs.tgCtf(), prefs.tgLabs(), prefs.tgKt(),
-                        prefs.tgCtfScore(), prefs.tgExam(), prefs.tgMaterials(), prefs.tgChat()
+                        prefs.tgCtfScore(), prefs.tgExam(), prefs.tgMaterials(), prefs.tgChat(),
+                        prefs.tgSchedule()
                 ),
                 prefs.quietHoursEnabled(),
                 prefs.quietHoursStart(),
@@ -172,11 +181,13 @@ public class NotificationPreferencesService {
                     site_toasts_enabled,
                     site_toast_tests, site_toast_ctf, site_toast_labs, site_toast_kt,
                     site_toast_ctf_score, site_toast_exam, site_toast_materials, site_toast_chat,
+                    site_toast_schedule,
                     tg_tests, tg_ctf, tg_labs, tg_kt,
                     tg_ctf_score, tg_exam, tg_materials, tg_chat,
+                    tg_schedule,
                     quiet_hours_enabled, quiet_hours_start, quiet_hours_end,
                     updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())
                 ON CONFLICT (user_id) DO UPDATE SET
                     site_toasts_enabled = EXCLUDED.site_toasts_enabled,
                     site_toast_tests = EXCLUDED.site_toast_tests,
@@ -187,6 +198,7 @@ public class NotificationPreferencesService {
                     site_toast_exam = EXCLUDED.site_toast_exam,
                     site_toast_materials = EXCLUDED.site_toast_materials,
                     site_toast_chat = EXCLUDED.site_toast_chat,
+                    site_toast_schedule = EXCLUDED.site_toast_schedule,
                     tg_tests = EXCLUDED.tg_tests,
                     tg_ctf = EXCLUDED.tg_ctf,
                     tg_labs = EXCLUDED.tg_labs,
@@ -195,6 +207,7 @@ public class NotificationPreferencesService {
                     tg_exam = EXCLUDED.tg_exam,
                     tg_materials = EXCLUDED.tg_materials,
                     tg_chat = EXCLUDED.tg_chat,
+                    tg_schedule = EXCLUDED.tg_schedule,
                     quiet_hours_enabled = EXCLUDED.quiet_hours_enabled,
                     quiet_hours_start = EXCLUDED.quiet_hours_start,
                     quiet_hours_end = EXCLUDED.quiet_hours_end,
@@ -204,14 +217,16 @@ public class NotificationPreferencesService {
                 nextSiteToastsEnabled,
                 nextSt.tests(), nextSt.ctf(), nextSt.labs(), nextSt.kt(),
                 nextSt.ctfScore(), nextSt.exam(), nextSt.materials(), nextSt.chat(),
+                nextSt.schedule(),
                 nextTg.tests(), nextTg.ctf(), nextTg.labs(), nextTg.kt(),
                 nextTg.ctfScore(), nextTg.exam(), nextTg.materials(), nextTg.chat(),
+                nextTg.schedule(),
                 nextQuietHoursEnabled, nextQuietHoursStart, nextQuietHoursEnd
         ).update();
 
         boolean syncNotifyChat = nextTg.chat();
         boolean syncNotifyGrades = nextTg.tests() || nextTg.labs() || nextTg.kt() || nextTg.ctfScore() || nextTg.exam();
-        boolean syncNotifyEvents = nextTg.ctf() || nextTg.materials();
+        boolean syncNotifyEvents = nextTg.ctf() || nextTg.materials() || nextTg.schedule();
         Boolean reqTgEnabled = req != null ? req.telegramEnabled() : null;
 
         int updatedLink = jdbcClient.sql("""
@@ -269,6 +284,9 @@ public class NotificationPreferencesService {
         if (!tg.materials()) {
             deletePendingByTypes(userId, "'MATERIAL_PUBLISHED'");
         }
+        if (!tg.schedule()) {
+            deletePendingByTypes(userId, "'CLASS_SCHEDULED','CLASS_UPDATED'");
+        }
     }
 
     private void deletePendingByTypes(UUID userId, String sqlTypeList) {
@@ -296,7 +314,8 @@ public class NotificationPreferencesService {
                 patch.ctfScore() != null ? patch.ctfScore() : base.ctfScore(),
                 patch.exam() != null ? patch.exam() : base.exam(),
                 patch.materials() != null ? patch.materials() : base.materials(),
-                patch.chat() != null ? patch.chat() : base.chat()
+                patch.chat() != null ? patch.chat() : base.chat(),
+                patch.schedule() != null ? patch.schedule() : base.schedule()
         );
     }
 }

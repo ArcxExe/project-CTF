@@ -29,14 +29,28 @@ public record NotificationPreferencesDto(
             boolean ctfScore,
             boolean exam,
             boolean materials,
-            boolean chat
+            boolean chat,
+            boolean schedule
     ) {
+        public CategoryPreferences(
+                boolean tests,
+                boolean ctf,
+                boolean labs,
+                boolean kt,
+                boolean ctfScore,
+                boolean exam,
+                boolean materials,
+                boolean chat
+        ) {
+            this(tests, ctf, labs, kt, ctfScore, exam, materials, chat, true);
+        }
+
         public static CategoryPreferences defaultSiteToasts() {
-            return new CategoryPreferences(true, true, true, true, true, true, false, true);
+            return new CategoryPreferences(true, true, true, true, true, true, false, true, true);
         }
 
         public static CategoryPreferences defaultTelegram() {
-            return new CategoryPreferences(true, true, true, true, true, true, true, true);
+            return new CategoryPreferences(true, true, true, true, true, true, true, true, true);
         }
     }
 }

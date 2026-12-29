@@ -18,7 +18,7 @@ import jakarta.validation.constraints.Size;
 public record AttendanceCellUpdateRequest(
         @NotNull UUID studentId,
         @NotNull SessionType sessionType,
-        @NotNull @Min(1) @Max(8) Integer cycleNumber,
+        @NotNull @Min(1) @Max(30) Integer cycleNumber,
         AttendanceStatus status,
         @Size(max = 255, message = "Comment must not exceed 255 characters")
         String comment

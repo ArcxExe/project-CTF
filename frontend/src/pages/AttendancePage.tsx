@@ -1,13 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Download, FileSpreadsheet, LayoutGrid, MessageSquareText, Table as TableIcon } from "lucide-react";
+import { CalendarDays, CheckCheck, Download, FileSpreadsheet, LayoutGrid, MessageSquareText, Table as TableIcon } from "lucide-react";
+import { useSearchParams } from "react-router-dom";
 import { useToastStore } from "@/entities/notification/model/toastStore";
 import { AttendanceMobileSessionView } from "@/features/attendance/ui/AttendanceMobileSessionView";
+import { AdminSchedulePanel } from "@/features/schedule/ui/AdminSchedulePanel";
 import { attendanceApi } from "@/shared/api/services/attendance";
 import { groupsApi } from "@/shared/api/services/groups";
 import { streamsApi } from "@/shared/api/services/streams";
 import { cn } from "@/shared/lib/cn";
 import {
-  ATTENDANCE_CYCLES,
+  buildCycleRange,
+  DEFAULT_ATTENDANCE_COUNT,
   type AttendanceStatus,
   type SessionType,
   type StudentAttendanceRow,
@@ -43,12 +46,16 @@ const STATUS_META: Record<AttendanceStatus, { short: string; label: string; tone
   PRESENT: { short: "П", label: "Присутствовал", tone: "present" },
   ABSENT: { short: "Н", label: "Пропуск", tone: "absent" },
   EXCUSED: { short: "У", label: "Уважительная причина", tone: "excused" },
+  SELF_MARKED: { short: "О", label: "Отметился сам (ждёт подтверждения)", tone: "self-marked" },
 };
 
-/** Click cycle: пусто → П → Н → У → пусто. */
+/** Click cycle: пусто → П → Н → У → пусто. SELF_MARKED → П. */
 const STATUS_CYCLE: (AttendanceStatus | null)[] = [null, "PRESENT", "ABSENT", "EXCUSED"];
 
 const nextStatus = (current: AttendanceStatus | null): AttendanceStatus | null => {
+  if (current === "SELF_MARKED") {
+    return "PRESENT";
+  }
   const index = STATUS_CYCLE.indexOf(current);
   return STATUS_CYCLE[(index + 1) % STATUS_CYCLE.length];
 };
@@ -90,12 +97,6 @@ const getBulkActionLabel = (
 
 const sessionTitle = (sessionType: SessionType) => (sessionType === "LECTURE" ? "Лекция" : "Практика");
 
-const MODES: { value: SheetMode; label: string }[] = [
-  { value: "LECTURES", label: "Лекции (1–8)" },
-  { value: "PRACTICES", label: "Практики (1–8)" },
-  { value: "ALL", label: "Все (Лек 1..8 + Пр 1..8)" },
-];
-
 const getIsMobileViewport = (): boolean => {
   if (typeof window === "undefined") return false;
   if (typeof window.matchMedia === "function") {
@@ -109,6 +110,19 @@ const MENU_ESTIMATED_HEIGHT = 240;
 
 export const AdminAttendancePage = () => {
   const { push } = useToastStore();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const activeTab: "sheet" | "schedule" =
+    searchParams.get("tab") === "schedule" ? "schedule" : "sheet";
+
+  const switchTab = (tab: "sheet" | "schedule") => {
+    const next = new URLSearchParams(searchParams);
+    if (tab === "schedule") {
+      next.set("tab", "schedule");
+    } else {
+      next.delete("tab");
+    }
+    setSearchParams(next, { replace: true });
+  };
 
   const [streams, setStreams] = useState<Stream[]>([]);
   const [streamId, setStreamId] = useState("");
@@ -196,6 +210,90 @@ export const AdminAttendancePage = () => {
     return groups.filter((g) => g.streamId === streamId);
   }, [groups, streamId]);
 
+  const selectedGroup = useMemo(
+    () => groups.find((g) => g.id === groupId) ?? null,
+    [groups, groupId],
+  );
+
+  const lecturesCount = useMemo(() => {
+    if (selectedGroup?.lecturesCount && selectedGroup.lecturesCount > 0) {
+      return selectedGroup.lecturesCount;
+    }
+    const maxInRows = rows.reduce((max, r) => Math.max(max, r.lecturesCount ?? 0), 0);
+    return maxInRows > 0 ? maxInRows : DEFAULT_ATTENDANCE_COUNT;
+  }, [selectedGroup, rows]);
+
+  const practicesCount = useMemo(() => {
+    if (selectedGroup?.practicesCount && selectedGroup.practicesCount > 0) {
+      return selectedGroup.practicesCount;
+    }
+    const maxInRows = rows.reduce((max, r) => Math.max(max, r.practicesCount ?? 0), 0);
+    return maxInRows > 0 ? maxInRows : DEFAULT_ATTENDANCE_COUNT;
+  }, [selectedGroup, rows]);
+
+  const totalCourseSessions = lecturesCount + practicesCount;
+
+  const dynamicModes = useMemo<{ value: SheetMode; label: string }[]>(
+    () => [
+      { value: "LECTURES", label: `Лекции (1–${lecturesCount})` },
+      { value: "PRACTICES", label: `Практики (1–${practicesCount})` },
+      { value: "ALL", label: `Все (Лек 1..${lecturesCount} + Пр 1..${practicesCount})` },
+    ],
+    [lecturesCount, practicesCount],
+  );
+
+  const [lecturesInput, setLecturesInput] = useState(String(DEFAULT_ATTENDANCE_COUNT));
+  const [practicesInput, setPracticesInput] = useState(String(DEFAULT_ATTENDANCE_COUNT));
+  const [isSavingCounts, setIsSavingCounts] = useState(false);
+
+  useEffect(() => {
+    if (selectedGroup) {
+      setLecturesInput(String(selectedGroup.lecturesCount ?? DEFAULT_ATTENDANCE_COUNT));
+      setPracticesInput(String(selectedGroup.practicesCount ?? DEFAULT_ATTENDANCE_COUNT));
+    }
+  }, [selectedGroup]);
+
+  const handleGroupUpdated = (updated: Group) => {
+    setGroups((curr) => curr.map((g) => (g.id === updated.id ? updated : g)));
+    void loadSheet();
+  };
+
+  const handleSaveGroupCounts = async () => {
+    if (!selectedGroup) return;
+    const nextLec = Number(lecturesInput);
+    const nextPrac = Number(practicesInput);
+    if (
+      !Number.isInteger(nextLec) ||
+      nextLec < 1 ||
+      nextLec > 30 ||
+      !Number.isInteger(nextPrac) ||
+      nextPrac < 1 ||
+      nextPrac > 30
+    ) {
+      push({ title: "Введите целые числа от 1 до 30", variant: "error" });
+      return;
+    }
+    setIsSavingCounts(true);
+    try {
+      const updated = await groupsApi.updateAttendanceCounts(selectedGroup.id, {
+        lecturesCount: nextLec,
+        practicesCount: nextPrac,
+      });
+      handleGroupUpdated(updated);
+      push({
+        title: `Лимиты группы «${updated.name}» обновлены: ${updated.lecturesCount} лекций, ${updated.practicesCount} практик`,
+        variant: "success",
+      });
+    } catch (error: unknown) {
+      push({
+        title: error instanceof Error ? error.message : "Не удалось обновить количество пар",
+        variant: "error",
+      });
+    } finally {
+      setIsSavingCounts(false);
+    }
+  };
+
   const loadSheet = useCallback(async () => {
     setIsLoading(true);
     try {
@@ -224,17 +322,17 @@ export const AdminAttendancePage = () => {
   const columns = useMemo<CycleColumn[]>(() => {
     const result: CycleColumn[] = [];
     if (mode !== "PRACTICES") {
-      ATTENDANCE_CYCLES.forEach((cycle) =>
+      buildCycleRange(lecturesCount).forEach((cycle) =>
         result.push({ sessionType: "LECTURE", cycle, title: `Лек ${cycle}` }),
       );
     }
     if (mode !== "LECTURES") {
-      ATTENDANCE_CYCLES.forEach((cycle) =>
+      buildCycleRange(practicesCount).forEach((cycle) =>
         result.push({ sessionType: "PRACTICE", cycle, title: `Пр ${cycle}` }),
       );
     }
     return result;
-  }, [mode]);
+  }, [mode, lecturesCount, practicesCount]);
 
   const applyRowUpdate = (updated: StudentAttendanceRow) => {
     setRows((current) =>
@@ -442,6 +540,34 @@ export const AdminAttendancePage = () => {
     }
   };
 
+  const handleConfirmSelfMarked = async (sessionType: SessionType, cycleNumber: number) => {
+    if (!groupId) {
+      push({ title: "Сначала выберите академическую группу", variant: "error" });
+      return;
+    }
+    const cellKey = `confirm:${sessionType}:${cycleNumber}`;
+    setPendingCell(cellKey);
+    try {
+      const sheet = await attendanceApi.confirmSelfMarked({
+        groupId,
+        sessionType,
+        cycleNumber,
+      });
+      setRows(sheet);
+      push({
+        title: `${sessionTitle(sessionType)} ${cycleNumber}: отметки «О» подтверждены как «П»`,
+        variant: "success",
+      });
+    } catch (error: unknown) {
+      push({
+        title: error instanceof Error ? error.message : "Не удалось подтвердить самоотметки",
+        variant: "error",
+      });
+    } finally {
+      setPendingCell(null);
+    }
+  };
+
   const handleExportCsv = async () => {
     try {
       await attendanceApi.exportCsv(
@@ -485,31 +611,72 @@ export const AdminAttendancePage = () => {
   return (
     <div className="min-w-0 space-y-5">
       <PageHeader
-        title="Посещаемость лекций и практик"
-        subtitle="Ведомость посещений: 8 лекций и 8 практических занятий. Посещаемость учитывается в аналитике и не изменяет рейтинговый балл (п. 3.4 регламента)."
+        title="Посещаемость и расписание"
+        subtitle={`Ведомость посещений: ${lecturesCount} лекций и ${practicesCount} практических занятий. Посещаемость учитывается в аналитике и не изменяет рейтинговый балл (п. 3.4 регламента).`}
         actions={
           <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap">
-            <Button
-              type="button"
-              variant="secondary"
-              className="w-full sm:w-auto"
-              onClick={() => void handleExportCsv()}
-            >
-              <Download className="h-4 w-4 shrink-0" aria-hidden="true" />
-              <span>Экспорт CSV</span>
-            </Button>
-            <Button
-              type="button"
-              variant="primary"
-              className="w-full sm:w-auto"
-              onClick={() => void handleExportXlsx()}
-            >
-              <FileSpreadsheet className="h-4 w-4 shrink-0" aria-hidden="true" />
-              <span>Экспорт Excel (.xlsx)</span>
-            </Button>
+            {activeTab === "sheet" && (
+              <>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  className="w-full sm:w-auto"
+                  onClick={() => void handleExportCsv()}
+                >
+                  <Download className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span>Экспорт CSV</span>
+                </Button>
+                <Button
+                  type="button"
+                  variant="primary"
+                  className="w-full sm:w-auto"
+                  onClick={() => void handleExportXlsx()}
+                >
+                  <FileSpreadsheet className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span>Экспорт Excel (.xlsx)</span>
+                </Button>
+              </>
+            )}
           </div>
         }
       />
+
+      <div
+        className="inline-flex w-full gap-1 rounded-sm border border-border bg-muted p-1 sm:w-auto"
+        role="tablist"
+        aria-label="Разделы посещаемости"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "sheet"}
+          onClick={() => switchTab("sheet")}
+          className={cn(
+            "inline-flex min-h-[38px] flex-1 items-center justify-center gap-1.5 rounded-sm px-4 text-sm font-semibold transition-colors sm:flex-none",
+            activeTab === "sheet"
+              ? "bg-surface text-foreground shadow-sm"
+              : "text-muted-foreground hover:text-foreground",
+          )}
+        >
+          <TableIcon className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>Журнал посещаемости</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "schedule"}
+          onClick={() => switchTab("schedule")}
+          className={cn(
+            "inline-flex min-h-[38px] flex-1 items-center justify-center gap-1.5 rounded-sm px-4 text-sm font-semibold transition-colors sm:flex-none",
+            activeTab === "schedule"
+              ? "bg-surface text-foreground shadow-sm"
+              : "text-muted-foreground hover:text-foreground",
+          )}
+        >
+          <CalendarDays className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>Расписание</span>
+        </button>
+      </div>
 
       <Card className="space-y-4">
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:flex lg:flex-wrap lg:items-end lg:justify-between">
@@ -552,94 +719,146 @@ export const AdminAttendancePage = () => {
             </label>
           </div>
 
-          <div
-            className="inline-grid w-full grid-cols-2 gap-1 rounded-sm border border-border bg-muted p-1 sm:col-span-2 lg:w-auto"
-            role="group"
-            aria-label="Режим просмотра посещаемости"
-          >
-            <button
-              type="button"
-              aria-pressed={viewMode === "session"}
-              onClick={() => switchViewMode("session")}
-              className={cn(
-                "inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-sm px-3 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:min-h-[34px]",
-                viewMode === "session"
-                  ? "bg-surface text-foreground shadow-sm"
-                  : "text-muted-foreground hover:text-foreground",
-              )}
-            >
-              <LayoutGrid className="h-4 w-4 shrink-0" aria-hidden="true" />
-              <span>По занятию</span>
-            </button>
-            <button
-              type="button"
-              aria-pressed={viewMode === "table"}
-              onClick={() => switchViewMode("table")}
-              className={cn(
-                "inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-sm px-3 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:min-h-[34px]",
-                viewMode === "table"
-                  ? "bg-surface text-foreground shadow-sm"
-                  : "text-muted-foreground hover:text-foreground",
-              )}
-            >
-              <TableIcon className="h-4 w-4 shrink-0" aria-hidden="true" />
-              <span>Таблица</span>
-            </button>
-          </div>
-        </div>
-
-        <div className="flex flex-col gap-3 border-t border-border pt-3 lg:flex-row lg:items-center lg:justify-between">
-          {viewMode === "table" && (
+          {activeTab === "sheet" && (
             <div
-              className="flex flex-wrap gap-1.5 rounded-sm border border-border bg-muted p-1"
+              className="inline-grid w-full grid-cols-2 gap-1 rounded-sm border border-border bg-muted p-1 sm:col-span-2 lg:w-auto"
               role="group"
-              aria-label="Режим отображения колонок"
+              aria-label="Режим просмотра посещаемости"
             >
-              {MODES.map((item) => {
-                const active = mode === item.value;
-                return (
-                  <button
-                    key={item.value}
-                    type="button"
-                    aria-pressed={active}
-                    className={cn(
-                      "min-h-[40px] flex-1 rounded-sm px-3 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:flex-none sm:text-sm md:min-h-[34px]",
-                      active
-                        ? "bg-primary text-primary-foreground"
-                        : "text-muted-foreground hover:bg-surface-hover hover:text-foreground",
-                    )}
-                    onClick={() => setMode(item.value)}
-                  >
-                    {item.label}
-                  </button>
-                );
-              })}
+              <button
+                type="button"
+                aria-pressed={viewMode === "session"}
+                onClick={() => switchViewMode("session")}
+                className={cn(
+                  "inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-sm px-3 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:min-h-[34px]",
+                  viewMode === "session"
+                    ? "bg-surface text-foreground shadow-sm"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                <LayoutGrid className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>По занятию</span>
+              </button>
+              <button
+                type="button"
+                aria-pressed={viewMode === "table"}
+                onClick={() => switchViewMode("table")}
+                className={cn(
+                  "inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-sm px-3 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:min-h-[34px]",
+                  viewMode === "table"
+                    ? "bg-surface text-foreground shadow-sm"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                <TableIcon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>Таблица</span>
+              </button>
             </div>
           )}
-
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-muted-foreground sm:text-sm">
-            {(Object.keys(STATUS_META) as AttendanceStatus[]).map((status) => (
-              <span key={status} className="inline-flex items-center gap-1.5">
-                <span
-                  className={cn("attendance-chip", `attendance-chip--${STATUS_META[status].tone}`)}
-                >
-                  {STATUS_META[status].short}
-                </span>
-                <span>{STATUS_META[status].label}</span>
-              </span>
-            ))}
-            <span className="inline-flex items-center gap-1.5">
-              <span className="attendance-chip">—</span>
-              <span>не отмечено</span>
-            </span>
-          </div>
         </div>
+
+        {activeTab === "sheet" && (
+          <div className="flex flex-col gap-3 border-t border-border pt-3 lg:flex-row lg:items-center lg:justify-between">
+            {viewMode === "table" && (
+              <div
+                className="flex flex-wrap gap-1.5 rounded-sm border border-border bg-muted p-1"
+                role="group"
+                aria-label="Режим отображения колонок"
+              >
+                {dynamicModes.map((item) => {
+                  const active = mode === item.value;
+                  return (
+                    <button
+                      key={item.value}
+                      type="button"
+                      aria-pressed={active}
+                      className={cn(
+                        "min-h-[40px] flex-1 rounded-sm px-3 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:flex-none sm:text-sm md:min-h-[34px]",
+                        active
+                          ? "bg-primary text-primary-foreground"
+                          : "text-muted-foreground hover:bg-surface-hover hover:text-foreground",
+                      )}
+                      onClick={() => setMode(item.value)}
+                    >
+                      {item.label}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {selectedGroup && (
+              <div className="flex flex-wrap items-center gap-2 rounded-sm border border-border bg-muted/50 px-3 py-1.5">
+                <label className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                  <span>Лекций:</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={30}
+                    aria-label="Количество лекций группы"
+                    className="ui-input h-8 w-16 px-2 text-center tabular-nums"
+                    value={lecturesInput}
+                    onChange={(e) => setLecturesInput(e.target.value)}
+                  />
+                </label>
+                <label className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                  <span>Практик:</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={30}
+                    aria-label="Количество практик группы"
+                    className="ui-input h-8 w-16 px-2 text-center tabular-nums"
+                    value={practicesInput}
+                    onChange={(e) => setPracticesInput(e.target.value)}
+                  />
+                </label>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  disabled={isSavingCounts}
+                  onClick={() => void handleSaveGroupCounts()}
+                >
+                  {isSavingCounts ? "Сохраняем..." : "Сохранить"}
+                </Button>
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-muted-foreground sm:text-sm">
+              {(Object.keys(STATUS_META) as AttendanceStatus[]).map((status) => (
+                <span key={status} className="inline-flex items-center gap-1.5">
+                  <span
+                    className={cn("attendance-chip", `attendance-chip--${STATUS_META[status].tone}`)}
+                  >
+                    {STATUS_META[status].short}
+                  </span>
+                  <span>{STATUS_META[status].label}</span>
+                </span>
+              ))}
+              <span className="inline-flex items-center gap-1.5">
+                <span className="attendance-chip">—</span>
+                <span>не отмечено</span>
+              </span>
+            </div>
+          </div>
+        )}
       </Card>
 
-      {viewMode === "session" ? (
+      {activeTab === "schedule" ? (
+        <AdminSchedulePanel
+          groups={groups}
+          streams={streams}
+          selectedGroupId={groupId}
+          selectedStreamId={streamId}
+          onGroupsUpdated={handleGroupUpdated}
+        />
+      ) : viewMode === "session" ? (
         <AttendanceMobileSessionView
           rows={rows}
           selectedGroupId={groupId}
+          lecturesCount={lecturesCount}
+          practicesCount={practicesCount}
           selectedSessionType={mobileSessionType}
           selectedCycle={mobileCycle}
           pendingCell={pendingCell}
@@ -650,6 +869,9 @@ export const AdminAttendancePage = () => {
           }
           onBulkMarkPresent={(sessionType, cycleNumber) =>
             void handleBulkMark(sessionType, cycleNumber, "PRESENT")
+          }
+          onConfirmSelfMarked={(sessionType, cycleNumber) =>
+            void handleConfirmSelfMarked(sessionType, cycleNumber)
           }
           onOpenComment={handleCommentEdit}
         />
@@ -664,6 +886,10 @@ export const AdminAttendancePage = () => {
                 {columns.map((column) => {
                   const nextBulk = getNextBulkStatus(rows, column.sessionType, column.cycle);
                   const bulkLabel = getBulkActionLabel(nextBulk, column.sessionType, column.cycle);
+                  const selfMarkedInColumn = rows.reduce((count, r) => {
+                    const map = column.sessionType === "LECTURE" ? r.lectures : r.practices;
+                    return count + (map[String(column.cycle)] === "SELF_MARKED" ? 1 : 0);
+                  }, 0);
                   return (
                     <th
                       key={`${column.sessionType}-${column.cycle}`}
@@ -683,11 +909,24 @@ export const AdminAttendancePage = () => {
                       >
                         +
                       </button>
+                      {selfMarkedInColumn > 0 && groupId && (
+                        <button
+                          type="button"
+                          className="ml-1 inline-flex items-center gap-0.5 rounded border border-blue-500/40 bg-blue-500/15 px-1 py-0.5 text-[10px] font-bold text-blue-700 hover:bg-blue-500/25 dark:text-blue-400"
+                          disabled={pendingCell === `confirm:${column.sessionType}:${column.cycle}`}
+                          onClick={() => void handleConfirmSelfMarked(column.sessionType, column.cycle)}
+                          title={`Подтвердить ${selfMarkedInColumn} самоотметок «О» как «П»`}
+                          aria-label={`Подтвердить О в П: ${sessionTitle(column.sessionType)} ${column.cycle}`}
+                        >
+                          <CheckCheck className="h-3 w-3" aria-hidden="true" />
+                          О→П ({selfMarkedInColumn})
+                        </button>
+                      )}
                     </th>
                   );
                 })}
-                <th className="attendance-summary-col">Лекции (из 8)</th>
-                <th className="attendance-summary-col">Практики (из 8)</th>
+                <th className="attendance-summary-col">Лекции (из {lecturesCount})</th>
+                <th className="attendance-summary-col">Практики (из {practicesCount})</th>
                 <th className="attendance-summary-col">Уваж.</th>
                 <th
                   className="attendance-summary-col"
@@ -700,10 +939,17 @@ export const AdminAttendancePage = () => {
             <tbody>
               {rows.length > 0 ? (
                 rows.map((row) => {
-                  const markedLectures = Object.values(row.lectures ?? {}).filter(Boolean).length;
-                  const markedPractices = Object.values(row.practices ?? {}).filter(Boolean).length;
+                  const markedLectures = Object.values(row.lectures ?? {}).filter(
+                    (s) => Boolean(s) && s !== "SELF_MARKED",
+                  ).length;
+                  const markedPractices = Object.values(row.practices ?? {}).filter(
+                    (s) => Boolean(s) && s !== "SELF_MARKED",
+                  ).length;
                   const conductedCount = markedLectures + markedPractices;
                   const attendedCount = row.lecturesPresentCount + row.practicesPresentCount;
+                  const rowLecTotal = row.lecturesCount ?? lecturesCount;
+                  const rowPracTotal = row.practicesCount ?? practicesCount;
+                  const rowCourseTotal = rowLecTotal + rowPracTotal;
                   return (
                     <tr key={row.studentId}>
                       <td className="tabular-nums">{row.rowNumber}</td>
@@ -752,12 +998,12 @@ export const AdminAttendancePage = () => {
                           </td>
                         );
                       })}
-                      <td className="attendance-summary">{row.lecturesPresentCount} / 8</td>
-                      <td className="attendance-summary">{row.practicesPresentCount} / 8</td>
+                      <td className="attendance-summary">{row.lecturesPresentCount} / {rowLecTotal}</td>
+                      <td className="attendance-summary">{row.practicesPresentCount} / {rowPracTotal}</td>
                       <td className="attendance-summary">{row.excusedCount}</td>
                       <td
                         className="attendance-summary attendance-summary--percent"
-                        title={`Присутствовал на ${attendedCount} из ${conductedCount} отмеченных занятий (всего по плану курса: 16)`}
+                        title={`Присутствовал на ${attendedCount} из ${conductedCount} отмеченных занятий (всего по плану курса: ${rowCourseTotal || totalCourseSessions})`}
                       >
                         <div>{(row.attendancePercent ?? 0).toFixed(1)}%</div>
                         <div className="text-[11px] font-normal text-muted-foreground">

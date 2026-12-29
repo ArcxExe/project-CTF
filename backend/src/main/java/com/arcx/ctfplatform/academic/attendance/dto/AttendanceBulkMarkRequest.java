@@ -17,7 +17,7 @@ public record AttendanceBulkMarkRequest(
         @NotNull(message = "Group ID is required")
         UUID groupId,
         @NotNull SessionType sessionType,
-        @NotNull @Min(1) @Max(8) Integer cycleNumber,
+        @NotNull @Min(1) @Max(30) Integer cycleNumber,
         AttendanceStatus defaultStatus
 ) {
 }

@@ -1,7 +1,8 @@
 import { CheckCheck, MessageSquareText } from "lucide-react";
 import { cn } from "@/shared/lib/cn";
 import {
-  ATTENDANCE_CYCLES,
+  buildCycleRange,
+  DEFAULT_ATTENDANCE_COUNT,
   type AttendanceStatus,
   type SessionType,
   type StudentAttendanceRow,
@@ -13,6 +14,8 @@ import { Card } from "@/shared/ui/Card/Card";
 export interface AttendanceMobileSessionViewProps {
   rows: StudentAttendanceRow[];
   selectedGroupId: string;
+  lecturesCount?: number;
+  practicesCount?: number;
   selectedSessionType: SessionType;
   selectedCycle: number;
   pendingCell: string | null;
@@ -25,6 +28,7 @@ export interface AttendanceMobileSessionViewProps {
     status: AttendanceStatus | null,
   ) => void;
   onBulkMarkPresent: (sessionType: SessionType, cycleNumber: number) => void;
+  onConfirmSelfMarked?: (sessionType: SessionType, cycleNumber: number) => void;
   onOpenComment: (row: StudentAttendanceRow, sessionType: SessionType, cycleNumber: number) => void;
 }
 
@@ -36,6 +40,8 @@ const SESSION_OPTIONS: { value: SessionType; label: string }[] = [
 export const AttendanceMobileSessionView = ({
   rows,
   selectedGroupId,
+  lecturesCount = DEFAULT_ATTENDANCE_COUNT,
+  practicesCount = DEFAULT_ATTENDANCE_COUNT,
   selectedSessionType,
   selectedCycle,
   pendingCell,
@@ -43,20 +49,28 @@ export const AttendanceMobileSessionView = ({
   onCycleChange,
   onSelectStatus,
   onBulkMarkPresent,
+  onConfirmSelfMarked,
   onOpenComment,
 }: AttendanceMobileSessionViewProps) => {
-  const bulkKey = `bulk:${selectedSessionType}:${selectedCycle}`;
+  const activeCount = selectedSessionType === "LECTURE" ? lecturesCount : practicesCount;
+  const cycles = buildCycleRange(activeCount);
+  const safeCycle = Math.min(selectedCycle, activeCount);
+
+  const bulkKey = `bulk:${selectedSessionType}:${safeCycle}`;
+  const confirmKey = `confirm:${selectedSessionType}:${safeCycle}`;
   const isBulkPending = pendingCell === bulkKey;
+  const isConfirmPending = pendingCell === confirmKey;
 
   const sessionStats = rows.reduce(
     (acc, row) => {
       const map = selectedSessionType === "LECTURE" ? row.lectures : row.practices;
-      const status = map[String(selectedCycle)] ?? null;
-      if (status) acc.marked += 1;
+      const status = map[String(safeCycle)] ?? null;
+      if (status && status !== "SELF_MARKED") acc.marked += 1;
       if (status === "PRESENT") acc.present += 1;
+      if (status === "SELF_MARKED") acc.selfMarked += 1;
       return acc;
     },
-    { marked: 0, present: 0 },
+    { marked: 0, present: 0, selfMarked: 0 },
   );
 
   return (
@@ -96,15 +110,16 @@ export const AttendanceMobileSessionView = ({
         <div className="space-y-2">
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              Номер занятия (1–8)
+              Номер занятия (1–{activeCount})
             </span>
             <span className="text-xs text-muted-foreground tabular-nums">
               Отмечено: {sessionStats.marked} / {rows.length} · П: {sessionStats.present}
+              {sessionStats.selfMarked > 0 ? ` · О: ${sessionStats.selfMarked}` : ""}
             </span>
           </div>
           <div className="grid grid-cols-4 gap-2 sm:grid-cols-8" role="group" aria-label="Номер занятия">
-            {ATTENDANCE_CYCLES.map((cycle) => {
-              const active = selectedCycle === cycle;
+            {cycles.map((cycle) => {
+              const active = safeCycle === cycle;
               return (
                 <button
                   key={cycle}
@@ -126,17 +141,33 @@ export const AttendanceMobileSessionView = ({
           </div>
         </div>
 
-        <div className="flex flex-col gap-2 border-t border-border pt-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-col gap-2 border-t border-border pt-3 sm:flex-row sm:flex-wrap sm:items-center">
           <Button
             type="button"
             variant="secondary"
             className="w-full sm:w-auto"
             disabled={!selectedGroupId || isBulkPending}
-            onClick={() => onBulkMarkPresent(selectedSessionType, selectedCycle)}
+            onClick={() => onBulkMarkPresent(selectedSessionType, safeCycle)}
           >
             <CheckCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
             <span>{isBulkPending ? "Отмечаем..." : "Отметить всех П"}</span>
           </Button>
+          {sessionStats.selfMarked > 0 && selectedGroupId && onConfirmSelfMarked && (
+            <Button
+              type="button"
+              variant="primary"
+              className="w-full sm:w-auto"
+              disabled={isConfirmPending}
+              onClick={() => onConfirmSelfMarked(selectedSessionType, safeCycle)}
+            >
+              <CheckCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>
+                {isConfirmPending
+                  ? "Подтверждаем..."
+                  : `Подтвердить О → П (${sessionStats.selfMarked})`}
+              </span>
+            </Button>
+          )}
           {!selectedGroupId && (
             <span className="text-xs text-muted-foreground">
               Выберите академическую группу выше для массовой отметки
@@ -155,13 +186,15 @@ export const AttendanceMobileSessionView = ({
         <div className="space-y-3">
           {rows.map((row) => {
             const statusMap = selectedSessionType === "LECTURE" ? row.lectures : row.practices;
-            const currentStatus = statusMap[String(selectedCycle)] ?? null;
+            const currentStatus = statusMap[String(safeCycle)] ?? null;
             const commentMap =
               selectedSessionType === "LECTURE" ? row.lectureComments : row.practiceComments;
-            const comment = commentMap?.[String(selectedCycle)] ?? "";
+            const comment = commentMap?.[String(safeCycle)] ?? "";
             const hasComment = Boolean(comment);
-            const cellKey = `${row.studentId}:${selectedSessionType}:${selectedCycle}`;
+            const cellKey = `${row.studentId}:${selectedSessionType}:${safeCycle}`;
             const isPending = pendingCell === cellKey;
+            const rowLecTotal = row.lecturesCount ?? lecturesCount;
+            const rowPracTotal = row.practicesCount ?? practicesCount;
 
             return (
               <Card key={row.studentId} className="space-y-3">
@@ -174,10 +207,15 @@ export const AttendanceMobileSessionView = ({
                       <h3 className="break-words text-sm font-semibold text-foreground sm:text-base">
                         {row.fullName}
                       </h3>
+                      {currentStatus === "SELF_MARKED" && (
+                        <Badge tone="info" className="text-[11px]">
+                          О — отметился сам
+                        </Badge>
+                      )}
                     </div>
                     <p className="mt-1 text-xs text-muted-foreground tabular-nums">
                       {row.pairNumber != null ? `Пара ${row.pairNumber} · ` : ""}
-                      Лек: {row.lecturesPresentCount}/8 · Пр: {row.practicesPresentCount}/8 · Уваж:{" "}
+                      Лек: {row.lecturesPresentCount}/{rowLecTotal} · Пр: {row.practicesPresentCount}/{rowPracTotal} · Уваж:{" "}
                       {row.excusedCount}
                     </p>
                   </div>
@@ -191,7 +229,7 @@ export const AttendanceMobileSessionView = ({
                       aria-label={`Примечание — ${row.fullName}`}
                       title={hasComment ? `Примечание: ${comment}` : "Добавить примечание"}
                       disabled={isPending}
-                      onClick={() => onOpenComment(row, selectedSessionType, selectedCycle)}
+                      onClick={() => onOpenComment(row, selectedSessionType, safeCycle)}
                       className={cn(
                         "relative inline-flex h-10 w-10 items-center justify-center rounded-sm border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50",
                         hasComment
@@ -217,7 +255,7 @@ export const AttendanceMobileSessionView = ({
                     aria-pressed={currentStatus === "PRESENT"}
                     disabled={isPending}
                     onClick={() =>
-                      onSelectStatus(row, selectedSessionType, selectedCycle, "PRESENT")
+                      onSelectStatus(row, selectedSessionType, safeCycle, "PRESENT")
                     }
                     className={cn(
                       "min-h-[44px] rounded-sm border text-sm font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50",
@@ -234,7 +272,7 @@ export const AttendanceMobileSessionView = ({
                     aria-pressed={currentStatus === "ABSENT"}
                     disabled={isPending}
                     onClick={() =>
-                      onSelectStatus(row, selectedSessionType, selectedCycle, "ABSENT")
+                      onSelectStatus(row, selectedSessionType, safeCycle, "ABSENT")
                     }
                     className={cn(
                       "min-h-[44px] rounded-sm border text-sm font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50",
@@ -251,7 +289,7 @@ export const AttendanceMobileSessionView = ({
                     aria-pressed={currentStatus === "EXCUSED"}
                     disabled={isPending}
                     onClick={() =>
-                      onSelectStatus(row, selectedSessionType, selectedCycle, "EXCUSED")
+                      onSelectStatus(row, selectedSessionType, safeCycle, "EXCUSED")
                     }
                     className={cn(
                       "min-h-[44px] rounded-sm border text-sm font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50",
@@ -267,7 +305,7 @@ export const AttendanceMobileSessionView = ({
                     aria-label={`Очистить — ${row.fullName}`}
                     aria-pressed={currentStatus === null}
                     disabled={isPending}
-                    onClick={() => onSelectStatus(row, selectedSessionType, selectedCycle, null)}
+                    onClick={() => onSelectStatus(row, selectedSessionType, safeCycle, null)}
                     className={cn(
                       "min-h-[44px] rounded-sm border px-2.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50",
                       currentStatus === null

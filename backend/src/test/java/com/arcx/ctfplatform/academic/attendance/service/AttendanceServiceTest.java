@@ -212,6 +212,8 @@ class AttendanceServiceTest {
     @Test
     @DisplayName("updateCell validates session type and cycle range")
     void testValidationErrors() {
+        when(studentRepository.findByIdWithLock(ivanov.getId())).thenReturn(Optional.of(ivanov));
+
         assertThatThrownBy(() -> attendanceService.updateCell(
                 ivanov.getId(), null, 1, AttendanceStatus.PRESENT, null, adminId))
                 .isInstanceOf(IllegalArgumentException.class)
@@ -374,6 +376,88 @@ class AttendanceServiceTest {
         assertThat(parsed.get(1).get(2)).isEqualTo("Иванов Иван Иванович");
     }
 
+    @Test
+    @DisplayName("SELF_MARKED is excluded from attendance percent and counts")
+    void testSelfMarkedExcludedFromStats() {
+        when(studentRepository.findByAcademicGroupId(groupId)).thenReturn(List.of(ivanov));
+        when(attendanceRepository.findByStudentIdIn(any())).thenReturn(List.of(
+                attendance(ivanov, SessionType.LECTURE, 1, AttendanceStatus.PRESENT),
+                attendance(ivanov, SessionType.LECTURE, 2, AttendanceStatus.SELF_MARKED),
+                attendance(ivanov, SessionType.PRACTICE, 1, AttendanceStatus.SELF_MARKED)
+        ));
+
+        List<StudentAttendanceRowDto> rows = attendanceService.getGroupAttendanceSheet(groupId);
+        assertThat(rows).hasSize(1);
+        StudentAttendanceRowDto row = rows.get(0);
+        assertThat(row.lectures().get(2)).isEqualTo(AttendanceStatus.SELF_MARKED);
+        assertThat(row.practices().get(1)).isEqualTo(AttendanceStatus.SELF_MARKED);
+        assertThat(row.lecturesPresentCount()).isEqualTo(1);
+        assertThat(row.practicesPresentCount()).isEqualTo(0);
+        assertThat(row.attendancePercent()).isEqualTo(100.0);
+    }
+
+    @Test
+    @DisplayName("confirmSelfMarkedGroup converts only SELF_MARKED cells to PRESENT")
+    void testConfirmSelfMarkedGroup() {
+        StudentAttendance selfMarked = attendance(ivanov, SessionType.LECTURE, 1, AttendanceStatus.SELF_MARKED);
+        StudentAttendance absent = attendance(petrov, SessionType.LECTURE, 1, AttendanceStatus.ABSENT);
+        when(studentRepository.findByAcademicGroupIdWithLock(groupId)).thenReturn(List.of(ivanov, petrov));
+        when(attendanceRepository.findCells(any(), eq(SessionType.LECTURE), eq(1)))
+                .thenReturn(List.of(selfMarked, absent));
+        when(studentRepository.findByAcademicGroupId(groupId)).thenReturn(List.of(ivanov, petrov));
+        when(attendanceRepository.findByStudentIdIn(any())).thenReturn(List.of(selfMarked, absent));
+
+        attendanceService.confirmSelfMarkedGroup(groupId, SessionType.LECTURE, 1, adminId);
+
+        assertThat(selfMarked.getStatus()).isEqualTo(AttendanceStatus.PRESENT);
+        assertThat(absent.getStatus()).isEqualTo(AttendanceStatus.ABSENT);
+        verify(attendanceRepository).saveAll(List.of(selfMarked));
+    }
+
+    @Test
+    @DisplayName("selfMarkPresent throws 409 when teacher already marked attendance")
+    void testSelfMarkConflictWhenTeacherAlreadyMarked() {
+        when(studentRepository.findByIdWithLock(ivanov.getId())).thenReturn(Optional.of(ivanov));
+        when(attendanceRepository.findCell(ivanov.getId(), SessionType.LECTURE, 1))
+                .thenReturn(Optional.of(attendance(ivanov, SessionType.LECTURE, 1, AttendanceStatus.PRESENT)));
+
+        assertThatThrownBy(() -> attendanceService.selfMarkPresent(
+                ivanov.getId(), SessionType.LECTURE, 1, UUID.randomUUID()))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class)
+                .satisfies(ex -> assertThat(((org.springframework.web.server.ResponseStatusException) ex).getStatusCode())
+                        .isEqualTo(org.springframework.http.HttpStatus.CONFLICT));
+    }
+
+    @Test
+    @DisplayName("dynamic group counts drive row maps and CSV export headers")
+    void testDynamicGroupCountsAndCsvHeaders() {
+        AcademicGroup customGroup = AcademicGroup.builder()
+                .id(groupId)
+                .name("ИБ-99")
+                .lecturesCount(10)
+                .practicesCount(6)
+                .build();
+        ivanov.setAcademicGroup(customGroup);
+        when(studentRepository.findByAcademicGroupId(groupId)).thenReturn(List.of(ivanov));
+        when(attendanceRepository.findByStudentIdIn(any())).thenReturn(List.of(
+                attendance(ivanov, SessionType.LECTURE, 10, AttendanceStatus.SELF_MARKED)
+        ));
+
+        List<StudentAttendanceRowDto> rows = attendanceService.getGroupAttendanceSheet(groupId);
+        assertThat(rows).hasSize(1);
+        assertThat(rows.get(0).lecturesCount()).isEqualTo(10);
+        assertThat(rows.get(0).practicesCount()).isEqualTo(6);
+        assertThat(rows.get(0).lectures()).hasSize(10);
+        assertThat(rows.get(0).practices()).hasSize(6);
+
+        String csv = new String(
+                attendanceService.exportAttendanceCsv(groupId, null),
+                java.nio.charset.StandardCharsets.UTF_8);
+        assertThat(csv).contains("Л10");
+        assertThat(csv).contains("Лекций (из 10)");
+        assertThat(csv).contains("Практик (из 6)");
+        assertThat(csv).contains(",о,");
+    }
 
     private static StudentAttendance attendance(Student student, SessionType type, int cycle, AttendanceStatus status) {
         return StudentAttendance.builder()

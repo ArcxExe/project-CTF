@@ -13,6 +13,7 @@ public enum NotificationCategory {
     CTF_SCORE,
     EXAM,
     MATERIALS,
+    SCHEDULE,
     CHAT,
     SYSTEM;
 
@@ -28,6 +29,7 @@ public enum NotificationCategory {
             case CTF_SCORE_UPDATED, SCORE_ADJUSTMENT -> CTF_SCORE;
             case EXAM_GRADE_UPDATED -> EXAM;
             case MATERIAL_PUBLISHED -> MATERIALS;
+            case CLASS_SCHEDULED, CLASS_UPDATED -> SCHEDULE;
             case BINDING_STATUS, SYSTEM -> SYSTEM;
         };
     }
@@ -56,8 +58,14 @@ public enum NotificationCategory {
                     NotificationType.SCORE_ADJUSTMENT,
                     NotificationType.EXAM_GRADE_UPDATED
             );
+            case "schedule" -> List.of(
+                    NotificationType.CLASS_SCHEDULED,
+                    NotificationType.CLASS_UPDATED
+            );
             case "other" -> List.of(
                     NotificationType.MATERIAL_PUBLISHED,
+                    NotificationType.CLASS_SCHEDULED,
+                    NotificationType.CLASS_UPDATED,
                     NotificationType.BINDING_STATUS,
                     NotificationType.SYSTEM
             );

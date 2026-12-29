@@ -130,6 +130,8 @@ describe("AdminGroupsPage", () => {
         streamId: undefined,
         maxLabs: 8,
         ctfNorm: 90,
+        lecturesCount: 8,
+        practicesCount: 8,
       });
     });
   });
@@ -173,6 +175,8 @@ describe("AdminGroupsPage", () => {
         streamId: "stream-1",
         maxLabs: 8,
         ctfNorm: 120,
+        lecturesCount: 8,
+        practicesCount: 8,
       });
     });
   });

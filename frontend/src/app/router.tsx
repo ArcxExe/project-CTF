@@ -103,6 +103,11 @@ const ParticipantMaterialsPage = lazy(() =>
     default: m.ParticipantMaterialsPage,
   })),
 );
+const ParticipantSchedulePage = lazy(() =>
+  import("@/pages/ParticipantSchedulePage").then((m) => ({
+    default: m.ParticipantSchedulePage,
+  })),
+);
 const ParticipantCompetitionPage = lazy(() =>
   import("@/pages/ParticipantPages").then((m) => ({ default: m.ParticipantCompetitionPage })),
 );
@@ -229,6 +234,7 @@ export const router = createBrowserRouter([
           { path: "rating", element: withSuspense(<ParticipantRatingPage />) },
           { path: "labs", element: <Navigate to="/participant/rating?tab=labs" replace /> },
           { path: "materials", element: withSuspense(<ParticipantMaterialsPage />) },
+          { path: "schedule", element: withSuspense(<ParticipantSchedulePage />) },
           { path: "promo-code", element: withSuspense(<PromoCodePage />) },
           { path: "support", element: withSuspense(<ParticipantSupportPage />) },
           { path: "messages", element: withSuspense(<MessagesPage />) },

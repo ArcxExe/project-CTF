@@ -1,4 +1,19 @@
 import { apiRequest } from "@/shared/api/client";
+import type { AttendanceStatus, SessionType } from "@/shared/types/attendance";
+
+export interface StudentDashboardScheduleHighlight {
+  id: string;
+  sessionType: SessionType;
+  cycleNumber: number;
+  title: string;
+  location: string | null;
+  description: string | null;
+  startsAt: string;
+  endsAt: string;
+  myAttendanceStatus: AttendanceStatus | null;
+  canCheckIn: boolean;
+  materialsCount: number;
+}
 
 export interface StudentDashboardCompetition {
   id: string;
@@ -73,6 +88,8 @@ export interface StudentDashboardResponse {
   availableTests: StudentDashboardTest[];
   labsSummary: StudentDashboardLabsSummary;
   recentMaterials: StudentDashboardMaterial[];
+  currentSession?: StudentDashboardScheduleHighlight | null;
+  nextSession?: StudentDashboardScheduleHighlight | null;
 }
 
 export const studentDashboardApi = {

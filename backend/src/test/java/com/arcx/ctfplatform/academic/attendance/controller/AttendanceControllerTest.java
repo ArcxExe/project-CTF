@@ -91,13 +91,13 @@ class AttendanceControllerTest {
     }
 
     @Test
-    @DisplayName("PUT /api/academic/attendance/cell rejects cycle outside 1..8 with 400")
+    @DisplayName("PUT /api/academic/attendance/cell rejects cycle outside 1..30 with 400")
     void testUpdateCellInvalidCycle() throws Exception {
         String payload = """
                 {
                     "studentId": "%s",
                     "sessionType": "LECTURE",
-                    "cycleNumber": 9,
+                    "cycleNumber": 31,
                     "status": "PRESENT"
                 }
                 """.formatted(studentId);

@@ -266,8 +266,8 @@ public class AiContextBuilder {
                 .filter(status -> status == AttendanceStatus.ABSENT)
                 .count();
         sb.append("\n- Посещаемость: ").append(formatNumber(att.attendancePercent())).append('%')
-                .append(" (присутствий на лекциях: ").append(att.lecturesPresentCount())
-                .append(", на практиках: ").append(att.practicesPresentCount())
+                .append(" (присутствий на лекциях: ").append(att.lecturesPresentCount()).append('/').append(att.lecturesCount())
+                .append(", на практиках: ").append(att.practicesPresentCount()).append('/').append(att.practicesCount())
                 .append(", пропусков: ").append(absentCount)
                 .append(", уважительных пропусков: ").append(att.excusedCount()).append(')');
     }

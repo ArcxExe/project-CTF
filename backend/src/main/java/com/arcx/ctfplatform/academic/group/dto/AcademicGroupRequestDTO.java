@@ -24,13 +24,31 @@ public record AcademicGroupRequestDTO(
     @Max(value = GroupCurriculum.MAX_KT_COUNT, message = "Количество КТ не должно превышать 12")
     Integer ktCount,
     List<GroupCurriculum.GroupLabConfig> labConfigs,
-    List<GroupCurriculum.GroupKtConfig> ktConfigs
+    List<GroupCurriculum.GroupKtConfig> ktConfigs,
+    @Min(value = AcademicGroup.MIN_ATTENDANCE_SESSIONS, message = "Количество лекций должно быть не меньше 1")
+    @Max(value = AcademicGroup.MAX_ATTENDANCE_SESSIONS, message = "Количество лекций не должно превышать 30")
+    Integer lecturesCount,
+    @Min(value = AcademicGroup.MIN_ATTENDANCE_SESSIONS, message = "Количество практик должно быть не меньше 1")
+    @Max(value = AcademicGroup.MAX_ATTENDANCE_SESSIONS, message = "Количество практик не должно превышать 30")
+    Integer practicesCount
 ) {
     public AcademicGroupRequestDTO(String name, UUID streamId, Integer maxLabs) {
-        this(name, streamId, maxLabs, null, null, null, null);
+        this(name, streamId, maxLabs, null, null, null, null, null, null);
     }
 
     public AcademicGroupRequestDTO(String name, UUID streamId, Integer maxLabs, Integer ctfNorm) {
-        this(name, streamId, maxLabs, ctfNorm, null, null, null);
+        this(name, streamId, maxLabs, ctfNorm, null, null, null, null, null);
+    }
+
+    public AcademicGroupRequestDTO(
+            String name,
+            UUID streamId,
+            Integer maxLabs,
+            Integer ctfNorm,
+            Integer ktCount,
+            List<GroupCurriculum.GroupLabConfig> labConfigs,
+            List<GroupCurriculum.GroupKtConfig> ktConfigs
+    ) {
+        this(name, streamId, maxLabs, ctfNorm, ktCount, labConfigs, ktConfigs, null, null);
     }
 }

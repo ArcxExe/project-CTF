@@ -16,6 +16,8 @@ const eventIcons = {
   SCORE_ADJUSTMENT: '🏆',
   EXAM_GRADE_UPDATED: '🎓',
   MATERIAL_PUBLISHED: '📚',
+  CLASS_SCHEDULED: '🗓️',
+  CLASS_UPDATED: '🗓️',
   BINDING_STATUS: '✅',
   WRAPPED_SUMMARY: '✨',
   SYSTEM: '🔔',
@@ -35,6 +37,8 @@ const eventButtonLabels = {
   SCORE_ADJUSTMENT: 'Открыть профиль',
   EXAM_GRADE_UPDATED: 'Открыть профиль',
   MATERIAL_PUBLISHED: 'Открыть материалы',
+  CLASS_SCHEDULED: 'Открыть расписание',
+  CLASS_UPDATED: 'Открыть расписание',
   BINDING_STATUS: 'Открыть профиль',
   WRAPPED_SUMMARY: 'Открыть итоги семестра',
 };

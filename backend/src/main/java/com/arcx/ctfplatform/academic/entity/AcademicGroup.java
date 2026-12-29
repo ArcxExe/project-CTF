@@ -40,6 +40,11 @@ public class AcademicGroup {
     public static final int MIN_CTF_NORM = 1;
     public static final int MAX_CTF_NORM = 100_000;
 
+    public static final int DEFAULT_LECTURES_COUNT = 8;
+    public static final int DEFAULT_PRACTICES_COUNT = 8;
+    public static final int MIN_ATTENDANCE_SESSIONS = 1;
+    public static final int MAX_ATTENDANCE_SESSIONS = 30;
+
     @Id
     @GeneratedValue
     private UUID id;
@@ -83,8 +88,34 @@ public class AcademicGroup {
     @Builder.Default
     private Integer ctfNorm = DEFAULT_CTF_NORM;
 
+    @Column(name = "lectures_count", nullable = false)
+    @Builder.Default
+    private Integer lecturesCount = DEFAULT_LECTURES_COUNT;
+
+    @Column(name = "practices_count", nullable = false)
+    @Builder.Default
+    private Integer practicesCount = DEFAULT_PRACTICES_COUNT;
+
     public GroupCurriculum resolveCurriculum() {
         return GroupCurriculum.resolve(this);
+    }
+
+    public static int resolveLecturesCount(AcademicGroup group) {
+        if (group == null || group.getLecturesCount() == null
+                || group.getLecturesCount() < MIN_ATTENDANCE_SESSIONS
+                || group.getLecturesCount() > MAX_ATTENDANCE_SESSIONS) {
+            return DEFAULT_LECTURES_COUNT;
+        }
+        return group.getLecturesCount();
+    }
+
+    public static int resolvePracticesCount(AcademicGroup group) {
+        if (group == null || group.getPracticesCount() == null
+                || group.getPracticesCount() < MIN_ATTENDANCE_SESSIONS
+                || group.getPracticesCount() > MAX_ATTENDANCE_SESSIONS) {
+            return DEFAULT_PRACTICES_COUNT;
+        }
+        return group.getPracticesCount();
     }
 
     public static int resolveCtfNorm(AcademicGroup group) {

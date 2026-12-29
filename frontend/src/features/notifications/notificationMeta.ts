@@ -1,6 +1,7 @@
 import {
   BarChart3,
   CalendarClock,
+  CalendarDays,
   ClipboardCheck,
   Clock,
   Flag,
@@ -105,6 +106,18 @@ export const TYPE_META: Record<NotificationType, NotificationTypeMeta> = {
     Icon: FolderOpen,
     badgeClass: "bg-primary/10 text-primary",
     prefKey: "materials",
+  },
+  CLASS_SCHEDULED: {
+    label: "Расписание",
+    Icon: CalendarDays,
+    badgeClass: "bg-info/15 text-primary",
+    prefKey: "schedule",
+  },
+  CLASS_UPDATED: {
+    label: "Расписание",
+    Icon: CalendarDays,
+    badgeClass: "bg-info/15 text-primary",
+    prefKey: "schedule",
   },
   BINDING_STATUS: {
     label: "Привязка",

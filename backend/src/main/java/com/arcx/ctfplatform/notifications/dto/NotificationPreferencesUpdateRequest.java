@@ -25,7 +25,20 @@ public record NotificationPreferencesUpdateRequest(
             Boolean ctfScore,
             Boolean exam,
             Boolean materials,
-            Boolean chat
+            Boolean chat,
+            Boolean schedule
     ) {
+        public CategoryPatch(
+                Boolean tests,
+                Boolean ctf,
+                Boolean labs,
+                Boolean kt,
+                Boolean ctfScore,
+                Boolean exam,
+                Boolean materials,
+                Boolean chat
+        ) {
+            this(tests, ctf, labs, kt, ctfScore, exam, materials, chat, null);
+        }
     }
 }

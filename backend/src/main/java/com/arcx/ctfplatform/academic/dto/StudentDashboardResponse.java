@@ -1,5 +1,8 @@
 package com.arcx.ctfplatform.academic.dto;
 
+import com.arcx.ctfplatform.academic.attendance.entity.AttendanceStatus;
+import com.arcx.ctfplatform.academic.attendance.entity.SessionType;
+
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -29,8 +32,47 @@ public record StudentDashboardResponse(
         double kPercent,
         double cPercent,
         Integer examScore,
-        List<GradingScaleInterval> gradingScale
+        List<GradingScaleInterval> gradingScale,
+        ScheduleSessionHighlight currentSession,
+        ScheduleSessionHighlight nextSession
 ) {
+    public StudentDashboardResponse(
+            String fullName,
+            String groupName,
+            String bindingStatus,
+            double totalScore,
+            Integer currentGrade,
+            Integer nextGrade,
+            Double pointsToNextGrade,
+            double labScore,
+            double labMax,
+            int ctfScore,
+            double ktScore,
+            List<CompetitionSummary> activeCompetitions,
+            List<CompetitionSummary> upcomingCompetitions,
+            List<AvailableTestSummary> availableTests,
+            LabsSummary labsSummary,
+            List<MaterialSummary> recentMaterials,
+            List<GradeTarget> gradeTargets,
+            double ktMax,
+            int ctfNorm,
+            boolean isEligible,
+            double lPercent,
+            double kPercent,
+            double cPercent,
+            Integer examScore,
+            List<GradingScaleInterval> gradingScale
+    ) {
+        this(
+                fullName, groupName, bindingStatus, totalScore, currentGrade,
+                nextGrade, pointsToNextGrade, labScore, labMax, ctfScore, ktScore,
+                activeCompetitions, upcomingCompetitions, availableTests,
+                labsSummary, recentMaterials, gradeTargets,
+                ktMax, ctfNorm, isEligible, lPercent, kPercent, cPercent, examScore, gradingScale,
+                null, null
+        );
+    }
+
     public StudentDashboardResponse(
             String fullName,
             String groupName,
@@ -147,6 +189,21 @@ public record StudentDashboardResponse(
             String title,
             String categoryName,
             Instant createdAt
+    ) {
+    }
+
+    public record ScheduleSessionHighlight(
+            UUID id,
+            SessionType sessionType,
+            int cycleNumber,
+            String title,
+            String location,
+            String description,
+            Instant startsAt,
+            Instant endsAt,
+            AttendanceStatus myAttendanceStatus,
+            boolean canCheckIn,
+            int materialsCount
     ) {
     }
 }

@@ -7,6 +7,8 @@ import com.arcx.ctfplatform.academic.dto.StudentDashboardResponse.GradeTarget;
 import com.arcx.ctfplatform.academic.dto.StudentDashboardResponse.GradingScaleInterval;
 import com.arcx.ctfplatform.academic.dto.StudentDashboardResponse.LabsSummary;
 import com.arcx.ctfplatform.academic.dto.StudentDashboardResponse.MaterialSummary;
+import com.arcx.ctfplatform.academic.dto.StudentDashboardResponse.ScheduleSessionHighlight;
+import com.arcx.ctfplatform.academic.schedule.service.ScheduleService;
 import com.arcx.ctfplatform.academic.entity.AcademicGroup;
 import com.arcx.ctfplatform.academic.entity.GradingScale;
 import com.arcx.ctfplatform.academic.entity.Student;
@@ -75,8 +77,15 @@ public class StudentDashboardService {
     @Autowired(required = false)
     private TestStudentAttemptGrantRepository attemptGrantRepository;
 
+    @Autowired(required = false)
+    private ScheduleService scheduleService;
+
     public void setAttemptGrantRepository(TestStudentAttemptGrantRepository attemptGrantRepository) {
         this.attemptGrantRepository = attemptGrantRepository;
+    }
+
+    public void setScheduleService(ScheduleService scheduleService) {
+        this.scheduleService = scheduleService;
     }
 
     @Transactional(readOnly = true)
@@ -251,6 +260,15 @@ public class StudentDashboardService {
                 student.getId(), publishedTests, studentQuizAttempts, studentAudience);
         LabsSummary labsSummary = loadLabsSummary(student.getId());
 
+        ScheduleSessionHighlight currentSession = null;
+        ScheduleSessionHighlight nextSession = null;
+        if (scheduleService != null) {
+            ScheduleService.DashboardScheduleHighlights highlights =
+                    scheduleService.getDashboardScheduleHighlights(student, now);
+            currentSession = highlights.currentSession();
+            nextSession = highlights.nextSession();
+        }
+
         return new StudentDashboardResponse(
                 fullName,
                 groupName,
@@ -276,7 +294,9 @@ public class StudentDashboardService {
                 kPercent,
                 cPercent,
                 examScore,
-                gradingScale
+                gradingScale,
+                currentSession,
+                nextSession
         );
     }
 

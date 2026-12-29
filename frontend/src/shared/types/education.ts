@@ -24,6 +24,8 @@ export interface Group {
   labConfigs?: GroupLabConfig[];
   ktConfigs?: GroupKtConfig[];
   ctfNorm?: number;
+  lecturesCount?: number;
+  practicesCount?: number;
   createdAt?: ISODateTime;
 }
 

@@ -203,6 +203,8 @@ public class TelegramBridge {
                       WHEN 'SCORE_ADJUSTMENT' THEN COALESCE(p.tg_ctf_score, l.notify_grades)
                       WHEN 'EXAM_GRADE_UPDATED' THEN COALESCE(p.tg_exam, l.notify_grades)
                       WHEN 'MATERIAL_PUBLISHED' THEN COALESCE(p.tg_materials, l.notify_events)
+                      WHEN 'CLASS_SCHEDULED' THEN COALESCE(p.tg_schedule, l.notify_events)
+                      WHEN 'CLASS_UPDATED' THEN COALESCE(p.tg_schedule, l.notify_events)
                       ELSE true
                     END
                   ORDER BY q.available_at, q.id

@@ -111,6 +111,13 @@ test('teacher reply, broadcast and event notifications format cleanly and fallba
   assert.equal(quizReviewed.text, '<b>✅ Тест проверен: КТ-2</b>\n\n22 из 25');
   assert.equal(quizReviewed.reply_markup.inline_keyboard[0][0].text, 'Посмотреть разбор');
 
+  const classScheduled = eventNotification({
+    id: 10, chatId: 99, type: 'CLASS_SCHEDULED', title: 'Назначена практика: SQLi', body: 'Практика №3 · 30 дек, 10:00–11:30', link: '/participant/schedule?session=s1',
+  }, origin);
+  assert.equal(classScheduled.text, '<b>🗓️ Назначена практика: SQLi</b>\n\nПрактика №3 · 30 дек, 10:00–11:30');
+  assert.equal(classScheduled.reply_markup.inline_keyboard[0][0].text, 'Открыть расписание');
+  assert.equal(classScheduled.reply_markup.inline_keyboard[0][0].url, origin + '/participant/schedule?session=s1');
+
   const ctfSoon = eventNotification({
     id: 5, chatId: 99, type: 'COMPETITION_STARTING_SOON', title: 'Через 1 час старт CTF', body: 'Начало: 18:00', link: '/participant/competitions/c1',
   }, origin);

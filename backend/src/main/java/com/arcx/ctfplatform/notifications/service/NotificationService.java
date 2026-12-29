@@ -49,7 +49,8 @@ public class NotificationService {
             boolean tgKt,
             boolean tgCtfScore,
             boolean tgExam,
-            boolean tgMaterials
+            boolean tgMaterials,
+            boolean tgSchedule
     ) {
         boolean allows(NotificationType type) {
             return switch (NotificationCategory.fromType(type)) {
@@ -60,6 +61,7 @@ public class NotificationService {
                 case CTF_SCORE -> tgCtfScore;
                 case EXAM -> tgExam;
                 case MATERIALS -> tgMaterials;
+                case SCHEDULE -> tgSchedule;
                 case CHAT, SYSTEM -> true;
             };
         }
@@ -311,7 +313,8 @@ public class NotificationService {
                        COALESCE(p.tg_kt, l.notify_grades) AS tg_kt,
                        COALESCE(p.tg_ctf_score, l.notify_grades) AS tg_ctf_score,
                        COALESCE(p.tg_exam, l.notify_grades) AS tg_exam,
-                       COALESCE(p.tg_materials, l.notify_events) AS tg_materials
+                       COALESCE(p.tg_materials, l.notify_events) AS tg_materials,
+                       COALESCE(p.tg_schedule, l.notify_events) AS tg_schedule
                 FROM users u
                 JOIN chat_telegram_links l ON l.teacher_id = u.id
                 LEFT JOIN student_notification_preferences p ON p.user_id = u.id
@@ -330,7 +333,8 @@ public class NotificationService {
                 rs.getBoolean(6),
                 rs.getBoolean(7),
                 rs.getBoolean(8),
-                rs.getBoolean(9)
+                rs.getBoolean(9),
+                rs.getBoolean(10)
         )).list();
         for (TelegramRecipient row : rows) {
             recipients.put(row.id(), row);
