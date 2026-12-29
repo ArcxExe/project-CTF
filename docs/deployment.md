@@ -207,3 +207,24 @@ ssh root@<VPS_IP> "cd /opt/project-ctf && tar -xzf deploy.tar.gz && rm -f deploy
 > **Безопасность:** на серверах, инициализированных по старой инструкции, немедленно замените `JWT_SECRET` (`openssl rand -base64 48`), `FLAG_PEPPER` (`openssl rand -base64 32`, обязательно отличается от `JWT_SECRET`) и `DB_PASSWORD` в `/opt/project-ctf/.env` (CD не перезаписывает существующий `.env`). Backend с профилем `prod` не стартует, если `JWT_SECRET` совпадает с публичным dev-значением или если `FLAG_PEPPER` не задан / совпадает с `JWT_SECRET`.
 
 > **Важно:** перед первым автоматическим деплоем на VPS должен существовать файл `/opt/project-ctf/.env` с `JWT_SECRET` и `FLAG_PEPPER` (либо задан секрет `VPS_ENV_FILE`). Пока не заданы `VPS_HOST`, `VPS_USER`, `VPS_SSH_KNOWN_HOSTS` и хотя бы один из `VPS_SSH_KEY` / `VPS_PASSWORD`, автоматический запуск CD после CI мягко пропускается с предупреждением и не ломает статус сборки.
+
+---
+
+## 7. Базовый образ Arch Linux 32 (`arch-vm-data/`)
+
+Браузерный терминал-пасхалка (`v86`) использует статические артефакты образа, которые **не хранятся в git** и **не пересобираются на VPS**. Собирайте их локально один раз (или при обновлении базового образа):
+
+```bash
+./arch-vm/build-image.sh
+```
+
+Скрипт создаёт `./arch-vm-data/` (`arch.img`, `vmlinuz`, `initramfs.img`, `seabios.bin`, `vgabios.bin`, `manifest.json`). Настройки (`DISK_SIZE_MB`, `MEMORY_SIZE_MB`, `OUT_DIR`, `KERNEL_PKG`) описаны в [arch-vm/README.md](../arch-vm/README.md).
+
+Выгрузка на VPS:
+
+```bash
+ssh root@<VPS_IP> "mkdir -p /opt/project-ctf/arch-vm-data"
+scp -r arch-vm-data/* root@<VPS_IP>:/opt/project-ctf/arch-vm-data/
+```
+
+Контейнер `frontend` монтирует `${ARCH_VM_DIR:-./arch-vm-data}` в `/usr/share/nginx/arch-vm:ro` и раздаёт файлы с поддержкой byte-range (`Accept-Ranges: bytes`). Перезапускать контейнеры после копирования новых файлов не требуется (кроме первичного создания папки до старта `docker compose up`).
