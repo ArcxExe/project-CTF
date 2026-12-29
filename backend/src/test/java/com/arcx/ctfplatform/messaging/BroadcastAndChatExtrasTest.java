@@ -92,9 +92,23 @@ class BroadcastAndChatExtrasTest {
         assertThat(ChatService.normalizeAllowedMimeType("image/png; charset=utf-8")).isEqualTo("image/png");
         assertThat(ChatService.normalizeAllowedMimeType("application/pdf")).isEqualTo("application/pdf");
         assertThat(ChatService.normalizeAllowedMimeType("text/plain")).isEqualTo("text/plain");
+        assertThat(ChatService.normalizeAllowedMimeType("text/markdown")).isEqualTo("text/markdown");
+        assertThat(ChatService.normalizeAllowedMimeType("text/markdown; charset=utf-8")).isEqualTo("text/markdown");
+        assertThat(ChatService.normalizeAllowedMimeType("text/x-markdown")).isEqualTo("text/markdown");
         assertThat(ChatService.normalizeAllowedMimeType("application/zip")).isEqualTo("application/zip");
 
+        assertThat(ChatService.normalizeAllowedMimeType(null, "notes.md")).isEqualTo("text/markdown");
+        assertThat(ChatService.normalizeAllowedMimeType("", "README.markdown")).isEqualTo("text/markdown");
+        assertThat(ChatService.normalizeAllowedMimeType("application/octet-stream", "notes.md")).isEqualTo("text/markdown");
+        assertThat(ChatService.normalizeAllowedMimeType("text/plain", "notes.md")).isEqualTo("text/markdown");
+
         assertThatThrownBy(() -> ChatService.normalizeAllowedMimeType("text/html"))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> ChatService.normalizeAllowedMimeType("text/html", "notes.md"))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> ChatService.normalizeAllowedMimeType("application/octet-stream", "file.exe"))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> ChatService.normalizeAllowedMimeType("application/octet-stream", null))
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> ChatService.normalizeAllowedMimeType(null))
                 .isInstanceOf(IllegalArgumentException.class);

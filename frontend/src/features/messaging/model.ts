@@ -89,8 +89,54 @@ export const ALLOWED_ATTACHMENT_TYPES = new Set([
   "image/gif",
   "application/pdf",
   "text/plain",
+  "text/markdown",
+  "text/x-markdown",
   "application/zip",
 ]);
+export const ATTACHMENT_ACCEPT =
+  "image/png,image/jpeg,image/webp,image/gif,application/pdf,text/plain,text/markdown,.md,.markdown,application/zip";
+
+export function isImageAttachment(att: Pick<Attachment, "contentType" | "fileName">): boolean {
+  return att.contentType.toLowerCase().startsWith("image/");
+}
+
+export function isMarkdownAttachment(att: Pick<Attachment, "contentType" | "fileName">): boolean {
+  const type = att.contentType.toLowerCase();
+  return (
+    type.startsWith("text/markdown") ||
+    type.startsWith("text/x-markdown") ||
+    /\.(md|markdown)$/i.test(att.fileName)
+  );
+}
+
+export function isPdfAttachment(att: Pick<Attachment, "contentType" | "fileName">): boolean {
+  return (
+    att.contentType.toLowerCase().startsWith("application/pdf") ||
+    /\.pdf$/i.test(att.fileName)
+  );
+}
+
+export function isAllowedAttachmentFile(file: File): boolean {
+  const baseType = file.type.split(";", 2)[0].trim().toLowerCase();
+  if (ALLOWED_ATTACHMENT_TYPES.has(baseType)) {
+    return true;
+  }
+  return (
+    /\.(md|markdown)$/i.test(file.name) &&
+    (!baseType || baseType === "application/octet-stream" || baseType === "text/plain")
+  );
+}
+
+export function triggerBlobDownload(blob: Blob, fileName: string): void {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = fileName;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
 
 export function uploadAttachment(conversationId: string, file: File, body?: string) {
   const form = new FormData();

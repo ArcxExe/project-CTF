@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Megaphone, MessageCircle, Pin, Search, Settings2, SlidersHorizontal, X } from "lucide-react";
+import { stripMarkdown } from "@/shared/lib/markdown";
 import { BroadcastComposer } from "./BroadcastComposer";
 import { Modal } from "@/shared/ui/Modal/Modal";
 import { clock, day, defaultFilters, filterContacts, subtitle, type Contact, type Filters } from "./model";
@@ -114,7 +115,7 @@ export function Inbox({ contacts, selected, select, settings }: Props) {
           <small>{subtitle(c)}</small>
           <span className={c.unread ? "msg-bold" : ""}>
             {c.fromTeacher && (c.ownPreview ? "Вы" : c.previewAuthor || "Преподаватель") + ": "}
-            {c.preview ?? "Начать переписку"}
+            {c.preview ? (stripMarkdown(c.preview) || c.preview) : "Начать переписку"}
           </span>
         </span>
         <span className="msg-meta">

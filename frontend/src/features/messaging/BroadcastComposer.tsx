@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { CheckCircle2, History as HistoryIcon, Send } from "lucide-react";
+import { MarkdownContent } from "@/shared/ui/MarkdownContent/MarkdownContent";
 import {
   createUuid,
   errorText,
@@ -97,7 +98,9 @@ export function BroadcastComposer({ contacts, visible, close, onStateChange }: P
 
   if (preview) return <div className="msg-controls">
     <h3>Проверьте рассылку</h3>
-    <div className="msg-broadcast-preview">{body.trim()}</div>
+    <div className="msg-broadcast-preview">
+      <MarkdownContent content={body.trim()} compact />
+    </div>
     <details open>
       <summary>Получатели · {preview.people.length}</summary>
       <div className="msg-recipients">

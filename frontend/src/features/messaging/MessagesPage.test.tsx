@@ -603,4 +603,200 @@ describe("Переписка", () => {
     fireEvent.scroll(timeline);
     await waitFor(() => expect(screen.queryByRole("button", { name: "Вниз к новым" })).toBeNull());
   });
+
+  it("renders Markdown inside chat bubbles and strips Markdown syntax in inbox previews", async () => {
+    useAuthStore.setState({ currentUser: {
+      id: "teacher", role: "admin", fullName: "Тест", email: "", isBlocked: false,
+    } });
+    vi.spyOn(api, "apiRequest").mockImplementation(async path => {
+      if (path === "/api/messages") {
+        return [{ ...base, preview: "**Важный** `код` [ссылка](https://example.com)" }];
+      }
+      return {
+        messages: [{
+          id: 1,
+          body: "**Важный** текст и `print(1)` и [документация](https://example.com)",
+          sentAt: base.sentAt,
+          fromTeacher: false,
+        }],
+        selfRead: 0, peerRead: 0, older: false, newer: false,
+      };
+    });
+    render(<MemoryRouter><MessagesPage /></MemoryRouter>);
+
+    expect(await screen.findByText("Важный код ссылка")).toBeInTheDocument();
+    fireEvent.click(screen.getByText("Иван Петров"));
+
+    const bold = await screen.findByText("Важный");
+    expect(bold.tagName).toBe("STRONG");
+    const code = screen.getByText("print(1)");
+    expect(code.tagName).toBe("CODE");
+    const link = screen.getByRole("link", { name: "документация" });
+    expect(link).toHaveAttribute("href", "https://example.com");
+  });
+
+  it("shows photo thumbnail before sending, renders received image without duplicate filename, and opens lightbox modal", async () => {
+    const createUrl = vi.fn(() => "blob:mock-photo");
+    const revokeUrl = vi.fn();
+    Object.defineProperty(URL, "createObjectURL", { configurable: true, value: createUrl });
+    Object.defineProperty(URL, "revokeObjectURL", { configurable: true, value: revokeUrl });
+
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue({
+      ok: true,
+      blob: async () => new Blob(["img-bytes"], { type: "image/png" }),
+    } as Response);
+
+    useAuthStore.setState({ currentUser: {
+      id: "student", role: "participant", fullName: "Тест", email: "", isBlocked: false,
+    } });
+    vi.spyOn(api, "apiRequest").mockImplementation(async path => {
+      if (path === "/api/messages") return [base];
+      return {
+        messages: [{
+          id: 1,
+          body: "screen.png",
+          sentAt: base.sentAt,
+          fromTeacher: true,
+          attachments: [{ id: "att-img", fileName: "screen.png", contentType: "image/png", sizeBytes: 2048 }],
+        }],
+        selfRead: 0, peerRead: 0, older: false, newer: false,
+      };
+    });
+
+    const { container } = render(<MemoryRouter><MessagesPage /></MemoryRouter>);
+
+    const photo = await screen.findByRole("img", { name: "screen.png" });
+    expect(photo).toHaveAttribute("src", "blob:mock-photo");
+    expect(fetchMock).toHaveBeenCalled();
+
+    // Opening photo preview modal
+    fireEvent.click(screen.getByRole("button", { name: "Открыть фото screen.png" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog.querySelector('img[alt="screen.png"]')).toHaveAttribute("src", "blob:mock-photo");
+    fireEvent.click(screen.getByRole("button", { name: "Закрыть" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    // Selecting an image in composer shows thumbnail before sending
+    const fileInput = container.querySelector('input[type="file"]') as HTMLInputElement;
+    const selectedImage = new File(["png"], "draft-photo.png", { type: "image/png" });
+    fireEvent.change(fileInput, { target: { files: [selectedImage] } });
+
+    expect(await screen.findByRole("img", { name: "draft-photo.png" })).toBeInTheDocument();
+    expect(screen.getByText("draft-photo.png")).toBeInTheDocument();
+  });
+
+  it("accepts .md files with empty MIME type and renders .md and .pdf attachments in preview modal", async () => {
+    const createUrl = vi.fn(() => "blob:mock-pdf");
+    const revokeUrl = vi.fn();
+    Object.defineProperty(URL, "createObjectURL", { configurable: true, value: createUrl });
+    Object.defineProperty(URL, "revokeObjectURL", { configurable: true, value: revokeUrl });
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes("att-md")) {
+        return {
+          ok: true,
+          blob: async () => new Blob(["# Заголовок MD\n\nТекст **жирный**"], { type: "text/markdown" }),
+        } as Response;
+      }
+      return {
+        ok: true,
+        blob: async () => new Blob(["%PDF-1.4"], { type: "application/pdf" }),
+      } as Response;
+    });
+
+    useAuthStore.setState({ currentUser: {
+      id: "student", role: "participant", fullName: "Тест", email: "", isBlocked: false,
+    } });
+    vi.spyOn(api, "apiRequest").mockImplementation(async path => {
+      if (path === "/api/messages") return [base];
+      return {
+        messages: [
+          {
+            id: 1,
+            body: "notes.md",
+            sentAt: base.sentAt,
+            fromTeacher: true,
+            attachments: [{ id: "att-md", fileName: "notes.md", contentType: "text/markdown", sizeBytes: 512 }],
+          },
+          {
+            id: 2,
+            body: "guide.pdf",
+            sentAt: base.sentAt,
+            fromTeacher: true,
+            attachments: [{ id: "att-pdf", fileName: "guide.pdf", contentType: "application/pdf", sizeBytes: 4096 }],
+          },
+        ],
+        selfRead: 0, peerRead: 0, older: false, newer: false,
+      };
+    });
+
+    const { container } = render(<MemoryRouter><MessagesPage /></MemoryRouter>);
+    await screen.findByText("notes.md");
+
+    // Accepts .md file when browser provides empty MIME type
+    const fileInput = container.querySelector('input[type="file"]') as HTMLInputElement;
+    const mdFile = new File(["# Hello"], "report.md", { type: "" });
+    fireEvent.change(fileInput, { target: { files: [mdFile] } });
+    expect(await screen.findByText("report.md")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
+
+    // Preview Markdown file
+    const viewButtons = screen.getAllByRole("button", { name: "Смотреть" });
+    expect(viewButtons).toHaveLength(2);
+    fireEvent.click(viewButtons[0]);
+    const mdDialog = await screen.findByRole("dialog");
+    await waitFor(() => expect(mdDialog).toHaveTextContent("Заголовок MD"));
+    expect(mdDialog.querySelector("h1")?.textContent).toBe("Заголовок MD");
+    fireEvent.click(screen.getByRole("button", { name: "Закрыть" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    // Preview PDF file
+    fireEvent.click(screen.getAllByRole("button", { name: "Смотреть" })[1]);
+    expect(await screen.findByTitle("guide.pdf")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Открыть в новой вкладке" })).toHaveAttribute("href", "blob:mock-pdf");
+  });
+
+  it("toggles optional Markdown hint and supports expanded editor modal with preview and send", async () => {
+    const call = mount(false);
+    await screen.findByText("Добрый день");
+
+    // Hint is hidden by default
+    expect(screen.queryByRole("note")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Подсказка по Markdown" }));
+    expect(screen.getByRole("note")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Скрыть подсказку" }));
+    expect(screen.queryByRole("note")).toBeNull();
+
+    // Draft syncs with expanded editor modal
+    const compactInput = screen.getByLabelText("Сообщение");
+    fireEvent.change(compactInput, { target: { value: "Привет, **мир**" } });
+    fireEvent.click(screen.getByRole("button", { name: "Открыть полный редактор" }));
+
+    const expandedInput = await screen.findByLabelText("Полный редактор сообщения");
+    expect(expandedInput).toHaveValue("Привет, **мир**");
+
+    // Formatting button inserts markdown
+    fireEvent.click(screen.getByRole("button", { name: "Жирный" }));
+    expect((expandedInput as HTMLTextAreaElement).value).toContain("**текст**");
+
+    // Switch to preview tab
+    fireEvent.click(screen.getByRole("tab", { name: "Предпросмотр" }));
+    expect(await screen.findByText("мир")).toBeInTheDocument();
+    expect(screen.getByText("мир").tagName).toBe("STRONG");
+
+    // Send from expanded editor modal and close modal
+    const dialog = screen.getByRole("dialog");
+    const sendBtn = Array.from(dialog.querySelectorAll("button")).find(
+      (b) => b.textContent?.includes("Отправить"),
+    )!;
+    fireEvent.click(sendBtn);
+    await waitFor(() =>
+      expect(call).toHaveBeenCalledWith(
+        "/api/messages/c/send",
+        expect.objectContaining({ method: "POST" }),
+      ),
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
 });

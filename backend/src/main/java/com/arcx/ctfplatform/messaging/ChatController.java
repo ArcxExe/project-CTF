@@ -145,7 +145,10 @@ public class ChatController {
     public ResponseEntity<Resource> downloadAttachment(@AuthenticationPrincipal User user,
                                                        @PathVariable UUID attachmentId) {
         var download = chats.downloadAttachment(user.getId(), attachmentId);
-        boolean inline = download.contentType().startsWith("image/");
+        boolean inline = download.contentType().startsWith("image/")
+                || "application/pdf".equals(download.contentType())
+                || "text/markdown".equals(download.contentType())
+                || "text/plain".equals(download.contentType());
         ContentDisposition disposition = (inline ? ContentDisposition.inline() : ContentDisposition.attachment())
                 .filename(download.fileName(), StandardCharsets.UTF_8)
                 .build();

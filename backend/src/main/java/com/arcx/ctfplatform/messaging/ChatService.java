@@ -43,6 +43,8 @@ public class ChatService {
             "image/gif",
             "application/pdf",
             "text/plain",
+            "text/markdown",
+            "text/x-markdown",
             "application/zip"
     );
 
@@ -311,8 +313,8 @@ public class ChatService {
         if (file.getSize() > MAX_ATTACHMENT_SIZE_BYTES) {
             throw new IllegalArgumentException("Размер файла превышает 5 МБ");
         }
-        String contentType = normalizeAllowedMimeType(file.getContentType());
         String originalName = sanitizeOriginalFilename(file.getOriginalFilename());
+        String contentType = normalizeAllowedMimeType(file.getContentType(), originalName);
         String body = caption != null && !caption.isBlank() ? caption.strip() : originalName;
         validateText(body);
 
@@ -327,7 +329,22 @@ public class ChatService {
             try (InputStream in = file.getInputStream()) {
                 Files.copy(in, targetPath, StandardCopyOption.REPLACE_EXISTING);
             }
+            if ("text/markdown".equals(contentType) || "text/plain".equals(contentType)) {
+                validateNoNulBytes(targetPath);
+            }
+        } catch (IllegalArgumentException ex) {
+            try {
+                Files.deleteIfExists(targetPath);
+            } catch (IOException ignored) {
+                // Best-effort cleanup on validation failure.
+            }
+            throw ex;
         } catch (IOException ex) {
+            try {
+                Files.deleteIfExists(targetPath);
+            } catch (IOException ignored) {
+                // Best-effort cleanup on copy failure.
+            }
             throw new IllegalStateException("Не удалось сохранить вложение", ex);
         }
 
@@ -439,14 +456,46 @@ public class ChatService {
     }
 
     static String normalizeAllowedMimeType(String contentType) {
-        if (contentType == null || contentType.isBlank()) {
+        return normalizeAllowedMimeType(contentType, null);
+    }
+
+    static String normalizeAllowedMimeType(String contentType, String originalFilename) {
+        String normalized = contentType == null
+                ? ""
+                : contentType.split(";", 2)[0].strip().toLowerCase(Locale.ROOT);
+        String lowerName = originalFilename == null ? "" : originalFilename.toLowerCase(Locale.ROOT);
+        boolean isMarkdownFilename = lowerName.endsWith(".md") || lowerName.endsWith(".markdown");
+        if (isMarkdownFilename && (normalized.isEmpty()
+                || "application/octet-stream".equals(normalized)
+                || "text/plain".equals(normalized)
+                || "text/markdown".equals(normalized)
+                || "text/x-markdown".equals(normalized))) {
+            return "text/markdown";
+        }
+        if ("text/x-markdown".equals(normalized)) {
+            return "text/markdown";
+        }
+        if (normalized.isEmpty()) {
             throw new IllegalArgumentException("Недопустимый тип файла");
         }
-        String normalized = contentType.split(";", 2)[0].strip().toLowerCase(Locale.ROOT);
         if (!ALLOWED_ATTACHMENT_TYPES.contains(normalized)) {
             throw new IllegalArgumentException("Тип файла не поддерживается: " + normalized);
         }
         return normalized;
+    }
+
+    private static void validateNoNulBytes(Path file) throws IOException {
+        try (InputStream in = Files.newInputStream(file)) {
+            byte[] buffer = new byte[8192];
+            int read;
+            while ((read = in.read(buffer)) != -1) {
+                for (int i = 0; i < read; i++) {
+                    if (buffer[i] == 0) {
+                        throw new IllegalArgumentException("Некорректное содержимое текстового файла");
+                    }
+                }
+            }
+        }
     }
 
     private static String sanitizeOriginalFilename(String rawName) {

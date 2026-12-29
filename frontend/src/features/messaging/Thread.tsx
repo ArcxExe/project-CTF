@@ -1,15 +1,38 @@
-import { Fragment, useContext, useEffect, useLayoutEffect, useRef, useState, type ChangeEvent } from "react";
-import { ArrowDown, ArrowLeft, Check, CheckCheck, CircleCheck, Download, Info, Lock, MessageSquareText, Paperclip, Pin, PinOff, Search, Send, Trash2, X } from "lucide-react";
-import { ClearHistory } from "./ClearHistory";
+import { Fragment, useContext, useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type ClipboardEvent } from "react";
+import {
+  ArrowDown,
+  ArrowLeft,
+  Check,
+  CheckCheck,
+  CircleCheck,
+  HelpCircle,
+  Info,
+  Lock,
+  Maximize2,
+  MessageSquareText,
+  Paperclip,
+  Pin,
+  PinOff,
+  Search,
+  Send,
+  Trash2,
+  X,
+} from "lucide-react";
+import { stripMarkdown } from "@/shared/lib/markdown";
+import { MarkdownContent } from "@/shared/ui/MarkdownContent/MarkdownContent";
 import { Modal } from "@/shared/ui/Modal/Modal";
+import { AttachmentPreviewModal } from "./AttachmentPreviewModal";
+import { ChatAttachmentItem } from "./ChatAttachmentItem";
+import { ClearHistory } from "./ClearHistory";
+import { ExpandedComposerModal } from "./ExpandedComposerModal";
 import { Avatar } from "./Inbox";
 import {
-  ALLOWED_ATTACHMENT_TYPES,
+  ATTACHMENT_ACCEPT,
   MAX_ATTACHMENT_SIZE_BYTES,
   clock,
   errorText,
-  fetchAttachmentBlob,
   formatFileSize,
+  isAllowedAttachmentFile,
   request,
   subtitle,
   uploadAttachment,
@@ -20,82 +43,6 @@ import {
   type Progress,
 } from "./model";
 import { refreshChat, Revision } from "./updates";
-
-function AttachmentItem({ attachment }: { attachment: Attachment }) {
-  const isImage = attachment.contentType.startsWith("image/");
-  const [imageUrl, setImageUrl] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
-
-  useEffect(() => {
-    if (!isImage) return;
-    let active = true;
-    let objectUrl: string | null = null;
-    void fetchAttachmentBlob(attachment.id)
-      .then((blob) => {
-        if (!active) return;
-        objectUrl = URL.createObjectURL(blob);
-        setImageUrl(objectUrl);
-      })
-      .catch(() => {
-        if (active) setImageUrl(null);
-      });
-    return () => {
-      active = false;
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
-    };
-  }, [attachment.id, isImage]);
-
-  const handleDownload = async () => {
-    setLoading(true);
-    try {
-      const blob = await fetchAttachmentBlob(attachment.id);
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = attachment.fileName;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(url);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  if (isImage && imageUrl) {
-    return (
-      <div className="mt-2 space-y-1">
-        <img
-          src={imageUrl}
-          alt={attachment.fileName}
-          className="max-h-56 max-w-full rounded-sm border border-border object-contain"
-        />
-        <button
-          type="button"
-          className="inline-flex items-center gap-1 text-xs underline opacity-85 hover:opacity-100"
-          onClick={() => void handleDownload()}
-          disabled={loading}
-        >
-          <Download size={12} aria-hidden="true" />
-          <span>{attachment.fileName} ({formatFileSize(attachment.sizeBytes)})</span>
-        </button>
-      </div>
-    );
-  }
-
-  return (
-    <button
-      type="button"
-      className="mt-2 inline-flex max-w-full items-center gap-1.5 rounded-sm border border-border bg-surface/60 px-2.5 py-1.5 text-xs font-medium text-foreground hover:bg-surface-hover"
-      onClick={() => void handleDownload()}
-      disabled={loading}
-    >
-      <Download size={13} aria-hidden="true" className="shrink-0" />
-      <span className="truncate">{attachment.fileName}</span>
-      <span className="shrink-0 opacity-70">{formatFileSize(attachment.sizeBytes)}</span>
-    </button>
-  );
-}
 
 function Profile({ contact: c, id }: { contact: Contact; id: string }) {
   const [data, set] = useState<Progress>();
@@ -178,6 +125,10 @@ export function Thread({ contact: c, teacher, close, showProfile, profile, pause
   const [error, fail] = useState("");
   const [draft, edit] = useState("");
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [selectedFilePreviewUrl, setSelectedFilePreviewUrl] = useState<string | null>(null);
+  const [previewAttachment, setPreviewAttachment] = useState<Attachment | null>(null);
+  const [expandedEditorOpen, setExpandedEditorOpen] = useState(false);
+  const [showMdHint, setShowMdHint] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
@@ -194,7 +145,11 @@ export function Thread({ contact: c, teacher, close, showProfile, profile, pause
   const [showJump, setShowJump] = useState(false);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const revision = useContext(Revision);
-  const box = useReadMarker(id ?? "", history, paused || showProfile || clearing);
+  const box = useReadMarker(
+    id ?? "",
+    history,
+    paused || showProfile || clearing || expandedEditorOpen || Boolean(previewAttachment),
+  );
   const scroll = useRef<number | "end" | "initial" | null>("initial");
   const current = useRef<History>();
   const messages = history?.messages ?? [];
@@ -264,6 +219,22 @@ export function Thread({ contact: c, teacher, close, showProfile, profile, pause
     scroll.current = null;
   }, [history, box, divider]);
 
+  useEffect(() => {
+    if (!selectedFile || !selectedFile.type.toLowerCase().startsWith("image/")) {
+      setSelectedFilePreviewUrl(null);
+      return;
+    }
+    if (typeof URL.createObjectURL !== "function") {
+      setSelectedFilePreviewUrl(null);
+      return;
+    }
+    const url = URL.createObjectURL(selectedFile);
+    setSelectedFilePreviewUrl(url);
+    return () => {
+      URL.revokeObjectURL(url);
+    };
+  }, [selectedFile]);
+
   useLayoutEffect(() => {
     const el = composerRef.current;
     if (!el) return;
@@ -305,8 +276,8 @@ export function Thread({ contact: c, teacher, close, showProfile, profile, pause
     }
   }
 
-  async function change(action: string, data: object) {
-    if (!id || busy) return;
+  async function change(action: string, data: object): Promise<boolean> {
+    if (!id || busy) return false;
     wait(true);
     fail("");
     try {
@@ -320,7 +291,13 @@ export function Thread({ contact: c, teacher, close, showProfile, profile, pause
         scroll.current = "end";
       }
       refreshChat();
-    } catch (e) { fail(errorText(e)); } finally { wait(false); }
+      return true;
+    } catch (e) {
+      fail(errorText(e));
+      return false;
+    } finally {
+      wait(false);
+    }
   }
   async function runSearch(nextQuery: string) {
     setSearchQuery(nextQuery);
@@ -341,25 +318,37 @@ export function Thread({ contact: c, teacher, close, showProfile, profile, pause
     }
   }
 
-  function handleFileChange(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0];
-    event.target.value = "";
-    if (!file) return;
+  function acceptFile(file: File) {
     if (file.size > MAX_ATTACHMENT_SIZE_BYTES) {
       fail("Размер файла превышает 5 МБ");
       return;
     }
-    const baseType = file.type.split(";", 2)[0].trim().toLowerCase();
-    if (!ALLOWED_ATTACHMENT_TYPES.has(baseType)) {
-      fail("Тип файла не поддерживается. Разрешены изображения, PDF, TXT и ZIP.");
+    if (!isAllowedAttachmentFile(file)) {
+      fail("Тип файла не поддерживается. Разрешены изображения, PDF, Markdown (.md), TXT и ZIP.");
       return;
     }
     fail("");
     setSelectedFile(file);
   }
 
-  async function send() {
-    if (!(teacher || c.studentCanWrite !== false) || !id || busy) return;
+  function handleFileChange(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    acceptFile(file);
+  }
+
+  function handlePaste(event: ClipboardEvent<HTMLTextAreaElement>) {
+    const files = event.clipboardData?.files;
+    if (!files || files.length === 0) return;
+    const imageFile = Array.from(files).find((f) => f.type.toLowerCase().startsWith("image/"));
+    if (!imageFile) return;
+    event.preventDefault();
+    acceptFile(imageFile);
+  }
+
+  async function send(): Promise<boolean> {
+    if (!(teacher || c.studentCanWrite !== false) || !id || busy) return false;
     if (selectedFile) {
       wait(true);
       fail("");
@@ -369,15 +358,21 @@ export function Thread({ contact: c, teacher, close, showProfile, profile, pause
         edit("");
         scroll.current = "end";
         refreshChat();
+        return true;
       } catch (e) {
         fail(errorText(e));
+        return false;
       } finally {
         wait(false);
       }
-      return;
     }
-    if (draft.trim()) void change("send", { body: draft.trim() });
+    if (draft.trim()) {
+      return change("send", { body: draft.trim() });
+    }
+    return false;
   }
+
+  const canSend = Boolean(history && (draft.trim() || selectedFile));
 
   return <section className="msg-thread">
     <header>
@@ -456,7 +451,7 @@ export function Thread({ contact: c, teacher, close, showProfile, profile, pause
             <div className="max-h-40 space-y-1.5 overflow-y-auto">
               {searchResults.map((match) => (
                 <div key={match.id} className="rounded-sm border border-border bg-surface px-2.5 py-1.5 text-xs">
-                  <div className="truncate text-foreground">{match.body}</div>
+                  <div className="truncate text-foreground">{stripMarkdown(match.body) || match.body}</div>
                   <div className="text-[11px] text-muted-foreground">
                     {match.fromTeacher ? (match.authorName ?? "Преподаватель") : "Студент"} · {clock(new Date(match.sentAt))}
                   </div>
@@ -483,11 +478,25 @@ export function Thread({ contact: c, teacher, close, showProfile, profile, pause
               <div className="msg-day">{date.toLocaleDateString("ru", { day: "numeric", month: "long", year: "numeric" })}</div>}
             {m.id === divider && <div className="msg-divider">Новые сообщения</div>}
             <article className={"msg-bubble" + (own ? " mine" : "")} data-incoming={own ? undefined : m.id}>
-              {m.body}
+              {(() => {
+                const hideDuplicateFilename = Boolean(
+                  m.attachments &&
+                    m.attachments.length === 1 &&
+                    m.body.trim() === m.attachments[0].fileName,
+                );
+                return !hideDuplicateFilename && m.body.trim() ? (
+                  <MarkdownContent content={m.body} compact className="msg-markdown" />
+                ) : null;
+              })()}
               {m.attachments && m.attachments.length > 0 && (
-                <div className="space-y-1">
+                <div className="space-y-1.5">
                   {m.attachments.map((att) => (
-                    <AttachmentItem key={att.id} attachment={att} />
+                    <ChatAttachmentItem
+                      key={att.id}
+                      attachment={att}
+                      own={own}
+                      onPreview={setPreviewAttachment}
+                    />
                   ))}
                 </div>
               )}
@@ -510,57 +519,142 @@ export function Thread({ contact: c, teacher, close, showProfile, profile, pause
       {teacher ? "Студенту отключена отправка сообщений. Вы можете писать." :
         "Преподаватель отключил отправку сообщений. Переписка доступна для чтения."}
     </div>}
-    {(teacher || c.studentCanWrite !== false) && <div className="msg-composer flex-col gap-1.5">
+    {(teacher || c.studentCanWrite !== false) && <div className="msg-composer">
+      <input
+        ref={fileInputRef}
+        type="file"
+        className="hidden"
+        accept={ATTACHMENT_ACCEPT}
+        onChange={handleFileChange}
+      />
       {selectedFile && (
-        <div className="flex w-full items-center justify-between gap-2 rounded-sm border border-border bg-muted/60 px-2.5 py-1 text-xs">
-          <span className="inline-flex min-w-0 items-center gap-1.5">
-            <Paperclip size={13} className="shrink-0 text-primary" aria-hidden="true" />
-            <span className="truncate font-medium">{selectedFile.name}</span>
-            <span className="shrink-0 text-muted-foreground">({formatFileSize(selectedFile.size)})</span>
-          </span>
+        <div className="msg-selected-file">
+          {selectedFilePreviewUrl ? (
+            <img
+              src={selectedFilePreviewUrl}
+              alt={selectedFile.name}
+              className="msg-selected-thumb"
+            />
+          ) : (
+            <Paperclip size={14} className="shrink-0 text-primary" aria-hidden="true" />
+          )}
+          <span className="min-w-0 flex-1 truncate text-xs font-medium">{selectedFile.name}</span>
+          <span className="shrink-0 text-[11px] text-muted-foreground">({formatFileSize(selectedFile.size)})</span>
           <button
             type="button"
             aria-label="Убрать вложение"
             onClick={() => setSelectedFile(null)}
-            className="text-muted-foreground hover:text-foreground"
+            className="msg-selected-remove"
           >
             <X size={14} aria-hidden="true" />
           </button>
         </div>
       )}
-      <div className="flex w-full items-end gap-2">
-        <input
-          ref={fileInputRef}
-          type="file"
-          className="hidden"
-          accept="image/png,image/jpeg,image/webp,image/gif,application/pdf,text/plain,application/zip"
-          onChange={handleFileChange}
-        />
-        <button
-          type="button"
-          className="msg-icon shrink-0"
-          disabled={!history || busy}
-          title="Прикрепить файл (до 5 МБ)"
-          aria-label="Прикрепить файл"
-          onClick={() => fileInputRef.current?.click()}
-        >
-          <Paperclip size={18} aria-hidden="true" />
-        </button>
-        <textarea ref={composerRef} rows={1} aria-label="Сообщение" maxLength={3000} placeholder="Напишите сообщение…" value={draft}
-          className="flex-1"
-          readOnly={busy} onChange={e => edit(e.target.value)}
-          onKeyDown={e => {
-            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && !window.matchMedia?.("(pointer: coarse)").matches) {
-              e.preventDefault();
-              if (history) void send();
-            }
-          }} />
-        {draft.length > 2800 && <small>{draft.length}/3000</small>}
-        <button type="button" className="msg-primary" disabled={!history || (!draft.trim() && !selectedFile) || busy} title="Отправить" aria-label="Отправить" onClick={() => void send()}>
-          <Send size={19} aria-hidden="true" />
-        </button>
+      {showMdHint && (
+        <div className="msg-md-hint" role="note">
+          <span>
+            <code>**жирный**</code> · <code>*курсив*</code> · <code>`код`</code> ·{" "}
+            <code>```блок кода```</code> · <code>- список</code> ·{" "}
+            <code>[ссылка](https://…)</code>
+          </span>
+          <button
+            type="button"
+            aria-label="Скрыть подсказку"
+            onClick={() => setShowMdHint(false)}
+            className="msg-md-hint-close"
+          >
+            <X size={13} aria-hidden="true" />
+          </button>
+        </div>
+      )}
+      <div className="msg-composer-box">
+        <div className="msg-composer-top">
+          <textarea
+            ref={composerRef}
+            rows={1}
+            aria-label="Сообщение"
+            maxLength={3000}
+            placeholder="Напишите сообщение…"
+            value={draft}
+            readOnly={busy}
+            onChange={e => edit(e.target.value)}
+            onPaste={handlePaste}
+            onKeyDown={e => {
+              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && !window.matchMedia?.("(pointer: coarse)").matches) {
+                e.preventDefault();
+                if (history) void send();
+              }
+            }}
+          />
+          <button
+            type="button"
+            className="msg-composer-expand"
+            disabled={!history || busy}
+            title="Открыть полный редактор"
+            aria-label="Открыть полный редактор"
+            onClick={() => setExpandedEditorOpen(true)}
+          >
+            <Maximize2 size={16} aria-hidden="true" />
+          </button>
+        </div>
+        <div className="msg-composer-bar">
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              className="msg-composer-tool"
+              disabled={!history || busy}
+              title="Прикрепить файл (до 5 МБ)"
+              aria-label="Прикрепить файл"
+              onClick={() => fileInputRef.current?.click()}
+            >
+              <Paperclip size={18} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              className="msg-composer-tool"
+              aria-expanded={showMdHint}
+              title="Подсказка по Markdown"
+              aria-label="Подсказка по Markdown"
+              onClick={() => setShowMdHint(prev => !prev)}
+            >
+              <HelpCircle size={17} aria-hidden="true" />
+            </button>
+          </div>
+          <div className="flex items-center gap-2">
+            {draft.length > 2800 && <small className="text-xs text-muted-foreground">{draft.length}/3000</small>}
+            <button
+              type="button"
+              className="msg-primary msg-composer-send"
+              disabled={!canSend || busy}
+              title="Отправить"
+              aria-label="Отправить"
+              onClick={() => void send()}
+            >
+              <Send size={18} aria-hidden="true" />
+            </button>
+          </div>
+        </div>
       </div>
     </div>}
+    <AttachmentPreviewModal
+      attachment={previewAttachment}
+      onClose={() => setPreviewAttachment(null)}
+    />
+    {(teacher || c.studentCanWrite !== false) && (
+      <ExpandedComposerModal
+        open={expandedEditorOpen}
+        onClose={() => setExpandedEditorOpen(false)}
+        draft={draft}
+        onDraftChange={edit}
+        selectedFile={selectedFile}
+        selectedFilePreviewUrl={selectedFilePreviewUrl}
+        onPickFile={() => fileInputRef.current?.click()}
+        onRemoveFile={() => setSelectedFile(null)}
+        onSend={send}
+        busy={busy}
+        canSend={canSend}
+      />
+    )}
     {teacher && id && <Modal title="Очистить историю студента" open={clearing} onClose={() => setClearing(false)} closeDisabled={clearBusy}>
       <ClearHistory conversationId={id} name={c.fullName + " · " + c.groupName} close={() => setClearing(false)} onBusyChange={setClearBusy} />
     </Modal>}
