@@ -207,6 +207,116 @@ describe("Student UX Stage 1 improvements", () => {
       expect(screen.getByPlaceholderText("CTF{...}")).toBeInTheDocument();
     });
 
+    it("updates document.title, renders sibling prev/next links preserving query params, keeps flag on wrong submit, and extracts attachment filename", async () => {
+      const user = userEvent.setup();
+      const prevTitle = document.title;
+      vi.mocked(challengesApi.getById).mockResolvedValue({
+        id: "t-2",
+        title: "Second Task",
+        description: "Find flag",
+        category: "Web",
+        difficulty: "medium",
+        baseScore: 100,
+        points: 100,
+        taskType: "FLAG",
+        attachments: ["https://cdn.example.com/files/challenge_archive.zip?token=123"],
+        createdAt: "2026-12-01T10:00:00Z",
+      });
+      vi.mocked(competitionsApi.getAll).mockResolvedValue([
+        {
+          id: "comp-7",
+          title: "Main CTF",
+          description: "",
+          status: "active",
+          startsAt: "2026-01-01T00:00:00Z",
+          endsAt: null,
+          ratingVisible: true,
+          promoCodesEnabled: true,
+          sumTestPoints: false,
+          leaderboardHidden: false,
+          hiddenStudentIds: [],
+          tasks: [
+            {
+              id: "t-1",
+              title: "First Task",
+              description: "",
+              category: "Web",
+              difficulty: "easy",
+              baseScore: 50,
+              points: 50,
+              createdAt: "2026-12-01T10:00:00Z",
+            },
+            {
+              id: "t-2",
+              title: "Second Task",
+              description: "",
+              category: "Web",
+              difficulty: "medium",
+              baseScore: 100,
+              points: 100,
+              createdAt: "2026-12-01T10:00:00Z",
+            },
+            {
+              id: "t-3",
+              title: "Third Task",
+              description: "",
+              category: "Web",
+              difficulty: "hard",
+              baseScore: 200,
+              points: 200,
+              createdAt: "2026-12-01T10:00:00Z",
+            },
+          ],
+        },
+      ]);
+      vi.mocked(attemptsApi.getHistory).mockResolvedValue([]);
+      vi.mocked(challengesApi.submitFlag).mockResolvedValueOnce({
+        correct: false,
+        isCorrect: false,
+        pointsAdded: 0,
+        message: "Неверный флаг",
+      } as never);
+
+      const { unmount } = render(
+        <MemoryRouter initialEntries={["/participant/tasks/t-2?ctf=comp-7&topic=Web"]}>
+          <Routes>
+            <Route path="/participant/tasks/:taskId" element={<ParticipantTaskPage />} />
+          </Routes>
+        </MemoryRouter>,
+      );
+
+      expect(await screen.findByText("Second Task")).toBeInTheDocument();
+      expect(document.title).toBe("Second Task — CTF Платформа");
+
+      expect(await screen.findByRole("link", { name: "← Пред. задача" })).toHaveAttribute(
+        "href",
+        "/participant/tasks/t-1?ctf=comp-7&topic=Web",
+      );
+      expect(screen.getByRole("link", { name: "След. задача →" })).toHaveAttribute(
+        "href",
+        "/participant/tasks/t-3?ctf=comp-7&topic=Web",
+      );
+
+      const attachmentLink = screen.getByRole("link", { name: "challenge_archive.zip" });
+      expect(attachmentLink).toHaveAttribute("download", "challenge_archive.zip");
+
+      const flagInput = screen.getByPlaceholderText("CTF{...}");
+      expect(flagInput).toHaveAttribute("autocomplete", "off");
+      expect(flagInput).toHaveAttribute("spellcheck", "false");
+      expect(flagInput).toHaveAttribute("autocapitalize", "off");
+
+      await user.type(flagInput, "CTF{{typo}");
+      await user.click(screen.getByRole("button", { name: "Отправить флаг" }));
+
+      await waitFor(() => {
+        expect(challengesApi.submitFlag).toHaveBeenCalledTimes(1);
+      });
+      expect(flagInput).toHaveValue("CTF{typo}");
+
+      unmount();
+      expect(document.title).toBe(prevTitle);
+    });
+
     it("renders inline error state with retry and back button on task load failure", async () => {
       const user = userEvent.setup();
       vi.mocked(challengesApi.getById)
@@ -451,8 +561,8 @@ describe("Student UX Stage 1 improvements", () => {
 
       expect(await screen.findByText("Crypto Warmup")).toBeInTheDocument();
       expect(screen.getByText("50 б.")).toBeInTheDocument();
-      expect(screen.getByText("Лёгкая")).toBeInTheDocument();
-      expect(screen.getByRole("link", { name: "Открыть →" })).toHaveAttribute(
+      expect(screen.getAllByText("Лёгкая").length).toBeGreaterThanOrEqual(2);
+      expect(screen.getByRole("link", { name: "Открыть задачу «Crypto Warmup»" })).toHaveAttribute(
         "href",
         "/participant/tasks/t-1?ctf=comp-99",
       );

@@ -293,4 +293,100 @@ describe("ParticipantRatingPage CTF scoreboard", () => {
     await user.click(screen.getByRole("tab", { name: "Табло CTF и история корректировок" }));
     expect(screen.getByTestId("location-search")).toHaveTextContent("?tab=ctf");
   });
+
+  it("supports search, group filter, jump-to-my-position, avoids fullName collision, and syncs ?ctf=", async () => {
+    const user = userEvent.setup();
+    vi.mocked(competitionsApi.getAll).mockResolvedValue([
+      {
+        id: "c1",
+        title: "CTF 1",
+        description: "",
+        status: "active",
+        startsAt: "2026-12-01T10:00:00Z",
+        endsAt: null,
+        ratingVisible: true,
+        promoCodesEnabled: true,
+        sumTestPoints: false,
+        leaderboardHidden: false,
+        hiddenStudentIds: [],
+      },
+      {
+        id: "c2",
+        title: "CTF 2",
+        description: "",
+        status: "active",
+        startsAt: "2026-12-01T10:00:00Z",
+        endsAt: null,
+        ratingVisible: true,
+        promoCodesEnabled: true,
+        sumTestPoints: false,
+        leaderboardHidden: false,
+        hiddenStudentIds: [],
+      },
+    ]);
+    vi.mocked(connectSseStream).mockImplementation((_url, options) => {
+      options?.onFallback?.();
+      return vi.fn();
+    });
+    vi.mocked(leaderboardApi.getAll).mockResolvedValue([
+      {
+        studentId: "s-other",
+        place: 1,
+        participant: "other_ivan",
+        fullName: "Иванов Иван Иванович",
+        group: "БИСТ-22-2",
+        score: 200,
+        solved: 2,
+        lPercent: 0,
+        kPercent: 0,
+        cPercent: 100,
+        sScore: 0,
+        isEligible: false,
+        recommendedGrade: null,
+      },
+      {
+        studentId: "s-me",
+        place: 2,
+        participant: "ivan_nick",
+        fullName: "Иванов Иван Иванович",
+        group: "БИСТ-22-1",
+        score: 100,
+        solved: 1,
+        lPercent: 0,
+        kPercent: 0,
+        cPercent: 50,
+        sScore: 0,
+        isEligible: false,
+        recommendedGrade: null,
+      },
+    ]);
+
+    const LocationProbe = () => {
+      const location = useLocation();
+      return <div data-testid="location-search">{location.search}</div>;
+    };
+
+    render(
+      <MemoryRouter initialEntries={["/participant/rating?tab=ctf&ctf=c2"]}>
+        <ParticipantRatingPage />
+        <LocationProbe />
+      </MemoryRouter>,
+    );
+
+    const table = await screen.findAllByRole("table").then((tables) => tables[0]);
+    const rows = within(table).getAllByRole("row").slice(1);
+    expect(rows[0]).not.toHaveClass("highlighted-row");
+    expect(rows[1]).toHaveClass("highlighted-row");
+
+    const myPosBtn = screen.getByRole("button", { name: "Моя позиция (#2)" });
+    await user.selectOptions(screen.getByLabelText("Группа"), "БИСТ-22-2");
+    expect(within(table).getAllByRole("row").slice(1)).toHaveLength(1);
+
+    await user.click(myPosBtn);
+    expect(within(table).getAllByRole("row").slice(1)).toHaveLength(2);
+    expect(screen.getByLabelText("Группа")).toHaveValue("");
+
+    await user.selectOptions(screen.getByLabelText("Соревнование CTF"), "c1");
+    expect(screen.getByTestId("location-search")).toHaveTextContent("ctf=c1");
+  });
 });
