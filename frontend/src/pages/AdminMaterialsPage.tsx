@@ -13,8 +13,8 @@ import { streamsApi } from "@/shared/api/services/streams";
 import { cn } from "@/shared/lib/cn";
 import type { Group, Stream } from "@/shared/types/education";
 import {
-  MATERIAL_CATEGORY_LABELS,
-  MATERIAL_CATEGORY_ORDER,
+  formatMaterialCategoryLabel,
+  getAvailableMaterialCategories,
   type CourseMaterial,
   type MaterialCategory,
   type MaterialSavePayload,
@@ -88,19 +88,20 @@ export const AdminMaterialsPage = () => {
     setSelectedIds(new Set());
   }, [activeCategory, scopeFilter, streamFilter, groupFilter, statusFilter, search]);
 
+  const categoryList = useMemo(() => getAvailableMaterialCategories(materials), [materials]);
+
   const categoryCounts = useMemo(() => {
-    const counts: Record<CategoryFilter, number> = {
+    const counts: Record<string, number> = {
       ALL: materials.length,
-      COURSE_OVERVIEW: 0,
-      LECTURE: 0,
-      LAB: 0,
-      OTHER: 0,
     };
+    for (const cat of categoryList) {
+      counts[cat] = 0;
+    }
     for (const item of materials) {
       counts[item.category] = (counts[item.category] ?? 0) + 1;
     }
     return counts;
-  }, [materials]);
+  }, [materials, categoryList]);
 
   const filteredMaterials = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -329,7 +330,7 @@ export const AdminMaterialsPage = () => {
             <span className="opacity-80">({categoryCounts.ALL})</span>
           </button>
 
-          {MATERIAL_CATEGORY_ORDER.map((category) => (
+          {categoryList.map((category) => (
             <button
               key={category}
               type="button"
@@ -341,8 +342,8 @@ export const AdminMaterialsPage = () => {
                   : "border-border bg-surface text-foreground hover:bg-surface-hover",
               )}
             >
-              <span>{MATERIAL_CATEGORY_LABELS[category]}</span>
-              <span className="opacity-80">({categoryCounts[category]})</span>
+              <span>{formatMaterialCategoryLabel(category)}</span>
+              <span className="opacity-80">({categoryCounts[category] ?? 0})</span>
             </button>
           ))}
         </div>
@@ -524,6 +525,7 @@ export const AdminMaterialsPage = () => {
         editingMaterial={editingMaterial}
         streams={streams}
         groups={groups}
+        existingCategories={categoryList}
         isSubmitting={isSubmitting}
         onClose={() => {
           setIsFormOpen(false);

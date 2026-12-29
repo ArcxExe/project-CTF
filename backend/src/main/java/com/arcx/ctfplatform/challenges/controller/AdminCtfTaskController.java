@@ -25,6 +25,7 @@ import org.springframework.web.multipart.MultipartFile;
 
 import com.arcx.ctfplatform.challenges.dto.CtfTaskRequest;
 import com.arcx.ctfplatform.challenges.dto.CtfTaskResponse;
+import com.arcx.ctfplatform.challenges.dto.TaskMaterialContentResponse;
 import com.arcx.ctfplatform.challenges.service.CtfTaskImportService;
 import com.arcx.ctfplatform.challenges.service.CtfTaskService;
 import com.arcx.ctfplatform.users.entity.Role;
@@ -56,6 +57,17 @@ public class AdminCtfTaskController {
             return ResponseEntity.ok(ctfTaskService.getStudentVisibleTaskById(id, competitionId));
         }
         return ResponseEntity.ok(ctfTaskService.getTaskById(id, competitionId));
+    }
+
+    @GetMapping("/{taskId}/materials/{materialId}/content")
+    public ResponseEntity<TaskMaterialContentResponse> getTaskMaterialContent(
+            @PathVariable UUID taskId,
+            @PathVariable UUID materialId,
+            @RequestParam(required = false) UUID competitionId
+    ) {
+        return ResponseEntity.ok(
+                ctfTaskService.getAttachedMaterialContent(taskId, materialId, competitionId)
+        );
     }
 
     @PostMapping

@@ -1,6 +1,5 @@
 package com.arcx.ctfplatform.materials.dto;
 
-import com.arcx.ctfplatform.materials.entity.MaterialCategory;
 import com.arcx.ctfplatform.materials.entity.MaterialVisibilityScope;
 
 import java.time.Instant;
@@ -10,7 +9,7 @@ public record CourseMaterialResponse(
         UUID id,
         String title,
         String description,
-        MaterialCategory category,
+        String category,
         MaterialVisibilityScope visibilityScope,
         UUID streamId,
         String streamName,

@@ -29,22 +29,27 @@ public record CtfTaskResponse(
         String pool,
         Integer wave,
         long solvedCount,
-        boolean firstBloodTaken
+        boolean firstBloodTaken,
+        List<TaskAttachedMaterialDto> attachedMaterials
 ) {
     public CtfTaskResponse(UUID id, String title, String description, String category, String difficulty, Integer baseScore, Instant createdAt) {
-        this(id, title, description, category, difficulty, baseScore, createdAt, false, baseScore, TaskType.FLAG, Collections.emptyList(), null, "GLOBAL", "MAIN", null, 0L, false);
+        this(id, title, description, category, difficulty, baseScore, createdAt, false, baseScore, TaskType.FLAG, Collections.emptyList(), null, "GLOBAL", "MAIN", null, 0L, false, Collections.emptyList());
     }
 
     public CtfTaskResponse(UUID id, String title, String description, String category, String difficulty, Integer baseScore, Instant createdAt, boolean isFirstBloodOnly, Integer maxScore) {
-        this(id, title, description, category, difficulty, baseScore, createdAt, isFirstBloodOnly, maxScore, TaskType.FLAG, Collections.emptyList(), null, "GLOBAL", "MAIN", null, 0L, false);
+        this(id, title, description, category, difficulty, baseScore, createdAt, isFirstBloodOnly, maxScore, TaskType.FLAG, Collections.emptyList(), null, "GLOBAL", "MAIN", null, 0L, false, Collections.emptyList());
     }
 
     public CtfTaskResponse(UUID id, String title, String description, String category, String difficulty, Integer baseScore, Instant createdAt, boolean isFirstBloodOnly, Integer maxScore, TaskType taskType, List<String> attachments) {
-        this(id, title, description, category, difficulty, baseScore, createdAt, isFirstBloodOnly, maxScore, taskType, attachments, null, "GLOBAL", "MAIN", null, 0L, false);
+        this(id, title, description, category, difficulty, baseScore, createdAt, isFirstBloodOnly, maxScore, taskType, attachments, null, "GLOBAL", "MAIN", null, 0L, false, Collections.emptyList());
     }
 
     public CtfTaskResponse(UUID id, String title, String description, String category, String difficulty, Integer baseScore, Instant createdAt, boolean isFirstBloodOnly, Integer maxScore, TaskType taskType, List<String> attachments, String taskCode, String bankId, String pool, Integer wave) {
-        this(id, title, description, category, difficulty, baseScore, createdAt, isFirstBloodOnly, maxScore, taskType, attachments, taskCode, bankId, pool, wave, 0L, false);
+        this(id, title, description, category, difficulty, baseScore, createdAt, isFirstBloodOnly, maxScore, taskType, attachments, taskCode, bankId, pool, wave, 0L, false, Collections.emptyList());
+    }
+
+    public CtfTaskResponse(UUID id, String title, String description, String category, String difficulty, Integer baseScore, Instant createdAt, boolean isFirstBloodOnly, Integer maxScore, TaskType taskType, List<String> attachments, String taskCode, String bankId, String pool, Integer wave, long solvedCount, boolean firstBloodTaken) {
+        this(id, title, description, category, difficulty, baseScore, createdAt, isFirstBloodOnly, maxScore, taskType, attachments, taskCode, bankId, pool, wave, solvedCount, firstBloodTaken, Collections.emptyList());
     }
 
     public CtfTaskResponse withSolveStats(long solvedCount) {
@@ -66,7 +71,31 @@ public record CtfTaskResponse(
                 pool,
                 wave,
                 safeSolved,
-                safeSolved > 0
+                safeSolved > 0,
+                attachedMaterials != null ? attachedMaterials : Collections.emptyList()
+        );
+    }
+
+    public CtfTaskResponse withAttachedMaterials(List<TaskAttachedMaterialDto> materials) {
+        return new CtfTaskResponse(
+                id,
+                title,
+                description,
+                category,
+                difficulty,
+                baseScore,
+                createdAt,
+                isFirstBloodOnly,
+                maxScore,
+                taskType,
+                attachments,
+                taskCode,
+                bankId,
+                pool,
+                wave,
+                solvedCount,
+                firstBloodTaken,
+                materials != null ? List.copyOf(materials) : Collections.emptyList()
         );
     }
 

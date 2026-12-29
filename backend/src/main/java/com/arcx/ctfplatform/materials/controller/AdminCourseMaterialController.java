@@ -3,7 +3,6 @@ package com.arcx.ctfplatform.materials.controller;
 import com.arcx.ctfplatform.common.response.BulkActionResponse;
 import com.arcx.ctfplatform.materials.dto.CourseMaterialResponse;
 import com.arcx.ctfplatform.materials.dto.MaterialBulkActionRequest;
-import com.arcx.ctfplatform.materials.entity.MaterialCategory;
 import com.arcx.ctfplatform.materials.entity.MaterialVisibilityScope;
 import com.arcx.ctfplatform.materials.service.CourseMaterialService;
 import com.arcx.ctfplatform.users.entity.User;
@@ -41,7 +40,7 @@ public class AdminCourseMaterialController {
             @RequestPart("file") MultipartFile file,
             @RequestParam("title") String title,
             @RequestParam(value = "description", required = false) String description,
-            @RequestParam(value = "category", required = false) MaterialCategory category,
+            @RequestParam(value = "category", required = false) String category,
             @RequestParam(value = "visibilityScope", required = false) MaterialVisibilityScope visibilityScope,
             @RequestParam(value = "streamId", required = false) UUID streamId,
             @RequestParam(value = "groupId", required = false) UUID groupId,
@@ -60,7 +59,7 @@ public class AdminCourseMaterialController {
             @RequestPart(value = "file", required = false) MultipartFile file,
             @RequestParam("title") String title,
             @RequestParam(value = "description", required = false) String description,
-            @RequestParam(value = "category", required = false) MaterialCategory category,
+            @RequestParam(value = "category", required = false) String category,
             @RequestParam(value = "visibilityScope", required = false) MaterialVisibilityScope visibilityScope,
             @RequestParam(value = "streamId", required = false) UUID streamId,
             @RequestParam(value = "groupId", required = false) UUID groupId,

@@ -348,4 +348,57 @@ class CourseMaterialServiceTest {
         verify(materialRepository).delete(eq(storedEntity));
         assertThat(Files.exists(download.filePath())).isFalse();
     }
+
+    @Test
+    @DisplayName("Custom category is preserved, normalized, filterable case-insensitively, and max-length checked")
+    void customCategorySupportAndValidation() {
+        MockMultipartFile mdFile = new MockMultipartFile(
+                "file", "notes.md", "text/markdown", "# CTF Web".getBytes(StandardCharsets.UTF_8)
+        );
+        when(materialRepository.save(any(CourseMaterial.class))).thenAnswer(inv -> {
+            CourseMaterial m = inv.getArgument(0);
+            if (m.getId() == null) {
+                m.setId(UUID.randomUUID());
+            }
+            return m;
+        });
+
+        CourseMaterialResponse created = service.createMaterial(
+                adminUser, mdFile, "Web Notes", "desc", "  CTF Web  ",
+                MaterialVisibilityScope.ALL, null, null, false
+        );
+        assertThat(created.category()).isEqualTo("CTF Web");
+        assertThat(created.published()).isFalse();
+
+        CourseMaterial hiddenEntity = CourseMaterial.builder()
+                .id(created.id())
+                .title("Web Notes")
+                .category("CTF Web")
+                .visibilityScope(MaterialVisibilityScope.ALL)
+                .published(false)
+                .originalFilename("notes.md")
+                .storedPath("materials/notes.md")
+                .contentType("text/markdown; charset=utf-8")
+                .fileSize(created.fileSize())
+                .build();
+
+        when(materialRepository.findAllWithScopeOrderByCreatedAtDesc()).thenReturn(List.of(hiddenEntity));
+        List<CourseMaterialResponse> filtered = service.listMaterials(
+                adminUser, "ctf web", null, null, null, null, null
+        );
+        assertThat(filtered).hasSize(1);
+        assertThat(filtered.get(0).category()).isEqualTo("CTF Web");
+
+        // Student still cannot download hidden material directly via CourseMaterialService
+        when(materialRepository.findByIdWithScope(created.id())).thenReturn(Optional.of(hiddenEntity));
+        assertThatThrownBy(() -> service.loadMaterialFileForUser(studentUser, created.id()))
+                .isInstanceOf(AccessDeniedException.class);
+
+        String tooLong = "x".repeat(MaterialCategory.MAX_LENGTH + 1);
+        assertThatThrownBy(() -> service.createMaterial(
+                adminUser, mdFile, "Too Long", null, tooLong,
+                MaterialVisibilityScope.ALL, null, null, true
+        )).isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("100");
+    }
 }

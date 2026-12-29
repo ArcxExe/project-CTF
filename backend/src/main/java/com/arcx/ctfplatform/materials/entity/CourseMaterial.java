@@ -44,10 +44,9 @@ public class CourseMaterial {
     @Column(columnDefinition = "TEXT")
     private String description;
 
-    @Enumerated(EnumType.STRING)
-    @Column(nullable = false, length = 30)
+    @Column(nullable = false, length = 100)
     @Builder.Default
-    private MaterialCategory category = MaterialCategory.OTHER;
+    private String category = MaterialCategory.OTHER;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "visibility_scope", nullable = false, length = 20)

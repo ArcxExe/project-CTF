@@ -14,10 +14,16 @@ import com.arcx.ctfplatform.attempts.repository.AttemptRepository;
 import com.arcx.ctfplatform.attempts.repository.StudentTaskOpenRepository;
 import com.arcx.ctfplatform.challenges.dto.CtfTaskRequest;
 import com.arcx.ctfplatform.challenges.dto.CtfTaskResponse;
+import com.arcx.ctfplatform.challenges.dto.TaskMaterialContentResponse;
 import com.arcx.ctfplatform.challenges.entity.CtfTask;
+import com.arcx.ctfplatform.challenges.entity.CtfTaskMaterial;
 import com.arcx.ctfplatform.challenges.entity.TaskType;
+import com.arcx.ctfplatform.challenges.repository.CtfTaskMaterialRepository;
 import com.arcx.ctfplatform.challenges.repository.CtfTaskRepository;
 import com.arcx.ctfplatform.common.security.FlagHashService;
+import com.arcx.ctfplatform.common.storage.FileStorageService;
+import com.arcx.ctfplatform.materials.entity.CourseMaterial;
+import com.arcx.ctfplatform.materials.repository.CourseMaterialRepository;
 import com.arcx.ctfplatform.competitions.entity.Competition;
 import com.arcx.ctfplatform.competitions.entity.CompetitionStatus;
 import com.arcx.ctfplatform.competitions.repository.CompetitionRepository;
@@ -28,13 +34,19 @@ import com.arcx.ctfplatform.tests.repository.QuizAttemptRepository;
 import com.arcx.ctfplatform.tests.repository.TestRepository;
 import com.arcx.ctfplatform.users.entity.Role;
 import com.arcx.ctfplatform.users.entity.User;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.NoSuchElementException;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import org.junit.jupiter.api.io.TempDir;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -647,5 +659,198 @@ class CtfTaskServiceTest {
 
         assertThat(ctfTaskService.getStudentVisibleTasks()).hasSize(1);
         assertThat(ctfTaskService.getTaskById(taskId).id()).isEqualTo(taskId);
+    }
+
+    @Test
+    @DisplayName("Task materials: attaches hidden markdown material and rejects non-markdown")
+    void attachMaterialsValidatesMarkdownOnlyAndReturnsMeta(@TempDir Path tempDir) throws Exception {
+        CtfTaskMaterialRepository taskMaterialRepo = org.mockito.Mockito.mock(CtfTaskMaterialRepository.class);
+        CourseMaterialRepository materialRepo = org.mockito.Mockito.mock(CourseMaterialRepository.class);
+        FileStorageService storageService = new FileStorageService();
+        ReflectionTestUtils.setField(storageService, "uploadDir", tempDir.toString());
+
+        ctfTaskService.setCtfTaskMaterialRepository(taskMaterialRepo);
+        ctfTaskService.setCourseMaterialRepository(materialRepo);
+        ctfTaskService.setFileStorageService(storageService);
+
+        UUID taskId = UUID.randomUUID();
+        UUID mdId = UUID.randomUUID();
+        UUID pdfId = UUID.randomUUID();
+
+        CourseMaterial mdMat = CourseMaterial.builder()
+                .id(mdId)
+                .title("SQLi Cheat Sheet")
+                .category("CTF Web")
+                .published(false)
+                .originalFilename("sqli.md")
+                .storedPath("materials/sqli.md")
+                .contentType("text/markdown; charset=utf-8")
+                .fileSize(42L)
+                .build();
+
+        CourseMaterial pdfMat = CourseMaterial.builder()
+                .id(pdfId)
+                .title("PDF Guide")
+                .category("LECTURE")
+                .published(true)
+                .originalFilename("guide.pdf")
+                .storedPath("materials/guide.pdf")
+                .contentType("application/pdf")
+                .fileSize(1024L)
+                .build();
+
+        CtfTask savedTask = new CtfTask();
+        savedTask.setId(taskId);
+        savedTask.setTitle("Web Task");
+        savedTask.setBaseScore(100);
+        savedTask.setTaskType(TaskType.FLAG);
+        savedTask.setFlag("CTF{ok}");
+
+        when(ctfTaskRepository.save(any(CtfTask.class))).thenReturn(savedTask);
+        when(materialRepo.findById(mdId)).thenReturn(Optional.of(mdMat));
+        when(materialRepo.findById(pdfId)).thenReturn(Optional.of(pdfMat));
+
+        CtfTaskMaterial link = new CtfTaskMaterial();
+        link.setTaskId(taskId);
+        link.setMaterialId(mdId);
+        link.setMaterial(mdMat);
+        link.setSortOrder(0);
+        when(taskMaterialRepo.findByTaskIdInWithMaterialOrderBySortOrderAsc(List.of(taskId)))
+                .thenReturn(List.of(link));
+
+        CtfTaskRequest okReq = new CtfTaskRequest(
+                "Web Task", "desc", "Web", "easy", 100, "CTF{ok}",
+                false, 100, TaskType.FLAG, List.of("https://tacto.space/login"),
+                null, "GLOBAL", "MAIN", null, null, List.of(mdId)
+        );
+        CtfTaskResponse created = ctfTaskService.createTask(okReq);
+        assertThat(created.attachedMaterials()).hasSize(1);
+        assertThat(created.attachedMaterials().get(0).id()).isEqualTo(mdId);
+        assertThat(created.attachedMaterials().get(0).category()).isEqualTo("CTF Web");
+        verify(taskMaterialRepo).deleteByTaskId(taskId);
+        verify(taskMaterialRepo).save(any(CtfTaskMaterial.class));
+
+        CtfTaskRequest badReq = new CtfTaskRequest(
+                "Web Task", "desc", "Web", "easy", 100, "CTF{ok}",
+                false, 100, TaskType.FLAG, List.of(),
+                null, "GLOBAL", "MAIN", null, null, List.of(pdfId)
+        );
+        assertThatThrownBy(() -> ctfTaskService.createTask(badReq))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("Markdown");
+    }
+
+    @Test
+    @DisplayName("Task materials: student can read hidden attached markdown only if task is accessible")
+    void studentReadsHiddenAttachedMarkdownWhenTaskAccessible(@TempDir Path tempDir) throws Exception {
+        CtfTaskMaterialRepository taskMaterialRepo = org.mockito.Mockito.mock(CtfTaskMaterialRepository.class);
+        CourseMaterialRepository materialRepo = org.mockito.Mockito.mock(CourseMaterialRepository.class);
+        FileStorageService storageService = new FileStorageService();
+        ReflectionTestUtils.setField(storageService, "uploadDir", tempDir.toString());
+
+        ctfTaskService.setCtfTaskMaterialRepository(taskMaterialRepo);
+        ctfTaskService.setCourseMaterialRepository(materialRepo);
+        ctfTaskService.setFileStorageService(storageService);
+
+        Path materialsDir = tempDir.resolve("materials");
+        Files.createDirectories(materialsDir);
+        Files.writeString(materialsDir.resolve("secret.md"), "# Secret Hint\nRead only", StandardCharsets.UTF_8);
+
+        UUID userId = UUID.randomUUID();
+        UUID studentId = UUID.randomUUID();
+        UUID taskId = UUID.randomUUID();
+        UUID matId = UUID.randomUUID();
+        UUID compId = UUID.randomUUID();
+
+        User studentUser = User.builder().id(userId).role(Role.STUDENT).build();
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken(studentUser, null, List.of())
+        );
+        Student student = Student.builder().id(studentId).userId(userId).status(StudentStatus.ACTIVE).build();
+
+        CtfTask task = new CtfTask();
+        task.setId(taskId);
+        task.setTitle("Task 1");
+        task.setPool("MAIN");
+
+        CourseMaterial hiddenMd = CourseMaterial.builder()
+                .id(matId)
+                .title("Hidden MD")
+                .category("CTF Web")
+                .published(false)
+                .originalFilename("secret.md")
+                .storedPath("materials/secret.md")
+                .contentType("text/markdown; charset=utf-8")
+                .fileSize(24L)
+                .build();
+
+        CtfTaskMaterial link = new CtfTaskMaterial();
+        link.setTaskId(taskId);
+        link.setMaterialId(matId);
+        link.setMaterial(hiddenMd);
+
+        Competition comp = Competition.builder()
+                .id(compId)
+                .title("Active CTF")
+                .status(CompetitionStatus.ACTIVE)
+                .startDate(Instant.now().minus(1, ChronoUnit.HOURS))
+                .endDate(Instant.now().plus(2, ChronoUnit.HOURS))
+                .tasks(new LinkedHashSet<>(Set.of(task)))
+                .build();
+
+        when(ctfTaskRepository.findById(taskId)).thenReturn(Optional.of(task));
+        when(studentRepository.findByUserId(userId)).thenReturn(Optional.of(student));
+        when(competitionRepository.findAllByStatus(CompetitionStatus.ACTIVE)).thenReturn(List.of(comp));
+        when(taskMaterialRepo.findByTaskIdAndMaterialIdWithMaterial(taskId, matId)).thenReturn(Optional.of(link));
+
+        TaskMaterialContentResponse content = ctfTaskService.getAttachedMaterialContent(taskId, matId, null);
+        assertThat(content.title()).isEqualTo("Hidden MD");
+        assertThat(content.content()).isEqualTo("# Secret Hint\nRead only");
+
+        // Unattached material throws NoSuchElementException
+        UUID otherMatId = UUID.randomUUID();
+        when(taskMaterialRepo.findByTaskIdAndMaterialIdWithMaterial(taskId, otherMatId)).thenReturn(Optional.empty());
+        assertThatThrownBy(() -> ctfTaskService.getAttachedMaterialContent(taskId, otherMatId, null))
+                .isInstanceOf(NoSuchElementException.class);
+
+        // Student without task access gets AccessDeniedException
+        when(competitionRepository.findAllByStatus(CompetitionStatus.ACTIVE)).thenReturn(List.of());
+        assertThatThrownBy(() -> ctfTaskService.getAttachedMaterialContent(taskId, matId, null))
+                .isInstanceOf(AccessDeniedException.class);
+    }
+
+    @Test
+    @DisplayName("Task materials: cloneTask copies attached material links")
+    void cloneTaskCopiesAttachedMaterials() {
+        CtfTaskMaterialRepository taskMaterialRepo = org.mockito.Mockito.mock(CtfTaskMaterialRepository.class);
+        ctfTaskService.setCtfTaskMaterialRepository(taskMaterialRepo);
+
+        UUID sourceId = UUID.randomUUID();
+        UUID copyId = UUID.randomUUID();
+        UUID matId = UUID.randomUUID();
+
+        CtfTask source = new CtfTask();
+        source.setId(sourceId);
+        source.setTitle("Original");
+        source.setBaseScore(100);
+        source.setFlag("CTF{x}");
+
+        CtfTask savedCopy = new CtfTask();
+        savedCopy.setId(copyId);
+        savedCopy.setTitle("Original (копия)");
+        savedCopy.setBaseScore(100);
+
+        CtfTaskMaterial sourceLink = new CtfTaskMaterial();
+        sourceLink.setTaskId(sourceId);
+        sourceLink.setMaterialId(matId);
+        sourceLink.setSortOrder(0);
+
+        when(ctfTaskRepository.findById(sourceId)).thenReturn(Optional.of(source));
+        when(ctfTaskRepository.save(any(CtfTask.class))).thenReturn(savedCopy);
+        when(taskMaterialRepo.findByTaskIdWithMaterialOrderBySortOrderAsc(sourceId))
+                .thenReturn(List.of(sourceLink));
+
+        ctfTaskService.cloneTask(sourceId);
+        verify(taskMaterialRepo).save(any(CtfTaskMaterial.class));
     }
 }

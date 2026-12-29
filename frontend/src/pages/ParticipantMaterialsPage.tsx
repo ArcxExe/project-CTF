@@ -9,8 +9,8 @@ import {
 import { materialsApi } from "@/shared/api/services/materials";
 import { cn } from "@/shared/lib/cn";
 import {
-  MATERIAL_CATEGORY_LABELS,
-  MATERIAL_CATEGORY_ORDER,
+  formatMaterialCategoryLabel,
+  getAvailableMaterialCategories,
   type CourseMaterial,
   type MaterialCategory,
 } from "@/shared/types/material";
@@ -64,19 +64,20 @@ export const ParticipantMaterialsPage = () => {
     };
   }, [push]);
 
+  const categoryList = useMemo(() => getAvailableMaterialCategories(materials), [materials]);
+
   const categoryCounts = useMemo(() => {
-    const counts: Record<CategoryFilter, number> = {
+    const counts: Record<string, number> = {
       ALL: materials.length,
-      COURSE_OVERVIEW: 0,
-      LECTURE: 0,
-      LAB: 0,
-      OTHER: 0,
     };
+    for (const cat of categoryList) {
+      counts[cat] = 0;
+    }
     for (const item of materials) {
       counts[item.category] = (counts[item.category] ?? 0) + 1;
     }
     return counts;
-  }, [materials]);
+  }, [materials, categoryList]);
 
   const filteredMaterials = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -145,7 +146,7 @@ export const ParticipantMaterialsPage = () => {
             <span className="opacity-80">({categoryCounts.ALL})</span>
           </button>
 
-          {MATERIAL_CATEGORY_ORDER.map((category) => (
+          {categoryList.map((category) => (
             <button
               key={category}
               type="button"
@@ -158,8 +159,8 @@ export const ParticipantMaterialsPage = () => {
                   : "border-border bg-surface text-foreground hover:bg-surface-hover",
               )}
             >
-              <span>{MATERIAL_CATEGORY_LABELS[category]}</span>
-              <span className="opacity-80">({categoryCounts[category]})</span>
+              <span>{formatMaterialCategoryLabel(category)}</span>
+              <span className="opacity-80">({categoryCounts[category] ?? 0})</span>
             </button>
           ))}
         </div>

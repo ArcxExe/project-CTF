@@ -4,6 +4,23 @@ import {
   type FlagRateLimitStatus,
 } from "@/shared/api/services/attempts";
 
+export interface TaskAttachedMaterial {
+  id: string;
+  title: string;
+  category: string;
+  originalFilename: string;
+  fileSize: number;
+}
+
+export interface TaskMaterialContentResponse {
+  id: string;
+  title: string;
+  category: string;
+  originalFilename: string;
+  fileSize: number;
+  content: string;
+}
+
 /**
  * Frontend CTF Task model (formerly Challenge).
  */
@@ -22,6 +39,7 @@ export interface CtfTask {
   createdAt: string;
   taskType?: "FLAG" | string;
   attachments?: string[];
+  attachedMaterials?: TaskAttachedMaterial[];
   taskCode?: string;
   bankId?: string;
   pool?: string;
@@ -44,6 +62,7 @@ export interface ChallengePayload {
   flag?: string;
   taskType?: "FLAG" | string;
   attachments?: string[];
+  materialIds?: string[];
   taskCode?: string;
   bankId?: string;
   pool?: string;
@@ -66,6 +85,7 @@ export interface BackendChallengeResponse {
   createdAt: string;
   taskType?: "FLAG" | string;
   attachments?: string[];
+  attachedMaterials?: TaskAttachedMaterial[];
   taskCode?: string | null;
   bankId?: string | null;
   pool?: string | null;
@@ -128,6 +148,7 @@ export const toChallenge = (response: BackendChallengeResponse): Challenge => {
     createdAt: response.createdAt,
     taskType: response.taskType ?? "FLAG",
     attachments: response.attachments ?? [],
+    attachedMaterials: response.attachedMaterials ?? [],
     taskCode: response.taskCode ?? undefined,
     bankId: response.bankId ?? "GLOBAL",
     pool: response.pool ?? "MAIN",
@@ -146,6 +167,7 @@ const toBackendPayload = (payload: ChallengePayload) => ({
   flag: payload.flag,
   taskType: payload.taskType ?? "FLAG",
   attachments: payload.attachments,
+  materialIds: payload.materialIds,
   taskCode: payload.taskCode,
   bankId: payload.bankId,
   pool: payload.pool,
@@ -186,6 +208,18 @@ export const challengesApi = {
       : `/api/challenges/${id}`;
     const response = await apiRequest<BackendChallengeResponse>(url);
     return toChallenge(response);
+  },
+
+  async getMaterialContent(
+    taskId: string,
+    materialId: string,
+    competitionId?: string,
+  ): Promise<TaskMaterialContentResponse> {
+    const trimmedCompId = competitionId?.trim();
+    const qs = trimmedCompId ? `?competitionId=${encodeURIComponent(trimmedCompId)}` : "";
+    return await apiRequest<TaskMaterialContentResponse>(
+      `/api/challenges/${taskId}/materials/${materialId}/content${qs}`,
+    );
   },
 
   async submitFlag(id: string, flag: string, competitionId?: string): Promise<SubmitFlagResponse> {

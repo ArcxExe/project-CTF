@@ -2,7 +2,6 @@ package com.arcx.ctfplatform.materials.controller;
 
 import com.arcx.ctfplatform.materials.dto.CourseMaterialResponse;
 import com.arcx.ctfplatform.materials.dto.MaterialFileDownload;
-import com.arcx.ctfplatform.materials.entity.MaterialCategory;
 import com.arcx.ctfplatform.materials.entity.MaterialVisibilityScope;
 import com.arcx.ctfplatform.materials.service.CourseMaterialService;
 import com.arcx.ctfplatform.users.entity.User;
@@ -34,7 +33,7 @@ public class CourseMaterialController {
     @GetMapping
     public ResponseEntity<List<CourseMaterialResponse>> listMaterials(
             @AuthenticationPrincipal User currentUser,
-            @RequestParam(required = false) MaterialCategory category,
+            @RequestParam(required = false) String category,
             @RequestParam(required = false) MaterialVisibilityScope scope,
             @RequestParam(required = false) UUID streamId,
             @RequestParam(required = false) UUID groupId,

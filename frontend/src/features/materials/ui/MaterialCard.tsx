@@ -12,8 +12,8 @@ import {
 } from "lucide-react";
 import {
   formatFileSize,
+  formatMaterialCategoryLabel,
   getFileExtension,
-  MATERIAL_CATEGORY_LABELS,
   type CourseMaterial,
 } from "@/shared/types/material";
 import { Badge } from "@/shared/ui/Badge/Badge";
@@ -116,7 +116,7 @@ export const MaterialCard = ({
             <h3 className="min-w-0 break-words text-base font-semibold leading-snug text-foreground">
               {material.title}
             </h3>
-            <Badge tone="info">{MATERIAL_CATEGORY_LABELS[material.category]}</Badge>
+            <Badge tone="info">{formatMaterialCategoryLabel(material.category)}</Badge>
             {isAdmin && (
               <Badge tone="neutral">{formatScopeLabel(material)}</Badge>
             )}
