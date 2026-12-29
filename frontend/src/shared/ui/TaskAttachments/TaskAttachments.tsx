@@ -337,7 +337,7 @@ export const TaskAttachments = ({
                   <div className="truncate font-medium text-foreground" title={att}>
                     {label}
                   </div>
-                  <div className="mt-0.5 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                  <div className="mt-0.5 text-[11px] font-semibold tracking-wide text-muted-foreground">
                     {isFile && extension ? extension : "Ссылка на сайт"}
                   </div>
                 </div>
