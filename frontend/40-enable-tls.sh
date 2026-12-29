@@ -283,6 +283,8 @@ server {
         proxy_set_header X-Forwarded-Proto $scheme;
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection "upgrade";
+        proxy_set_header Cookie "";
+        proxy_set_header Authorization "";
         proxy_buffering off;
         proxy_read_timeout 3600s;
         proxy_send_timeout 3600s;
