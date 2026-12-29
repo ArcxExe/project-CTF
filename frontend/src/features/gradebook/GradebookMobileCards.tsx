@@ -1,5 +1,6 @@
 import { Eye, Pencil } from "lucide-react";
 import type { GradebookRowDto } from "@/shared/api/services/gradebook";
+import { cn } from "@/shared/lib/cn";
 import { Badge, type BadgeProps } from "@/shared/ui/Badge/Badge";
 import { Button } from "@/shared/ui/Button/Button";
 import { Card } from "@/shared/ui/Card/Card";
@@ -137,6 +138,7 @@ export interface GradebookMobileCardsProps {
   editable: boolean;
   showToken?: boolean;
   showCurriculumMeta?: boolean;
+  isCurrentStudent?: (row: GradebookRowDto) => boolean;
   dirtyRows: Record<string, boolean>;
   hasActiveFilters: boolean;
   hasGroupOrStreamFilter: boolean;
@@ -149,6 +151,7 @@ export const GradebookMobileCards = ({
   editable,
   showToken = true,
   showCurriculumMeta = false,
+  isCurrentStudent,
   dirtyRows,
   hasActiveFilters,
   hasGroupOrStreamFilter,
@@ -186,19 +189,32 @@ export const GradebookMobileCards = ({
     ) : (
       rows.map((row) => {
         const isDirty = Boolean(dirtyRows[row.studentId]);
+        const isCurrent = Boolean(isCurrentStudent?.(row));
         const rowLabsCount = resolveRowLabsCount(row);
         const rowKtCount = resolveRowKtCount(row);
         return (
-          <Card key={row.studentId} className="space-y-3">
+          <div key={row.studentId} data-current-student={isCurrent ? "true" : undefined}>
+          <Card
+            className={cn(
+              "space-y-3",
+              isCurrent && "border-primary/60 bg-primary/[0.06] ring-1 ring-primary/30",
+            )}
+          >
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-xs font-medium text-muted-foreground tabular-nums">
                     #{row.rowNumber}
                   </span>
-                  <h3 className="break-words text-sm font-semibold text-foreground sm:text-base">
+                  <h3
+                    className={cn(
+                      "break-words text-sm font-semibold sm:text-base",
+                      isCurrent ? "text-primary" : "text-foreground",
+                    )}
+                  >
                     {row.fullName}
                   </h3>
+                  {isCurrent && <Badge tone="info">Вы</Badge>}
                   {row.status === "disqualified" && <Badge tone="danger">Дисквалифицирован</Badge>}
                   {isDirty && <Badge tone="warning">Не сохранено</Badge>}
                 </div>
@@ -307,6 +323,7 @@ export const GradebookMobileCards = ({
               )}
             </Button>
           </Card>
+          </div>
         );
       })
     )}

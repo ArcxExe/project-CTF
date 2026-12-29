@@ -10,6 +10,7 @@ import {
   Upload,
 } from "lucide-react";
 import { useToastStore } from "@/entities/notification/model/toastStore";
+import { useAuthStore } from "@/features/auth/model/authStore";
 import {
   formatCommaDecimal,
   formatCompactDecimal,
@@ -108,10 +109,12 @@ export const GradebookView = ({
   subtitle,
 }: GradebookViewProps) => {
   const { push } = useToastStore();
+  const currentUser = useAuthStore((s) => s.currentUser);
   const showToken = !(hideToken ?? !editable);
   const showScopeFilters = !(hideScopeFilters ?? !editable);
 
   const [rows, setRows] = useState<GradebookRowDto[]>([]);
+  const [currentStudentId, setCurrentStudentId] = useState<string | null>(null);
   const [groups, setGroups] = useState<Group[]>([]);
   const [streams, setStreams] = useState<Stream[]>([]);
   const [selectedStreamId, setSelectedStreamId] = useState<string>("");
@@ -369,11 +372,17 @@ export const GradebookView = ({
     setIsLoading(true);
     setLoadError(null);
     try {
-      const data = await gradebookApi.getGradebook(
-        selectedGroupId || undefined,
-        selectedStreamId || undefined,
-      );
+      const [data, myRow] = await Promise.all([
+        gradebookApi.getGradebook(
+          selectedGroupId || undefined,
+          selectedStreamId || undefined,
+        ),
+        !editable
+          ? Promise.resolve(gradebookApi.getMyGradebookRow()).catch(() => null)
+          : Promise.resolve(null),
+      ]);
       setRows(data);
+      setCurrentStudentId(myRow?.studentId ?? null);
       initDrafts(data);
     } catch (error) {
       const message =
@@ -721,6 +730,18 @@ export const GradebookView = ({
     setViewMode(nextView);
   };
 
+  const isCurrentStudentRow = (row: GradebookRowDto): boolean => {
+    if (editable) return false;
+    if (currentStudentId) {
+      return row.studentId === currentStudentId;
+    }
+    const normalize = (value?: string | null) =>
+      (value ?? "").trim().toLowerCase().replace(/\s+/g, " ");
+    const userFullName = normalize(currentUser?.fullName);
+    if (!userFullName) return false;
+    return normalize(row.fullName) === userFullName;
+  };
+
   const hasActiveFilters = Boolean(searchQuery.trim() || selectedGroupId || selectedStreamId);
 
   return (
@@ -958,6 +979,7 @@ export const GradebookView = ({
           editable={editable}
           showToken={showToken}
           showCurriculumMeta={hasMixedCurriculum}
+          isCurrentStudent={isCurrentStudentRow}
           dirtyRows={dirtyRows}
           hasActiveFilters={hasActiveFilters}
           hasGroupOrStreamFilter={Boolean(selectedGroupId || selectedStreamId)}
@@ -1128,15 +1150,25 @@ export const GradebookView = ({
                             examScore: draft.examScore,
                           })
                         : null;
-                    const rowBgClass = isDirty
-                      ? "bg-primary/[0.06]"
-                      : idx % 2 === 0
-                        ? "bg-surface"
-                        : "bg-muted";
+                    const isCurrentStudent = isCurrentStudentRow(row);
+                    const rowBgClass = isCurrentStudent
+                      ? "bg-primary/[0.12] dark:bg-primary/[0.18]"
+                      : isDirty
+                        ? "bg-primary/[0.06]"
+                        : idx % 2 === 0
+                          ? "bg-surface"
+                          : "bg-muted";
                     return (
                       <tr
                         key={row.studentId}
-                        className={cn("group transition-colors hover:bg-surface-hover", rowBgClass)}
+                        data-current-student={isCurrentStudent ? "true" : undefined}
+                        className={cn(
+                          "group transition-colors",
+                          isCurrentStudent
+                            ? "hover:bg-primary/[0.16] dark:hover:bg-primary/[0.22]"
+                            : "hover:bg-surface-hover",
+                          rowBgClass,
+                        )}
                       >
                         <td className={cn(TABLE_CELL_CLASS, "tabular-nums")}>{row.rowNumber}</td>
 
@@ -1165,12 +1197,22 @@ export const GradebookView = ({
                         <td
                           className={cn(
                             TABLE_CELL_CLASS,
-                            "sticky left-0 z-10 min-w-[220px] text-left font-medium text-foreground shadow-[2px_0_6px_-2px_rgba(15,23,42,0.08)] dark:shadow-[2px_0_8px_-2px_rgba(0,0,0,0.35)] group-hover:bg-surface-hover",
+                            "sticky left-0 z-10 min-w-[220px] text-left font-medium text-foreground shadow-[2px_0_6px_-2px_rgba(15,23,42,0.08)] dark:shadow-[2px_0_8px_-2px_rgba(0,0,0,0.35)]",
+                            isCurrentStudent
+                              ? "border-l-[3px] border-l-primary group-hover:bg-primary/[0.16] dark:group-hover:bg-primary/[0.22]"
+                              : "group-hover:bg-surface-hover",
                             rowBgClass,
                           )}
                         >
                           <div className="flex flex-wrap items-center gap-1.5">
-                            <span>{row.fullName}</span>
+                            <span className={cn(isCurrentStudent && "font-bold text-primary")}>
+                              {row.fullName}
+                            </span>
+                            {isCurrentStudent && (
+                              <Badge tone="info" className="px-1.5 py-0 text-[10px]">
+                                Вы
+                              </Badge>
+                            )}
                             {row.status === "disqualified" && (
                               <span className="text-xs font-semibold text-danger">
                                 (Дисквалифицирован)

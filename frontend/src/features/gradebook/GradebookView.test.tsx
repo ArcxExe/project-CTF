@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { gradebookApi, type GradebookRowDto } from "@/shared/api/services/gradebook";
@@ -643,5 +643,43 @@ describe("GradebookView", () => {
       expect(screen.queryByRole("columnheader", { name: "ЛР 4" })).not.toBeInTheDocument();
       expect(screen.queryByRole("columnheader", { name: "КТ 3" })).not.toBeInTheDocument();
     });
+  });
+
+  it("highlights the current student row and name in both table and cards views when read-only", async () => {
+    const user = userEvent.setup();
+    const classmateRow: GradebookRowDto = {
+      ...sampleRow,
+      studentId: "s2",
+      rowNumber: 2,
+      fullName: "Алиса Смирнова",
+    };
+    vi.mocked(gradebookApi.getGradebook).mockResolvedValue([sampleRow, classmateRow]);
+    vi.mocked(gradebookApi.getMyGradebookRow).mockResolvedValue(classmateRow);
+
+    const { container } = render(<GradebookView editable={false} />);
+    await waitFor(() => expect(screen.getByText("Алиса Смирнова")).toBeInTheDocument());
+
+    const highlightedRows = container.querySelectorAll('tbody tr[data-current-student="true"]');
+    expect(highlightedRows).toHaveLength(1);
+    const aliceRow = highlightedRows[0] as HTMLElement;
+    expect(within(aliceRow).getByText("Алиса Смирнова")).toHaveClass("text-primary");
+    expect(within(aliceRow).getByText("Вы")).toBeInTheDocument();
+    expect(within(aliceRow).queryByText("Борис Волков")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Карточки" }));
+    const cardsContainer = screen.getByTestId("gradebook-mobile-cards");
+    const highlightedCards = cardsContainer.querySelectorAll('[data-current-student="true"]');
+    expect(highlightedCards).toHaveLength(1);
+    expect(within(highlightedCards[0] as HTMLElement).getByText("Алиса Смирнова")).toHaveClass("text-primary");
+    expect(within(highlightedCards[0] as HTMLElement).getByText("Вы")).toBeInTheDocument();
+  });
+
+  it("does not highlight any student row in admin editable mode", async () => {
+    const { container } = render(<GradebookView editable />);
+    await waitFor(() => expect(screen.getByText("Борис Волков")).toBeInTheDocument());
+
+    expect(gradebookApi.getMyGradebookRow).not.toHaveBeenCalled();
+    expect(container.querySelectorAll('[data-current-student="true"]')).toHaveLength(0);
+    expect(screen.queryByText("Вы")).not.toBeInTheDocument();
   });
 });
