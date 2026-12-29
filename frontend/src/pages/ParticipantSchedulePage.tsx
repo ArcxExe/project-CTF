@@ -467,7 +467,7 @@ export const ParticipantSchedulePage = () => {
                       </div>
                       <Link
                         to={`/participant/materials?material=${encodeURIComponent(m.id)}`}
-                        onClick={() => setSelectedSession(null)}
+                        onClick={() => setSelectedSessionId(null)}
                         className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-sm border border-border bg-surface px-3 text-xs font-medium text-foreground transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       >
                         <span>Перейти</span>
