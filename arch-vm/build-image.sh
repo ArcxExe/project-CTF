@@ -60,7 +60,7 @@ run_inside_container() {
     local bootstrap_root="${work_dir}/bootstrap-root"
     local gpg_dir="${work_dir}/gnupg"
     local cache_dir="${work_dir}/pkg-cache"
-    local cmdline="root=/dev/sda rw rootfstype=ext4 rootwait console=ttyS0 init=/sbin/init-arch-ctf loglevel=3"
+    local cmdline="root=/dev/sda rw rootfstype=ext4 rootwait console=ttyS0 init=/sbin/init-arch-ctf loglevel=3 net.ifnames=0"
 
     if ! is_positive_int "${disk_size_mb}"; then
         echo "ERROR: DISK_SIZE_MB must be a positive integer (got '${disk_size_mb}')" >&2

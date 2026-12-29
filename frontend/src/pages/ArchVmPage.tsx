@@ -166,7 +166,9 @@ export const ArchVmPage = () => {
   const storeRef = useRef<ArchSnapshotStore | null>(null);
   const mountedRef = useRef(true);
   const bootIdRef = useRef(0);
+  const busyTokenRef = useRef(0);
   const isBusyActionRef = useRef(false);
+  const downloadCurrentStateRef = useRef<() => Promise<void>>(() => Promise.resolve());
 
   const effectiveRole = activeUser?.role ?? storeUser?.role ?? "participant";
   const dashboardPath =
@@ -276,30 +278,34 @@ export const ArchVmPage = () => {
 
   useEffect(() => {
     mountedRef.current = true;
+    let cancelled = false;
     const store = createArchSnapshotStore();
     storeRef.current = store;
 
     void (async () => {
       try {
         const loadedManifest = await fetchArchManifest();
-        if (!mountedRef.current) {
+        if (cancelled || !mountedRef.current) {
           return;
         }
         setManifest(loadedManifest);
 
         const user = await authApi.getCurrentUser();
-        if (!mountedRef.current) {
+        if (cancelled || !mountedRef.current) {
           return;
         }
         setActiveUser(user);
 
         const snapshot = await store.loadSnapshot(user.id);
-        if (!mountedRef.current) {
+        if (cancelled || !mountedRef.current) {
           return;
         }
 
         if (!snapshot) {
           await startVm(loadedManifest);
+          if (cancelled || !mountedRef.current) {
+            return;
+          }
           return;
         }
 
@@ -311,7 +317,7 @@ export const ArchVmPage = () => {
           setPageMode("choice-outdated");
         }
       } catch (err) {
-        if (!mountedRef.current) {
+        if (cancelled || !mountedRef.current) {
           return;
         }
         if (err instanceof ArchManifestMissingError) {
@@ -329,6 +335,7 @@ export const ArchVmPage = () => {
     })();
 
     return () => {
+      cancelled = true;
       mountedRef.current = false;
       bootIdRef.current += 1;
       const activeController = controllerRef.current;
@@ -450,14 +457,29 @@ export const ArchVmPage = () => {
 
   const handleDownloadCurrentState = useCallback(async () => {
     const controller = controllerRef.current;
-    if (!controller || !manifest || vmStatus !== "running") {
+    if (!controller || !manifest || vmStatus !== "running" || isBusyActionRef.current) {
       return;
     }
 
+    const thisBootId = bootIdRef.current;
+    const isStillCurrent = () =>
+      mountedRef.current &&
+      bootIdRef.current === thisBootId &&
+      controllerRef.current === controller;
+    const token = ++busyTokenRef.current;
+
+    isBusyActionRef.current = true;
+    setIsBusyAction(true);
     setVmStatus("saving");
     try {
       const rawState = await controller.saveState();
+      if (!isStillCurrent()) {
+        return;
+      }
       const { bytes, compressed } = await compressStateBytes(rawState);
+      if (!isStillCurrent()) {
+        return;
+      }
       const blob = encodeArchStateFile(
         {
           version: 1,
@@ -469,17 +491,15 @@ export const ArchVmPage = () => {
       );
       const filename = buildArchStateFilename();
       triggerBlobDownload(blob, filename);
-      if (mountedRef.current) {
-        setVmStatus("running");
-        setNotice(null);
-        pushToast({
-          title: "Файл состояния скачан",
-          description: filename,
-          variant: "success",
-        });
-      }
+      setVmStatus("running");
+      setNotice(null);
+      pushToast({
+        title: "Файл состояния скачан",
+        description: filename,
+        variant: "success",
+      });
     } catch (err) {
-      if (mountedRef.current) {
+      if (isStillCurrent()) {
         setVmStatus("running");
         const message = getErrorMessage(err, "Не удалось экспортировать состояние ВМ.");
         setNotice({ variant: "error", message });
@@ -489,21 +509,53 @@ export const ArchVmPage = () => {
           variant: "error",
         });
       }
+    } finally {
+      if (busyTokenRef.current === token) {
+        isBusyActionRef.current = false;
+        if (mountedRef.current) {
+          setIsBusyAction(false);
+        }
+      }
     }
   }, [manifest, pushToast, vmStatus]);
 
+  useEffect(() => {
+    downloadCurrentStateRef.current = handleDownloadCurrentState;
+  }, [handleDownloadCurrentState]);
+
   const handleSaveSnapshot = useCallback(async () => {
     const controller = controllerRef.current;
-    if (!controller || !manifest || !activeUser || vmStatus !== "running") {
+    if (
+      !controller ||
+      !manifest ||
+      !activeUser ||
+      vmStatus !== "running" ||
+      isBusyActionRef.current
+    ) {
       return;
     }
 
+    const thisBootId = bootIdRef.current;
+    const isStillCurrent = () =>
+      mountedRef.current &&
+      bootIdRef.current === thisBootId &&
+      controllerRef.current === controller;
+    const token = ++busyTokenRef.current;
+
+    isBusyActionRef.current = true;
+    setIsBusyAction(true);
     setNotice(null);
     setVmStatus("saving");
 
     try {
       const rawState = await controller.saveState();
+      if (!isStillCurrent()) {
+        return;
+      }
       const { bytes, compressed } = await compressStateBytes(rawState);
+      if (!isStillCurrent()) {
+        return;
+      }
       const payload = toExactArrayBuffer(bytes);
 
       const record: ArchSnapshotRecord = {
@@ -516,18 +568,19 @@ export const ArchVmPage = () => {
       };
 
       await getStore().saveSnapshot(record);
-
-      if (mountedRef.current) {
-        setHasUnsavedChanges(false);
-        setVmStatus("running");
-        pushToast({
-          title: "Сессия сохранена",
-          description: `Размер: ${formatByteSize(record.byteLength)}`,
-          variant: "success",
-        });
+      if (!isStillCurrent()) {
+        return;
       }
+
+      setHasUnsavedChanges(false);
+      setVmStatus("running");
+      pushToast({
+        title: "Сессия сохранена",
+        description: `Размер: ${formatByteSize(record.byteLength)}`,
+        variant: "success",
+      });
     } catch (err) {
-      if (!mountedRef.current) {
+      if (!isStillCurrent()) {
         return;
       }
       setVmStatus("running");
@@ -543,7 +596,7 @@ export const ArchVmPage = () => {
           description: "Скачайте файл .archstate, чтобы не потерять прогресс.",
           actionLabel: "Скачать .archstate",
           onClick: () => {
-            void handleDownloadCurrentState();
+            void downloadCurrentStateRef.current();
           },
           variant: "error",
         });
@@ -557,8 +610,15 @@ export const ArchVmPage = () => {
         description: message,
         variant: "error",
       });
+    } finally {
+      if (busyTokenRef.current === token) {
+        isBusyActionRef.current = false;
+        if (mountedRef.current) {
+          setIsBusyAction(false);
+        }
+      }
     }
-  }, [activeUser, getStore, handleDownloadCurrentState, manifest, pushToast, vmStatus]);
+  }, [activeUser, getStore, manifest, pushToast, vmStatus]);
 
   const handleImportButtonClick = useCallback(() => {
     fileInputRef.current?.click();
@@ -589,7 +649,7 @@ export const ArchVmPage = () => {
         mountedRef.current &&
         bootIdRef.current === thisBootId &&
         controllerRef.current === controller;
-      let delegatedToStartVm = false;
+      const token = ++busyTokenRef.current;
 
       isBusyActionRef.current = true;
       setIsBusyAction(true);
@@ -641,7 +701,6 @@ export const ArchVmPage = () => {
         }
 
         if (!controller) {
-          delegatedToStartVm = true;
           await startVm(manifest, { initialState: rawState, markDirty: true });
           return;
         }
@@ -686,7 +745,7 @@ export const ArchVmPage = () => {
           });
         }
       } finally {
-        if (delegatedToStartVm || bootIdRef.current === thisBootId) {
+        if (busyTokenRef.current === token) {
           isBusyActionRef.current = false;
           if (mountedRef.current) {
             setIsBusyAction(false);

@@ -149,6 +149,9 @@ test("createSafeDnsLookup returns verified public IP and passes all/verbatim opt
 test("parseBlockedPorts defaults to {25} and parses comma-separated ports", () => {
   assert.deepEqual(parseBlockedPorts(), new Set([25]));
   assert.deepEqual(parseBlockedPorts(""), new Set([25]));
+  assert.deepEqual(parseBlockedPorts("smtp"), new Set([25]));
+  assert.deepEqual(parseBlockedPorts("25;465"), new Set([25]));
+  assert.deepEqual(parseBlockedPorts("70000"), new Set([25]));
   assert.deepEqual(parseBlockedPorts("25, 465, 587"), new Set([25, 465, 587]));
   assert.deepEqual(parseBlockedPorts("25, invalid, 70000, 0, 587"), new Set([25, 587]));
 });

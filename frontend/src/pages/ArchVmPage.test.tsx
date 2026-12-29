@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { forwardRef, useImperativeHandle } from "react";
+import { forwardRef, StrictMode, useImperativeHandle } from "react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useToastStore } from "@/entities/notification/model/toastStore";
@@ -154,16 +154,27 @@ function makeSnapshot(overrides: Partial<ArchSnapshotRecord> = {}): ArchSnapshot
   };
 }
 
-function renderArchPage() {
-  return render(
+function createDeferred<T>() {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+function renderArchPage(options: { strictMode?: boolean } = {}) {
+  const tree = (
     <MemoryRouter initialEntries={["/arch"]}>
       <Routes>
         <Route path="/arch" element={<ArchVmPage />} />
         <Route path="/participant/dashboard" element={<div>Participant Dashboard</div>} />
         <Route path="/admin/dashboard" element={<div>Admin Dashboard</div>} />
       </Routes>
-    </MemoryRouter>,
+    </MemoryRouter>
   );
+  return render(options.strictMode ? <StrictMode>{tree}</StrictMode> : tree);
 }
 
 describe("ArchVmPage", () => {
@@ -595,5 +606,329 @@ describe("ArchVmPage", () => {
 
     await user.click(screen.getByRole("button", { name: "Выйти без сохранения" }));
     expect(await screen.findByText("Admin Dashboard")).toBeInTheDocument();
+  });
+
+  it("does not double-boot v86 in React 18 StrictMode when an earlier manifest fetch resolves late", async () => {
+    const firstManifest = createDeferred<ArchVmManifest>();
+    const secondManifest = createDeferred<ArchVmManifest>();
+    mockFetchArchManifest
+      .mockReturnValueOnce(firstManifest.promise)
+      .mockReturnValueOnce(secondManifest.promise);
+
+    renderArchPage({ strictMode: true });
+
+    await waitFor(() => {
+      expect(mockFetchArchManifest).toHaveBeenCalledTimes(2);
+    });
+
+    await act(async () => {
+      firstManifest.resolve(MANIFEST);
+      await firstManifest.promise;
+    });
+
+    expect(mockGetCurrentUser).not.toHaveBeenCalled();
+    expect(mockCreateV86ArchController).not.toHaveBeenCalled();
+
+    await act(async () => {
+      secondManifest.resolve(MANIFEST);
+      await secondManifest.promise;
+    });
+
+    expect(await screen.findByText("Работает")).toBeInTheDocument();
+    expect(mockGetCurrentUser).toHaveBeenCalledTimes(1);
+    expect(mockLoadSnapshot).toHaveBeenCalledTimes(1);
+    expect(mockCreateV86ArchController).toHaveBeenCalledTimes(1);
+  });
+
+  it("ignores stale saveState completion after VM reset and blocks concurrent save/download via busy ref lock", async () => {
+    const firstSave = createDeferred<ArrayBuffer>();
+    let resolveSecondReady!: () => void;
+    const firstController = makeController();
+    firstController.saveState = vi.fn(() => firstSave.promise);
+    const secondController = makeController();
+
+    mockCreateV86ArchController
+      .mockImplementationOnce(async (opts: { onEmulatorReady?: () => void }) => {
+        setTimeout(() => opts.onEmulatorReady?.(), 0);
+        return firstController;
+      })
+      .mockImplementationOnce(async (opts: { onEmulatorReady?: () => void }) => {
+        resolveSecondReady = () => opts.onEmulatorReady?.();
+        return secondController;
+      });
+
+    renderArchPage();
+    await screen.findByText("Работает");
+
+    const saveBtn = screen.getByRole("button", { name: "Сохранить" });
+    const downloadBtn = screen.getByRole("button", { name: "Скачать .archstate" });
+
+    fireEvent.click(screen.getByRole("button", { name: "Сбросить" }));
+    const confirmReset = await screen.findByRole("button", {
+      name: /сбросить и перезапустить/i,
+    });
+
+    act(() => {
+      fireEvent.click(saveBtn);
+      fireEvent.click(downloadBtn);
+    });
+
+    expect(firstController.saveState).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(confirmReset);
+    await waitFor(() => {
+      expect(mockCreateV86ArchController).toHaveBeenCalledTimes(2);
+    });
+
+    await act(async () => {
+      firstSave.resolve(new Uint8Array([1, 2, 3, 4]).buffer);
+      await firstSave.promise;
+    });
+
+    expect(mockSaveSnapshot).not.toHaveBeenCalled();
+    expect(screen.getByText("Загрузка")).toBeInTheDocument();
+    expect(
+      useToastStore.getState().items.some((item) => /сохранен|ошибка сохранения/i.test(item.title)),
+    ).toBe(false);
+
+    act(() => {
+      resolveSecondReady();
+    });
+
+    expect(await screen.findByText("Работает")).toBeInTheDocument();
+    expect(saveBtn).toBeEnabled();
+  });
+
+  it("ignores stale download completion after VM reset without triggering download or flipping status", async () => {
+    const firstSave = createDeferred<ArrayBuffer>();
+    let resolveSecondReady!: () => void;
+    const firstController = makeController();
+    firstController.saveState = vi.fn(() => firstSave.promise);
+    const secondController = makeController();
+
+    mockCreateV86ArchController
+      .mockImplementationOnce(async (opts: { onEmulatorReady?: () => void }) => {
+        setTimeout(() => opts.onEmulatorReady?.(), 0);
+        return firstController;
+      })
+      .mockImplementationOnce(async (opts: { onEmulatorReady?: () => void }) => {
+        resolveSecondReady = () => opts.onEmulatorReady?.();
+        return secondController;
+      });
+
+    const originalCreateObjectUrl = Object.getOwnPropertyDescriptor(URL, "createObjectURL");
+    const createObjectUrlMock = vi.fn(() => "blob:mock-stale-download");
+    Object.defineProperty(URL, "createObjectURL", {
+      configurable: true,
+      writable: true,
+      value: createObjectUrlMock,
+    });
+    const anchorClickSpy = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(() => {});
+
+    try {
+      renderArchPage();
+      await screen.findByText("Работает");
+
+      const downloadBtn = screen.getByRole("button", { name: "Скачать .archstate" });
+      const saveBtn = screen.getByRole("button", { name: "Сохранить" });
+
+      fireEvent.click(screen.getByRole("button", { name: "Сбросить" }));
+      const confirmReset = await screen.findByRole("button", {
+        name: /сбросить и перезапустить/i,
+      });
+
+      act(() => {
+        fireEvent.click(downloadBtn);
+        fireEvent.click(saveBtn);
+      });
+
+      expect(firstController.saveState).toHaveBeenCalledTimes(1);
+
+      fireEvent.click(confirmReset);
+      await waitFor(() => {
+        expect(mockCreateV86ArchController).toHaveBeenCalledTimes(2);
+      });
+
+      await act(async () => {
+        firstSave.resolve(new Uint8Array([1, 2, 3, 4]).buffer);
+        await firstSave.promise;
+      });
+
+      expect(createObjectUrlMock).not.toHaveBeenCalled();
+      expect(anchorClickSpy).not.toHaveBeenCalled();
+      expect(screen.getByText("Загрузка")).toBeInTheDocument();
+      expect(
+        useToastStore
+          .getState()
+          .items.some((item) => /скачан|ошибка скачивания/i.test(item.title)),
+      ).toBe(false);
+
+      act(() => {
+        resolveSecondReady();
+      });
+
+      expect(await screen.findByText("Работает")).toBeInTheDocument();
+      expect(downloadBtn).toBeEnabled();
+    } finally {
+      if (originalCreateObjectUrl) {
+        Object.defineProperty(URL, "createObjectURL", originalCreateObjectUrl);
+      } else {
+        delete (URL as { createObjectURL?: unknown }).createObjectURL;
+      }
+      anchorClickSpy.mockRestore();
+    }
+  });
+
+  it("invokes the latest download handler via ref from ArchStorageQuotaError toast action", async () => {
+    let resolveSecondReady!: () => void;
+    const firstController = makeController();
+    const secondController = makeController();
+    mockSaveSnapshot.mockRejectedValueOnce(new ArchStorageQuotaError());
+
+    mockCreateV86ArchController
+      .mockImplementationOnce(async (opts: { onEmulatorReady?: () => void }) => {
+        setTimeout(() => opts.onEmulatorReady?.(), 0);
+        return firstController;
+      })
+      .mockImplementationOnce(async (opts: { onEmulatorReady?: () => void }) => {
+        resolveSecondReady = () => opts.onEmulatorReady?.();
+        return secondController;
+      });
+
+    const originalCreateObjectUrl = Object.getOwnPropertyDescriptor(URL, "createObjectURL");
+    const originalRevokeObjectUrl = Object.getOwnPropertyDescriptor(URL, "revokeObjectURL");
+    const createObjectUrlMock = vi.fn(() => "blob:mock-quota-download");
+    const revokeObjectUrlMock = vi.fn();
+    Object.defineProperty(URL, "createObjectURL", {
+      configurable: true,
+      writable: true,
+      value: createObjectUrlMock,
+    });
+    Object.defineProperty(URL, "revokeObjectURL", {
+      configurable: true,
+      writable: true,
+      value: revokeObjectUrlMock,
+    });
+    const anchorClickSpy = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(() => {});
+
+    try {
+      renderArchPage();
+      await screen.findByText("Работает");
+
+      fireEvent.click(screen.getByRole("button", { name: "Сохранить" }));
+      expect(await screen.findByText(/недостаточно места.*archstate/i)).toBeInTheDocument();
+
+      const quotaToast = useToastStore
+        .getState()
+        .items.find((item) => item.actionLabel === "Скачать .archstate");
+      expect(quotaToast?.onClick).toBeTypeOf("function");
+
+      fireEvent.click(screen.getByRole("button", { name: "Сбросить" }));
+      fireEvent.click(await screen.findByRole("button", { name: /сбросить и перезапустить/i }));
+      await waitFor(() => {
+        expect(mockCreateV86ArchController).toHaveBeenCalledTimes(2);
+      });
+
+      // While the reset VM is still loading, calling the toast action must use the
+      // latest handler (which sees vmStatus === "loading") instead of a stale closure.
+      await act(async () => {
+        quotaToast?.onClick?.();
+      });
+      expect(secondController.saveState).not.toHaveBeenCalled();
+
+      act(() => {
+        resolveSecondReady();
+      });
+      expect(await screen.findByText("Работает")).toBeInTheDocument();
+
+      await act(async () => {
+        quotaToast?.onClick?.();
+      });
+      await waitFor(() => {
+        expect(secondController.saveState).toHaveBeenCalledTimes(1);
+        expect(createObjectUrlMock).toHaveBeenCalledTimes(1);
+      });
+    } finally {
+      if (originalCreateObjectUrl) {
+        Object.defineProperty(URL, "createObjectURL", originalCreateObjectUrl);
+      } else {
+        delete (URL as { createObjectURL?: unknown }).createObjectURL;
+      }
+      if (originalRevokeObjectUrl) {
+        Object.defineProperty(URL, "revokeObjectURL", originalRevokeObjectUrl);
+      } else {
+        delete (URL as { revokeObjectURL?: unknown }).revokeObjectURL;
+      }
+      anchorClickSpy.mockRestore();
+    }
+  });
+
+  it("releases busy lock when .archstate import is interrupted by VM reset during stop", async () => {
+    const stopDeferred = createDeferred<void>();
+    const firstController = makeController();
+    firstController.stop = vi.fn(() => stopDeferred.promise);
+    const secondController = makeController();
+
+    mockCreateV86ArchController
+      .mockImplementationOnce(async (opts: { onEmulatorReady?: () => void }) => {
+        setTimeout(() => opts.onEmulatorReady?.(), 0);
+        return firstController;
+      })
+      .mockImplementationOnce(async (opts: { onEmulatorReady?: () => void }) => {
+        setTimeout(() => opts.onEmulatorReady?.(), 0);
+        return secondController;
+      });
+
+    renderArchPage();
+    await screen.findByText("Работает");
+
+    fireEvent.click(screen.getByRole("button", { name: "Сбросить" }));
+    const confirmReset = await screen.findByRole("button", {
+      name: /сбросить и перезапустить/i,
+    });
+
+    const fileInput = document.querySelector('input[type="file"][accept=".archstate"]') as HTMLInputElement;
+    const validBlob = encodeArchStateFile(
+      {
+        version: 1,
+        imageVersion: MANIFEST.imageVersion,
+        savedAt: "2026-12-29T09:00:00.000Z",
+        compressed: false,
+      },
+      new Uint8Array([1, 2, 3, 4]),
+    );
+    const validBytes = new Uint8Array(await blobToArrayBuffer(validBlob));
+    const validFile = makeTestFile(validBytes, "valid.archstate");
+
+    fireEvent.change(fileInput, { target: { files: [validFile] } });
+    await waitFor(() => {
+      expect(firstController.stop).toHaveBeenCalledTimes(1);
+    });
+
+    fireEvent.click(confirmReset);
+    await waitFor(() => {
+      expect(mockCreateV86ArchController).toHaveBeenCalledTimes(2);
+    });
+    expect(await screen.findByText("Работает")).toBeInTheDocument();
+
+    await act(async () => {
+      stopDeferred.resolve();
+      await stopDeferred.promise;
+    });
+
+    expect(firstController.restoreState).not.toHaveBeenCalled();
+    expect(firstController.run).not.toHaveBeenCalled();
+
+    const saveBtn = screen.getByRole("button", { name: "Сохранить" });
+    expect(saveBtn).toBeEnabled();
+    fireEvent.click(saveBtn);
+
+    await waitFor(() => {
+      expect(secondController.saveState).toHaveBeenCalledTimes(1);
+    });
   });
 });

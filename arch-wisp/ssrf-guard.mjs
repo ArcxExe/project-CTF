@@ -36,7 +36,7 @@ const BLOCKED_HOSTNAME_SUFFIXES = [".local", ".internal", ".localhost"];
 
 /**
  * Parse a comma-separated list of blocked TCP/UDP ports.
- * Defaults to port 25 (SMTP) when unset or empty.
+ * Defaults to port 25 (SMTP) when unset, empty, or containing no valid ports.
  * @param {string} [raw]
  * @returns {Set<number>}
  */
@@ -56,7 +56,7 @@ export function parseBlockedPorts(raw) {
       ports.add(port);
     }
   }
-  return ports;
+  return ports.size > 0 ? ports : new Set(DEFAULT_BLOCKED_PORTS);
 }
 
 /**
