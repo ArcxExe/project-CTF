@@ -1460,39 +1460,56 @@ const ParticipantRatingPageContent = ({
             </Card>
           ) : (
             <DataTable
+              getRowKey={(row) => row.studentId || row.participant}
+              densityToggle
+              maxHeightClassName="max-h-[65vh]"
               columns={[
                 {
                   key: "place",
                   title: "Место",
+                  sortable: true,
+                  sortValue: (row: LeaderboardRow) => row.place,
                   render: (row: any) => <span className="tabular-nums font-semibold">{row.place}</span>,
                 },
                 {
                   key: "participant",
                   title: "Участник",
+                  sortable: true,
+                  sortValue: (row: LeaderboardRow) => row.fullName?.trim() || row.participant,
                   render: (row: LeaderboardRow) => row.fullName?.trim() || row.participant,
                 },
                 { key: "group", title: "Группа" },
                 {
                   key: "score",
                   title: "Баллы CTF",
+                  sortable: true,
+                  sortValue: (row: LeaderboardRow) => row.score,
                   render: (row: any) => <span className="tabular-nums font-semibold">{row.score}</span>,
                 },
                 {
                   key: "solved",
                   title: "Решено",
+                  sortable: true,
+                  sortValue: (row: LeaderboardRow) => row.solved,
                   render: (row: any) => <span className="tabular-nums">{row.solved}</span>,
                 },
               ]}
               rows={rows}
-              rowClassName={(row) =>
-                currentUser &&
-                (row.participant === currentUser.username ||
+              rowClassName={(row) => {
+                if (!currentUser) return "";
+                const currentStudentId = (currentUser as { studentId?: string | null }).studentId;
+                if (currentStudentId && row.studentId) {
+                  return row.studentId === currentStudentId ? "highlighted-row" : "";
+                }
+                return row.participant === currentUser.username ||
                   row.participant === currentUser.email ||
                   row.participant === currentUser.fullName ||
-                  Boolean(row.fullName && currentUser.fullName && row.fullName === currentUser.fullName))
+                  Boolean(
+                    row.fullName && currentUser.fullName && row.fullName === currentUser.fullName,
+                  )
                   ? "highlighted-row"
-                  : ""
-              }
+                  : "";
+              }}
             />
           )}
 
@@ -1502,6 +1519,7 @@ const ParticipantRatingPageContent = ({
               subtitle="Записи о ручном изменении баллов участников преподавателями."
             />
             <DataTable
+              getRowKey={(row) => row.id}
               columns={[
                 { key: "participant", title: "Участник" },
                 {
