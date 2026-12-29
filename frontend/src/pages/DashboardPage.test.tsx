@@ -22,7 +22,8 @@ describe("DashboardPage", () => {
     vi.clearAllMocks();
   });
 
-  it("shows localized Russian heading and status badge on success", async () => {
+  it("shows localized Russian heading, honest updated status badge, and manual refresh button", async () => {
+    const user = userEvent.setup();
     vi.mocked(dashboardApi.getStats).mockResolvedValue({
       registeredStudents: 42,
       publishedChallenges: 15,
@@ -38,9 +39,14 @@ describe("DashboardPage", () => {
     );
 
     expect(await screen.findByRole("heading", { name: "Обзор" })).toBeInTheDocument();
-    expect(screen.getByText("Сервер активен")).toBeInTheDocument();
+    expect(screen.getByText(/Обновлено\s+\d{2}:\d{2}/)).toBeInTheDocument();
     expect(screen.queryByText("backend live")).not.toBeInTheDocument();
     expect(screen.getByText("42")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Обновить обзор" }));
+    await waitFor(() => {
+      expect(dashboardApi.getStats).toHaveBeenCalledTimes(2);
+    });
   });
 
   it("renders inline error state with retry button when loading fails", async () => {
