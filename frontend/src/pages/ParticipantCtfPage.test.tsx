@@ -438,4 +438,81 @@ describe("ParticipantCtfPage", () => {
     expect(screen.getByText("Open Web Task")).toBeInTheDocument();
     expect(screen.getByTestId("locked-ctf-gate-c-closed")).toBeInTheDocument();
   });
+
+  it("shows failed attempt badges with Russian pluralization, continue label, and accessible links", async () => {
+    vi.mocked(competitionsApi.getAll).mockResolvedValue([
+      makeCompetition("c1", "CTF Попытки", [
+        makeTask("t1", "One Fail", "Web"),
+        makeTask("t2", "Two Fails", "Web"),
+        makeTask("t5", "Five Fails", "Web"),
+        makeTask("t-solved", "Solved After Fails", "Web"),
+        makeTask("t-fresh", "Fresh Task", "Web"),
+      ]),
+    ]);
+
+    const makeFail = (attemptId: string, challengeId: string, challengeTitle: string) => ({
+      attemptId,
+      challengeId,
+      challengeTitle,
+      correct: false,
+      earnedPoints: 0,
+      submittedAt: "2026-12-10T10:00:00Z",
+      competitionId: "c1",
+    });
+
+    vi.mocked(attemptsApi.getHistory).mockResolvedValue([
+      makeFail("f1", "t1", "One Fail"),
+      makeFail("f2-1", "t2", "Two Fails"),
+      makeFail("f2-2", "t2", "Two Fails"),
+      makeFail("f5-1", "t5", "Five Fails"),
+      makeFail("f5-2", "t5", "Five Fails"),
+      makeFail("f5-3", "t5", "Five Fails"),
+      makeFail("f5-4", "t5", "Five Fails"),
+      makeFail("f5-5", "t5", "Five Fails"),
+      makeFail("fs-1", "t-solved", "Solved After Fails"),
+      {
+        attemptId: "fs-ok",
+        challengeId: "t-solved",
+        challengeTitle: "Solved After Fails",
+        correct: true,
+        earnedPoints: 100,
+        submittedAt: "2026-12-10T10:05:00Z",
+        competitionId: "c1",
+      },
+    ]);
+
+    render(
+      <MemoryRouter>
+        <ParticipantCtfPage />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText("CTF Попытки")).toBeInTheDocument();
+
+    expect(screen.getByText("1 неверная")).toBeInTheDocument();
+    expect(screen.getByText("2 неверные")).toBeInTheDocument();
+    expect(screen.getByText("5 неверных")).toBeInTheDocument();
+
+    expect(screen.getByRole("link", { name: "Открыть задание «One Fail»" })).toHaveTextContent(
+      "Продолжить →",
+    );
+    expect(screen.getByRole("link", { name: "Открыть задание «Two Fails»" })).toHaveTextContent(
+      "Продолжить →",
+    );
+    expect(screen.getByRole("link", { name: "Открыть задание «Five Fails»" })).toHaveTextContent(
+      "Продолжить →",
+    );
+
+    const solvedHeading = screen.getByRole("heading", { name: "Solved After Fails" });
+    const solvedCard = solvedHeading.closest(".ui-card") ?? solvedHeading.parentElement?.parentElement?.parentElement?.parentElement;
+    expect(solvedCard).not.toBeNull();
+    expect(within(solvedCard as HTMLElement).getByText("✓ Решено")).toBeInTheDocument();
+    expect(within(solvedCard as HTMLElement).queryByText(/неверн/)).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: "Открыть задание «Solved After Fails»" }),
+    ).toHaveTextContent("Открыть →");
+
+    const freshLink = screen.getByRole("link", { name: "Открыть задание «Fresh Task»" });
+    expect(freshLink).toHaveTextContent("Открыть →");
+  });
 });
