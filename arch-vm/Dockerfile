@@ -5,6 +5,7 @@ RUN pacman-key --init \
     && pacman -Sy --noconfirm archlinux-keyring \
     && pacman -Syu --noconfirm --needed \
         arch-install-scripts \
+        binutils \
         ca-certificates \
         cpio \
         curl \

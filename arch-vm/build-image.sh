@@ -27,15 +27,92 @@ build_slim_initramfs() {
         exit 1
     fi
 
-    rm -rf "${initrd_dir}"
-    mkdir -p "${initrd_dir}/bin" "${initrd_dir}/sbin" "${initrd_dir}/modules" \
-        "${initrd_dir}/proc" "${initrd_dir}/sys" "${initrd_dir}/dev" "${initrd_dir}/newroot"
+    if ! command -v readelf >/dev/null 2>&1; then
+        echo "ERROR: readelf (binutils) is required to bundle initramfs shared libraries" >&2
+        exit 1
+    fi
 
-    cp "${busybox_bin}" "${initrd_dir}/bin/busybox"
+    rm -rf "${initrd_dir}"
+    mkdir -p "${initrd_dir}/bin" "${initrd_dir}/sbin" "${initrd_dir}/usr/bin" "${initrd_dir}/usr/lib" \
+        "${initrd_dir}/modules" "${initrd_dir}/proc" "${initrd_dir}/sys" "${initrd_dir}/dev" "${initrd_dir}/newroot"
+    ln -sfn usr/lib "${initrd_dir}/lib"
+
+    declare -A copied_libs=()
+    copy_elf_with_deps() {
+        local elf_path="$1"
+        local interp
+        interp="$(LC_ALL=C readelf -l "${elf_path}" 2>/dev/null | sed -n 's/.*Requesting program interpreter: \([^]]*\).*/\1/p' | head -n 1)"
+        if [[ -n "${interp}" ]]; then
+            local interp_name
+            interp_name="$(basename "${interp}")"
+            if [[ -z "${copied_libs[${interp_name}]:-}" ]]; then
+                local interp_src=""
+                local cand
+                for cand in "${rootfs}${interp}" "${rootfs}/usr/lib/${interp_name}" "${rootfs}/lib/${interp_name}"; do
+                    if [[ -e "${cand}" ]]; then
+                        interp_src="${cand}"
+                        break
+                    fi
+                done
+                if [[ -z "${interp_src}" ]]; then
+                    echo "ERROR: ELF interpreter '${interp}' required by ${elf_path} not found in ${rootfs}" >&2
+                    exit 1
+                fi
+                copied_libs["${interp_name}"]=1
+                cp -L "${interp_src}" "${initrd_dir}/usr/lib/${interp_name}"
+                chmod 0755 "${initrd_dir}/usr/lib/${interp_name}"
+                copy_elf_with_deps "${initrd_dir}/usr/lib/${interp_name}"
+            fi
+        fi
+
+        local lib_name
+        while IFS= read -r lib_name; do
+            [[ -z "${lib_name}" ]] && continue
+            if [[ -n "${copied_libs[${lib_name}]:-}" ]]; then
+                continue
+            fi
+            local lib_src=""
+            local cand
+            for cand in "${rootfs}/usr/lib/${lib_name}" "${rootfs}/lib/${lib_name}" "${rootfs}/usr/lib32/${lib_name}"; do
+                if [[ -e "${cand}" ]]; then
+                    lib_src="${cand}"
+                    break
+                fi
+            done
+            if [[ -z "${lib_src}" ]]; then
+                echo "ERROR: Shared library '${lib_name}' required by ${elf_path} not found in ${rootfs}" >&2
+                exit 1
+            fi
+            copied_libs["${lib_name}"]=1
+            cp -L "${lib_src}" "${initrd_dir}/usr/lib/${lib_name}"
+            chmod 0755 "${initrd_dir}/usr/lib/${lib_name}"
+            copy_elf_with_deps "${initrd_dir}/usr/lib/${lib_name}"
+        done < <(LC_ALL=C readelf -d "${elf_path}" 2>/dev/null | sed -n 's/.*(NEEDED).*Shared library: \[\([^]]*\)\].*/\1/p')
+    }
+
+    cp -L "${busybox_bin}" "${initrd_dir}/bin/busybox"
     chmod 0755 "${initrd_dir}/bin/busybox"
-    for applet in sh ash mount umount insmod switch_root mkdir mknod sleep cat ls echo test true false; do
+    copy_elf_with_deps "${initrd_dir}/bin/busybox"
+    for applet in sh ash mkdir mknod sleep cat ls echo test true false; do
         ln -sf busybox "${initrd_dir}/bin/${applet}"
     done
+
+    # Arch Linux's mkinitcpio-busybox is dynamically linked and omits mount, insmod,
+    # and switch_root; copy util-linux tools and kmod just like mkinitcpio's base hook.
+    local tool
+    for tool in mount umount switch_root kmod; do
+        local tool_src="${rootfs}/usr/bin/${tool}"
+        if [[ ! -x "${tool_src}" ]]; then
+            echo "ERROR: Required initramfs binary not found in ${rootfs}: /usr/bin/${tool}" >&2
+            exit 1
+        fi
+        cp -L "${tool_src}" "${initrd_dir}/bin/${tool}"
+        chmod 0755 "${initrd_dir}/bin/${tool}"
+        copy_elf_with_deps "${initrd_dir}/bin/${tool}"
+    done
+    ln -sf kmod "${initrd_dir}/bin/insmod"
+    ln -sf ../bin/kmod "${initrd_dir}/sbin/insmod"
+    echo "    Bundled ${#copied_libs[@]} shared library file(s) for initramfs binaries"
 
     local wanted_mods=(
         crc16
@@ -145,14 +222,14 @@ build_slim_initramfs() {
 #!/bin/busybox sh
 export PATH=/bin:/sbin
 
-/bin/busybox mount -t proc proc /proc
-/bin/busybox mount -t sysfs sysfs /sys
-/bin/busybox mount -t devtmpfs devtmpfs /dev
+/bin/mount -t proc proc /proc
+/bin/mount -t sysfs sysfs /sys
+/bin/mount -t devtmpfs devtmpfs /dev
 
 echo -e "\033[1;36m::\033[0m Loading v86 boot modules..."
 for mod in /modules/*.ko; do
     [ -f "$mod" ] || continue
-    /bin/busybox insmod "$mod" 2>/dev/null || true
+    /bin/insmod "$mod" 2>/dev/null || true
 done
 
 ROOT_DEV=""
@@ -175,14 +252,14 @@ if [ ! -b "$ROOT_DEV" ]; then
     exec /bin/busybox sh
 fi
 
-if ! /bin/busybox mount -t ext4 -o rw,noatime "$ROOT_DEV" /newroot; then
+if ! /bin/mount -t ext4 -o rw,noatime "$ROOT_DEV" /newroot; then
     echo -e "\033[1;31m[FAILED]\033[0m Could not mount ${ROOT_DEV} as ext4. Dropping to rescue shell."
     exec /bin/busybox sh
 fi
 
-/bin/busybox umount /proc 2>/dev/null || true
-/bin/busybox umount /sys 2>/dev/null || true
-exec /bin/busybox switch_root /newroot /sbin/init-arch-ctf
+/bin/umount /proc 2>/dev/null || true
+/bin/umount /sys 2>/dev/null || true
+exec /bin/switch_root /newroot /sbin/init-arch-ctf
 EOF
     chmod 0755 "${initrd_dir}/init"
 
