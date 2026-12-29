@@ -566,17 +566,18 @@ EOF
     local image_version="arch32-${built_day}-${artifact_hash}"
 
     echo "==> Writing manifest.json (imageVersion=${image_version})..."
+    local version_query="?v=${image_version}"
     jq -n \
         --arg imageVersion "${image_version}" \
         --arg builtAt "${built_at}" \
         --argjson diskSizeBytes "${disk_size_bytes}" \
         --argjson memorySizeMb "${memory_size_mb}" \
-        --arg kernelUrl "/arch-vm/vmlinuz" \
-        --arg initrdUrl "/arch-vm/initramfs.img" \
-        --arg diskUrl "/arch-vm/arch.img" \
+        --arg kernelUrl "/arch-vm/vmlinuz${version_query}" \
+        --arg initrdUrl "/arch-vm/initramfs.img${version_query}" \
+        --arg diskUrl "/arch-vm/arch.img${version_query}" \
         --arg cmdline "${cmdline}" \
-        --arg biosUrl "/arch-vm/seabios.bin" \
-        --arg vgaBiosUrl "/arch-vm/vgabios.bin" \
+        --arg biosUrl "/arch-vm/seabios.bin${version_query}" \
+        --arg vgaBiosUrl "/arch-vm/vgabios.bin${version_query}" \
         '{
             imageVersion: $imageVersion,
             builtAt: $builtAt,

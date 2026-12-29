@@ -44,6 +44,27 @@ function toError(err: unknown): Error {
   return err instanceof Error ? err : new Error(String(err));
 }
 
+export function withImageVersion(url: string, imageVersion: string): string {
+  const trimmedVersion = imageVersion.trim();
+  if (!trimmedVersion) {
+    return url;
+  }
+  const hashIndex = url.indexOf("#");
+  const baseAndQuery = hashIndex >= 0 ? url.slice(0, hashIndex) : url;
+  const hash = hashIndex >= 0 ? url.slice(hashIndex) : "";
+  const queryIndex = baseAndQuery.indexOf("?");
+  if (queryIndex >= 0) {
+    const query = baseAndQuery.slice(queryIndex + 1);
+    const params = new URLSearchParams(query);
+    if (params.has("v")) {
+      return url;
+    }
+    const separator = query.length > 0 ? "&" : "";
+    return `${baseAndQuery}${separator}v=${encodeURIComponent(trimmedVersion)}${hash}`;
+  }
+  return `${baseAndQuery}?v=${encodeURIComponent(trimmedVersion)}${hash}`;
+}
+
 export async function createV86ArchController(
   options: CreateV86ArchControllerOptions,
 ): Promise<ArchVmController> {
@@ -58,19 +79,21 @@ export async function createV86ArchController(
   } = options;
 
   const { V86: V86Constructor } = await import("v86");
+  const versionedUrl = (url: string): string =>
+    withImageVersion(url, manifest.imageVersion);
 
   const emulator = new V86Constructor({
     memory_size: manifest.memorySizeMb * 1024 * 1024,
     hda: {
-      url: manifest.diskUrl,
+      url: versionedUrl(manifest.diskUrl),
       async: true,
       size: manifest.diskSizeBytes,
     },
     bzimage: {
-      url: manifest.kernelUrl,
+      url: versionedUrl(manifest.kernelUrl),
     },
     initrd: {
-      url: manifest.initrdUrl,
+      url: versionedUrl(manifest.initrdUrl),
     },
     cmdline: manifest.cmdline,
     net_device: {
@@ -79,10 +102,10 @@ export async function createV86ArchController(
     },
     wasm_path: V86_WASM_PATH,
     bios: {
-      url: manifest.biosUrl ?? DEFAULT_BIOS_URL,
+      url: versionedUrl(manifest.biosUrl ?? DEFAULT_BIOS_URL),
     },
     vga_bios: {
-      url: manifest.vgaBiosUrl ?? DEFAULT_VGA_BIOS_URL,
+      url: versionedUrl(manifest.vgaBiosUrl ?? DEFAULT_VGA_BIOS_URL),
     },
     autostart: !initialState,
   }) as V86WithNetworkAdapter;
