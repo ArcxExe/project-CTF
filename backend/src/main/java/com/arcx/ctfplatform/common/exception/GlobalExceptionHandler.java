@@ -354,7 +354,7 @@ public class GlobalExceptionHandler {
             case "Unsupported file extension. Allowed extensions: .pdf, .zip, .txt" ->
                     "Недопустимое расширение файла. Разрешены: .pdf, .zip, .txt";
             case "Uploaded file exceeds maximum size of 10 MB" ->
-                    "Размер файла превышает допустимый лимит (10 МБ)";
+                    "Размер загружаемого файла превышает допустимый лимит";
             case "Invalid PDF file content",
                  "Invalid PNG image content",
                  "Invalid JPEG image content",
@@ -418,7 +418,25 @@ public class GlobalExceptionHandler {
                     yield "Задание с таким идентификатором (task_id) уже существует";
                 }
                 if (raw.startsWith("Invalid lab number:")) {
-                    yield "Некорректный номер лабораторной работы (допустимы 1–8)";
+                    yield "Некорректный номер лабораторной работы";
+                }
+                if (raw.startsWith("Uploaded file exceeds maximum size")) {
+                    yield "Размер загружаемого файла превышает допустимый лимит";
+                }
+                if (raw.startsWith("Competition not found:")) {
+                    yield "Соревнование не найдено";
+                }
+                if (raw.startsWith("Test not found:")) {
+                    yield "Тест не найден";
+                }
+                if (raw.startsWith("Task not found:")) {
+                    yield "Задание не найдено";
+                }
+                if (raw.startsWith("Group not found:")) {
+                    yield "Группа не найдена";
+                }
+                if (raw.startsWith("User not found:")) {
+                    yield "Пользователь не найден";
                 }
                 if (raw.startsWith("Invalid score in CSV")) {
                     yield "Некорректное значение баллов в CSV-файле";

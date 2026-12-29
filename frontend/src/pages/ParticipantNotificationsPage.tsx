@@ -14,6 +14,7 @@ import {
 import { cn } from "@/shared/lib/cn";
 import { Button } from "@/shared/ui/Button/Button";
 import { Card } from "@/shared/ui/Card/Card";
+import { ErrorState } from "@/shared/ui/ErrorState/ErrorState";
 import { PageHeader } from "@/shared/ui/PageHeader/PageHeader";
 
 const PAGE_SIZE = 20;
@@ -329,9 +330,11 @@ export const ParticipantNotificationsPage = () => {
               <span>Загружаем уведомления…</span>
             </div>
           ) : error ? (
-            <p role="alert" className="py-6 text-center text-sm text-danger">
-              {error}
-            </p>
+            <ErrorState
+              title="Не удалось загрузить уведомления"
+              message={error}
+              onRetry={() => void load(0, false)}
+            />
           ) : items.length === 0 ? (
             <div className="flex flex-col items-center gap-2 py-12 text-center text-sm text-muted-foreground">
               <Bell className="h-6 w-6 opacity-40" aria-hidden="true" />

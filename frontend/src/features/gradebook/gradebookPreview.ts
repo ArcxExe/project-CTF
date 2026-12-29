@@ -6,6 +6,7 @@ export interface GradebookRowDraftLike {
   kt2: string;
   kt3: string;
   kt4: string;
+  kts?: Record<number, string>;
   examScore: string;
 }
 
@@ -53,22 +54,35 @@ export function computeGradebookRowPreview(
     };
   }
 
+  const labsCount = row.labsCount && row.labsCount > 0 ? row.labsCount : Math.max(8, Object.keys(row.labs ?? {}).length);
+  const maxLabScore = row.maxLabScore && row.maxLabScore > 0 ? row.maxLabScore : DEFAULT_MAX_LAB_SCORE;
+
   let labSum = 0;
-  for (let i = 1; i <= 8; i++) {
+  for (let i = 1; i <= labsCount; i++) {
     labSum += Math.max(0, parseGradebookNumber(draft.labs[i] ?? "0"));
   }
-  const totalLab = round2(clamp(labSum, 0, DEFAULT_MAX_LAB_SCORE));
-  const lPercent = round2(clamp((totalLab / DEFAULT_MAX_LAB_SCORE) * 100, 0, 100));
+  const totalLab = round2(clamp(labSum, 0, maxLabScore));
+  const lPercent = round2(clamp((totalLab / maxLabScore) * 100, 0, 100));
 
-  const totalKt = round2(
-    Math.max(0, parseGradebookNumber(draft.kt1)) +
+  const ktCount = row.ktCount && row.ktCount > 0 ? row.ktCount : 4;
+  let ktSum = 0;
+  let maxKtSum = 0;
+  if (draft.kts && Object.keys(draft.kts).length > 0) {
+    for (let slot = 1; slot <= ktCount; slot++) {
+      ktSum += Math.max(0, parseGradebookNumber(draft.kts[slot] ?? "0"));
+      maxKtSum += row.maxKtScores?.[slot] ?? (slot === 1 ? row.maxKt1 : slot === 2 ? row.maxKt2 : slot === 3 ? row.maxKt3 : slot === 4 ? row.maxKt4 : 25) ?? 25;
+    }
+  } else {
+    ktSum =
+      Math.max(0, parseGradebookNumber(draft.kt1)) +
       Math.max(0, parseGradebookNumber(draft.kt2)) +
       Math.max(0, parseGradebookNumber(draft.kt3)) +
-      Math.max(0, parseGradebookNumber(draft.kt4)),
-  );
-  const rawMaxKt =
-    (row.maxKt1 ?? 0) + (row.maxKt2 ?? 0) + (row.maxKt3 ?? 0) + (row.maxKt4 ?? 0);
-  const maxKtTotal = rawMaxKt > 0 ? rawMaxKt : 100;
+      Math.max(0, parseGradebookNumber(draft.kt4));
+    maxKtSum =
+      (row.maxKt1 ?? 0) + (row.maxKt2 ?? 0) + (row.maxKt3 ?? 0) + (row.maxKt4 ?? 0);
+  }
+  const totalKt = round2(ktSum);
+  const maxKtTotal = row.maxTotalKt && row.maxTotalKt > 0 ? row.maxTotalKt : maxKtSum > 0 ? maxKtSum : 100;
   const kPercent = round2(clamp((totalKt / maxKtTotal) * 100, 0, 100));
 
   const totalPoints = round2(totalLab + totalKt);

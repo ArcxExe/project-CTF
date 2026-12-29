@@ -75,6 +75,11 @@ public class TelegramBroadcast {
             return Map.of("cancelled",true);
         }
         var people = Arrays.asList(json.readValue(draft.recipients,BroadcastService.Recipient[].class));
+        if ("edit".equals(input.action())) {
+            db.sql("UPDATE chat_broadcast_drafts SET body=null, expires_at=now()+interval '15 minutes' WHERE chat_id=? AND id=?")
+                    .params(chat, draft.id).update();
+            return new Preview(draft.id, draft.audience, people.size());
+        }
         if ("preview".equals(input.action())) {
             ChatService.validateText(input.body());
             // An earlier confirmation button must never send subsequently edited text.

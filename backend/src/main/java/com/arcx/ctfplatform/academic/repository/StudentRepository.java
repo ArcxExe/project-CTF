@@ -55,14 +55,33 @@ public interface StudentRepository extends JpaRepository<Student, UUID> {
     @Query("SELECT s FROM Student s WHERE s.userId = :userId")
     Optional<Student> findByUserIdWithLock(@Param("userId") UUID userId);
 
-    @Query("SELECT s FROM Student s WHERE " +
-           "(:firstName IS NULL OR LOWER(s.firstName) LIKE LOWER(CONCAT('%', CAST(:firstName AS string), '%'))) AND " +
-           "(:lastName IS NULL OR LOWER(s.lastName) LIKE LOWER(CONCAT('%', CAST(:lastName AS string), '%'))) AND " +
-           "(:studentCode IS NULL OR LOWER(s.studentCode) LIKE LOWER(CONCAT('%', CAST(:studentCode AS string), '%')))")
+    @Query("""
+           SELECT s FROM Student s
+           LEFT JOIN s.academicGroup g
+           LEFT JOIN g.academicFlow f
+           WHERE (:firstName IS NULL OR LOWER(s.firstName) LIKE LOWER(CONCAT('%', CAST(:firstName AS string), '%')))
+             AND (:lastName IS NULL OR LOWER(s.lastName) LIKE LOWER(CONCAT('%', CAST(:lastName AS string), '%')))
+             AND (:studentCode IS NULL OR LOWER(s.studentCode) LIKE LOWER(CONCAT('%', CAST(:studentCode AS string), '%')))
+             AND (:search IS NULL OR (
+                  LOWER(CONCAT(COALESCE(s.lastName, ''), ' ', COALESCE(s.firstName, ''), ' ', COALESCE(s.middleName, ''))) LIKE LOWER(CONCAT('%', CAST(:search AS string), '%'))
+               OR LOWER(CONCAT(COALESCE(s.firstName, ''), ' ', COALESCE(s.lastName, ''))) LIKE LOWER(CONCAT('%', CAST(:search AS string), '%'))
+               OR LOWER(COALESCE(s.studentCode, '')) LIKE LOWER(CONCAT('%', CAST(:search AS string), '%'))
+               OR LOWER(COALESCE(s.tokenInfo, '')) LIKE LOWER(CONCAT('%', CAST(:search AS string), '%'))
+               OR LOWER(COALESCE(g.name, '')) LIKE LOWER(CONCAT('%', CAST(:search AS string), '%'))
+               OR LOWER(COALESCE(f.name, '')) LIKE LOWER(CONCAT('%', CAST(:search AS string), '%'))
+             ))
+             AND (:groupId IS NULL OR g.id = :groupId)
+             AND (:flowId IS NULL OR f.id = :flowId)
+             AND (:status IS NULL OR s.status = :status)
+           """)
     Page<Student> findByFilters(
             @Param("firstName") String firstName,
             @Param("lastName") String lastName,
             @Param("studentCode") String studentCode,
+            @Param("search") String search,
+            @Param("groupId") UUID groupId,
+            @Param("flowId") UUID flowId,
+            @Param("status") com.arcx.ctfplatform.academic.entity.StudentStatus status,
             Pageable pageable
     );
 

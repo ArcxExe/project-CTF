@@ -265,7 +265,7 @@ export const ParticipantTestRunnerPage = () => {
       try {
         const [publishedTests, existingAttempts] = await Promise.all([
           testsApi.getPublished(),
-          testsApi.getAttempts().catch(() => [] as QuizAttempt[]),
+          testsApi.getAttempts(),
         ]);
         if (cancelled) return;
 
@@ -895,7 +895,7 @@ export const ParticipantTestRunnerPage = () => {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2.5">
                   <CheckCircle2 className="h-6 w-6 shrink-0 text-success" aria-hidden="true" />
-                  <h2 className="text-xl font-bold text-foreground">Тест завершен</h2>
+                  <h2 className="text-xl font-bold text-foreground">Тест завершён</h2>
                 </div>
                 {(allowedAttempts > 1 || submittedAttempts.length > 1) && (
                   <Badge tone="neutral" className="tabular-nums">
@@ -1201,7 +1201,7 @@ export const ParticipantTestRunnerPage = () => {
                   className={cn(
                     "inline-flex items-center gap-1.5 rounded-sm border px-2.5 py-1 text-sm font-bold tabular-nums",
                     isTimerDanger
-                      ? "animate-pulse border-red-500/30 bg-red-500/[0.12] text-danger"
+                      ? "animate-pulse motion-reduce:animate-none border-red-500/30 bg-red-500/[0.12] text-danger"
                       : "border-border bg-muted text-foreground",
                   )}
                 >

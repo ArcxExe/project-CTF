@@ -19,6 +19,18 @@ public interface StudentLabHistoryRepository extends JpaRepository<StudentLabHis
 
     List<StudentLabHistory> findAllByStudentIdAndLabNumberOrderByCreatedAtDesc(UUID studentId, int labNumber);
 
+    @Query("""
+            SELECT h FROM StudentLabHistory h
+            WHERE (:fromTime IS NULL OR h.createdAt >= :fromTime)
+              AND (:toTime IS NULL OR h.createdAt <= :toTime)
+            ORDER BY h.createdAt DESC
+            """)
+    List<StudentLabHistory> findForReport(
+            @Param("fromTime") java.time.Instant fromTime,
+            @Param("toTime") java.time.Instant toTime,
+            org.springframework.data.domain.Pageable pageable
+    );
+
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("DELETE FROM StudentLabHistory h")
     int deleteAllHistory();

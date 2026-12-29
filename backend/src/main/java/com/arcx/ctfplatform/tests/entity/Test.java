@@ -71,7 +71,7 @@ public class Test {
     private Integer ktNumber;
 
     private static final java.util.regex.Pattern KT_NUMBER_PATTERN = java.util.regex.Pattern.compile(
-            "(?:кт|kt|контрольн(?:ая|ой)\\s*(?:точк[аиеу]|работ[аыеу])?)\\s*[№#\\-–—:]?\\s*([1-4])(?!\\d)",
+            "(?:кт|kt|контрольн(?:ая|ой)\\s*(?:точк[аиеу]|работ[аыеу])?)\\s*[№#\\-–—:]?\\s*([1-9]|1[0-2])(?!\\d)",
             java.util.regex.Pattern.CASE_INSENSITIVE | java.util.regex.Pattern.UNICODE_CASE
     );
 
@@ -83,7 +83,7 @@ public class Test {
     }
 
     public Integer getEffectiveKtNumber() {
-        if (ktNumber != null && ktNumber >= 1 && ktNumber <= 4) {
+        if (ktNumber != null && ktNumber >= 1 && ktNumber <= 12) {
             return ktNumber;
         }
         if (title != null && isControlPoint()) {

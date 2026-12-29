@@ -15,6 +15,7 @@ import {
   Trash2,
   User,
 } from "lucide-react";
+import { Link } from "react-router-dom";
 import { useToastStore } from "@/entities/notification/model/toastStore";
 import { supportApi } from "@/shared/api/services/support";
 import { cn } from "@/shared/lib/cn";
@@ -226,22 +227,30 @@ export const ParticipantSupportPage = () => {
           title="Поддержка"
           subtitle="ИИ-помощник по курсу, баллам, материалам и CTF-заданиям"
         />
-        <Card className="flex flex-col items-start gap-3 sm:flex-row sm:items-center">
-          <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-sm border border-amber-500/30 bg-amber-500/[0.12] text-warning">
-            <AlertTriangle className="h-5 w-5" aria-hidden="true" />
-          </span>
-          <div className="space-y-1">
-            <div className="text-sm font-semibold text-foreground">
-              {!chatState.enabled
-                ? "ИИ-поддержка сейчас отключена"
-                : "ИИ-поддержка ещё не настроена"}
+        <Card className="flex flex-col items-start gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-start gap-3">
+            <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-sm border border-amber-500/30 bg-amber-500/[0.12] text-warning">
+              <AlertTriangle className="h-5 w-5" aria-hidden="true" />
+            </span>
+            <div className="space-y-1">
+              <div className="text-sm font-semibold text-foreground">
+                {!chatState.enabled
+                  ? "ИИ-поддержка сейчас отключена"
+                  : "ИИ-поддержка ещё не настроена"}
+              </div>
+              <p className="text-sm text-muted-foreground">
+                {!chatState.enabled
+                  ? "Чат поддержки временно отключён. Если вам нужна помощь по курсу, обратитесь к преподавателю или администратору курса."
+                  : "ИИ-помощник сейчас недоступен, так как сервис ещё не настроен. Обратитесь к преподавателю или администратору курса."}
+              </p>
             </div>
-            <p className="text-sm text-muted-foreground">
-              {!chatState.enabled
-                ? "Чат поддержки временно отключён. Если вам нужна помощь по курсу, обратитесь к преподавателю или администратору курса."
-                : "ИИ-помощник сейчас недоступен, так как сервис ещё не настроен. Обратитесь к преподавателю или администратору курса."}
-            </p>
           </div>
+          <Link
+            to="/participant/messages"
+            className="inline-flex min-h-[40px] shrink-0 items-center justify-center rounded-sm bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            Написать преподавателю →
+          </Link>
         </Card>
       </div>
     );

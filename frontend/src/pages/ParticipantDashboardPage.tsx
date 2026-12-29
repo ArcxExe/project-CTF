@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { useToastStore } from "@/entities/notification/model/toastStore";
+import { useAuthStore } from "@/features/auth/model/authStore";
 import {
   calculateWhatIf,
   createInitialWhatIfInput,
@@ -23,6 +24,7 @@ import {
   type WhatIfInput,
 } from "@/features/grading/whatIfCalculator";
 import { WhatIfCalculator } from "@/features/grading/WhatIfCalculator";
+import { StudentOnboardingCard } from "@/features/onboarding/StudentOnboardingCard";
 import { useWrappedStatus } from "@/features/wrapped/model/useWrappedStatus";
 import {
   studentDashboardApi,
@@ -133,6 +135,7 @@ const INACTIVE_BINDING_STATUSES = new Set([
 
 export const ParticipantDashboardPage = () => {
   const { push } = useToastStore();
+  const currentUser = useAuthStore((state) => state.currentUser);
   const { status: wrappedStatus } = useWrappedStatus(true);
   const [data, setData] = useState<StudentDashboardResponse | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -287,6 +290,14 @@ export const ParticipantDashboardPage = () => {
         </div>
       )}
 
+      {currentUser?.id && (
+        <StudentOnboardingCard
+          userId={currentUser.id}
+          bindingStatus={data.bindingStatus}
+          dashboard={data}
+        />
+      )}
+
       {wrappedStatus?.available && wrappedStatus.showBanner && (
         <Link
           to="/participant/wrapped"
@@ -331,7 +342,7 @@ export const ParticipantDashboardPage = () => {
                 </h2>
                 <p className="m-0 text-sm text-muted-foreground tabular-nums">
                   {isPreviewActive && whatIfResult.cumulativeGrade === null && whatIfContext?.examScore === null
-                    ? "Недопуск: отметьте зачёт всех 8 ЛР, чтобы увидеть накопительную оценку."
+                    ? `Недопуск: отметьте зачёт всех ${labsTotal} ЛР, чтобы увидеть накопительную оценку.`
                     : displayedGrade === null
                       ? "Оценка появится после подтверждения привязки и зачёта лабораторных работ."
                       : displayedNextGrade !== null && displayedPointsToNext !== null

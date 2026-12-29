@@ -598,8 +598,8 @@ public class TestService {
         if (request.title().trim().length() > 200) {
             throw new IllegalArgumentException("Title must not exceed 200 characters");
         }
-        if (request.ktNumber() != null && (request.ktNumber() < 1 || request.ktNumber() > 4)) {
-            throw new IllegalArgumentException("ktNumber must be between 1 and 4");
+        if (request.ktNumber() != null && (request.ktNumber() < 1 || request.ktNumber() > 12)) {
+            throw new IllegalArgumentException("ktNumber must be between 1 and 12");
         }
         if (request.maxAttempts() != null && (request.maxAttempts() < 1 || request.maxAttempts() > 100)) {
             throw new IllegalArgumentException("maxAttempts must be between 1 and 100");

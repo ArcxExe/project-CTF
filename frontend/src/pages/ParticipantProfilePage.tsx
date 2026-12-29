@@ -20,8 +20,10 @@ import { useAuthStore } from "@/features/auth/model/authStore";
 import { leaderboardApi, type LeaderboardRow } from "@/shared/api/services/leaderboard";
 import { attemptsApi, type AttemptHistoryEntry } from "@/shared/api/services/attempts";
 import { StudentSubmissionHistoryCard } from "@/features/attempts/ui/StudentSubmissionHistoryCard";
+import { StudentTelegramCard } from "@/features/notifications/StudentTelegramCard";
 import { gradebookApi, type GradebookRowDto } from "@/shared/api/services/gradebook";
 import { DEFAULT_CTF_NORM } from "@/shared/api/services/gradingSettings";
+import { studentDashboardApi, type StudentDashboardResponse } from "@/shared/api/services/studentDashboard";
 import { attendanceApi } from "@/shared/api/services/attendance";
 import type { StudentAttendanceRow, AttendanceStatus } from "@/shared/types/attendance";
 import { Loader } from "@/shared/ui/Loader/Loader";
@@ -113,6 +115,7 @@ export const ParticipantProfilePage = () => {
   const [leaderboard, setLeaderboard] = useState<LeaderboardRow[]>([]);
   const [myGradebook, setMyGradebook] = useState<GradebookRowDto | null>(null);
   const [myAttendance, setMyAttendance] = useState<StudentAttendanceRow | null>(null);
+  const [dashboard, setDashboard] = useState<StudentDashboardResponse | null>(null);
   const [loadErrors, setLoadErrors] = useState<ProfileLoadErrors>({});
   const [isLoading, setIsLoading] = useState(true);
   const [isTokenCopied, setIsTokenCopied] = useState(false);
@@ -134,11 +137,12 @@ export const ParticipantProfilePage = () => {
     setIsLoading(true);
     setLoadErrors({});
 
-    const [histRes, lbRes, gbRes, attRes] = await Promise.allSettled([
+    const [histRes, lbRes, gbRes, attRes, dashRes] = await Promise.allSettled([
       attemptsApi.getHistory(),
       leaderboardApi.getAll(),
       gradebookApi.getMyGradebookRow(),
       attendanceApi.getMyAttendance(),
+      studentDashboardApi.getDashboard(),
     ]);
 
     if (!isMountedRef.current) return;
@@ -171,6 +175,12 @@ export const ParticipantProfilePage = () => {
     } else {
       setMyAttendance(null);
       nextErrors.attendance = getErrorMessage(attRes.reason, "Не удалось загрузить посещаемость");
+    }
+
+    if (dashRes.status === "fulfilled") {
+      setDashboard(dashRes.value);
+    } else {
+      setDashboard(null);
     }
 
     setLoadErrors(nextErrors);
@@ -269,7 +279,27 @@ export const ParticipantProfilePage = () => {
   const ctfNorm = myGradebook?.ctfNorm ?? DEFAULT_CTF_NORM;
   const ctfCoeff = myGradebook?.ctfCoeff ?? Math.min(ctfScore / ctfNorm, 1);
   const totalPoints = myGradebook?.totalPoints ?? totalLab + totalKt;
-  const maxTotalPoints = myGradebook?.maxTotalPoints ?? 143 + maxTotalKt;
+  const labCells = Object.values(myGradebook?.labs ?? {});
+  const summedLabMax = labCells.reduce((acc, cell) => acc + (cell?.maxScore ?? 0), 0);
+  const derivedLabMaxFromTotal =
+    myGradebook?.maxTotalPoints != null && myGradebook?.maxTotalKt != null
+      ? Math.max(0, myGradebook.maxTotalPoints - myGradebook.maxTotalKt)
+      : 0;
+  const maxLabScore =
+    dashboard?.labMax != null && dashboard.labMax > 0
+      ? dashboard.labMax
+      : summedLabMax > 0
+        ? summedLabMax
+        : derivedLabMaxFromTotal > 0
+          ? derivedLabMaxFromTotal
+          : 143;
+  const totalLabsCount =
+    dashboard?.labsSummary?.totalCount != null && dashboard.labsSummary.totalCount > 0
+      ? dashboard.labsSummary.totalCount
+      : labCells.length > 0
+        ? labCells.length
+        : 8;
+  const maxTotalPoints = myGradebook?.maxTotalPoints ?? maxLabScore + maxTotalKt;
   const sScore = myGradebook?.sScore ?? myLbEntry?.sScore ?? 0;
   const isEligible = myGradebook?.isEligible ?? myLbEntry?.isEligible ?? false;
   const acceptedLabs = myGradebook?.acceptedLabsCount ?? 0;
@@ -296,7 +326,7 @@ export const ParticipantProfilePage = () => {
     <div className="space-y-5">
       <PageHeader
         title="Профиль студента и успеваемость"
-        subtitle={`Сводка баллов по регламенту курса: Лабораторные (143 б.), Контрольные точки (КТ 1–4), CTF (${ctfNorm} б.), Успеваемость S% и Посещаемость.`}
+        subtitle={`Сводка баллов по регламенту курса: Лабораторные (${maxLabScore.toFixed(0)} б.), Контрольные точки (КТ 1–${myGradebook?.ktCount ?? 4}), CTF (${ctfNorm} б.), Успеваемость S% и Посещаемость.`}
         actions={<Badge tone={statusMeta.tone}>{statusMeta.label}</Badge>}
       />
 
@@ -356,7 +386,7 @@ export const ParticipantProfilePage = () => {
                 </span>
               </div>
               <p className="text-xs text-muted-foreground">
-                {isEligible ? "Допуск к аттестации получен" : "Требуется зачёт 8/8 ЛР"}
+                {isEligible ? "Допуск к аттестации получен" : `Требуется зачёт ${totalLabsCount}/${totalLabsCount} ЛР`}
               </p>
               {myGradebook?.examScore != null && (
                 <p className="text-xs text-muted-foreground tabular-nums">
@@ -375,16 +405,16 @@ export const ParticipantProfilePage = () => {
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0 space-y-1">
               <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                Лабораторные (ЛР 1–8)
+                Лабораторные (ЛР 1–{totalLabsCount})
               </p>
               <div className="flex items-baseline gap-1.5 tabular-nums">
                 <span className="text-3xl font-bold tracking-tight text-foreground">
                   {totalLab.toFixed(2)}
                 </span>
-                <span className="text-sm text-muted-foreground">/ 143.00</span>
+                <span className="text-sm text-muted-foreground">/ {maxLabScore.toFixed(2)}</span>
               </div>
               <p className="text-xs text-muted-foreground tabular-nums">
-                {lPercent.toFixed(2)}% · зачтено {acceptedLabs}/8
+                {lPercent.toFixed(2)}% · зачтено {acceptedLabs}/{totalLabsCount}
               </p>
             </div>
             <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-sm bg-muted text-primary">
@@ -397,7 +427,7 @@ export const ParticipantProfilePage = () => {
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0 space-y-1">
               <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                Контрольные точки (КТ 1–4)
+                Контрольные точки (КТ 1–{myGradebook?.ktCount ?? 4})
               </p>
               <div className="flex items-baseline gap-1.5 tabular-nums">
                 <span className="text-3xl font-bold tracking-tight text-foreground">
@@ -487,6 +517,8 @@ export const ParticipantProfilePage = () => {
         </Card>
       </div>
 
+      <StudentTelegramCard />
+
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         <Card>
           <div className="space-y-4">
@@ -521,7 +553,7 @@ export const ParticipantProfilePage = () => {
               <div className="flex flex-col gap-1 py-2.5 first:pt-0 last:pb-0 sm:flex-row sm:items-baseline sm:justify-between sm:gap-4">
                 <dt className="shrink-0 text-sm text-muted-foreground">Лабораторные (Общее ЛР)</dt>
                 <dd className="min-w-0 text-sm font-semibold text-foreground tabular-nums sm:text-right">
-                  {totalLab.toFixed(2)} / 143.00 ({lPercent.toFixed(2)}%, зачтено {acceptedLabs}/8)
+                  {totalLab.toFixed(2)} / {maxLabScore.toFixed(2)} ({lPercent.toFixed(2)}%, зачтено {acceptedLabs}/{totalLabsCount})
                 </dd>
               </div>
               <div className="flex flex-col gap-1 py-2.5 first:pt-0 last:pb-0 sm:flex-row sm:items-baseline sm:justify-between sm:gap-4">
@@ -581,7 +613,7 @@ export const ParticipantProfilePage = () => {
               </div>
               <div className="flex flex-col gap-1 py-2.5 first:pt-0 last:pb-0 sm:flex-row sm:items-baseline sm:justify-between sm:gap-4">
                 <dt className="shrink-0 text-sm text-muted-foreground">
-                  Допуск к аттестации (8/8 ЛР)
+                  Допуск к аттестации ({totalLabsCount}/{totalLabsCount} ЛР)
                 </dt>
                 <dd
                   className={cn(
@@ -590,12 +622,12 @@ export const ParticipantProfilePage = () => {
                   )}
                 >
                   {isEligible
-                    ? acceptedLabs >= 8
-                      ? "Допущен (8/8 ЛР зачтены)"
-                      : `Допущен вручную (зачтено ${acceptedLabs}/8 ЛР)`
+                    ? acceptedLabs >= totalLabsCount
+                      ? `Допущен (${totalLabsCount}/${totalLabsCount} ЛР зачтены)`
+                      : `Допущен вручную (зачтено ${acceptedLabs}/${totalLabsCount} ЛР)`
                     : acceptedLabs === 0 && totalLab > 0
-                    ? "Нет допуска (0/8 ЛР — зачёт по работам не подтверждён)"
-                    : `Нет допуска (${acceptedLabs}/8 ЛР)`}
+                    ? `Нет допуска (0/${totalLabsCount} ЛР — зачёт по работам не подтверждён)`
+                    : `Нет допуска (${acceptedLabs}/${totalLabsCount} ЛР)`}
                 </dd>
               </div>
               <div className="flex flex-col gap-1 py-2.5 first:pt-0 last:pb-0 sm:flex-row sm:items-baseline sm:justify-between sm:gap-4">

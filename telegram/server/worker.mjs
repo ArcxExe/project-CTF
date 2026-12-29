@@ -71,7 +71,13 @@ export function worker({ store, username = '', post, origin = '', makeTransport 
   install(config, true);
 
   function state() {
-    return { ...publicStatus(config, username, origin), warning: fatalPollingError || pollingError || deliveryError };
+    const missingOriginWarning = (!config.paused && config.token && !(config.platformUrl || origin))
+      ? 'Не задан HTTPS-адрес платформы — кнопки-ссылки в уведомлениях отключены.'
+      : '';
+    return {
+      ...publicStatus(config, username, origin),
+      warning: fatalPollingError || pollingError || deliveryError || missingOriginWarning,
+    };
   }
   async function change(input) {
     if (updating) throw new LocalError('Дождитесь завершения проверки.');

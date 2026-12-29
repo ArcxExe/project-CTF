@@ -25,6 +25,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.arcx.ctfplatform.students.dto.lab.LabScoreResponse;
 import com.arcx.ctfplatform.academic.entity.Student;
+import com.arcx.ctfplatform.academic.model.GroupCurriculum;
 import com.arcx.ctfplatform.students.entity.lab.LabHistorySource;
 import com.arcx.ctfplatform.students.entity.lab.LabScore;
 import com.arcx.ctfplatform.students.entity.lab.LabScoreHistory;
@@ -140,7 +141,8 @@ public class LabScoreService {
             UUID actorUserId,
             String actorName
     ) {
-        if (student == null || studentLabHistoryRepository == null || labNumber < 1 || labNumber > 8) {
+        if (student == null || studentLabHistoryRepository == null
+                || labNumber < GroupCurriculum.MIN_LABS_COUNT || labNumber > GroupCurriculum.MAX_LABS_COUNT) {
             return;
         }
         LabHistorySource safeSource = source != null ? source : LabHistorySource.GRADEBOOK;
@@ -234,11 +236,17 @@ public class LabScoreService {
     );
 
     public static LabSpec getLabSpec(int labNumber) {
-        LabSpec spec = LAB_SPECS.get(labNumber);
-        if (spec == null) {
-            throw new IllegalArgumentException("Invalid lab number: " + labNumber + ". Expected 1 to 8.");
-        }
-        return spec;
+        return getLabSpec(labNumber, GroupCurriculum.DEFAULT);
+    }
+
+    public static LabSpec getLabSpec(int labNumber, GroupCurriculum curriculum) {
+        GroupCurriculum safe = curriculum != null ? curriculum : GroupCurriculum.DEFAULT;
+        GroupCurriculum.GroupLabConfig cfg = safe.labConfig(labNumber);
+        return new LabSpec(cfg.labNumber(), cfg.maxRawScore(), cfg.maxDefenseScore());
+    }
+
+    public static LabSpec getLabSpecForStudent(Student student, int labNumber) {
+        return getLabSpec(labNumber, GroupCurriculum.resolveForStudent(student, null));
     }
 
     public static double roundToTwoDecimals(double value) {

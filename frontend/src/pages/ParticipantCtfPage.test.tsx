@@ -438,4 +438,74 @@ describe("ParticipantCtfPage", () => {
     expect(screen.getByText("Open Web Task")).toBeInTheDocument();
     expect(screen.getByTestId("locked-ctf-gate-c-closed")).toBeInTheDocument();
   });
+
+  it("filters by difficulty chips, syncs query params, shows failed attempts badge, and sets task link aria-label", async () => {
+    const user = userEvent.setup();
+    vi.mocked(competitionsApi.getAll).mockResolvedValue([
+      makeCompetition("c1", "CTF Filter", [
+        { ...makeTask("t1", "Easy Task", "Web"), difficulty: "easy" },
+        { ...makeTask("t2", "Hard Task", "Crypto"), difficulty: "hard" },
+        { ...makeTask("t3", "Solved Hard", "Crypto"), difficulty: "hard" },
+      ]),
+    ]);
+    vi.mocked(attemptsApi.getHistory).mockResolvedValue([
+      {
+        attemptId: "a1",
+        challengeId: "t2",
+        challengeTitle: "Hard Task",
+        correct: false,
+        earnedPoints: 0,
+        submittedAt: "2026-12-10T10:00:00Z",
+        competitionId: "c1",
+      },
+      {
+        attemptId: "a2",
+        challengeId: "t2",
+        challengeTitle: "Hard Task",
+        correct: false,
+        earnedPoints: 0,
+        submittedAt: "2026-12-10T10:01:00Z",
+        competitionId: "c1",
+      },
+      {
+        attemptId: "a3",
+        challengeId: "t3",
+        challengeTitle: "Solved Hard",
+        correct: false,
+        earnedPoints: 0,
+        submittedAt: "2026-12-10T10:00:00Z",
+        competitionId: "c1",
+      },
+      {
+        attemptId: "a4",
+        challengeId: "t3",
+        challengeTitle: "Solved Hard",
+        correct: true,
+        earnedPoints: 100,
+        submittedAt: "2026-12-10T10:02:00Z",
+        competitionId: "c1",
+      },
+    ]);
+
+    render(
+      <MemoryRouter>
+        <ParticipantCtfPage />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText("Easy Task")).toBeInTheDocument();
+    expect(screen.getByText("2 неудачн.")).toBeInTheDocument();
+    expect(screen.queryByText("1 неудачн.")).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Открыть задачу «Hard Task»" })).toBeInTheDocument();
+
+    const difficultyGroup = screen.getByRole("group", { name: "Фильтр по сложности" });
+    const hardChip = within(difficultyGroup).getByRole("button", { name: "Сложная" });
+    expect(hardChip).toHaveAttribute("aria-pressed", "false");
+
+    await user.click(hardChip);
+    expect(hardChip).toHaveAttribute("aria-pressed", "true");
+    expect(screen.queryByText("Easy Task")).not.toBeInTheDocument();
+    expect(screen.getByText("Hard Task")).toBeInTheDocument();
+    expect(screen.getByText("Solved Hard")).toBeInTheDocument();
+  });
 });

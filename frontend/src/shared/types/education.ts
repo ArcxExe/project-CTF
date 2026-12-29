@@ -1,5 +1,16 @@
 import type { Identifier, ISODateTime } from "@/shared/types/common";
 
+export interface GroupLabConfig {
+  labNumber: number;
+  maxRawScore: number;
+  maxDefenseScore: number;
+}
+
+export interface GroupKtConfig {
+  ktNumber: number;
+  maxScore: number;
+}
+
 export interface Group {
   id: Identifier;
   name: string;
@@ -7,6 +18,11 @@ export interface Group {
   streamName?: string;
   studentsCount?: number;
   maxLabs?: number;
+  labsCount?: number;
+  ktCount?: number;
+  maxLabScore?: number;
+  labConfigs?: GroupLabConfig[];
+  ktConfigs?: GroupKtConfig[];
   ctfNorm?: number;
   createdAt?: ISODateTime;
 }

@@ -50,7 +50,7 @@ describe("AppLayout", () => {
     status.mockResolvedValue({ enabled: false });
     await act(async () => { await vi.advanceTimersByTimeAsync(15000); });
     expect(link()).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Поддержка" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "ИИ-помощник" })).toBeInTheDocument();
   });
 
   it("updates an open mobile drawer on focus and retries after a failed access check", async () => {
@@ -92,14 +92,14 @@ describe("AppLayout", () => {
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     });
     expect(screen.getByText("CTF экран")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Рейтинг" })).toHaveAttribute("href", "/participant/rating");
+    expect(screen.getByRole("link", { name: "Ведомость и ЛР" })).toHaveAttribute("href", "/participant/rating");
     expect(screen.queryByRole("link", { name: "Лабораторные" })).not.toBeInTheDocument();
     const lobby = screen.getByRole("link", { name: "Додеп" });
     expect(lobby).toHaveAttribute("href", "/participant/lottery");
     expect(lobby).toHaveAttribute("target", "_blank");
     expect(lobby).toHaveAttribute("rel", "noopener");
-    expect(screen.getAllByRole("link", { name: /Поддержка/i }).length).toBeGreaterThan(0);
-    expect(screen.getAllByRole("link", { name: /Преподаватель/i })[0]).toHaveAttribute("href", "/participant/messages");
+    expect(screen.getAllByRole("link", { name: /ИИ-помощник/i }).length).toBeGreaterThan(0);
+    expect(screen.getAllByRole("link", { name: /Чат с преподавателем/i })[0]).toHaveAttribute("href", "/participant/messages");
   });
 
   it("shows the student Wrapped link only when wrapped status reports available", async () => {
@@ -122,7 +122,7 @@ describe("AppLayout", () => {
     expect(wrappedLink).toHaveAttribute("href", "/participant/wrapped");
   });
 
-  it("renders grouped admin navigation with all 5 sections and 19 links", () => {
+  it("renders grouped admin navigation with all 5 sections and 21 links", () => {
     useAuthStore.setState({
       currentUser: {
         id: "a1",
@@ -150,8 +150,10 @@ describe("AppLayout", () => {
     expect(screen.getByText("Настройки")).toBeInTheDocument();
 
     const nav = screen.getByRole("navigation", { name: "Администрирование" });
-    expect(nav.querySelectorAll("a")).toHaveLength(19);
+    expect(nav.querySelectorAll("a")).toHaveLength(21);
     expect(within(nav).getByRole("link", { name: "Сообщения" })).toHaveAttribute("href", "/admin/messages");
+    expect(within(nav).getByRole("link", { name: "Telegram-бот" })).toHaveAttribute("href", "/admin/settings/telegram");
+    expect(within(nav).getByRole("link", { name: "Права на переписку" })).toHaveAttribute("href", "/admin/settings/chat-policy");
     expect(screen.getByRole("link", { name: /Журнал аудита/i })).toHaveAttribute("href", "/admin/audit");
     expect(nav.querySelector('a[href="/admin/labs"]')).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Материалы/i })).toBeInTheDocument();
@@ -212,14 +214,15 @@ describe("AppLayout", () => {
 
     expect(screen.getByText("Панель администратора")).toBeInTheDocument();
     expect(screen.getAllByText("CTF Платформа").length).toBeGreaterThan(0);
-    expect(screen.getByRole("link", { name: /Панель управления/i })).toHaveAttribute(
+    const nav = screen.getByRole("navigation", { name: "Администрирование" });
+    expect(within(nav).getByRole("link", { name: /Панель управления/i })).toHaveAttribute(
       "href",
       "/admin/dashboard",
     );
     expect(document.title).toBe("Студенты — CTF Платформа");
   });
 
-  it("opens command palette on Ctrl+K with all 19 admin sections and keeps nav link count intact", async () => {
+  it("opens command palette on Ctrl+K with all 21 admin sections and keeps nav link count intact", async () => {
     const loadSpy = vi.spyOn(searchIndex, "loadCommandSearchIndex").mockResolvedValue({
       items: [],
       errors: [],
@@ -247,11 +250,11 @@ describe("AppLayout", () => {
 
     expect(screen.getAllByRole("button", { name: "Открыть быстрый поиск" }).length).toBeGreaterThan(0);
     const nav = screen.getByRole("navigation", { name: "Администрирование" });
-    expect(nav.querySelectorAll("a")).toHaveLength(19);
+    expect(nav.querySelectorAll("a")).toHaveLength(21);
 
     fireEvent.keyDown(window, { ctrlKey: true, code: "KeyK", key: "k" });
     const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getAllByRole("option")).toHaveLength(19);
+    expect(within(dialog).getAllByRole("option")).toHaveLength(21);
     expect(loadSpy).toHaveBeenCalledWith({ userId: "a1", role: "admin" });
   });
 

@@ -2,10 +2,13 @@ import { useCallback, useEffect, useState } from "react";
 import {
   AlertTriangle,
   ArrowRight,
+  Bot,
   ClipboardCheck,
   Compass,
   Flag,
   FlaskConical,
+  FolderOpen,
+  MessageSquare,
   RefreshCw,
   ShieldCheck,
   Target,
@@ -21,6 +24,8 @@ import {
   getActorDisplay,
 } from "@/features/audit/lib/auditFormat";
 import { AuditLogDetailModal } from "@/features/audit/ui/AuditLogDetailModal";
+import { useAuthStore } from "@/features/auth/model/authStore";
+import { useChatUpdates } from "@/features/messaging/updates";
 import { normalizeAuditLog, type AuditLog } from "@/shared/api/services/auditLogs";
 import { dashboardApi, type DashboardStats } from "@/shared/api/services/dashboard";
 import { Badge } from "@/shared/ui/Badge/Badge";
@@ -31,6 +36,8 @@ import { PageHeader } from "@/shared/ui/PageHeader/PageHeader";
 
 export const DashboardPage = () => {
   const { push } = useToastStore();
+  const currentUserId = useAuthStore((s) => s.currentUser?.id);
+  const { unread } = useChatUpdates(currentUserId);
   const [stats, setStats] = useState<DashboardStats>({
     registeredStudents: 0,
     publishedChallenges: 0,
@@ -40,14 +47,35 @@ export const DashboardPage = () => {
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
   const [selectedLog, setSelectedLog] = useState<AuditLog | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [lastUpdatedAt, setLastUpdatedAt] = useState<Date | null>(null);
+  const [isOnline, setIsOnline] = useState<boolean>(() =>
+    typeof navigator === "undefined" ? true : navigator.onLine,
+  );
   const [loadError, setLoadError] = useState<string | null>(null);
 
-  const loadStats = useCallback(async () => {
-    setIsLoading(true);
+  useEffect(() => {
+    const handleOnline = () => setIsOnline(true);
+    const handleOffline = () => setIsOnline(false);
+    window.addEventListener("online", handleOnline);
+    window.addEventListener("offline", handleOffline);
+    return () => {
+      window.removeEventListener("online", handleOnline);
+      window.removeEventListener("offline", handleOffline);
+    };
+  }, []);
+
+  const loadStats = useCallback(async (isManualRefresh = false) => {
+    if (isManualRefresh) {
+      setIsRefreshing(true);
+    } else {
+      setIsLoading(true);
+    }
     setLoadError(null);
     try {
       const data = await dashboardApi.getStats();
       setStats(data);
+      setLastUpdatedAt(new Date());
       if (Array.isArray(data.recentAuditLogs)) {
         setAuditLogs(data.recentAuditLogs.map(normalizeAuditLog));
       } else {
@@ -65,12 +93,46 @@ export const DashboardPage = () => {
       });
     } finally {
       setIsLoading(false);
+      setIsRefreshing(false);
     }
   }, [push]);
 
   useEffect(() => {
     void loadStats();
   }, [loadStats]);
+
+  const statusTone = !isOnline || loadError ? "danger" : isRefreshing ? "warning" : "success";
+  const statusLabel = !isOnline || loadError ? "Нет связи" : isRefreshing ? "Обновление" : "Live";
+  const statusTitle = !isOnline
+    ? "Нет подключения к сети"
+    : loadError
+      ? loadError
+      : lastUpdatedAt
+        ? `Обновлено в ${lastUpdatedAt.toLocaleTimeString("ru-RU")}`
+        : "Ожидание данных";
+
+  const statusActions = (
+    <div className="flex items-center gap-2">
+      <span title={statusTitle}>
+        <Badge tone={statusTone}>{statusLabel}</Badge>
+      </span>
+      <Button
+        type="button"
+        variant="secondary"
+        size="sm"
+        aria-label="Обновить обзор"
+        title="Обновить данные обзора"
+        disabled={isRefreshing}
+        onClick={() => void loadStats(true)}
+      >
+        <RefreshCw
+          className={`h-3.5 w-3.5 shrink-0 ${isRefreshing ? "animate-spin" : ""}`}
+          aria-hidden="true"
+        />
+        <span>Обновить</span>
+      </Button>
+    </div>
+  );
 
   if (isLoading) {
     return <Loader label="Загружаем обзор..." />;
@@ -82,6 +144,7 @@ export const DashboardPage = () => {
         <PageHeader
           title="Обзор"
           subtitle="Сводка учебной CTF-платформы и быстрый переход к ключевым рабочим разделам."
+          actions={statusActions}
         />
         <Card>
           <div role="alert" className="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -109,7 +172,7 @@ export const DashboardPage = () => {
       <PageHeader
         title="Обзор"
         subtitle="Сводка учебной CTF-платформы и быстрый переход к ключевым рабочим разделам."
-        actions={<Badge tone="success">Сервер активен</Badge>}
+        actions={statusActions}
       />
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -231,6 +294,75 @@ export const DashboardPage = () => {
           </section>
         );
       })()}
+
+      <section aria-label="Быстрый доступ" className="space-y-2.5">
+        <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+          Быстрый доступ
+        </h2>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          {[
+            {
+              to: "/admin/messages",
+              label: "Сообщения",
+              description: "Переписка со студентами",
+              icon: MessageSquare,
+              badge: unread > 0 ? unread : null,
+            },
+            {
+              to: "/admin/materials",
+              label: "Материалы",
+              description: "Файлы и методички курса",
+              icon: FolderOpen,
+              badge: null,
+            },
+            {
+              to: "/admin/ai-support",
+              label: "ИИ-поддержка",
+              description: "База знаний и помощник",
+              icon: Bot,
+              badge: null,
+            },
+          ].map((item) => {
+            const Icon = item.icon;
+            return (
+              <Link
+                key={item.to}
+                to={item.to}
+                className="group block rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <Card className="h-full transition-colors group-hover:border-primary/50 group-hover:bg-surface-hover">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <Icon
+                        className="h-4 w-4 shrink-0 text-primary"
+                        aria-hidden="true"
+                      />
+                      <div className="min-w-0">
+                        <div className="truncate text-sm font-medium text-foreground">
+                          {item.label}
+                        </div>
+                        <div className="truncate text-xs text-muted-foreground">
+                          {item.description}
+                        </div>
+                      </div>
+                    </div>
+                    {item.badge !== null ? (
+                      <Badge tone="danger" className="shrink-0 tabular-nums">
+                        {item.badge}
+                      </Badge>
+                    ) : (
+                      <ArrowRight
+                        className="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-primary"
+                        aria-hidden="true"
+                      />
+                    )}
+                  </div>
+                </Card>
+              </Link>
+            );
+          })}
+        </div>
+      </section>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <Card>

@@ -2,7 +2,9 @@ package com.arcx.ctfplatform.academic.service;
 
 import com.arcx.ctfplatform.academic.entity.GradingScale;
 import com.arcx.ctfplatform.academic.entity.Student;
+import com.arcx.ctfplatform.academic.entity.StudentKtScore;
 import com.arcx.ctfplatform.academic.entity.StudentStatus;
+import com.arcx.ctfplatform.academic.model.GroupCurriculum;
 import com.arcx.ctfplatform.attempts.entity.Attempt;
 import com.arcx.ctfplatform.common.visibility.AudienceScope;
 import com.arcx.ctfplatform.competitions.entity.Competition;
@@ -990,7 +992,8 @@ public final class StudentScoreCalculator {
 
         return buildStudentMetricsResult(
                 student, rawLabScore, labEligible, quizzes, testMap, ktMaxProfile,
-                ctfResult, studentFlowId, gradingService, preloadedScales
+                ctfResult, studentFlowId, gradingService, preloadedScales,
+                MAX_LAB_SCORE, GroupCurriculum.DEFAULT, Collections.emptyMap()
         );
     }
 
@@ -1012,6 +1015,35 @@ public final class StudentScoreCalculator {
             Optional<List<GradingScale>> preloadedScales,
             double ctfNorm
     ) {
+        return calculateSummedMetrics(
+                student, rawLabScore, labEligible, attempts, quizzes, testMap, ktMaxProfile,
+                studentCompetitions, studentAudience, taskScope, claims, adjustments,
+                studentFlowId, gradingService, preloadedScales, ctfNorm,
+                MAX_LAB_SCORE, GroupCurriculum.DEFAULT, Collections.emptyMap()
+        );
+    }
+
+    public static StudentMetrics calculateSummedMetrics(
+            Student student,
+            double rawLabScore,
+            boolean labEligible,
+            List<Attempt> attempts,
+            List<QuizAttempt> quizzes,
+            Map<UUID, Test> testMap,
+            KtScoreCalculator.KtMaxProfile ktMaxProfile,
+            Collection<Competition> studentCompetitions,
+            AudienceScope.StudentAudience studentAudience,
+            CompetitionTaskScope taskScope,
+            List<PromoCodeClaim> claims,
+            List<ScoreAdjustment> adjustments,
+            UUID studentFlowId,
+            GradingService gradingService,
+            Optional<List<GradingScale>> preloadedScales,
+            double ctfNorm,
+            double maxLabScore,
+            GroupCurriculum curriculum,
+            Map<Integer, StudentKtScore> extraKtScores
+    ) {
         if (student != null && student.getStatus() == StudentStatus.DISQUALIFIED) {
             return disqualifiedMetrics();
         }
@@ -1021,7 +1053,8 @@ public final class StudentScoreCalculator {
         );
         return buildStudentMetricsResult(
                 student, rawLabScore, labEligible, quizzes, testMap, ktMaxProfile,
-                ctfResult, studentFlowId, gradingService, preloadedScales
+                ctfResult, studentFlowId, gradingService, preloadedScales,
+                maxLabScore, curriculum, extraKtScores
         );
     }
 
@@ -1053,13 +1086,17 @@ public final class StudentScoreCalculator {
             CtfScoreResult ctfResult,
             UUID studentFlowId,
             GradingService gradingService,
-            Optional<List<GradingScale>> preloadedScales
+            Optional<List<GradingScale>> preloadedScales,
+            double maxLabScore,
+            GroupCurriculum curriculum,
+            Map<Integer, StudentKtScore> extraKtScores
     ) {
-        double totalLab = roundToTwoDecimals(Math.max(0.0, Math.min(rawLabScore, MAX_LAB_SCORE)));
-        double lPercent = roundToTwoDecimals(Math.max(0.0, Math.min((totalLab / MAX_LAB_SCORE) * 100.0, 100.0)));
+        double effectiveMaxLabScore = (Double.isFinite(maxLabScore) && maxLabScore > 0.0) ? maxLabScore : MAX_LAB_SCORE;
+        double totalLab = roundToTwoDecimals(Math.max(0.0, Math.min(rawLabScore, effectiveMaxLabScore)));
+        double lPercent = roundToTwoDecimals(Math.max(0.0, Math.min((totalLab / effectiveMaxLabScore) * 100.0, 100.0)));
 
         KtScoreCalculator.StudentKtResult ktResult = KtScoreCalculator.computeStudentKt(
-                student, quizzes, testMap, ktMaxProfile
+                student, quizzes, testMap, ktMaxProfile, curriculum, extraKtScores
         );
         double totalPoints = roundToTwoDecimals(totalLab + ktResult.totalKt());
 

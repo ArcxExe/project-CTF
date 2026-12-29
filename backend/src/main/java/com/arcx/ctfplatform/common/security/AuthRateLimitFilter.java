@@ -67,8 +67,9 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
 
         String clientIp = resolveClientIp(request);
         long nowEpochSecond = Instant.now().getEpochSecond();
-        if (!tryAcquire(bucketPrefix + clientIp, maxRequests, nowEpochSecond)) {
-            writeTooManyRequests(request, response);
+        long retryAfterSeconds = tryAcquireRemainingSeconds(bucketPrefix + clientIp, maxRequests, nowEpochSecond);
+        if (retryAfterSeconds > 0L) {
+            writeTooManyRequests(request, response, retryAfterSeconds);
             return;
         }
 
@@ -76,10 +77,14 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
     }
 
     boolean tryAcquire(String key, int maxRequests, long nowEpochSecond) {
+        return tryAcquireRemainingSeconds(key, maxRequests, nowEpochSecond) == 0L;
+    }
+
+    long tryAcquireRemainingSeconds(String key, int maxRequests, long nowEpochSecond) {
         if (counters.size() >= MAX_TRACKED_KEYS) {
             evictExpired(nowEpochSecond);
             if (counters.size() >= MAX_TRACKED_KEYS && !counters.containsKey(key)) {
-                return false;
+                return WINDOW_SECONDS;
             }
         }
         WindowCounter updated = counters.compute(key, (k, existing) -> {
@@ -89,7 +94,10 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
             existing.count.incrementAndGet();
             return existing;
         });
-        return updated.count.get() <= maxRequests;
+        if (updated.count.get() <= maxRequests) {
+            return 0L;
+        }
+        return Math.max(1L, WINDOW_SECONDS - (nowEpochSecond - updated.windowStartEpochSecond));
     }
 
     private void evictExpired(long nowEpochSecond) {
@@ -158,17 +166,23 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
         return false;
     }
 
-    private void writeTooManyRequests(HttpServletRequest request, HttpServletResponse response) throws IOException {
+    private void writeTooManyRequests(
+            HttpServletRequest request,
+            HttpServletResponse response,
+            long retryAfterSeconds
+    ) throws IOException {
+        long clampedRetry = Math.max(1L, retryAfterSeconds);
         response.setStatus(HttpStatus.TOO_MANY_REQUESTS.value());
-        response.setHeader(HttpHeaders.RETRY_AFTER, String.valueOf(WINDOW_SECONDS));
+        response.setHeader(HttpHeaders.RETRY_AFTER, String.valueOf(clampedRetry));
         response.setCharacterEncoding(StandardCharsets.UTF_8.name());
         response.setContentType(MediaType.APPLICATION_JSON_VALUE);
         ApiErrorResponse body = ApiErrorResponse.builder()
                 .timestamp(timeProvider.now())
                 .status(HttpStatus.TOO_MANY_REQUESTS.value())
                 .error(HttpStatus.TOO_MANY_REQUESTS.getReasonPhrase())
-                .message("Слишком много попыток аутентификации. Повторите запрос через минуту")
+                .message("Слишком много попыток аутентификации. Повторите запрос через " + clampedRetry + " сек.")
                 .path(request.getRequestURI())
+                .retryAfterSeconds(clampedRetry)
                 .build();
         objectMapper.writeValue(response.getWriter(), body);
     }

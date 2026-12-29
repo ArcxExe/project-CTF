@@ -69,6 +69,9 @@ export interface NotificationPreferences {
   telegramEnabled: boolean;
   siteToasts: NotificationCategoryPrefs;
   telegram: NotificationCategoryPrefs;
+  quietHoursEnabled?: boolean;
+  quietHoursStart?: number;
+  quietHoursEnd?: number;
 }
 
 export interface NotificationPreferencesPatch {
@@ -76,6 +79,9 @@ export interface NotificationPreferencesPatch {
   telegramEnabled?: boolean;
   siteToasts?: Partial<NotificationCategoryPrefs>;
   telegram?: Partial<NotificationCategoryPrefs>;
+  quietHoursEnabled?: boolean;
+  quietHoursStart?: number;
+  quietHoursEnd?: number;
 }
 
 export const notificationsApi = {

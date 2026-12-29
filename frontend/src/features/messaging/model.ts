@@ -1,4 +1,4 @@
-import { apiRequest } from "@/shared/api/client";
+import { apiRequest, authTokenStorage } from "@/shared/api/client";
 
 export interface Contact {
   studentId: string;
@@ -23,6 +23,21 @@ export interface Contact {
   fromTeacher: boolean | null;
   studentCanWrite?: boolean;
 }
+export interface Attachment {
+  id: string;
+  fileName: string;
+  contentType: string;
+  sizeBytes: number;
+}
+export interface BroadcastHistoryItem {
+  id: string;
+  body: string | null;
+  audienceLabel: string | null;
+  delivered: number;
+  viaTelegram: boolean;
+  sentAt: string;
+  authorName: string;
+}
 export interface Message {
   id: number;
   fromTeacher: boolean;
@@ -32,6 +47,7 @@ export interface Message {
   broadcast?: boolean;
   authorId?: string | null;
   authorName?: string | null;
+  attachments?: Attachment[];
 }
 export interface History {
   messages: Message[];
@@ -54,10 +70,57 @@ export interface Telegram {
   notifyChat?: boolean;
   notifyGrades?: boolean;
   notifyEvents?: boolean;
+  botUsername?: string | null;
+  expiresAt?: string | null;
+  pendingConfirmation?: boolean;
+  remainingConfirmAttempts?: number;
+  deliveryError?: string | null;
 }
 
 export function request<T = void>(path: string, data?: unknown, method = data ? "POST" : "GET") {
   return apiRequest<T>("/api/messages" + path, { method, body: data ? JSON.stringify(data) : undefined });
+}
+
+export const MAX_ATTACHMENT_SIZE_BYTES = 5 * 1024 * 1024;
+export const ALLOWED_ATTACHMENT_TYPES = new Set([
+  "image/png",
+  "image/jpeg",
+  "image/webp",
+  "image/gif",
+  "application/pdf",
+  "text/plain",
+  "application/zip",
+]);
+
+export function uploadAttachment(conversationId: string, file: File, body?: string) {
+  const form = new FormData();
+  form.append("file", file);
+  if (body && body.trim()) {
+    form.append("body", body.trim());
+  }
+  return apiRequest<Message>(`/api/messages/${conversationId}/attachments`, {
+    method: "POST",
+    body: form,
+  });
+}
+
+export async function fetchAttachmentBlob(attachmentId: string): Promise<Blob> {
+  const token = authTokenStorage.get();
+  const baseUrl = import.meta.env.VITE_API_BASE_URL ?? "";
+  const response = await fetch(`${baseUrl}/api/messages/attachments/${attachmentId}`, {
+    headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+    credentials: "include",
+  });
+  if (!response.ok) {
+    throw new Error("Не удалось загрузить вложение");
+  }
+  return response.blob();
+}
+
+export function formatFileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} Б`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} КБ`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} МБ`;
 }
 
 export const defaultFilters = {

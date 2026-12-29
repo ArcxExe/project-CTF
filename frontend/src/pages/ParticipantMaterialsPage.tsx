@@ -15,6 +15,7 @@ import {
   type MaterialCategory,
 } from "@/shared/types/material";
 import { Card } from "@/shared/ui/Card/Card";
+import { ErrorState } from "@/shared/ui/ErrorState/ErrorState";
 import { Input } from "@/shared/ui/Input/Input";
 import { Loader } from "@/shared/ui/Loader/Loader";
 import { PageHeader } from "@/shared/ui/PageHeader/PageHeader";
@@ -25,33 +26,39 @@ export const ParticipantMaterialsPage = () => {
   const { push } = useToastStore();
   const [materials, setMaterials] = useState<CourseMaterial[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [activeCategory, setActiveCategory] = useState<CategoryFilter>("ALL");
   const [search, setSearch] = useState("");
   const [previewMaterial, setPreviewMaterial] = useState<CourseMaterial | null>(null);
 
+  const loadMaterials = async (isActive?: () => boolean) => {
+    setIsLoading(true);
+    setLoadError(null);
+    try {
+      const items = await materialsApi.list();
+      if (!isActive || isActive()) {
+        setMaterials(items);
+      }
+    } catch (error) {
+      if (!isActive || isActive()) {
+        const message =
+          error instanceof Error ? error.message : "Не удалось загрузить материалы";
+        setLoadError(message);
+        push({
+          title: message,
+          variant: "error",
+        });
+      }
+    } finally {
+      if (!isActive || isActive()) {
+        setIsLoading(false);
+      }
+    }
+  };
+
   useEffect(() => {
     let active = true;
-    const load = async () => {
-      setIsLoading(true);
-      try {
-        const items = await materialsApi.list();
-        if (active) {
-          setMaterials(items);
-        }
-      } catch (error) {
-        if (active) {
-          push({
-            title: error instanceof Error ? error.message : "Не удалось загрузить материалы",
-            variant: "error",
-          });
-        }
-      } finally {
-        if (active) {
-          setIsLoading(false);
-        }
-      }
-    };
-    void load();
+    void loadMaterials(() => active);
     return () => {
       active = false;
     };
@@ -125,6 +132,7 @@ export const ParticipantMaterialsPage = () => {
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
+            aria-pressed={activeCategory === "ALL"}
             onClick={() => setActiveCategory("ALL")}
             className={cn(
               "inline-flex min-h-[36px] items-center gap-1.5 rounded-sm border px-3 py-1.5 text-xs font-medium transition-colors",
@@ -141,6 +149,7 @@ export const ParticipantMaterialsPage = () => {
             <button
               key={category}
               type="button"
+              aria-pressed={activeCategory === category}
               onClick={() => setActiveCategory(category)}
               className={cn(
                 "inline-flex min-h-[36px] items-center gap-1.5 rounded-sm border px-3 py-1.5 text-xs font-medium transition-colors",
@@ -172,6 +181,13 @@ export const ParticipantMaterialsPage = () => {
 
       {isLoading ? (
         <Loader label="Загружаем материалы..." />
+      ) : loadError ? (
+        <ErrorState
+          title="Не удалось загрузить материалы"
+          message={loadError}
+          onRetry={() => void loadMaterials()}
+          homeTo="/participant"
+        />
       ) : filteredMaterials.length === 0 ? (
         <Card className="flex flex-col items-center justify-center gap-2 py-12 text-center">
           <FolderOpen className="h-10 w-10 text-muted-foreground" aria-hidden="true" />

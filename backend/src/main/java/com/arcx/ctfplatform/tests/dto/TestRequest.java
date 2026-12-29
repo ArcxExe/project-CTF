@@ -24,7 +24,7 @@ public record TestRequest(
         @Min(0) Integer questionsCount,
         UUID competitionId,
         TestType type,
-        @Min(1) @Max(4) Integer ktNumber,
+        @Min(1) @Max(12) Integer ktNumber,
         VisibilityScope visibilityScope,
         List<UUID> targetFlowIds,
         List<UUID> targetGroupIds,

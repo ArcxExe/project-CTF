@@ -6,9 +6,14 @@ import { dashboardApi } from "@/shared/api/services/dashboard";
 import { DashboardPage } from "./DashboardPage";
 
 const mockPush = vi.fn();
+let mockUnread = 0;
 
 vi.mock("@/entities/notification/model/toastStore", () => ({
   useToastStore: () => ({ push: mockPush }),
+}));
+
+vi.mock("@/features/messaging/updates", () => ({
+  useChatUpdates: () => ({ unread: mockUnread, revision: 0 }),
 }));
 
 vi.mock("@/shared/api/services/dashboard", () => ({
@@ -20,9 +25,10 @@ vi.mock("@/shared/api/services/dashboard", () => ({
 describe("DashboardPage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockUnread = 0;
   });
 
-  it("shows localized Russian heading and status badge on success", async () => {
+  it("shows localized Russian heading and live status badge on success", async () => {
     vi.mocked(dashboardApi.getStats).mockResolvedValue({
       registeredStudents: 42,
       publishedChallenges: 15,
@@ -38,9 +44,69 @@ describe("DashboardPage", () => {
     );
 
     expect(await screen.findByRole("heading", { name: "Обзор" })).toBeInTheDocument();
-    expect(screen.getByText("Сервер активен")).toBeInTheDocument();
+    expect(screen.getByText("Live")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Обновить обзор" })).toBeInTheDocument();
     expect(screen.queryByText("backend live")).not.toBeInTheDocument();
     expect(screen.getByText("42")).toBeInTheDocument();
+  });
+
+  it("shows offline badge when navigator is offline", async () => {
+    const onlineSpy = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    vi.mocked(dashboardApi.getStats).mockResolvedValue({
+      registeredStudents: 10,
+      publishedChallenges: 4,
+      solvedChallenges: 2,
+      attemptsCount: 5,
+      recentAuditLogs: [],
+    });
+
+    try {
+      render(
+        <MemoryRouter>
+          <DashboardPage />
+        </MemoryRouter>,
+      );
+
+      expect(await screen.findByText("Нет связи")).toBeInTheDocument();
+    } finally {
+      onlineSpy.mockRestore();
+    }
+  });
+
+  it("renders quick access cards with unread messages badge", async () => {
+    mockUnread = 5;
+    vi.mocked(dashboardApi.getStats).mockResolvedValue({
+      registeredStudents: 10,
+      publishedChallenges: 4,
+      solvedChallenges: 2,
+      attemptsCount: 5,
+      recentAuditLogs: [],
+    });
+
+    render(
+      <MemoryRouter>
+        <DashboardPage />
+      </MemoryRouter>,
+    );
+
+    const section = await screen.findByRole("region", { name: "Быстрый доступ" });
+    expect(section).toHaveTextContent("Сообщения");
+    expect(section).toHaveTextContent("5");
+    expect(section).toHaveTextContent("Материалы");
+    expect(section).toHaveTextContent("ИИ-поддержка");
+
+    expect(screen.getByRole("link", { name: /Сообщения/i })).toHaveAttribute(
+      "href",
+      "/admin/messages",
+    );
+    expect(screen.getByRole("link", { name: /Материалы/i })).toHaveAttribute(
+      "href",
+      "/admin/materials",
+    );
+    expect(screen.getByRole("link", { name: /ИИ-поддержка/i })).toHaveAttribute(
+      "href",
+      "/admin/ai-support",
+    );
   });
 
   it("renders inline error state with retry button when loading fails", async () => {

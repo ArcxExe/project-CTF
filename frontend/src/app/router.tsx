@@ -51,6 +51,16 @@ const MessagesPage = lazy(() => import("@/features/messaging/MessagesPage"));
 const AdminAiSupportPage = lazy(() =>
   import("@/pages/AdminAiSupportPage").then((m) => ({ default: m.AdminAiSupportPage })),
 );
+const AdminTelegramSettingsPage = lazy(() =>
+  import("@/pages/AdminMessagingSettingsPage").then((m) => ({
+    default: m.AdminTelegramSettingsPage,
+  })),
+);
+const AdminChatPolicySettingsPage = lazy(() =>
+  import("@/pages/AdminMessagingSettingsPage").then((m) => ({
+    default: m.AdminChatPolicySettingsPage,
+  })),
+);
 const AdminMaterialsPage = lazy(() =>
   import("@/pages/AdminMaterialsPage").then((m) => ({ default: m.AdminMaterialsPage })),
 );
@@ -187,6 +197,8 @@ export const router = createBrowserRouter([
           { path: "analytics", element: withSuspense(<AdminAnalyticsPage />) },
           { path: "wrapped", element: withSuspense(<AdminWrappedPage />) },
           { path: "ai-support", element: withSuspense(<AdminAiSupportPage />) },
+          { path: "settings/telegram", element: withSuspense(<AdminTelegramSettingsPage />) },
+          { path: "settings/chat-policy", element: withSuspense(<AdminChatPolicySettingsPage />) },
         ],
       },
       {

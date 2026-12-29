@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { AlertTriangle, Bot, CheckCircle2, KeyRound, PlugZap, RotateCcw, Save } from "lucide-react";
 import { useToastStore } from "@/entities/notification/model/toastStore";
+import { UnsavedChangesGuard } from "@/shared/lib/useUnsavedChangesGuard";
 import { supportApi } from "@/shared/api/services/support";
 import {
   AI_PROVIDER_LABELS,
@@ -171,6 +172,11 @@ export const AdminAiSupportPage = () => {
     );
   }
 
+  const isDirty =
+    settings !== null &&
+    form !== null &&
+    JSON.stringify(form) !== JSON.stringify(toDraftForm(settings));
+
   const defaultModelForProvider = settings.providerDefaults?.[form.provider] ?? "";
 
   const handleProviderChange = (nextProvider: AiProvider) => {
@@ -338,6 +344,7 @@ export const AdminAiSupportPage = () => {
 
   return (
     <div className="space-y-6">
+      <UnsavedChangesGuard isDirty={isDirty} />
       <PageHeader
         title="ИИ-поддержка"
         subtitle="Настройка провайдера LLM, системной инструкции, контекста курса и лимитов для чата участников"

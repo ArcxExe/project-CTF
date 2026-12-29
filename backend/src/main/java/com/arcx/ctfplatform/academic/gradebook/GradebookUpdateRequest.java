@@ -26,7 +26,8 @@ public record GradebookUpdateRequest(
         @DecimalMin("0.0") @DecimalMax("100.0") Double kt4,
         @Size(max = 64) String token,
         @Min(2) @Max(5) Integer examScore,
-        Boolean clearExamScore
+        Boolean clearExamScore,
+        Map<Integer, Double> ktScores
 ) {
 
     public GradebookUpdateRequest(
@@ -40,7 +41,22 @@ public record GradebookUpdateRequest(
             String token,
             Integer examScore
     ) {
-        this(pairNumber, labScores, labAccepted, kt1, kt2, kt3, kt4, token, examScore, null);
+        this(pairNumber, labScores, labAccepted, kt1, kt2, kt3, kt4, token, examScore, null, null);
+    }
+
+    public GradebookUpdateRequest(
+            Integer pairNumber,
+            Map<Integer, Double> labScores,
+            Map<Integer, Boolean> labAccepted,
+            Double kt1,
+            Double kt2,
+            Double kt3,
+            Double kt4,
+            String token,
+            Integer examScore,
+            Boolean clearExamScore
+    ) {
+        this(pairNumber, labScores, labAccepted, kt1, kt2, kt3, kt4, token, examScore, clearExamScore, null);
     }
 
     static final class Deserializer extends ValueDeserializer<GradebookUpdateRequest> {
@@ -59,6 +75,7 @@ public record GradebookUpdateRequest(
             Integer pairNumber = readField(node, "pairNumber", Integer.class, ctxt);
             Map<Integer, Double> labScores = readMapField(node, "labScores", Integer.class, Double.class, ctxt);
             Map<Integer, Boolean> labAccepted = readMapField(node, "labAccepted", Integer.class, Boolean.class, ctxt);
+            Map<Integer, Double> ktScores = readMapField(node, "ktScores", Integer.class, Double.class, ctxt);
             Double kt1 = readField(node, "kt1", Double.class, ctxt);
             Double kt2 = readField(node, "kt2", Double.class, ctxt);
             Double kt3 = readField(node, "kt3", Double.class, ctxt);
@@ -81,7 +98,8 @@ public record GradebookUpdateRequest(
                     kt4,
                     token,
                     examScore,
-                    clearExamScore
+                    clearExamScore,
+                    ktScores
             );
         }
 

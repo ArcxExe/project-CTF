@@ -17,6 +17,7 @@ import com.arcx.ctfplatform.academic.entity.AcademicFlow;
 import com.arcx.ctfplatform.academic.group.dto.AcademicGroupRequestDTO;
 import com.arcx.ctfplatform.academic.group.dto.AcademicGroupResponseDTO;
 import com.arcx.ctfplatform.academic.entity.AcademicGroup;
+import com.arcx.ctfplatform.academic.model.GroupCurriculum;
 import com.arcx.ctfplatform.academic.repository.AcademicFlowRepository;
 import com.arcx.ctfplatform.academic.repository.AcademicGroupRepository;
 import com.arcx.ctfplatform.audit.service.AuditService;
@@ -83,17 +84,18 @@ public class AcademicGroupService {
         AcademicGroup entity = new AcademicGroup();
         entity.setName(trimmedName);
         entity.setAcademicFlow(resolveAcademicFlow(request.streamId()));
-        if (request.maxLabs() != null) {
-            entity.setMaxLabs(request.maxLabs());
-        }
+        applyCurriculum(entity, request);
         entity.setCtfNorm(request.ctfNorm() != null ? request.ctfNorm() : AcademicGroup.DEFAULT_CTF_NORM);
         AcademicGroup response = repository.save(entity);
 
+        GroupCurriculum resolved = GroupCurriculum.resolve(response);
         logGroupAudit(
                 "GROUP_CREATE",
                 "GROUP:" + response.getId(),
                 null,
                 "name=" + response.getName() + ",ctfNorm=" + response.getCtfNorm()
+                        + ",labsCount=" + resolved.labsCount() + ",ktCount=" + resolved.ktCount()
+                        + ",maxLabScore=" + resolved.maxLabScore()
         );
         broadcastLeaderboardUpdate();
 
@@ -114,12 +116,11 @@ public class AcademicGroupService {
             }
         }
         int oldCtfNorm = AcademicGroup.resolveCtfNorm(academicGroup);
+        GroupCurriculum oldCurriculum = GroupCurriculum.resolve(academicGroup);
         academicGroup.setName(trimmedName);
 
         academicGroup.setAcademicFlow(resolveAcademicFlow(request.streamId()));
-        if (request.maxLabs() != null) {
-            academicGroup.setMaxLabs(request.maxLabs());
-        }
+        applyCurriculum(academicGroup, request);
         if (request.ctfNorm() != null) {
             academicGroup.setCtfNorm(request.ctfNorm());
         } else if (academicGroup.getCtfNorm() == null) {
@@ -128,12 +129,25 @@ public class AcademicGroupService {
         repository.save(academicGroup);
 
         int newCtfNorm = AcademicGroup.resolveCtfNorm(academicGroup);
+        GroupCurriculum newCurriculum = GroupCurriculum.resolve(academicGroup);
         if (oldCtfNorm != newCtfNorm) {
             logGroupAudit(
                     "GROUP_CTF_NORM_UPDATE",
                     "GROUP:" + academicGroup.getId(),
                     "ctfNorm=" + oldCtfNorm,
                     "ctfNorm=" + newCtfNorm
+            );
+        }
+        if (oldCurriculum.labsCount() != newCurriculum.labsCount()
+                || oldCurriculum.ktCount() != newCurriculum.ktCount()
+                || Math.abs(oldCurriculum.maxLabScore() - newCurriculum.maxLabScore()) > 0.001
+                || !oldCurriculum.labConfigs().equals(newCurriculum.labConfigs())
+                || !oldCurriculum.ktConfigs().equals(newCurriculum.ktConfigs())) {
+            logGroupAudit(
+                    "GROUP_CURRICULUM_UPDATE",
+                    "GROUP:" + academicGroup.getId(),
+                    "labs=" + oldCurriculum.labsCount() + "/" + oldCurriculum.maxLabScore() + ",kt=" + oldCurriculum.ktCount(),
+                    "labs=" + newCurriculum.labsCount() + "/" + newCurriculum.maxLabScore() + ",kt=" + newCurriculum.ktCount()
             );
         }
         broadcastLeaderboardUpdate();
@@ -165,6 +179,86 @@ public class AcademicGroupService {
         repository.deleteById(id);
         deleteMaterialsAfterCommit(materialPaths);
         broadcastLeaderboardUpdate();
+    }
+
+    private void applyCurriculum(AcademicGroup entity, AcademicGroupRequestDTO request) {
+        if (request == null) {
+            return;
+        }
+        if (request.maxLabs() != null && (request.maxLabs() < 0 || request.maxLabs() > GroupCurriculum.MAX_LABS_COUNT)) {
+            throw new IllegalArgumentException("Количество лабораторных работ должно быть от 1 до 20");
+        }
+        if (request.ktCount() != null && (request.ktCount() < GroupCurriculum.MIN_KT_COUNT || request.ktCount() > GroupCurriculum.MAX_KT_COUNT)) {
+            throw new IllegalArgumentException("Количество КТ должно быть от 1 до 12");
+        }
+        if (request.labConfigs() != null && !request.labConfigs().isEmpty()) {
+            validateLabConfigs(request.labConfigs());
+            GroupCurriculum resolved = GroupCurriculum.resolve(
+                    request.maxLabs(),
+                    request.ktCount() != null ? request.ktCount() : entity.getKtCount(),
+                    request.labConfigs(),
+                    request.ktConfigs() != null ? request.ktConfigs() : entity.getKtConfigs()
+            );
+            entity.setLabConfigs(resolved.labConfigs());
+            entity.setMaxLabs(resolved.labsCount());
+        } else if (request.maxLabs() != null) {
+            entity.setMaxLabs(request.maxLabs());
+            if (request.maxLabs() > 0 && request.maxLabs() != GroupCurriculum.resolve(entity).labsCount()) {
+                entity.setLabConfigs(GroupCurriculum.buildDefaultLabConfigs(request.maxLabs()));
+            }
+        }
+        if (request.ktConfigs() != null && !request.ktConfigs().isEmpty()) {
+            validateKtConfigs(request.ktConfigs());
+            GroupCurriculum resolved = GroupCurriculum.resolve(
+                    entity.getMaxLabs(),
+                    request.ktCount(),
+                    entity.getLabConfigs(),
+                    request.ktConfigs()
+            );
+            entity.setKtConfigs(resolved.ktConfigs());
+            entity.setKtCount(resolved.ktCount());
+        } else if (request.ktCount() != null) {
+            entity.setKtCount(request.ktCount());
+            if (request.ktCount() != GroupCurriculum.resolve(entity).ktCount()) {
+                entity.setKtConfigs(GroupCurriculum.buildDefaultKtConfigs(request.ktCount()));
+            }
+        } else if (entity.getKtCount() == null) {
+            entity.setKtCount(GroupCurriculum.DEFAULT_KT_COUNT);
+        }
+    }
+
+    private void validateLabConfigs(List<GroupCurriculum.GroupLabConfig> labConfigs) {
+        if (labConfigs.size() > GroupCurriculum.MAX_LABS_COUNT) {
+            throw new IllegalArgumentException("Количество лабораторных работ не должно превышать 20");
+        }
+        for (GroupCurriculum.GroupLabConfig cfg : labConfigs) {
+            if (cfg == null || cfg.labNumber() < GroupCurriculum.MIN_LABS_COUNT || cfg.labNumber() > GroupCurriculum.MAX_LABS_COUNT) {
+                throw new IllegalArgumentException("Номер лабораторной работы должен быть от 1 до 20");
+            }
+            if (!Double.isFinite(cfg.maxRawScore()) || cfg.maxRawScore() < 0.0 || cfg.maxRawScore() > GroupCurriculum.MAX_CONFIG_SCORE) {
+                throw new IllegalArgumentException("Макс. основной балл ЛР должен быть от 0 до 1000");
+            }
+            if (!Double.isFinite(cfg.maxDefenseScore()) || cfg.maxDefenseScore() < 0.0 || cfg.maxDefenseScore() > GroupCurriculum.MAX_CONFIG_SCORE) {
+                throw new IllegalArgumentException("Макс. балл защиты ЛР должен быть от 0 до 1000");
+            }
+            if (cfg.maxRawScore() + cfg.maxDefenseScore() <= 0.0) {
+                throw new IllegalArgumentException("Суммарный макс. балл ЛР №" + cfg.labNumber() + " должен быть больше 0");
+            }
+        }
+    }
+
+    private void validateKtConfigs(List<GroupCurriculum.GroupKtConfig> ktConfigs) {
+        if (ktConfigs.size() > GroupCurriculum.MAX_KT_COUNT) {
+            throw new IllegalArgumentException("Количество КТ не должно превышать 12");
+        }
+        for (GroupCurriculum.GroupKtConfig cfg : ktConfigs) {
+            if (cfg == null || cfg.ktNumber() < GroupCurriculum.MIN_KT_COUNT || cfg.ktNumber() > GroupCurriculum.MAX_KT_COUNT) {
+                throw new IllegalArgumentException("Номер КТ должен быть от 1 до 12");
+            }
+            if (!Double.isFinite(cfg.maxScore()) || cfg.maxScore() <= 0.0 || cfg.maxScore() > GroupCurriculum.MAX_CONFIG_SCORE) {
+                throw new IllegalArgumentException("Макс. балл КТ должен быть больше 0 и не превышать 1000");
+            }
+        }
     }
 
     private void validateCtfNorm(Integer ctfNorm) {

@@ -19,6 +19,7 @@ import {
   UNCATEGORIZED_KEY,
   type CategoryGroup,
   type CategorySummary,
+  type TaskDifficultyFilter,
   type TaskSortOption,
   type TaskStatusFilter,
 } from "@/shared/lib/ctfTasks";
@@ -28,6 +29,7 @@ import type { Competition } from "@/shared/types/competition";
 import { Badge } from "@/shared/ui/Badge/Badge";
 import { Button } from "@/shared/ui/Button/Button";
 import { Card } from "@/shared/ui/Card/Card";
+import { ErrorState } from "@/shared/ui/ErrorState/ErrorState";
 import { Input } from "@/shared/ui/Input/Input";
 import { Loader } from "@/shared/ui/Loader/Loader";
 import { CollapsibleDescription } from "@/shared/ui/CollapsibleDescription/CollapsibleDescription";
@@ -62,6 +64,7 @@ const formatDifficultyLabel = (difficulty?: string | null): string => {
 interface CtfTaskCardProps {
   task: Challenge;
   isSolved: boolean;
+  failedAttempts?: number;
   competitionId?: string;
   activeTopic?: string;
   onSelectCategory?: (categoryKey: string) => void;
@@ -70,6 +73,7 @@ interface CtfTaskCardProps {
 const CtfTaskCard = ({
   task,
   isSolved,
+  failedAttempts = 0,
   competitionId,
   activeTopic,
   onSelectCategory,
@@ -92,6 +96,11 @@ const CtfTaskCard = ({
           <div className="flex items-start justify-between gap-2">
             <div className="flex min-w-0 flex-wrap items-center gap-1.5">
               {isSolved && <Badge tone="success">✓ Решено</Badge>}
+              {!isSolved && failedAttempts > 0 && (
+                <Badge tone="danger" className="tabular-nums">
+                  {failedAttempts} неудачн.
+                </Badge>
+              )}
               {isFirstBloodLocked && <Badge tone="danger">🔒 First Blood занят</Badge>}
               {task.isFirstBloodOnly && !task.firstBloodTaken && !isSolved && (
                 <Badge tone="warning">First Blood Only</Badge>
@@ -135,6 +144,7 @@ const CtfTaskCard = ({
           <span className="truncate">{formatDifficultyLabel(task.difficulty)}</span>
           <Link
             to={taskUrl}
+            aria-label={`Открыть задачу «${task.title}»`}
             className="inline-flex min-h-[36px] shrink-0 items-center font-semibold text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             Открыть →
@@ -148,6 +158,7 @@ const CtfTaskCard = ({
 interface CategoryFeedLaneProps {
   group: CategoryGroup;
   solvedIds: ReadonlySet<string>;
+  failedCounts?: ReadonlyMap<string, number>;
   competitionId?: string;
   onSelectCategory: (categoryKey: string) => void;
 }
@@ -155,6 +166,7 @@ interface CategoryFeedLaneProps {
 const CategoryFeedLane = ({
   group,
   solvedIds,
+  failedCounts,
   competitionId,
   onSelectCategory,
 }: CategoryFeedLaneProps) => {
@@ -213,6 +225,7 @@ const CategoryFeedLane = ({
             <CtfTaskCard
               task={task}
               isSolved={solvedIds.has(task.id)}
+              failedAttempts={failedCounts?.get(task.id) ?? 0}
               competitionId={competitionId}
               onSelectCategory={onSelectCategory}
             />
@@ -241,30 +254,49 @@ const CategoryFeedLane = ({
   );
 };
 
+const isTaskStatusFilter = (value: string | null): value is TaskStatusFilter =>
+  value === "all" || value === "unsolved" || value === "solved";
+
+const isTaskDifficultyFilter = (value: string | null): value is TaskDifficultyFilter =>
+  value === "all" || value === "easy" || value === "medium" || value === "hard";
+
+const isTaskSortOption = (value: string | null): value is TaskSortOption =>
+  value === "default" ||
+  value === "difficulty-asc" ||
+  value === "difficulty-desc" ||
+  value === "points-asc" ||
+  value === "points-desc";
+
 export const ParticipantCtfPage = () => {
   const { push } = useToastStore();
   const [searchParams, setSearchParams] = useSearchParams();
   const [competitions, setCompetitions] = useState<Competition[]>([]);
   const [history, setHistory] = useState<AttemptHistoryEntry[]>([]);
   const [isLoading, setIsLoading] = useState(true);
-
-  const [searchQuery, setSearchQuery] = useState("");
-  const [statusFilter, setStatusFilter] = useState<TaskStatusFilter>("all");
-  const [sortBy, setSortBy] = useState<TaskSortOption>("default");
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [visibleGridCount, setVisibleGridCount] = useState(GRID_PAGE_SIZE);
 
   const selectedCompetitionParam = searchParams.get("ctf") ?? "";
   const selectedCategory = searchParams.get("topic") ?? "";
+  const searchQuery = searchParams.get("q") ?? "";
+  const statusParam = searchParams.get("status");
+  const statusFilter: TaskStatusFilter = isTaskStatusFilter(statusParam) ? statusParam : "all";
+  const difficultyParam = searchParams.get("difficulty");
+  const difficultyFilter: TaskDifficultyFilter = isTaskDifficultyFilter(difficultyParam)
+    ? difficultyParam
+    : "all";
+  const sortParam = searchParams.get("sort");
+  const sortBy: TaskSortOption = isTaskSortOption(sortParam) ? sortParam : "default";
 
-  const setSelectedCompetitionId = useCallback(
-    (competitionId: string) => {
+  const updateSearchParam = useCallback(
+    (key: string, value: string, defaultValue = "") => {
       setSearchParams(
         (prev) => {
           const next = new URLSearchParams(prev);
-          if (competitionId) {
-            next.set("ctf", competitionId);
+          if (value && value !== defaultValue) {
+            next.set(key, value);
           } else {
-            next.delete("ctf");
+            next.delete(key);
           }
           return next;
         },
@@ -274,45 +306,75 @@ export const ParticipantCtfPage = () => {
     [setSearchParams],
   );
 
+  const setSelectedCompetitionId = useCallback(
+    (competitionId: string) => updateSearchParam("ctf", competitionId),
+    [updateSearchParam],
+  );
+
   const setSelectedCategory = useCallback(
-    (categoryKey: string) => {
-      setSearchParams(
-        (prev) => {
-          const next = new URLSearchParams(prev);
-          if (categoryKey) {
-            next.set("topic", categoryKey);
-          } else {
-            next.delete("topic");
-          }
-          return next;
-        },
-        { replace: true },
-      );
-    },
-    [setSearchParams],
+    (categoryKey: string) => updateSearchParam("topic", categoryKey),
+    [updateSearchParam],
+  );
+
+  const setSearchQuery = useCallback(
+    (value: string) => updateSearchParam("q", value),
+    [updateSearchParam],
+  );
+
+  const setStatusFilter = useCallback(
+    (value: TaskStatusFilter) => updateSearchParam("status", value, "all"),
+    [updateSearchParam],
+  );
+
+  const setDifficultyFilter = useCallback(
+    (value: TaskDifficultyFilter) => updateSearchParam("difficulty", value, "all"),
+    [updateSearchParam],
+  );
+
+  const setSortBy = useCallback(
+    (value: TaskSortOption) => updateSearchParam("sort", value, "default"),
+    [updateSearchParam],
   );
 
   useEffect(() => {
     setVisibleGridCount(GRID_PAGE_SIZE);
-  }, [selectedCompetitionParam, selectedCategory, searchQuery, statusFilter, sortBy]);
+  }, [
+    selectedCompetitionParam,
+    selectedCategory,
+    searchQuery,
+    statusFilter,
+    difficultyFilter,
+    sortBy,
+  ]);
+
+  const loadCtfData = useCallback(async () => {
+    setIsLoading(true);
+    setLoadError(null);
+    try {
+      const [compRows, historyRows] = await Promise.all([
+        competitionsApi.getAll(),
+        attemptsApi.getHistory(),
+      ]);
+      setCompetitions(compRows);
+      setHistory(historyRows);
+    } catch (error: unknown) {
+      const message =
+        error instanceof Error
+          ? error.message
+          : "Не удалось загрузить данные соревнований";
+      setLoadError(message);
+      push({
+        title: message,
+        variant: "error",
+      });
+    } finally {
+      setIsLoading(false);
+    }
+  }, [push]);
 
   useEffect(() => {
-    void Promise.all([competitionsApi.getAll(), attemptsApi.getHistory()])
-      .then(([compRows, historyRows]) => {
-        setCompetitions(compRows);
-        setHistory(historyRows);
-      })
-      .catch((error: unknown) => {
-        push({
-          title:
-            error instanceof Error
-              ? error.message
-              : "Не удалось загрузить данные соревнований",
-          variant: "error",
-        });
-      })
-      .finally(() => setIsLoading(false));
-  }, [push]);
+    void loadCtfData();
+  }, [loadCtfData]);
 
   const solvedIdsByCompetition = useMemo(() => {
     const byComp = new Map<string, Set<string>>();
@@ -349,6 +411,43 @@ export const ParticipantCtfPage = () => {
       return set;
     },
     [solvedIdsByCompetition],
+  );
+
+  const failedCountsByCompetition = useMemo(() => {
+    const byComp = new Map<string, Map<string, number>>();
+    const legacy = new Map<string, number>();
+    for (const entry of history) {
+      const challengeId = entry.challengeId || (entry as { taskId?: string }).taskId;
+      const isCorrect = Boolean(entry.correct ?? (entry as { isCorrect?: boolean }).isCorrect);
+      if (!challengeId || isCorrect) {
+        continue;
+      }
+      if (entry.competitionId) {
+        let compMap = byComp.get(entry.competitionId);
+        if (!compMap) {
+          compMap = new Map<string, number>();
+          byComp.set(entry.competitionId, compMap);
+        }
+        compMap.set(challengeId, (compMap.get(challengeId) ?? 0) + 1);
+      } else if (!entry.testCompetition) {
+        legacy.set(challengeId, (legacy.get(challengeId) ?? 0) + 1);
+      }
+    }
+    return { byComp, legacy };
+  }, [history]);
+
+  const getFailedCountsForCompetition = useCallback(
+    (competitionId: string, testMode = false): Map<string, number> => {
+      const map = new Map<string, number>(testMode ? [] : failedCountsByCompetition.legacy);
+      const compMap = failedCountsByCompetition.byComp.get(competitionId);
+      if (compMap) {
+        for (const [id, count] of compMap.entries()) {
+          map.set(id, (map.get(id) ?? 0) + count);
+        }
+      }
+      return map;
+    },
+    [failedCountsByCompetition],
   );
 
   const activeCompetitions = useMemo(() => {
@@ -473,10 +572,12 @@ export const ParticipantCtfPage = () => {
       .map((comp) => {
         const compTasks = comp.tasks ?? [];
         const compSolvedIds = getSolvedIdsForCompetition(comp.id, Boolean(comp.testMode));
+        const compFailedCounts = getFailedCountsForCompetition(comp.id, Boolean(comp.testMode));
         const filteredTasks = filterAndSortTasks(compTasks, {
           categoryKey: effectiveSelectedCategory,
           searchQuery,
           statusFilter,
+          difficultyFilter,
           sortBy,
           solvedIds: compSolvedIds,
         });
@@ -488,19 +589,30 @@ export const ParticipantCtfPage = () => {
         return {
           competition: comp,
           compSolvedIds,
+          compFailedCounts,
           allTasksCount: compTasks.length,
           filteredTasks,
           categoryGroups,
         };
       })
       .filter((view) => view.filteredTasks.length > 0);
-  }, [unlockedScopedCompetitions, getSolvedIdsForCompetition, effectiveSelectedCategory, searchQuery, statusFilter, sortBy]);
+  }, [
+    unlockedScopedCompetitions,
+    getSolvedIdsForCompetition,
+    getFailedCountsForCompetition,
+    effectiveSelectedCategory,
+    searchQuery,
+    statusFilter,
+    difficultyFilter,
+    sortBy,
+  ]);
 
   const hasActiveFilters =
     Boolean(selectedCompetitionId) ||
     Boolean(effectiveSelectedCategory) ||
     Boolean(searchQuery.trim()) ||
     statusFilter !== "all" ||
+    difficultyFilter !== "all" ||
     sortBy !== "default";
 
   const resetAllFilters = () => {
@@ -509,17 +621,32 @@ export const ParticipantCtfPage = () => {
         const next = new URLSearchParams(prev);
         next.delete("ctf");
         next.delete("topic");
+        next.delete("q");
+        next.delete("status");
+        next.delete("difficulty");
+        next.delete("sort");
         return next;
       },
       { replace: true },
     );
-    setSearchQuery("");
-    setStatusFilter("all");
-    setSortBy("default");
   };
 
   if (isLoading) {
     return <Loader label="Загружаем задания..." />;
+  }
+
+  if (loadError) {
+    return (
+      <div className="space-y-6">
+        <PageHeader title="CTF" subtitle="Активные соревнования и задания" />
+        <ErrorState
+          title="Не удалось загрузить соревнования"
+          message={loadError}
+          onRetry={() => void loadCtfData()}
+          homeTo="/participant"
+        />
+      </div>
+    );
   }
 
   const hasAnyActiveContent = selectableCompetitions.length > 0;
@@ -669,6 +796,39 @@ export const ParticipantCtfPage = () => {
                 </label>
               </div>
 
+              <div className="ui-field min-w-0">
+                <span className="ui-field__label">Сложность</span>
+                <div
+                  className="grid w-full grid-cols-2 gap-1 rounded-sm border border-border bg-muted p-1 sm:inline-flex sm:w-auto sm:items-center"
+                  role="group"
+                  aria-label="Фильтр по сложности"
+                >
+                  {(
+                    [
+                      { value: "all", label: "Все" },
+                      { value: "easy", label: "Лёгкая" },
+                      { value: "medium", label: "Средняя" },
+                      { value: "hard", label: "Сложная" },
+                    ] as const
+                  ).map((item) => (
+                    <button
+                      key={item.value}
+                      type="button"
+                      aria-pressed={difficultyFilter === item.value}
+                      className={cn(
+                        "min-h-[38px] rounded-[8px] px-2.5 text-center text-xs font-semibold transition-colors sm:px-3 sm:text-sm",
+                        difficultyFilter === item.value
+                          ? "bg-surface text-foreground shadow-soft"
+                          : "text-muted-foreground hover:text-foreground",
+                      )}
+                      onClick={() => setDifficultyFilter(item.value)}
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
               {selectableCompetitions.length > 1 && (
                 <div className="grid min-w-0 gap-2.5 border-t border-border pt-3.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -781,7 +941,7 @@ export const ParticipantCtfPage = () => {
 
           {competitionViews.length > 0 ? (
             <div className="space-y-8">
-              {competitionViews.map(({ competition, compSolvedIds, filteredTasks, categoryGroups }) => {
+              {competitionViews.map(({ competition, compSolvedIds, compFailedCounts, filteredTasks, categoryGroups }) => {
                 const endDate = parseCompetitionDate(competition.endsAt);
 
                 return (
@@ -829,6 +989,7 @@ export const ParticipantCtfPage = () => {
                             key={task.id}
                             task={task}
                             isSolved={compSolvedIds.has(task.id)}
+                            failedAttempts={compFailedCounts.get(task.id) ?? 0}
                             competitionId={competition.id}
                             activeTopic={effectiveSelectedCategory}
                           />
@@ -863,6 +1024,7 @@ export const ParticipantCtfPage = () => {
                           key={group.key}
                           group={group}
                           solvedIds={compSolvedIds}
+                          failedCounts={compFailedCounts}
                           competitionId={competition.id}
                           onSelectCategory={setSelectedCategory}
                         />

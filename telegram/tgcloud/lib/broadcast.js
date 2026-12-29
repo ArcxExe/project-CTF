@@ -40,8 +40,10 @@ export async function broadcastMessage(message, post) {
   if (!body || body.length > 3000) return 'Ответьте на запрос бота текстом от 1 до 3000 символов.';
   try {
     const result = await post('broadcast', { action: 'preview', chatId: chat.id, id, body });
-    return keyboard('Проверьте рассылку\n' + result.label + ' · получателей: ' + result.count + '\n\n' + body,
-      [[button('Отправить · ' + result.count, 'send:' + id), button('Отменить', 'cancel:' + id)]]);
+    return keyboard('Проверьте рассылку\n' + result.label + ' · получателей: ' + result.count + '\n\n' + body, [
+      [button('Отправить · ' + result.count, 'send:' + id), button('Отменить', 'cancel:' + id)],
+      [button('Изменить текст', 'edit:' + id)],
+    ]);
   } catch { return expired + ' Для новой рассылки нажмите /broadcast.'; }
 }
 
@@ -63,6 +65,16 @@ export async function broadcastCallback(query, post, api) {
           '\nОтветьте на это сообщение текстом рассылки. Перед отправкой вы увидите предпросмотр. Черновик действует 15 минут.\n#' + draft.id,
         reply_markup: { force_reply: true, input_field_placeholder: 'Текст рассылки' },
       };
+    } else if (action === 'edit') {
+      const draft = await post('broadcast', { chatId, action: 'edit', id: arg });
+      result = {
+        text: prompt + draft.label + ' · получателей: ' + draft.count +
+          '\nОтветьте на это сообщение новым текстом рассылки. Черновик действует 15 минут.\n#' + draft.id,
+        reply_markup: { force_reply: true, input_field_placeholder: 'Новый текст рассылки' },
+      };
+      try {
+        await api.editMessageReplyMarkup({ chat_id: chatId, message_id: message.message_id, reply_markup: { inline_keyboard: [] } });
+      } catch { /* Old preview buttons are safe to ignore. */ }
     } else if (action === 'send' || action === 'cancel') {
       const receipt = await post('broadcast', { chatId, action, id: arg });
       result = action === 'send' ? 'Рассылка отправлена ✓ Получателей: ' + receipt.delivered : 'Рассылка отменена.';

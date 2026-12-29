@@ -213,12 +213,23 @@ public class AiContextBuilder {
             }
         }
 
-        sb.append("\n- Контрольные точки (КТ): ")
-                .append("КТ1 ").append(formatNumber(row.kt1())).append('/').append(formatNumber(row.maxKt1()))
-                .append(", КТ2 ").append(formatNumber(row.kt2())).append('/').append(formatNumber(row.maxKt2()))
-                .append(", КТ3 ").append(formatNumber(row.kt3())).append('/').append(formatNumber(row.maxKt3()))
-                .append(", КТ4 ").append(formatNumber(row.kt4())).append('/').append(formatNumber(row.maxKt4()))
-                .append(" (всего ").append(formatNumber(row.totalKt())).append('/').append(formatNumber(row.maxTotalKt()))
+        sb.append("\n- Контрольные точки (КТ): ");
+        if (row.ktScores() != null && !row.ktScores().isEmpty()) {
+            for (int slot = 1; slot <= row.ktCount(); slot++) {
+                if (slot > 1) {
+                    sb.append(", ");
+                }
+                double score = row.ktScores().getOrDefault(slot, 0.0);
+                double max = row.maxKtScores() != null ? row.maxKtScores().getOrDefault(slot, 25.0) : 25.0;
+                sb.append("КТ").append(slot).append(' ').append(formatNumber(score)).append('/').append(formatNumber(max));
+            }
+        } else {
+            sb.append("КТ1 ").append(formatNumber(row.kt1())).append('/').append(formatNumber(row.maxKt1()))
+                    .append(", КТ2 ").append(formatNumber(row.kt2())).append('/').append(formatNumber(row.maxKt2()))
+                    .append(", КТ3 ").append(formatNumber(row.kt3())).append('/').append(formatNumber(row.maxKt3()))
+                    .append(", КТ4 ").append(formatNumber(row.kt4())).append('/').append(formatNumber(row.maxKt4()));
+        }
+        sb.append(" (всего ").append(formatNumber(row.totalKt())).append('/').append(formatNumber(row.maxTotalKt()))
                 .append(", K = ").append(formatNumber(row.kPercent())).append("%)");
 
         sb.append("\n- CTF: ").append(row.ctfScore())

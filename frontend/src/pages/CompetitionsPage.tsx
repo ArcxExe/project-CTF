@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { BarChart3, Calendar, CheckSquare, Clock, Copy, Flag, Plus, RotateCcw, Search, Users } from "lucide-react";
+import { BarChart3, Calendar, CheckSquare, Clock, Copy, Eye, Flag, Plus, RotateCcw, Search, Users } from "lucide-react";
 import { useToastStore } from "@/entities/notification/model/toastStore";
 import { AudienceScopeFields, formatAudienceScopeLabel } from "@/features/academic/ui/AudienceScopeFields";
+import { CompetitionStudentPreviewModal } from "@/features/preview/ui/CompetitionStudentPreviewModal";
 import { challengesApi } from "@/shared/api/services/challenges";
 import type { Challenge } from "@/shared/api/services/challenges";
 import { adminCompetitionsApi } from "@/shared/api/services/competitions";
@@ -44,13 +45,13 @@ import { PageHeader } from "@/shared/ui/PageHeader/PageHeader";
 const selectClasses =
   "ui-input rounded-sm border border-border bg-surface px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring";
 
-const statusLabels: Record<Competition["status"], string> = {
+const statusLabels: Partial<Record<Competition["status"], string>> = {
   draft: "Черновик",
-  published: "Опубликовано",
-  archived: "Архив",
   active: "Активно",
   completed: "Завершено",
 };
+const formatCompetitionStatus = (status: Competition["status"]): string =>
+  statusLabels[status] ?? status;
 
 const formatToLocalTime = (isoString?: string | null) => {
   if (!isoString) return "";
@@ -122,6 +123,7 @@ export const CompetitionsPage = () => {
     taskIds: string[];
   }>({ form: initialForm, taskIds: [] });
   const [deleteTarget, setDeleteTarget] = useState<Competition | null>(null);
+  const [previewCompetition, setPreviewCompetition] = useState<Competition | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const urlSearch = useUrlSearchQuery();
@@ -605,7 +607,7 @@ export const CompetitionsPage = () => {
                           <Badge tone="warning">Тестовое CTF</Badge>
                         )}
                         <Badge tone={isActiveStatus ? "success" : "info"}>
-                          Статус: {statusLabels[competition.status] || competition.status}
+                          Статус: {formatCompetitionStatus(competition.status)}
                         </Badge>
                         <Badge
                           tone={isWindowOpen ? "success" : isEnded ? "danger" : "neutral"}
@@ -685,6 +687,15 @@ export const CompetitionsPage = () => {
                     </div>
 
                     <div className="flex flex-wrap gap-2">
+                      <Button
+                        size="sm"
+                        className="min-h-[40px] md:min-h-[34px]"
+                        variant="secondary"
+                        onClick={() => setPreviewCompetition(competition)}
+                      >
+                        <Eye className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        <span>Глазами студента</span>
+                      </Button>
                       <Button
                         size="sm"
                         className="min-h-[40px] md:min-h-[34px]"
@@ -939,6 +950,14 @@ export const CompetitionsPage = () => {
               const matchingMainIds = matchingTasks
                 .filter((t) => (t.pool || "MAIN").toUpperCase() !== "RESERVE")
                 .map((t) => t.id);
+              const idsToSelect =
+                taskPoolFilter === "RESERVE"
+                  ? matchingTasks.map((t) => t.id)
+                  : matchingMainIds;
+              const selectAllLabel =
+                taskPoolFilter === "RESERVE"
+                  ? `Выбрать все найденные (RESERVE: ${idsToSelect.length})`
+                  : `Выбрать все найденные (MAIN: ${idsToSelect.length})`;
 
               return (
                 <>
@@ -948,11 +967,11 @@ export const CompetitionsPage = () => {
                       variant="secondary"
                       onClick={() =>
                         setSelectedTaskIds((current) =>
-                          Array.from(new Set([...current, ...matchingMainIds])),
+                          Array.from(new Set([...current, ...idsToSelect])),
                         )
                       }
                     >
-                      Выбрать все найденные (MAIN: {matchingMainIds.length})
+                      {selectAllLabel}
                     </Button>
                     <Button
                       type="button"
@@ -1084,6 +1103,14 @@ export const CompetitionsPage = () => {
         isLoading={isDeleting}
         onConfirm={handleConfirmDelete}
         onCancel={() => setDeleteTarget(null)}
+      />
+
+      <CompetitionStudentPreviewModal
+        open={Boolean(previewCompetition)}
+        competition={previewCompetition}
+        tasks={allTasks}
+        groups={groups}
+        onClose={() => setPreviewCompetition(null)}
       />
     </div>
   );

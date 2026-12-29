@@ -11,11 +11,12 @@ import { adminChallengesApi } from "@/shared/api/services/challenges";
 import type { Challenge, TaskImportResultDto } from "@/shared/api/services/challenges";
 import { adminCompetitionsApi } from "@/shared/api/services/competitions";
 import { AdminPromoCodesView } from "@/features/promo/ui/AdminPromoCodesView";
+import { TaskHintsEditor } from "@/features/challenges/ui/TaskHintsEditor";
 import { adminTestsApi } from "@/shared/api/services/tests";
 import type { CtfTest, QuizQuestion, QuizOption } from "@/shared/api/services/tests";
 import type { Competition, VisibilityScope } from "@/shared/types/competition";
 import { studentsApi } from "@/shared/api/services/students";
-import type { Group, Stream, Student } from "@/shared/types/education";
+import type { Group, GroupKtConfig, GroupLabConfig, Stream, Student } from "@/shared/types/education";
 import { ScoreAdjustmentHistorySection } from "@/features/academic/ui/ScoreAdjustmentHistorySection";
 import { ScoreAdjustmentModal } from "@/features/academic/ui/ScoreAdjustmentModal";
 import { leaderboardApi } from "@/shared/api/services/leaderboard";
@@ -1112,6 +1113,8 @@ const AdminTasksManagerPage = () => {
             />
           </label>
 
+          {editingTask && <TaskHintsEditor taskId={editingTask.id} />}
+
           <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end sm:gap-3">
             <Button
               type="button"
@@ -1409,6 +1412,12 @@ const AdminTestsManagerPage = () => {
   };
 
   const handleStatusChange = async (test: CtfTest, newStatus: CtfTest["status"]) => {
+    if (test.status === "published" && newStatus === "archived") {
+      const confirmed = window.confirm(
+        `Архивировать опубликованный тест «${test.title}»? Студенты потеряют к нему доступ.`,
+      );
+      if (!confirmed) return;
+    }
     try {
       const updated = await adminTestsApi.update(test.id, {
         title: test.title,
@@ -1933,7 +1942,7 @@ const AdminTestsManagerPage = () => {
     <div className="space-y-5">
       <PageHeader
         title="Тесты и Контрольные точки (КТ)"
-        subtitle="Управление предварительными тестами и контрольными точками КТ 1–4."
+        subtitle="Управление предварительными тестами и контрольными точками КТ."
         actions={
           <Button onClick={handleCreateClick}>
             <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -2176,7 +2185,7 @@ const AdminTestsManagerPage = () => {
             </label>
 
             <label className="ui-field min-w-0">
-              <span className="ui-field__label">Привязка к КТ 1–4 в ведомости</span>
+              <span className="ui-field__label">Привязка к КТ в ведомости (1–12)</span>
               <select
                 className="ui-input"
                 value={form.ktNumber}
@@ -2189,10 +2198,11 @@ const AdminTestsManagerPage = () => {
                 }
               >
                 <option value="">Без прямой привязки к колонке КТ</option>
-                <option value="1">КТ 1</option>
-                <option value="2">КТ 2</option>
-                <option value="3">КТ 3</option>
-                <option value="4">КТ 4</option>
+                {Array.from({ length: 12 }, (_, idx) => idx + 1).map((num) => (
+                  <option key={num} value={String(num)}>
+                    КТ {num}
+                  </option>
+                ))}
               </select>
             </label>
           </div>
@@ -2728,6 +2738,38 @@ const AdminTestsManagerPage = () => {
 };
 
 
+const DEFAULT_LAB_CONFIGS: GroupLabConfig[] = [
+  { labNumber: 1, maxRawScore: 8, maxDefenseScore: 2 },
+  { labNumber: 2, maxRawScore: 10, maxDefenseScore: 2 },
+  { labNumber: 3, maxRawScore: 10, maxDefenseScore: 2 },
+  { labNumber: 4, maxRawScore: 12, maxDefenseScore: 3 },
+  { labNumber: 5, maxRawScore: 20, maxDefenseScore: 4 },
+  { labNumber: 6, maxRawScore: 24, maxDefenseScore: 4 },
+  { labNumber: 7, maxRawScore: 16, maxDefenseScore: 4 },
+  { labNumber: 8, maxRawScore: 18, maxDefenseScore: 4 },
+];
+
+const getDefaultLabConfig = (labNumber: number): GroupLabConfig =>
+  DEFAULT_LAB_CONFIGS[labNumber - 1] ?? { labNumber, maxRawScore: 10, maxDefenseScore: 2 };
+
+const resizeLabConfigs = (current: GroupLabConfig[], targetCount: number): GroupLabConfig[] => {
+  const safeCount = Math.max(1, Math.min(20, Math.round(targetCount) || 8));
+  return Array.from({ length: safeCount }, (_, i) => {
+    const labNumber = i + 1;
+    const existing = current.find((c) => c.labNumber === labNumber);
+    return existing ? { ...existing } : { ...getDefaultLabConfig(labNumber) };
+  });
+};
+
+const resizeKtConfigs = (current: GroupKtConfig[], targetCount: number): GroupKtConfig[] => {
+  const safeCount = Math.max(1, Math.min(12, Math.round(targetCount) || 4));
+  return Array.from({ length: safeCount }, (_, i) => {
+    const ktNumber = i + 1;
+    const existing = current.find((c) => c.ktNumber === ktNumber);
+    return existing ? { ...existing } : { ktNumber, maxScore: 25 };
+  });
+};
+
 export const AdminGroupsPage = () => {
   const { push } = useToastStore();
   const admin = useAuthStore(s => s.currentUser?.backendRole === "ADMIN");
@@ -2743,11 +2785,16 @@ export const AdminGroupsPage = () => {
   const [editingGroupId, setEditingGroupId] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Group | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [showCurriculum, setShowCurriculum] = useState(false);
+  const [curriculumTouched, setCurriculumTouched] = useState(false);
   const defaultGroupForm = {
     name: "",
     streamId: "",
     maxLabs: "0",
     ctfNorm: String(DEFAULT_CTF_NORM),
+    ktCount: "4",
+    labConfigs: DEFAULT_LAB_CONFIGS.map((c) => ({ ...c })),
+    ktConfigs: resizeKtConfigs([], 4),
   };
   const [form, setForm] = useState(defaultGroupForm);
   const [initialGroupForm, setInitialGroupForm] = useState(defaultGroupForm);
@@ -2755,7 +2802,8 @@ export const AdminGroupsPage = () => {
     form.name !== initialGroupForm.name ||
     form.streamId !== initialGroupForm.streamId ||
     form.maxLabs !== initialGroupForm.maxLabs ||
-    form.ctfNorm !== initialGroupForm.ctfNorm;
+    form.ctfNorm !== initialGroupForm.ctfNorm ||
+    curriculumTouched;
 
   const loadData = async () => {
     try {
@@ -2777,21 +2825,42 @@ export const AdminGroupsPage = () => {
   }, [push]);
 
   const handleAddClick = () => {
-    const nextForm = { name: "", streamId: "", maxLabs: "0", ctfNorm: String(DEFAULT_CTF_NORM) };
+    const nextForm = {
+      name: "",
+      streamId: "",
+      maxLabs: "0",
+      ctfNorm: String(DEFAULT_CTF_NORM),
+      ktCount: "4",
+      labConfigs: DEFAULT_LAB_CONFIGS.map((c) => ({ ...c })),
+      ktConfigs: resizeKtConfigs([], 4),
+    };
     setEditingGroupId(null);
+    setShowCurriculum(false);
+    setCurriculumTouched(false);
     setForm(nextForm);
     setInitialGroupForm(nextForm);
     setIsModalOpen(true);
   };
 
   const handleEditClick = (g: any) => {
+    const labsCount = g.labsCount && g.labsCount > 0 ? g.labsCount : (g.maxLabs && g.maxLabs > 0 ? g.maxLabs : 8);
+    const ktCount = g.ktCount && g.ktCount > 0 ? g.ktCount : 4;
     const nextForm = {
       name: g.name,
       streamId: g.streamId || "",
       maxLabs: (g.maxLabs || 0).toString(),
       ctfNorm: String(g.ctfNorm ?? DEFAULT_CTF_NORM),
+      ktCount: String(ktCount),
+      labConfigs: Array.isArray(g.labConfigs) && g.labConfigs.length > 0
+        ? g.labConfigs.map((c: GroupLabConfig) => ({ ...c }))
+        : resizeLabConfigs([], labsCount),
+      ktConfigs: Array.isArray(g.ktConfigs) && g.ktConfigs.length > 0
+        ? g.ktConfigs.map((c: GroupKtConfig) => ({ ...c }))
+        : resizeKtConfigs([], ktCount),
     };
     setEditingGroupId(g.id);
+    setShowCurriculum(false);
+    setCurriculumTouched(false);
     setForm(nextForm);
     setInitialGroupForm(nextForm);
     setIsModalOpen(true);
@@ -2836,12 +2905,19 @@ export const AdminGroupsPage = () => {
 
     setIsSaving(true);
     try {
-      const payload = {
+      const payload: Parameters<typeof groupsApi.create>[0] = {
         name: form.name,
         streamId: form.streamId || undefined,
-        maxLabs: form.maxLabs ? Number(form.maxLabs) : 0,
+        maxLabs: curriculumTouched
+          ? form.labConfigs.length
+          : (form.maxLabs ? Number(form.maxLabs) : 0),
         ctfNorm: parsedNorm,
       };
+      if (curriculumTouched) {
+        payload.ktCount = form.ktConfigs.length;
+        payload.labConfigs = form.labConfigs;
+        payload.ktConfigs = form.ktConfigs;
+      }
 
       if (editingGroupId) {
         await groupsApi.update(editingGroupId, payload);
@@ -2853,7 +2929,9 @@ export const AdminGroupsPage = () => {
       await loadData();
       setIsModalOpen(false);
       setEditingGroupId(null);
-      setForm({ name: "", streamId: "", maxLabs: "0", ctfNorm: String(DEFAULT_CTF_NORM) });
+      setCurriculumTouched(false);
+      setShowCurriculum(false);
+      setForm(defaultGroupForm);
     } catch (error) {
       push({ title: error instanceof Error ? error.message : "Ошибка", variant: "error" });
     } finally {
@@ -2910,8 +2988,22 @@ export const AdminGroupsPage = () => {
           { key: "streamId", title: "Поток", render: (g) => streams.find(s => s.id === g.streamId)?.name || "Не назначен" },
           {
             key: "maxLabs",
-            title: "Всего лаб. работ",
-            render: (g) => <span className="tabular-nums">{g.maxLabs || 0}</span>,
+            title: "ЛР (кол-во / макс. б.)",
+            render: (g) => {
+              const count = g.labsCount ?? (g.maxLabs && g.maxLabs > 0 ? g.maxLabs : 8);
+              const maxScore = g.maxLabScore;
+              return (
+                <span className="tabular-nums">
+                  {count}
+                  {typeof maxScore === "number" ? ` (${maxScore} б.)` : ""}
+                </span>
+              );
+            },
+          },
+          {
+            key: "ktCount",
+            title: "КТ",
+            render: (g) => <span className="tabular-nums">{g.ktCount ?? 4}</span>,
           },
           {
             key: "ctfNorm",
@@ -2963,8 +3055,18 @@ export const AdminGroupsPage = () => {
               label="Всего лабораторных работ"
               type="number"
               min={0}
+              max={20}
               value={form.maxLabs}
-              onChange={(e) => setForm(c => ({...c, maxLabs: e.target.value}))}
+              onChange={(e) => {
+                const raw = e.target.value;
+                setForm((c) => {
+                  const num = Number(raw);
+                  const nextLabs = Number.isInteger(num) && num >= 1 && num <= 20
+                    ? resizeLabConfigs(c.labConfigs, num)
+                    : c.labConfigs;
+                  return { ...c, maxLabs: raw, labConfigs: nextLabs };
+                });
+              }}
               required
             />
             <Input
@@ -2978,6 +3080,158 @@ export const AdminGroupsPage = () => {
               onChange={(e) => setForm(c => ({...c, ctfNorm: e.target.value}))}
               required
             />
+          </div>
+
+          <div className="rounded-md border border-border bg-muted/30 p-3 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="text-xs">
+                <span className="font-semibold text-foreground">Структура курса: </span>
+                <span className="text-muted-foreground tabular-nums">
+                  {form.labConfigs.length} ЛР (макс.{" "}
+                  {form.labConfigs.reduce((sum, l) => sum + l.maxRawScore + l.maxDefenseScore, 0).toFixed(0)} б.) ·{" "}
+                  {form.ktConfigs.length} КТ (макс.{" "}
+                  {form.ktConfigs.reduce((sum, k) => sum + k.maxScore, 0).toFixed(0)} б.)
+                </span>
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                onClick={() => setShowCurriculum((prev) => !prev)}
+              >
+                {showCurriculum ? "Скрыть баллы" : "Настроить ЛР и КТ"}
+              </Button>
+            </div>
+
+            {showCurriculum && (
+              <div className="space-y-4 pt-2 border-t border-border">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <Input
+                    label="Количество КТ (1–12)"
+                    type="number"
+                    min={1}
+                    max={12}
+                    value={form.ktCount}
+                    onChange={(e) => {
+                      const raw = e.target.value;
+                      const num = Number(raw);
+                      setCurriculumTouched(true);
+                      setForm((c) => ({
+                        ...c,
+                        ktCount: raw,
+                        ktConfigs: Number.isInteger(num) && num >= 1 && num <= 12
+                          ? resizeKtConfigs(c.ktConfigs, num)
+                          : c.ktConfigs,
+                      }));
+                    }}
+                  />
+                  <div className="flex items-end">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => {
+                        setCurriculumTouched(true);
+                        setForm((c) => ({
+                          ...c,
+                          maxLabs: "8",
+                          ktCount: "4",
+                          labConfigs: DEFAULT_LAB_CONFIGS.map((l) => ({ ...l })),
+                          ktConfigs: resizeKtConfigs([], 4),
+                        }));
+                      }}
+                    >
+                      Сбросить на стандарт (8 ЛР / 143 б., 4 КТ)
+                    </Button>
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="text-xs font-semibold text-foreground">Макс. баллы за каждую ЛР</div>
+                  <div className="max-h-52 space-y-1.5 overflow-y-auto pr-1">
+                    {form.labConfigs.map((lab) => (
+                      <div
+                        key={lab.labNumber}
+                        className="grid grid-cols-[56px_1fr_1fr_64px] items-center gap-2 text-xs"
+                      >
+                        <span className="font-medium text-foreground">ЛР {lab.labNumber}</span>
+                        <input
+                          type="number"
+                          min={0}
+                          max={1000}
+                          step="0.5"
+                          aria-label={`ЛР ${lab.labNumber} основной балл`}
+                          className="ui-input py-1 text-xs"
+                          value={lab.maxRawScore}
+                          onChange={(e) => {
+                            const val = Math.max(0, Number(e.target.value) || 0);
+                            setCurriculumTouched(true);
+                            setForm((c) => ({
+                              ...c,
+                              labConfigs: c.labConfigs.map((item) =>
+                                item.labNumber === lab.labNumber ? { ...item, maxRawScore: val } : item,
+                              ),
+                            }));
+                          }}
+                        />
+                        <input
+                          type="number"
+                          min={0}
+                          max={1000}
+                          step="0.5"
+                          aria-label={`ЛР ${lab.labNumber} защита`}
+                          className="ui-input py-1 text-xs"
+                          value={lab.maxDefenseScore}
+                          onChange={(e) => {
+                            const val = Math.max(0, Number(e.target.value) || 0);
+                            setCurriculumTouched(true);
+                            setForm((c) => ({
+                              ...c,
+                              labConfigs: c.labConfigs.map((item) =>
+                                item.labNumber === lab.labNumber ? { ...item, maxDefenseScore: val } : item,
+                              ),
+                            }));
+                          }}
+                        />
+                        <span className="text-right font-mono tabular-nums text-muted-foreground">
+                          = {(lab.maxRawScore + lab.maxDefenseScore).toFixed(1)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="text-xs font-semibold text-foreground">Макс. баллы за каждую КТ</div>
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                    {form.ktConfigs.map((kt) => (
+                      <label key={kt.ktNumber} className="space-y-1 text-xs">
+                        <span className="text-muted-foreground">КТ {kt.ktNumber}</span>
+                        <input
+                          type="number"
+                          min={1}
+                          max={1000}
+                          step="0.5"
+                          aria-label={`КТ ${kt.ktNumber} макс балл`}
+                          className="ui-input py-1 text-xs"
+                          value={kt.maxScore}
+                          onChange={(e) => {
+                            const val = Math.max(1, Number(e.target.value) || 25);
+                            setCurriculumTouched(true);
+                            setForm((c) => ({
+                              ...c,
+                              ktConfigs: c.ktConfigs.map((item) =>
+                                item.ktNumber === kt.ktNumber ? { ...item, maxScore: val } : item,
+                              ),
+                            }));
+                          }}
+                        />
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
           <label className="ui-field min-w-0">
             <span className="ui-field__label">Поток (необязательно)</span>
@@ -2995,6 +3249,7 @@ export const AdminGroupsPage = () => {
               .
             </div>
           )}
+
           <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end sm:gap-3">
             <Button
               type="button"
@@ -3246,6 +3501,7 @@ export const AdminStreamsPage = () => {
             placeholder="2026/2027"
             onChange={(e) => setForm((curr) => ({ ...curr, academicYear: e.target.value }))}
           />
+
           <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end sm:gap-3">
             <Button
               type="button"

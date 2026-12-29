@@ -23,6 +23,11 @@ public interface AttemptRepository extends JpaRepository<Attempt, UUID> {
     long countByTaskIdAndSubmittedAtBefore(UUID taskId, java.time.Instant submittedAt);
     long countByTaskIdAndIsCorrectTrueAndSubmittedAtBefore(UUID taskId, java.time.Instant submittedAt);
     long countByTaskIdAndStudentIdAndIsCorrectFalseAndSubmittedAtAfter(UUID taskId, UUID studentId, java.time.Instant submittedAt);
+
+    @org.springframework.data.jpa.repository.Query(
+        "SELECT COUNT(DISTINCT a.taskId) FROM Attempt a WHERE a.isCorrect = true"
+    )
+    long countDistinctSolvedTasks();
     java.util.List<Attempt> findAllByTaskIdAndStudentIdAndIsCorrectFalseAndSubmittedAtAfterOrderBySubmittedAtAsc(
         UUID taskId, UUID studentId, java.time.Instant submittedAt
     );
@@ -70,6 +75,60 @@ public interface AttemptRepository extends JpaRepository<Attempt, UUID> {
     java.util.List<AttemptHistoryResponse> findHistoryByStudentIdAndTaskId(
         @org.springframework.data.repository.query.Param("studentId") UUID studentId,
         @org.springframework.data.repository.query.Param("taskId") UUID taskId
+    );
+
+    @org.springframework.data.jpa.repository.Query(
+        "SELECT a FROM Attempt a " +
+        "WHERE (:taskId IS NULL OR a.taskId = :taskId) " +
+        "AND (:studentId IS NULL OR a.studentId = :studentId) " +
+        "AND (:correct IS NULL OR a.isCorrect = :correct) " +
+        "AND (:competitionId IS NULL OR a.competitionId = :competitionId) " +
+        "AND (:fromTime IS NULL OR a.submittedAt >= :fromTime) " +
+        "AND (:toTime IS NULL OR a.submittedAt <= :toTime) " +
+        "ORDER BY a.submittedAt DESC"
+    )
+    java.util.List<Attempt> findForSolutionsReport(
+        @org.springframework.data.repository.query.Param("taskId") UUID taskId,
+        @org.springframework.data.repository.query.Param("studentId") UUID studentId,
+        @org.springframework.data.repository.query.Param("correct") Boolean correct,
+        @org.springframework.data.repository.query.Param("competitionId") UUID competitionId,
+        @org.springframework.data.repository.query.Param("fromTime") java.time.Instant fromTime,
+        @org.springframework.data.repository.query.Param("toTime") java.time.Instant toTime,
+        org.springframework.data.domain.Pageable pageable
+    );
+
+    @org.springframework.data.jpa.repository.Query(
+        "SELECT a FROM Attempt a WHERE a.filePath IS NOT NULL AND a.filePath <> '' ORDER BY a.submittedAt DESC"
+    )
+    java.util.List<Attempt> findFileAttempts(org.springframework.data.domain.Pageable pageable);
+
+    @org.springframework.data.jpa.repository.Query(
+        "SELECT a.id, a.taskId, c.title, a.competitionId, comp.title, a.submittedFlag, a.isCorrect, a.scoreAwarded, a.submittedAt " +
+        "FROM Attempt a JOIN CtfTask c ON a.taskId = c.id LEFT JOIN Competition comp ON a.competitionId = comp.id " +
+        "WHERE a.studentId = :studentId " +
+        "AND (:taskId IS NULL OR a.taskId = :taskId) " +
+        "AND (:isCorrect IS NULL OR a.isCorrect = :isCorrect) " +
+        "ORDER BY a.submittedAt DESC"
+    )
+    java.util.List<Object[]> findAdminAttemptsByStudentId(
+        @org.springframework.data.repository.query.Param("studentId") UUID studentId,
+        @org.springframework.data.repository.query.Param("taskId") UUID taskId,
+        @org.springframework.data.repository.query.Param("isCorrect") Boolean isCorrect,
+        org.springframework.data.domain.Pageable pageable
+    );
+
+    @org.springframework.data.jpa.repository.Query(
+        "SELECT a.taskId, a.submittedFlag FROM Attempt a " +
+        "WHERE a.studentId <> :studentId " +
+        "AND a.isCorrect = false " +
+        "AND a.taskId IN :taskIds " +
+        "AND a.submittedFlag IN :wrongFlags " +
+        "GROUP BY a.taskId, a.submittedFlag"
+    )
+    java.util.List<Object[]> findSharedWrongFlags(
+        @org.springframework.data.repository.query.Param("studentId") UUID studentId,
+        @org.springframework.data.repository.query.Param("taskIds") java.util.Collection<UUID> taskIds,
+        @org.springframework.data.repository.query.Param("wrongFlags") java.util.Collection<String> wrongFlags
     );
 
     @org.springframework.data.jpa.repository.Modifying(clearAutomatically = true, flushAutomatically = true)
