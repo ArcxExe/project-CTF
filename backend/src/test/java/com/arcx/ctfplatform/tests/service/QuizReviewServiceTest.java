@@ -440,4 +440,62 @@ class QuizReviewServiceTest {
         assertThat(reset.extraAttempts()).isEqualTo(0);
         assertThat(reset.allowedAttempts()).isEqualTo(1);
     }
+
+    @org.junit.jupiter.api.Test
+    @DisplayName("Finalizing PENDING_REVIEW KT attempt clears manual override; re-reviewing COMPLETED preserves it")
+    void finalizePendingClearsOverrideButReReviewCompletedPreservesIt() {
+        student.setKt1(15.0);
+        student.setKt1ManualOverride(true);
+
+        QuizAttempt pending = QuizAttempt.builder()
+                .id(attemptId).quizId(testId).studentId(studentId)
+                .status(QuizAttemptStatus.PENDING_REVIEW).score(0.0).build();
+        QuizAttemptAnswer textAns = QuizAttemptAnswer.builder()
+                .attemptId(attemptId).questionId(textQId).textAnswer("Ответ")
+                .manuallyGraded(false).awardedPoints(0.0).build();
+
+        when(attemptRepository.findByIdWithLock(attemptId)).thenReturn(Optional.of(pending));
+        when(attemptRepository.findById(attemptId)).thenReturn(Optional.of(pending));
+        when(questionRepository.findAllByTestIdOrderByOrderingAsc(testId)).thenReturn(List.of(textQ));
+        when(answerRepository.findAllByAttemptId(attemptId)).thenReturn(List.of(textAns));
+        when(testRepository.findById(testId)).thenReturn(Optional.of(ktTest));
+        when(studentRepository.findById(studentId)).thenReturn(Optional.of(student));
+        when(optionRepository.findAllByQuestionIdIn(List.of(textQId))).thenReturn(List.of());
+        when(attemptRepository.findAllByQuizIdAndStudentId(testId, studentId)).thenReturn(List.of(pending));
+
+        AdminQuizAttemptReviewResponse finalized = reviewService.reviewAttempt(
+                attemptId,
+                new QuizReviewUpdateRequest(
+                        List.of(new QuizReviewUpdateRequest.AnswerGradeItem(textQId, true, 10.0, "Ок")),
+                        "Проверено",
+                        true
+                ),
+                reviewer
+        );
+
+        assertThat(student.isKt1ManualOverride()).isFalse();
+        assertThat(student.getKt1()).isEqualTo(0.0);
+        assertThat(finalized.hasManualKtOverride()).isFalse();
+        verify(studentRepository).save(student);
+
+        // Now simulate teacher manually overriding KT1 AFTER the attempt completed, then re-reviewing it
+        student.setKt1(7.0);
+        student.setKt1ManualOverride(true);
+        pending.setStatus(QuizAttemptStatus.COMPLETED);
+        textAns.setManuallyGraded(true);
+
+        AdminQuizAttemptReviewResponse reReviewed = reviewService.reviewAttempt(
+                attemptId,
+                new QuizReviewUpdateRequest(
+                        List.of(new QuizReviewUpdateRequest.AnswerGradeItem(textQId, true, 10.0, "Уточнение")),
+                        "Комментарий",
+                        true
+                ),
+                reviewer
+        );
+
+        assertThat(student.isKt1ManualOverride()).isTrue();
+        assertThat(student.getKt1()).isEqualTo(7.0);
+        assertThat(reReviewed.hasManualKtOverride()).isTrue();
+    }
 }

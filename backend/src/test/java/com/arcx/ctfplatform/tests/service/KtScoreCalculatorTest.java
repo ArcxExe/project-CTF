@@ -292,4 +292,75 @@ class KtScoreCalculatorTest {
         assertThat(boostedNoTest.totalKt()).isEqualTo(50.0);
         assertThat(boostedNoTest.kPercent()).isEqualTo(50.0);
     }
+
+    @org.junit.jupiter.api.Test
+    @DisplayName("clearManualKtOverride clears only matching control-point slot so newer test attempt wins")
+    void clearManualKtOverrideClearsOnlyMatchingSlot() {
+        UUID studentId = UUID.randomUUID();
+        Student student = Student.builder()
+                .id(studentId)
+                .studentCode("S-clear")
+                .status(StudentStatus.ACTIVE)
+                .kt1(25.0)
+                .kt1ManualOverride(true)
+                .kt2(18.0)
+                .kt2ManualOverride(true)
+                .build();
+
+        UUID kt1Id = UUID.randomUUID();
+        Test kt1 = Test.builder()
+                .id(kt1Id)
+                .title("КТ1")
+                .type(TestType.CONTROL_POINT)
+                .ktNumber(1)
+                .status(TestStatus.PUBLISHED)
+                .build();
+
+        Test practiceQuiz = Test.builder()
+                .id(UUID.randomUUID())
+                .title("Обычный тест")
+                .type(TestType.LECTURE)
+                .status(TestStatus.PUBLISHED)
+                .build();
+
+        var ktScoreRepo = org.mockito.Mockito.mock(
+                com.arcx.ctfplatform.academic.repository.StudentKtScoreRepository.class);
+        var extraKt1 = com.arcx.ctfplatform.academic.entity.StudentKtScore.builder()
+                .student(student)
+                .studentId(studentId)
+                .ktNumber(1)
+                .score(25.0)
+                .manualOverride(true)
+                .build();
+        org.mockito.Mockito.when(ktScoreRepo.findByStudentIdAndKtNumber(studentId, 1))
+                .thenReturn(java.util.Optional.of(extraKt1));
+
+        // Non-control-point test must not clear anything
+        assertThat(KtScoreCalculator.clearManualKtOverride(student, practiceQuiz, ktScoreRepo)).isFalse();
+        assertThat(student.isKt1ManualOverride()).isTrue();
+
+        // Control-point KT1 clears KT1 (including StudentKtScore) and leaves KT2 untouched
+        assertThat(KtScoreCalculator.clearManualKtOverride(student, kt1, ktScoreRepo)).isTrue();
+        assertThat(student.isKt1ManualOverride()).isFalse();
+        assertThat(student.getKt1()).isEqualTo(0.0);
+        assertThat(student.isKt2ManualOverride()).isTrue();
+        assertThat(student.getKt2()).isEqualTo(18.0);
+        assertThat(extraKt1.isManualOverride()).isFalse();
+        assertThat(extraKt1.getScore()).isEqualTo(0.0);
+        org.mockito.Mockito.verify(ktScoreRepo).save(extraKt1);
+
+        // After clearing, even a lower new attempt score replaces the old manual grade
+        QuizAttempt newAttempt = QuizAttempt.builder()
+                .id(UUID.randomUUID())
+                .quizId(kt1Id)
+                .studentId(studentId)
+                .score(12.0)
+                .status(QuizAttemptStatus.COMPLETED)
+                .build();
+        KtScoreCalculator.KtMaxProfile profile = KtScoreCalculator.computeMaxProfile(
+                List.of(student), List.of(kt1), List.of(newAttempt), Map.of(kt1Id, 25));
+        KtScoreCalculator.StudentKtResult result = KtScoreCalculator.computeStudentKt(
+                student, List.of(newAttempt), Map.of(kt1Id, kt1), profile);
+        assertThat(result.kt1()).isEqualTo(12.0);
+    }
 }

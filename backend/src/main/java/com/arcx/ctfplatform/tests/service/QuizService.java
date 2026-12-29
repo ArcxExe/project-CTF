@@ -2,6 +2,7 @@ package com.arcx.ctfplatform.tests.service;
 
 import com.arcx.ctfplatform.academic.entity.Student;
 import com.arcx.ctfplatform.academic.entity.StudentStatus;
+import com.arcx.ctfplatform.academic.repository.StudentKtScoreRepository;
 import com.arcx.ctfplatform.academic.repository.StudentRepository;
 import com.arcx.ctfplatform.audit.service.AuditService;
 import com.arcx.ctfplatform.common.visibility.AudienceScope;
@@ -88,6 +89,8 @@ public class QuizService {
     private QuizAttemptAnswerRepository answerRepository;
     @Autowired(required = false)
     private TestStudentAttemptGrantRepository attemptGrantRepository;
+    @Autowired(required = false)
+    private StudentKtScoreRepository studentKtScoreRepository;
 
     public void setAnswerRepository(QuizAttemptAnswerRepository answerRepository) {
         this.answerRepository = answerRepository;
@@ -95,6 +98,10 @@ public class QuizService {
 
     public void setAttemptGrantRepository(TestStudentAttemptGrantRepository attemptGrantRepository) {
         this.attemptGrantRepository = attemptGrantRepository;
+    }
+
+    public void setStudentKtScoreRepository(StudentKtScoreRepository studentKtScoreRepository) {
+        this.studentKtScoreRepository = studentKtScoreRepository;
     }
 
     public QuizService(
@@ -385,6 +392,9 @@ public class QuizService {
         }
         QuizAttempt saved = attemptRepository.save(attempt);
         if (!requiresManualReview) {
+            if (KtScoreCalculator.clearManualKtOverride(student, test, studentKtScoreRepository)) {
+                studentRepository.save(student);
+            }
             broadcastLeaderboard();
         }
         if (auditService != null) {
@@ -1062,6 +1072,13 @@ public class QuizService {
         attempt.setCompletedAt(now);
         attempt.setAutoClosedByTimeout(true);
         QuizAttempt saved = attemptRepository.save(attempt);
+        if (!requiresManualReview && attempt.getStudentId() != null) {
+            studentRepository.findById(attempt.getStudentId()).ifPresent(student -> {
+                if (KtScoreCalculator.clearManualKtOverride(student, test, studentKtScoreRepository)) {
+                    studentRepository.save(student);
+                }
+            });
+        }
         if (broadcastImmediately && !requiresManualReview) {
             broadcastLeaderboard();
         }

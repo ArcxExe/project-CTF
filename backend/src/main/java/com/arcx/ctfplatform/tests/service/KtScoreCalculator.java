@@ -5,6 +5,7 @@ import com.arcx.ctfplatform.academic.entity.Student;
 import com.arcx.ctfplatform.academic.entity.StudentKtScore;
 import com.arcx.ctfplatform.academic.entity.StudentStatus;
 import com.arcx.ctfplatform.academic.model.GroupCurriculum;
+import com.arcx.ctfplatform.academic.repository.StudentKtScoreRepository;
 import com.arcx.ctfplatform.common.visibility.AudienceScope;
 import com.arcx.ctfplatform.tests.entity.QuizAttempt;
 import com.arcx.ctfplatform.tests.entity.QuizAttemptStatus;
@@ -514,6 +515,65 @@ public final class KtScoreCalculator {
                 ktCount,
                 Collections.unmodifiableMap(slotScoreMap)
         );
+    }
+
+    public static boolean clearManualKtOverride(
+            Student student,
+            Test test,
+            StudentKtScoreRepository studentKtScoreRepository
+    ) {
+        if (student == null || test == null || !test.isControlPoint()) {
+            return false;
+        }
+        Integer ktNum = test.getEffectiveKtNumber();
+        if (ktNum == null || ktNum < 1) {
+            return false;
+        }
+        boolean studentChanged = false;
+        switch (ktNum) {
+            case 1 -> {
+                if (student.isKt1ManualOverride()) {
+                    student.setKt1ManualOverride(false);
+                    student.setKt1(0.0);
+                    studentChanged = true;
+                }
+            }
+            case 2 -> {
+                if (student.isKt2ManualOverride()) {
+                    student.setKt2ManualOverride(false);
+                    student.setKt2(0.0);
+                    studentChanged = true;
+                }
+            }
+            case 3 -> {
+                if (student.isKt3ManualOverride()) {
+                    student.setKt3ManualOverride(false);
+                    student.setKt3(0.0);
+                    studentChanged = true;
+                }
+            }
+            case 4 -> {
+                if (student.isKt4ManualOverride()) {
+                    student.setKt4ManualOverride(false);
+                    student.setKt4(0.0);
+                    studentChanged = true;
+                }
+            }
+            default -> {
+                // Dynamic KT slots 5+ are stored in student_kt_scores
+            }
+        }
+        if (studentKtScoreRepository != null && student.getId() != null) {
+            studentKtScoreRepository.findByStudentIdAndKtNumber(student.getId(), ktNum)
+                    .ifPresent(record -> {
+                        if (record.isManualOverride()) {
+                            record.setManualOverride(false);
+                            record.setScore(0.0);
+                            studentKtScoreRepository.save(record);
+                        }
+                    });
+        }
+        return studentChanged;
     }
 
     public static double clampManualKt(double value) {

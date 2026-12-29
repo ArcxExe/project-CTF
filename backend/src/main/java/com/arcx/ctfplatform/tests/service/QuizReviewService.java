@@ -2,6 +2,7 @@ package com.arcx.ctfplatform.tests.service;
 
 import com.arcx.ctfplatform.academic.entity.AcademicGroup;
 import com.arcx.ctfplatform.academic.entity.Student;
+import com.arcx.ctfplatform.academic.repository.StudentKtScoreRepository;
 import com.arcx.ctfplatform.academic.repository.StudentRepository;
 import com.arcx.ctfplatform.audit.service.AuditService;
 import com.arcx.ctfplatform.leaderboard.service.LeaderboardService;
@@ -69,12 +70,19 @@ public class QuizReviewService {
     @Autowired(required = false)
     private TestStudentAttemptGrantRepository attemptGrantRepository;
 
+    @Autowired(required = false)
+    private StudentKtScoreRepository studentKtScoreRepository;
+
     public void setEventPublisher(ApplicationEventPublisher eventPublisher) {
         this.eventPublisher = eventPublisher;
     }
 
     public void setAttemptGrantRepository(TestStudentAttemptGrantRepository attemptGrantRepository) {
         this.attemptGrantRepository = attemptGrantRepository;
+    }
+
+    public void setStudentKtScoreRepository(StudentKtScoreRepository studentKtScoreRepository) {
+        this.studentKtScoreRepository = studentKtScoreRepository;
     }
 
     public static boolean areAnswersVisible(Test test, Instant now) {
@@ -529,6 +537,15 @@ public class QuizReviewService {
             attempt.setReviewedBy(reviewerId);
             attempt.setReviewedAt(now);
             attemptRepository.save(attempt);
+
+            if (previousStatus == QuizAttemptStatus.PENDING_REVIEW && attempt.getStudentId() != null) {
+                Test test = testRepository.findById(attempt.getQuizId()).orElse(null);
+                studentRepository.findById(attempt.getStudentId()).ifPresent(student -> {
+                    if (KtScoreCalculator.clearManualKtOverride(student, test, studentKtScoreRepository)) {
+                        studentRepository.save(student);
+                    }
+                });
+            }
 
             if (leaderboardService != null) {
                 leaderboardService.broadcastUpdate();
