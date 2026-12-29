@@ -13,8 +13,7 @@ import { adminCompetitionsApi } from "@/shared/api/services/competitions";
 import { materialsApi } from "@/shared/api/services/materials";
 import type { CourseMaterial } from "@/shared/types/material";
 import { AdminPromoCodesView } from "@/features/promo/ui/AdminPromoCodesView";
-import { TaskHintsEditor } from "@/features/challenges/ui/TaskHintsEditor";
-import { splitLinksInput, TaskMaterialsEditor } from "@/features/challenges/ui/TaskMaterialsEditor";
+import { splitLinksInput } from "@/features/challenges/ui/TaskMaterialsEditor";
 import { adminTestsApi } from "@/shared/api/services/tests";
 import type { CtfTest, QuizQuestion, QuizOption } from "@/shared/api/services/tests";
 import type { Competition, VisibilityScope } from "@/shared/types/competition";
@@ -54,6 +53,7 @@ import { AdminLabsCreditsTab } from "@/features/labs/AdminLabsCreditsTab";
 import { TestConstructorModal } from "@/features/tests/ui/TestConstructorModal";
 import { TestStudentPreviewModal } from "@/features/tests/ui/TestStudentPreviewModal";
 import { QuizReviewModal } from "@/features/tests/ui/QuizReviewModal";
+import { TaskEditorModal, EMPTY_TASK_FORM } from "@/features/challenges/ui/TaskEditorModal";
 import { TaskStudentPreviewModal } from "@/features/challenges/ui/TaskStudentPreviewModal";
 import type { TaskPreviewData } from "@/features/challenges/ui/TaskStudentPreviewModal";
 
@@ -63,7 +63,6 @@ export const testStatusLabels: Record<CtfTest["status"], string> = {
   archived: "Архив",
 };
 
-const CUSTOM_TASK_OPTION = "__custom__";
 const DEFAULT_TASK_CATEGORIES = [
   "Linux",
   "Recon",
@@ -77,23 +76,7 @@ const DEFAULT_TASK_CATEGORIES = [
 const DEFAULT_TASK_BANKS = ["GLOBAL", "G1", "G2", "G3"] as const;
 const DEFAULT_TASK_WAVES = [1, 2, 3, 4, 5] as const;
 
-const emptyTaskForm = {
-  taskCode: "",
-  title: "",
-  description: "",
-  baseScore: "100",
-  flag: "",
-  category: "",
-  difficulty: "easy",
-  isFirstBloodOnly: false,
-  bankId: "GLOBAL",
-  pool: "MAIN",
-  wave: "",
-  links: [] as string[],
-  pendingLink: "",
-  materialIds: [] as string[],
-  solutionInternal: "",
-};
+const emptyTaskForm = EMPTY_TASK_FORM;
 
 const AdminTasksManagerPage = () => {
   const { push } = useToastStore();
@@ -120,7 +103,6 @@ const AdminTasksManagerPage = () => {
   const [previewTask, setPreviewTask] = useState<TaskPreviewData | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const [selectedTaskKeys, setSelectedTaskKeys] = useState<Set<RowKey>>(new Set());
-  const [isCustomCategory, setIsCustomCategory] = useState(false);
   const [isCustomBank, setIsCustomBank] = useState(false);
   const [isCustomWave, setIsCustomWave] = useState(false);
   const [availableMaterials, setAvailableMaterials] = useState<CourseMaterial[]>([]);
@@ -235,7 +217,6 @@ const AdminTasksManagerPage = () => {
   }, [tasks]);
 
   const resetCustomFieldModes = () => {
-    setIsCustomCategory(false);
     setIsCustomBank(false);
     setIsCustomWave(false);
   };
@@ -404,6 +385,10 @@ const AdminTasksManagerPage = () => {
     const categoryVal = task.category?.trim() || "";
     const bankVal = (task.bankId || "GLOBAL").trim().toUpperCase();
     const waveVal = task.wave != null ? String(task.wave) : "";
+    const rawDifficulty = (task.difficulty || "easy").toLowerCase();
+    const normalizedDifficulty = ["easy", "medium", "hard"].includes(rawDifficulty)
+      ? rawDifficulty
+      : "easy";
     const nextForm = {
       taskCode: task.taskCode || "",
       title: task.title,
@@ -411,7 +396,7 @@ const AdminTasksManagerPage = () => {
       baseScore: String(task.baseScore),
       flag: "",
       category: categoryVal,
-      difficulty: task.difficulty || "easy",
+      difficulty: normalizedDifficulty,
       isFirstBloodOnly: Boolean(task.isFirstBloodOnly),
       bankId: bankVal,
       pool: task.pool || "MAIN",
@@ -425,7 +410,6 @@ const AdminTasksManagerPage = () => {
     setEditingTask(task);
     setForm(nextForm);
     setInitialTaskForm(nextForm);
-    setIsCustomCategory(Boolean(categoryVal) && !taskCategoryOptions.includes(categoryVal));
     setIsCustomBank(Boolean(bankVal) && !banks.includes(bankVal));
     setIsCustomWave(Boolean(waveVal) && !waveOptions.includes(Number(waveVal)));
     setPreviousFlag("");
@@ -936,307 +920,39 @@ const AdminTasksManagerPage = () => {
         </div>
       </Modal>
 
-      <Modal
+      <TaskEditorModal
         open={isModalOpen}
-        size="lg"
-        title={editingTask ? "Редактировать задание" : "Новое задание"}
+        editingTask={editingTask}
+        form={form}
+        onFormChange={setForm}
         isDirty={isTaskFormDirty}
+        isSaving={isSaving}
+        isLoadingSecrets={isLoadingSecrets}
+        isFlagHashed={isFlagHashed}
+        previousFlag={previousFlag}
+        categoryOptions={taskCategoryOptions}
+        banks={banks}
+        waveOptions={waveOptions}
+        isCustomBank={isCustomBank}
+        onCustomBankChange={setIsCustomBank}
+        isCustomWave={isCustomWave}
+        onCustomWaveChange={setIsCustomWave}
+        markdownMaterials={markdownMaterials}
+        isLoadingMaterials={isLoadingMaterials}
+        onSubmit={handleCreate}
+        onOpenPreview={handleOpenTaskDraftPreview}
         onClose={() => {
           secretsRequestRef.current += 1;
           setIsLoadingSecrets(false);
           setIsModalOpen(false);
           setEditingTask(null);
           setPreviousFlag("");
+          setIsFlagHashed(false);
           setForm(emptyTaskForm);
           setInitialTaskForm(emptyTaskForm);
           resetCustomFieldModes();
         }}
-      >
-        <form className="space-y-4" onSubmit={handleCreate}>
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-            <Input
-              label="Код задания (task_id)"
-              placeholder="IR-013"
-              value={form.taskCode}
-              onChange={(event) => setForm((current) => ({ ...current, taskCode: event.target.value }))}
-            />
-            <Input
-              label="Название"
-              value={form.title}
-              onChange={(event) => setForm((current) => ({ ...current, title: event.target.value }))}
-              required
-            />
-          </div>
-
-          <MarkdownEditor
-            label="Описание (Markdown)"
-            rows={10}
-            value={form.description}
-            onChange={(value) => setForm((current) => ({ ...current, description: value }))}
-            placeholder="Опишите условие задания. Для логов, конфигов и кода используйте блоки ```...```"
-          />
-
-          <div className="grid grid-cols-1 items-start gap-4 md:grid-cols-2">
-            <div className="ui-field min-w-0">
-              <label htmlFor="task-form-category" className="ui-field__label">
-                Категория
-              </label>
-              <select
-                id="task-form-category"
-                className="ui-input"
-                value={isCustomCategory ? CUSTOM_TASK_OPTION : form.category}
-                onChange={(event) => {
-                  const nextValue = event.target.value;
-                  if (nextValue === CUSTOM_TASK_OPTION) {
-                    setIsCustomCategory(true);
-                    setForm((current) => ({ ...current, category: "" }));
-                  } else {
-                    setIsCustomCategory(false);
-                    setForm((current) => ({ ...current, category: nextValue }));
-                  }
-                }}
-              >
-                <option value="">Без категории</option>
-                {taskCategoryOptions.map((cat) => (
-                  <option key={cat} value={cat}>
-                    {cat}
-                  </option>
-                ))}
-                <option value={CUSTOM_TASK_OPTION}>Другая категория...</option>
-              </select>
-              {isCustomCategory && (
-                <input
-                  type="text"
-                  className="ui-input"
-                  aria-label="Своя категория"
-                  placeholder="Введите название категории"
-                  value={form.category}
-                  onChange={(event) => setForm((current) => ({ ...current, category: event.target.value }))}
-                />
-              )}
-            </div>
-
-            <label className="ui-field min-w-0">
-              <span className="ui-field__label">Сложность</span>
-              <select
-                className="ui-input"
-                value={form.difficulty}
-                onChange={(event) => setForm((current) => ({ ...current, difficulty: event.target.value }))}
-              >
-                <option value="easy">Легко</option>
-                <option value="medium">Средне</option>
-                <option value="hard">Сложно</option>
-              </select>
-            </label>
-          </div>
-
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-            <Input
-              label="Баллы"
-              type="number"
-              min={1}
-              value={form.baseScore}
-              onChange={(event) => setForm((current) => ({ ...current, baseScore: event.target.value }))}
-              required
-            />
-            <label className="flex min-h-[40px] cursor-pointer items-center gap-2.5 text-sm text-foreground md:mt-6">
-              <input
-                type="checkbox"
-                className="h-4 w-4 shrink-0 accent-primary"
-                checked={form.isFirstBloodOnly}
-                onChange={(event) => setForm((current) => ({ ...current, isFirstBloodOnly: event.target.checked }))}
-              />
-              <span>Только первое решение (First Blood)</span>
-            </label>
-          </div>
-
-          <div className="grid grid-cols-1 items-start gap-4 md:grid-cols-3">
-            <div className="ui-field min-w-0">
-              <label htmlFor="task-form-bank" className="ui-field__label">
-                Банк (bank_id)
-              </label>
-              <select
-                id="task-form-bank"
-                className="ui-input"
-                value={isCustomBank ? CUSTOM_TASK_OPTION : form.bankId}
-                onChange={(event) => {
-                  const nextValue = event.target.value;
-                  if (nextValue === CUSTOM_TASK_OPTION) {
-                    setIsCustomBank(true);
-                    setForm((current) => ({ ...current, bankId: "" }));
-                  } else {
-                    setIsCustomBank(false);
-                    setForm((current) => ({ ...current, bankId: nextValue }));
-                  }
-                }}
-              >
-                {banks.map((bank) => (
-                  <option key={bank} value={bank}>
-                    {bank}
-                  </option>
-                ))}
-                <option value={CUSTOM_TASK_OPTION}>Другой банк...</option>
-              </select>
-              {isCustomBank && (
-                <input
-                  type="text"
-                  className="ui-input"
-                  aria-label="Свой банк (bank_id)"
-                  placeholder="Например, G4"
-                  value={form.bankId}
-                  onChange={(event) => setForm((current) => ({ ...current, bankId: event.target.value }))}
-                />
-              )}
-            </div>
-            <label className="ui-field min-w-0">
-              <span className="ui-field__label">Пул (pool)</span>
-              <select
-                className="ui-input"
-                value={form.pool}
-                onChange={(event) => setForm((current) => ({ ...current, pool: event.target.value }))}
-              >
-                <option value="MAIN">MAIN (Основной)</option>
-                <option value="RESERVE">RESERVE (Резерв, скрыт от студентов)</option>
-              </select>
-            </label>
-            <div className="ui-field min-w-0">
-              <label htmlFor="task-form-wave" className="ui-field__label">
-                Волна (wave)
-              </label>
-              <select
-                id="task-form-wave"
-                className="ui-input"
-                value={isCustomWave ? CUSTOM_TASK_OPTION : form.wave}
-                onChange={(event) => {
-                  const nextValue = event.target.value;
-                  if (nextValue === CUSTOM_TASK_OPTION) {
-                    setIsCustomWave(true);
-                    setForm((current) => ({ ...current, wave: "" }));
-                  } else {
-                    setIsCustomWave(false);
-                    setForm((current) => ({ ...current, wave: nextValue }));
-                  }
-                }}
-              >
-                <option value="">Без волны</option>
-                {waveOptions.map((wave) => (
-                  <option key={wave} value={String(wave)}>
-                    Волна {wave}
-                  </option>
-                ))}
-                <option value={CUSTOM_TASK_OPTION}>Другая волна...</option>
-              </select>
-              {isCustomWave && (
-                <input
-                  type="number"
-                  min={1}
-                  step={1}
-                  className="ui-input"
-                  aria-label="Свой номер волны"
-                  placeholder="Например, 6"
-                  value={form.wave}
-                  onChange={(event) => setForm((current) => ({ ...current, wave: event.target.value }))}
-                />
-              )}
-            </div>
-          </div>
-
-          <TaskMaterialsEditor
-            links={form.links}
-            onLinksChange={(links) => setForm((current) => ({ ...current, links }))}
-            pendingLinkInput={form.pendingLink}
-            onPendingLinkInputChange={(pendingLink) =>
-              setForm((current) => ({ ...current, pendingLink }))
-            }
-            selectedMaterialIds={form.materialIds}
-            onSelectedMaterialIdsChange={(materialIds) =>
-              setForm((current) => ({ ...current, materialIds }))
-            }
-            markdownMaterials={markdownMaterials}
-            isLoadingMaterials={isLoadingMaterials}
-          />
-
-          <Input
-            label="Флаг (рекомендуемый шаблон CTF{...}, произвольный формат также допускается)"
-            placeholder={
-              editingTask
-                ? isFlagHashed
-                  ? "Флаг уже сохранён (хеш). Оставьте пустым, чтобы не менять"
-                  : "Введите флаг повторно для сохранения изменений"
-                : "CTF{example}"
-            }
-            value={form.flag}
-            onChange={(event) => setForm((current) => ({ ...current, flag: event.target.value }))}
-            disabled={isLoadingSecrets}
-            required={!editingTask || !isFlagHashed}
-          />
-          {editingTask && isFlagHashed && !form.flag.trim() && (
-            <div className="text-xs text-muted-foreground">
-              Флаг сохранён в защищённом виде (хеш). Оставьте поле пустым, чтобы сохранить текущий флаг, или введите новый для замены.
-            </div>
-          )}
-          {form.flag.trim().length > 0 &&
-            (!form.flag.trim().startsWith("CTF{") || !form.flag.trim().endsWith("}")) && (
-              <div className="rounded-sm border border-amber-500/30 bg-amber-500/[0.12] px-3 py-2 text-xs leading-relaxed text-warning">
-                Предупреждение: флаг не соответствует рекомендуемому шаблону CTF{"{...}"}. Задание будет сохранено и примет этот ответ в точном виде (аналогично импорту).
-              </div>
-            )}
-          {editingTask && previousFlag && (
-            <div className="text-xs text-muted-foreground">
-              Предыдущий ответ: <strong className="font-mono text-primary">{previousFlag}</strong>
-            </div>
-          )}
-
-          <label className="ui-field min-w-0">
-            <span className="ui-field__label">Внутренний разбор решения (solution_internal, скрыто от студентов)</span>
-            <textarea
-              className="ui-input ui-textarea"
-              rows={2}
-              value={form.solutionInternal}
-              onChange={(event) => setForm((current) => ({ ...current, solutionInternal: event.target.value }))}
-              disabled={isLoadingSecrets}
-            />
-          </label>
-
-          {editingTask && <TaskHintsEditor taskId={editingTask.id} />}
-
-          <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end sm:gap-3">
-            <Button
-              type="button"
-              variant="secondary"
-              className="w-full sm:mr-auto sm:w-auto"
-              onClick={handleOpenTaskDraftPreview}
-            >
-              <Eye className="h-4 w-4 shrink-0" aria-hidden="true" />
-              <span>Предпросмотр</span>
-            </Button>
-            <Button
-              type="button"
-              variant="secondary"
-              className="w-full sm:w-auto"
-              onClick={() => {
-                secretsRequestRef.current += 1;
-                setIsLoadingSecrets(false);
-                setIsModalOpen(false);
-                setEditingTask(null);
-                setPreviousFlag("");
-                setIsFlagHashed(false);
-                setForm(emptyTaskForm);
-                resetCustomFieldModes();
-              }}
-            >
-              Отмена
-            </Button>
-            <Button
-              type="submit"
-              className="w-full sm:w-auto"
-              disabled={isSaving || isLoadingSecrets}
-            >
-              {isSaving ? "Сохраняем..." : isLoadingSecrets ? "Загружаем флаг..." : editingTask ? "Сохранить" : "Создать"}
-            </Button>
-          </div>
-        </form>
-      </Modal>
+      />
 
       <ConfirmModal
         isOpen={Boolean(deleteTarget)}

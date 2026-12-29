@@ -72,12 +72,13 @@ describe("AdminTasksPage", () => {
     const dialog = await screen.findByRole("dialog", { name: "Новое задание" });
 
     const categorySelect = within(dialog).getByLabelText("Категория");
-    const bankSelect = within(dialog).getByLabelText("Банк (bank_id)");
-    const waveSelect = within(dialog).getByLabelText("Волна (wave)");
+    const bankSelect = within(dialog).getByLabelText("Банк");
+    const waveSelect = within(dialog).getByLabelText("Волна");
 
     expect(categorySelect.tagName).toBe("SELECT");
     expect(bankSelect.tagName).toBe("SELECT");
     expect(waveSelect.tagName).toBe("SELECT");
+    expect(within(dialog).getByLabelText("Баллы")).toHaveValue(10);
 
     for (const preset of ["Linux", "Recon", "Auth", "Network", "Web", "Crypto", "Containers", "Forensics", "OSINT"]) {
       expect(within(categorySelect).getByRole("option", { name: preset })).toBeInTheDocument();
@@ -100,16 +101,13 @@ describe("AdminTasksPage", () => {
     await user.click(await screen.findByRole("button", { name: "Создать задание" }));
 
     const dialog = await screen.findByRole("dialog", { name: "Новое задание" });
-    await user.type(within(dialog).getByLabelText("Название"), "Web задача");
+    await user.type(within(dialog).getByLabelText("Название задания"), "Web задача");
     await user.selectOptions(within(dialog).getByLabelText("Категория"), "Web");
-    await user.selectOptions(within(dialog).getByLabelText("Банк (bank_id)"), "G2");
-    await user.selectOptions(within(dialog).getByLabelText("Волна (wave)"), "2");
-    await user.type(
-      within(dialog).getByLabelText("Флаг (рекомендуемый шаблон CTF{...}, произвольный формат также допускается)"),
-      "CTF{{web_ok}",
-    );
+    await user.selectOptions(within(dialog).getByLabelText("Банк"), "G2");
+    await user.selectOptions(within(dialog).getByLabelText("Волна"), "2");
+    await user.type(within(dialog).getByLabelText("Флаг ответа"), "CTF{{web_ok}");
 
-    await user.click(within(dialog).getByRole("button", { name: "Создать" }));
+    await user.click(within(dialog).getByRole("button", { name: "Создать задание" }));
 
     await waitFor(() => {
       expect(adminChallengesApi.create).toHaveBeenCalledWith(
@@ -118,6 +116,7 @@ describe("AdminTasksPage", () => {
           category: "Web",
           bankId: "G2",
           wave: 2,
+          baseScore: 10,
           flag: "CTF{web_ok}",
         }),
       );
@@ -134,23 +133,22 @@ describe("AdminTasksPage", () => {
     await user.click(await screen.findByRole("button", { name: "Создать задание" }));
 
     const dialog = await screen.findByRole("dialog", { name: "Новое задание" });
-    await user.type(within(dialog).getByLabelText("Название"), "Custom задача");
+    await user.type(within(dialog).getByLabelText("Название задания"), "Custom задача");
 
-    await user.selectOptions(within(dialog).getByLabelText("Категория"), "__custom__");
-    await user.type(within(dialog).getByLabelText("Своя категория"), "  Reverse  ");
+    await user.click(within(dialog).getByRole("button", { name: "Создать свою категорию" }));
+    await user.type(within(dialog).getByLabelText("Новая категория"), "  Reverse  ");
+    await user.click(within(dialog).getByRole("button", { name: "ОК" }));
+    expect(within(dialog).getByLabelText("Категория")).toHaveValue("Reverse");
 
-    await user.selectOptions(within(dialog).getByLabelText("Банк (bank_id)"), "__custom__");
+    await user.selectOptions(within(dialog).getByLabelText("Банк"), "__custom__");
     await user.type(within(dialog).getByLabelText("Свой банк (bank_id)"), " g5 ");
 
-    await user.selectOptions(within(dialog).getByLabelText("Волна (wave)"), "__custom__");
+    await user.selectOptions(within(dialog).getByLabelText("Волна"), "__custom__");
     await user.type(within(dialog).getByLabelText("Свой номер волны"), "9");
 
-    await user.type(
-      within(dialog).getByLabelText("Флаг (рекомендуемый шаблон CTF{...}, произвольный формат также допускается)"),
-      "CTF{{custom_ok}",
-    );
+    await user.type(within(dialog).getByLabelText("Флаг ответа"), "CTF{{custom_ok}");
 
-    await user.click(within(dialog).getByRole("button", { name: "Создать" }));
+    await user.click(within(dialog).getByRole("button", { name: "Создать задание" }));
 
     await waitFor(() => {
       expect(adminChallengesApi.create).toHaveBeenCalledWith(
@@ -174,8 +172,8 @@ describe("AdminTasksPage", () => {
     const editDialog = await screen.findByRole("dialog", { name: "Редактировать задание" });
 
     expect(within(editDialog).getByLabelText("Категория")).toHaveValue("OSINT");
-    expect(within(editDialog).getByLabelText("Банк (bank_id)")).toHaveValue("G4");
-    expect(within(editDialog).getByLabelText("Волна (wave)")).toHaveValue("7");
+    expect(within(editDialog).getByLabelText("Банк")).toHaveValue("G4");
+    expect(within(editDialog).getByLabelText("Волна")).toHaveValue("7");
 
     await user.click(within(editDialog).getByRole("button", { name: "Отмена" }));
 
@@ -183,9 +181,9 @@ describe("AdminTasksPage", () => {
     const createDialog = await screen.findByRole("dialog", { name: "Новое задание" });
 
     expect(within(createDialog).getByLabelText("Категория")).toHaveValue("");
-    expect(within(createDialog).getByLabelText("Банк (bank_id)")).toHaveValue("GLOBAL");
-    expect(within(createDialog).getByLabelText("Волна (wave)")).toHaveValue("");
-    expect(within(createDialog).queryByLabelText("Своя категория")).not.toBeInTheDocument();
+    expect(within(createDialog).getByLabelText("Банк")).toHaveValue("GLOBAL");
+    expect(within(createDialog).getByLabelText("Волна")).toHaveValue("");
+    expect(within(createDialog).queryByLabelText("Новая категория")).not.toBeInTheDocument();
     expect(within(createDialog).queryByLabelText("Свой банк (bank_id)")).not.toBeInTheDocument();
     expect(within(createDialog).queryByLabelText("Свой номер волны")).not.toBeInTheDocument();
   });
@@ -215,7 +213,7 @@ describe("AdminTasksPage", () => {
       ).toBeInTheDocument();
     });
 
-    const titleInput = within(editDialog).getByLabelText("Название");
+    const titleInput = within(editDialog).getByLabelText("Название задания");
     await user.clear(titleInput);
     await user.type(titleInput, "Обновлённое задание");
     await user.click(within(editDialog).getByRole("button", { name: "Сохранить" }));
@@ -323,18 +321,21 @@ describe("AdminTasksPage", () => {
     await user.click(await screen.findByRole("button", { name: "Создать задание" }));
     const dialog = await screen.findByRole("dialog", { name: "Новое задание" });
 
+    await user.type(within(dialog).getByLabelText("Название задания"), "Web Auth");
+    await user.type(within(dialog).getByLabelText("Флаг ответа"), "CTF{{ok}");
+
+    await user.click(within(dialog).getByRole("tab", { name: /Материалы/ }));
+
     expect(await within(dialog).findByText("Скрытая памятка Web")).toBeInTheDocument();
     expect(within(dialog).queryByText("PDF Лекция")).not.toBeInTheDocument();
 
-    await user.type(within(dialog).getByLabelText("Название"), "Web Auth");
     await user.type(within(dialog).getByLabelText("Ссылка на материал"), "https://tacto.space/login");
-    await user.click(within(dialog).getByRole("button", { name: "Добавить" }));
+    await user.click(within(dialog).getByRole("button", { name: "+ Добавить" }));
     await user.click(within(dialog).getByRole("button", { name: "Прикрепить" }));
-    await user.type(
-      within(dialog).getByLabelText("Флаг (рекомендуемый шаблон CTF{...}, произвольный формат также допускается)"),
-      "CTF{{ok}",
-    );
-    await user.click(within(dialog).getByRole("button", { name: "Создать" }));
+    expect(within(dialog).getByRole("button", { name: "✓ Прикреплено" })).toBeInTheDocument();
+    expect(within(dialog).getByTestId("te-materials-count")).toHaveTextContent("2");
+
+    await user.click(within(dialog).getByRole("button", { name: "Создать задание" }));
 
     await waitFor(() => {
       expect(adminChallengesApi.create).toHaveBeenCalledWith(
