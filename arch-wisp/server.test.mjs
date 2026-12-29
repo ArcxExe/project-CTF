@@ -91,6 +91,19 @@ test("WS upgrade on unknown path closes the socket", async (t) => {
     assert.fail("expected wsproxy-style path /wisp/host:port to be rejected");
   }
   assert.ok(proxyBypass.kind === "error" || (proxyBypass.kind === "response" && proxyBypass.statusCode === 404));
+
+  const queryProxyBypass = await openUpgrade(port, "/wisp/?/1.1.1.1:80").catch((err) => ({
+    kind: "error",
+    code: err.code,
+  }));
+  if (queryProxyBypass.kind === "upgrade") {
+    queryProxyBypass.socket.destroy();
+    assert.fail("expected query-string wsproxy bypass /wisp/?/1.1.1.1:80 to be rejected");
+  }
+  assert.ok(
+    queryProxyBypass.kind === "error" ||
+      (queryProxyBypass.kind === "response" && queryProxyBypass.statusCode === 404),
+  );
 });
 
 test("maxConnections limits concurrent WebSocket connections and returns 503", async (t) => {

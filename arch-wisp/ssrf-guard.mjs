@@ -18,8 +18,13 @@ const BLOCKED_IPV4_CIDRS = [
 ].map((cidr) => ipaddr.parseCIDR(cidr));
 
 const BLOCKED_IPV6_CIDRS = [
-  "::/128",
-  "::1/128",
+  "::/128", // also subsumed by ::/96 below
+  "::1/128", // also subsumed by ::/96 below
+  "::/96", // deprecated IPv4-compatible IPv6
+  "::ffff:0:0:0/96", // IPv4-translated IPv6 (RFC 2765)
+  "64:ff9b::/96", // NAT64 well-known prefix (RFC 6052)
+  "64:ff9b:1::/48", // NAT64 local-use prefix (RFC 8215)
+  "100::/64", // discard-only prefix (RFC 6666)
   "fc00::/7",
   "fe80::/10",
   "ff00::/8",

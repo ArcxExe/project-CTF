@@ -106,8 +106,9 @@ export function createArchWispServer(config = {}) {
   server.on("upgrade", (req, socket, head) => {
     socket.on("error", () => {});
 
-    const pathname = parsePathname(req.url);
-    if (pathname !== WISP_PATH) {
+    // Require exact raw URL match so query strings like /wisp/?/host:port cannot
+    // bypass wisp-js's endsWith("/") check and enter WSProxyConnection.
+    if (req.url !== WISP_PATH) {
       socket.end("HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
       return;
     }
