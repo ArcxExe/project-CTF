@@ -6,6 +6,7 @@ import {
   Clock,
   Eye,
   EyeOff,
+  FileDown,
   Flag,
   History,
   ListChecks,
@@ -699,12 +700,26 @@ export const ParticipantTestPage = () => {
   );
 };
 
+const getAttachmentFilename = (att: string): string => {
+  const cleaned = att.split(/[?#]/)[0] ?? att;
+  const lastSegment = cleaned.split("/").filter(Boolean).pop();
+  if (!lastSegment) {
+    return att;
+  }
+  try {
+    return decodeURIComponent(lastSegment);
+  } catch {
+    return lastSegment;
+  }
+};
+
 export const ParticipantTaskPage = () => {
   const { taskId } = useParams();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const { push } = useToastStore();
   const [task, setTask] = useState<Challenge | null>(null);
+  const [siblingTasks, setSiblingTasks] = useState<Challenge[]>([]);
   const [history, setHistory] = useState<AttemptHistoryEntry[]>([]);
   const [flag, setFlag] = useState("");
   const [rateLimit, setRateLimit] = useState<FlagRateLimitStatus | null>(null);
@@ -767,6 +782,58 @@ export const ParticipantTaskPage = () => {
   const handleRetryLoad = useCallback(() => {
     setReloadVersion((v) => v + 1);
   }, []);
+
+  useEffect(() => {
+    if (!task?.title) {
+      return;
+    }
+    const previousTitle = document.title;
+    document.title = `${task.title} — CTF Платформа`;
+    return () => {
+      document.title = previousTitle;
+    };
+  }, [task?.title]);
+
+  useEffect(() => {
+    if (!taskId) {
+      setSiblingTasks([]);
+      return;
+    }
+    let cancelled = false;
+    const maybePromise = competitionsApi.getAll();
+    if (!maybePromise || typeof maybePromise.then !== "function") {
+      return;
+    }
+    void maybePromise
+      .then((comps) => {
+        if (cancelled || !Array.isArray(comps)) {
+          return;
+        }
+        const now = new Date();
+        let targetComp: Competition | undefined;
+        if (activeCompetitionParam) {
+          targetComp = comps.find((comp) => comp.id === activeCompetitionParam);
+        } else {
+          targetComp =
+            comps.find(
+              (comp) =>
+                !comp.accessLocked &&
+                getCompetitionWindowState(comp, now).isWindowOpen &&
+                (comp.tasks ?? []).some((t) => t.id === taskId),
+            ) ?? comps.find((comp) => (comp.tasks ?? []).some((t) => t.id === taskId));
+        }
+        setSiblingTasks(targetComp?.tasks ?? []);
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setSiblingTasks([]);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeCompetitionParam, taskId]);
 
   useEffect(() => {
     if (!taskId) {
@@ -922,8 +989,8 @@ export const ParticipantTaskPage = () => {
               }
             : current
         );
+        setFlag("");
       }
-      setFlag("");
     } catch (error) {
       if (error instanceof ApiError && error.status === 429) {
         const retrySec =
@@ -1006,15 +1073,48 @@ export const ParticipantTaskPage = () => {
   const isFirstBloodLocked = Boolean(task.isFirstBloodOnly && task.firstBloodTaken && !isSolvedByMe);
   const difficultyLabel = formatDifficultyLabel(task.difficulty);
 
+  const currentTaskIndex = siblingTasks.findIndex((item) => item.id === task.id);
+  const prevTask = currentTaskIndex > 0 ? siblingTasks[currentTaskIndex - 1] : null;
+  const nextTask =
+    currentTaskIndex >= 0 && currentTaskIndex < siblingTasks.length - 1
+      ? siblingTasks[currentTaskIndex + 1]
+      : null;
+  const buildSiblingTaskUrl = (targetId: string) => {
+    const qs = searchParams.toString();
+    return qs ? `/participant/tasks/${targetId}?${qs}` : `/participant/tasks/${targetId}`;
+  };
+
   return (
     <div className="min-w-0 space-y-5">
-      <div>
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <Link
           to={backToCtfUrl}
           className="inline-flex min-h-[36px] items-center gap-1.5 rounded-sm px-2 text-sm font-semibold text-primary transition-colors hover:bg-surface-hover hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           ← К списку CTF
         </Link>
+        {(prevTask || nextTask) && (
+          <div className="flex flex-wrap items-center gap-2">
+            {prevTask && (
+              <Link
+                to={buildSiblingTaskUrl(prevTask.id)}
+                className="inline-flex min-h-[36px] items-center rounded-sm border border-border bg-surface px-3 text-sm font-semibold text-foreground transition-colors hover:border-primary hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                title={prevTask.title}
+              >
+                ← Пред. задача
+              </Link>
+            )}
+            {nextTask && (
+              <Link
+                to={buildSiblingTaskUrl(nextTask.id)}
+                className="inline-flex min-h-[36px] items-center rounded-sm border border-border bg-surface px-3 text-sm font-semibold text-foreground transition-colors hover:border-primary hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                title={nextTask.title}
+              >
+                След. задача →
+              </Link>
+            )}
+          </div>
+        )}
       </div>
 
       <PageHeader
@@ -1075,23 +1175,32 @@ export const ParticipantTaskPage = () => {
                 <span>Материалы</span>
               </div>
               {task.attachments && task.attachments.length > 0 ? (
-                <ul className="grid gap-2 pl-4 text-sm">
-                  {task.attachments.map((att, idx) => (
-                    <li key={idx} className="min-w-0 break-all">
-                      {/^https?:\/\//i.test(att) || att.startsWith("/") ? (
-                        <a
-                          href={att}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="font-medium text-primary underline underline-offset-2 hover:text-primary-hover"
-                        >
-                          {att}
-                        </a>
-                      ) : (
-                        <span className="text-foreground">{att}</span>
-                      )}
-                    </li>
-                  ))}
+                <ul className="grid gap-2 text-sm">
+                  {task.attachments.map((att, idx) => {
+                    const isLink = /^https?:\/\//i.test(att) || att.startsWith("/");
+                    const fileName = getAttachmentFilename(att);
+                    return (
+                      <li key={idx} className="min-w-0 break-all">
+                        {isLink ? (
+                          <a
+                            href={att}
+                            download={fileName}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1.5 font-medium text-primary underline underline-offset-2 hover:text-primary-hover"
+                          >
+                            <FileDown className="h-4 w-4 shrink-0" aria-hidden="true" />
+                            <span>{fileName}</span>
+                          </a>
+                        ) : (
+                          <span className="inline-flex items-center gap-1.5 text-foreground">
+                            <FileDown className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                            <span>{att}</span>
+                          </span>
+                        )}
+                      </li>
+                    );
+                  })}
                 </ul>
               ) : (
                 <span className="text-sm text-muted-foreground">
@@ -1116,8 +1225,11 @@ export const ParticipantTaskPage = () => {
                 label="Флаг"
                 placeholder="CTF{...}"
                 className="font-mono"
+                autoComplete="off"
+                spellCheck={false}
+                autoCapitalize="off"
                 value={flag}
-                disabled={isFirstBloodLocked || cooldownSeconds > 0}
+                disabled={isSolvedByMe || isFirstBloodLocked || cooldownSeconds > 0}
                 onChange={(event) => setFlag(event.target.value)}
               />
               {!isSolvedByMe && !isFirstBloodLocked && rateLimit && (
@@ -1147,6 +1259,7 @@ export const ParticipantTaskPage = () => {
                 type="submit"
                 className="w-full sm:w-auto"
                 disabled={
+                  isSolvedByMe ||
                   isSubmitting ||
                   isFirstBloodLocked ||
                   cooldownSeconds > 0 ||
@@ -1219,23 +1332,62 @@ const resolveInitialParticipantRatingTab = (
   return "gradebook";
 };
 
+const isCurrentUserRow = (
+  row: LeaderboardRow,
+  currentUser: { id?: string | null; studentId?: string | null; username?: string | null; email?: string | null } | null,
+): boolean => {
+  if (!currentUser) {
+    return false;
+  }
+  const userStudentId = currentUser.studentId ?? null;
+  if (row.studentId && userStudentId) {
+    return row.studentId === userStudentId;
+  }
+  return Boolean(
+    (currentUser.username && row.participant === currentUser.username) ||
+      (currentUser.email && row.participant === currentUser.email),
+  );
+};
+
 const ParticipantRatingPageContent = ({
   activeTab,
   onSelectTab,
+  ctfParam,
+  onChangeCtfParam,
 }: {
   activeTab: ParticipantRatingTab;
   onSelectTab: (tab: ParticipantRatingTab) => void;
+  ctfParam?: string | null;
+  onChangeCtfParam?: (nextCtfId: string) => void;
 }) => {
   const { push } = useToastStore();
   const { currentUser } = useAuthStore();
   const [rows, setRows] = useState<LeaderboardRow[]>([]);
   const [competitions, setCompetitions] = useState<Competition[]>([]);
-  const [selectedCompetitionId, setSelectedCompetitionId] = useState<string>("");
+  const [selectedCompetitionId, setSelectedCompetitionId] = useState<string>(ctfParam ?? "");
   const [adjustments, setAdjustments] = useState<ScoreAdjustmentResponse[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [competitionChecked, setCompetitionChecked] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [groupFilter, setGroupFilter] = useState("");
+  const [scrollToMePending, setScrollToMePending] = useState(false);
+  const scoreboardRef = useRef<HTMLDivElement>(null);
 
   const ctfMetaLoadedRef = useRef(false);
+
+  const handleSelectCompetition = useCallback(
+    (nextId: string) => {
+      setSelectedCompetitionId(nextId);
+      onChangeCtfParam?.(nextId);
+    },
+    [onChangeCtfParam],
+  );
+
+  useEffect(() => {
+    if (ctfParam !== undefined && ctfParam !== null && ctfParam !== selectedCompetitionId) {
+      setSelectedCompetitionId(ctfParam);
+    }
+  }, [ctfParam, selectedCompetitionId]);
 
   useEffect(() => {
     if (activeTab !== "ctf" || ctfMetaLoadedRef.current) {
@@ -1247,6 +1399,13 @@ const ParticipantRatingPageContent = ({
       .then((comps) => {
         setCompetitions(comps);
         if (comps.length > 0) {
+          if (ctfParam !== undefined && ctfParam !== null && ctfParam !== "") {
+            const matched = comps.find((comp) => comp.id === ctfParam);
+            if (matched) {
+              setSelectedCompetitionId(matched.id);
+              return;
+            }
+          }
           const now = new Date();
           const ratedComps = comps.filter((comp) => !comp.testMode);
           const defaultComp =
@@ -1256,7 +1415,8 @@ const ParticipantRatingPageContent = ({
             comps.find((comp) => getCompetitionWindowState(comp, now).isWindowOpen) ||
             comps.find((comp) => comp.status === "active" || comp.status === "published") ||
             comps[0];
-          setSelectedCompetitionId((curr) => curr || defaultComp?.id || "");
+          const nextDefault = defaultComp?.id || "";
+          setSelectedCompetitionId((curr) => curr || nextDefault);
         }
       })
       .catch((err) => {
@@ -1269,7 +1429,7 @@ const ParticipantRatingPageContent = ({
     void scoreAdjustmentsApi.getAll()
       .then(setAdjustments)
       .catch((err) => console.error("Failed to load score adjustments", err));
-  }, [activeTab]);
+  }, [activeTab, ctfParam]);
 
   const selectedCompetition = useMemo(
     () => competitions.find((c) => c.id === selectedCompetitionId) ?? null,
@@ -1353,6 +1513,55 @@ const ParticipantRatingPageContent = ({
     };
   }, [activeTab, competitionChecked, leaderboardHidden, selectedCompetitionId, push]);
 
+  const availableGroups = useMemo(() => {
+    const groups = new Set<string>();
+    for (const row of rows) {
+      if (row.group) {
+        groups.add(row.group);
+      }
+    }
+    return Array.from(groups).sort((a, b) => a.localeCompare(b, "ru", { sensitivity: "base" }));
+  }, [rows]);
+
+  const filteredRows = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase();
+    return rows.filter((row) => {
+      if (groupFilter && row.group !== groupFilter) {
+        return false;
+      }
+      if (!query) {
+        return true;
+      }
+      const haystack = [row.fullName, row.participant, row.group]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase();
+      return haystack.includes(query);
+    });
+  }, [rows, searchQuery, groupFilter]);
+
+  const myRow = useMemo(
+    () => rows.find((row) => isCurrentUserRow(row, currentUser)) ?? null,
+    [rows, currentUser],
+  );
+
+  const handleJumpToMyPosition = useCallback(() => {
+    setSearchQuery("");
+    setGroupFilter("");
+    setScrollToMePending(true);
+  }, []);
+
+  useEffect(() => {
+    if (!scrollToMePending || !myRow) {
+      return;
+    }
+    const targetEl = scoreboardRef.current?.querySelector<HTMLElement>(".highlighted-row");
+    if (targetEl && typeof targetEl.scrollIntoView === "function") {
+      targetEl.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+    setScrollToMePending(false);
+  }, [scrollToMePending, filteredRows, myRow]);
+
   const visibleAdjustments = useMemo(
     () =>
       selectedCompetitionId
@@ -1417,7 +1626,7 @@ const ParticipantRatingPageContent = ({
                   aria-label="Соревнование CTF"
                   className="ui-input"
                   value={selectedCompetitionId}
-                  onChange={(e) => setSelectedCompetitionId(e.target.value)}
+                  onChange={(e) => handleSelectCompetition(e.target.value)}
                 >
                   <option value="">Все соревнования (сумма баллов)</option>
                   {competitions.map((comp) => {
@@ -1459,41 +1668,74 @@ const ParticipantRatingPageContent = ({
               </div>
             </Card>
           ) : (
-            <DataTable
-              columns={[
-                {
-                  key: "place",
-                  title: "Место",
-                  render: (row: any) => <span className="tabular-nums font-semibold">{row.place}</span>,
-                },
-                {
-                  key: "participant",
-                  title: "Участник",
-                  render: (row: LeaderboardRow) => row.fullName?.trim() || row.participant,
-                },
-                { key: "group", title: "Группа" },
-                {
-                  key: "score",
-                  title: "Баллы CTF",
-                  render: (row: any) => <span className="tabular-nums font-semibold">{row.score}</span>,
-                },
-                {
-                  key: "solved",
-                  title: "Решено",
-                  render: (row: any) => <span className="tabular-nums">{row.solved}</span>,
-                },
-              ]}
-              rows={rows}
-              rowClassName={(row) =>
-                currentUser &&
-                (row.participant === currentUser.username ||
-                  row.participant === currentUser.email ||
-                  row.participant === currentUser.fullName ||
-                  Boolean(row.fullName && currentUser.fullName && row.fullName === currentUser.fullName))
-                  ? "highlighted-row"
-                  : ""
-              }
-            />
+            <div ref={scoreboardRef} className="space-y-3">
+              <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end">
+                <div className="min-w-0 flex-1 sm:max-w-xs">
+                  <Input
+                    label="Поиск участника"
+                    placeholder="ФИО, логин или группа..."
+                    value={searchQuery}
+                    onChange={(event) => setSearchQuery(event.target.value)}
+                  />
+                </div>
+                <label className="ui-field min-w-0 sm:w-56">
+                  <span className="ui-field__label">Группа</span>
+                  <select
+                    aria-label="Группа"
+                    className="ui-input"
+                    value={groupFilter}
+                    onChange={(event) => setGroupFilter(event.target.value)}
+                  >
+                    <option value="">Все группы</option>
+                    {availableGroups.map((group) => (
+                      <option key={group} value={group}>
+                        {group}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {myRow && (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    className="w-full sm:w-auto"
+                    onClick={handleJumpToMyPosition}
+                  >
+                    Моя позиция (#{myRow.place})
+                  </Button>
+                )}
+              </div>
+
+              <DataTable
+                columns={[
+                  {
+                    key: "place",
+                    title: "Место",
+                    render: (row: any) => <span className="tabular-nums font-semibold">{row.place}</span>,
+                  },
+                  {
+                    key: "participant",
+                    title: "Участник",
+                    render: (row: LeaderboardRow) => row.fullName?.trim() || row.participant,
+                  },
+                  { key: "group", title: "Группа" },
+                  {
+                    key: "score",
+                    title: "Баллы CTF",
+                    render: (row: any) => <span className="tabular-nums font-semibold">{row.score}</span>,
+                  },
+                  {
+                    key: "solved",
+                    title: "Решено",
+                    render: (row: any) => <span className="tabular-nums">{row.solved}</span>,
+                  },
+                ]}
+                rows={filteredRows}
+                getRowKey={(row) => row.studentId ?? row.participant}
+                rowClassName={(row) => (isCurrentUserRow(row, currentUser) ? "highlighted-row" : "")}
+              />
+            </div>
           )}
 
           <div className="space-y-4 pt-4">
@@ -1528,6 +1770,7 @@ const ParticipantRatingPageContent = ({
                   },
                 },
               ]}
+              getRowKey={(row) => row.id}
               rows={visibleAdjustments.map((adj) => ({
                 id: adj.id,
                 participant: `${adj.studentName} (${adj.username})`,
@@ -1550,6 +1793,7 @@ const ParticipantRatingPageWithRouter = ({
 }) => {
   const [searchParams, setSearchParams] = useSearchParams();
   const tabParam = searchParams.get("tab");
+  const ctfParam = searchParams.get("ctf");
   const activeTab: ParticipantRatingTab = isValidParticipantRatingTab(tabParam)
     ? tabParam
     : (initialTab ?? "gradebook");
@@ -1565,7 +1809,29 @@ const ParticipantRatingPageWithRouter = ({
     );
   };
 
-  return <ParticipantRatingPageContent activeTab={activeTab} onSelectTab={handleSelectTab} />;
+  const handleChangeCtfParam = (nextCtfId: string) => {
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        if (nextCtfId) {
+          next.set("ctf", nextCtfId);
+        } else {
+          next.delete("ctf");
+        }
+        return next;
+      },
+      { replace: true },
+    );
+  };
+
+  return (
+    <ParticipantRatingPageContent
+      activeTab={activeTab}
+      onSelectTab={handleSelectTab}
+      ctfParam={ctfParam}
+      onChangeCtfParam={handleChangeCtfParam}
+    />
+  );
 };
 
 const ParticipantRatingPageStandalone = ({

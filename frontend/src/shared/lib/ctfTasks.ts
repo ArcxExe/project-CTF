@@ -4,6 +4,7 @@ export const UNCATEGORIZED_KEY = "__uncategorized__";
 export const UNCATEGORIZED_LABEL = "Без категории";
 
 export type TaskStatusFilter = "all" | "unsolved" | "solved";
+export type TaskDifficultyFilter = "all" | "easy" | "medium" | "hard";
 export type TaskSortOption =
   | "default"
   | "difficulty-asc"
@@ -85,18 +86,27 @@ export const buildCategorySummaries = (
     }));
 };
 
-/** Filters tasks by category, search query, and solved status, then sorts them. */
+/** Filters tasks by category, search query, difficulty, and solved status, then sorts them. */
 export const filterAndSortTasks = (
   tasks: Challenge[],
   options: {
     categoryKey: string;
     searchQuery: string;
     statusFilter: TaskStatusFilter;
+    difficultyFilter?: TaskDifficultyFilter;
     sortBy: TaskSortOption;
     solvedIds: ReadonlySet<string>;
   },
 ): Challenge[] => {
   const normalizedQuery = options.searchQuery.trim().toLowerCase();
+  const targetDifficultyRank =
+    options.difficultyFilter === "easy"
+      ? 1
+      : options.difficultyFilter === "medium"
+        ? 2
+        : options.difficultyFilter === "hard"
+          ? 3
+          : null;
 
   const filtered = tasks.filter((task) => {
     if (options.categoryKey && getTaskCategoryKey(task) !== options.categoryKey) {
@@ -106,6 +116,10 @@ export const filterAndSortTasks = (
     const isSolved = options.solvedIds.has(task.id);
     if (options.statusFilter === "solved" && !isSolved) return false;
     if (options.statusFilter === "unsolved" && isSolved) return false;
+
+    if (targetDifficultyRank !== null && getDifficultyRank(task.difficulty) !== targetDifficultyRank) {
+      return false;
+    }
 
     if (normalizedQuery) {
       const haystack = [task.title, task.description, task.taskCode, task.category]
