@@ -12,14 +12,20 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.core.io.Resource;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.HashSet;
 import java.util.List;
@@ -98,6 +104,12 @@ public class ChatController {
         return saved;
     }
 
+    @GetMapping("/broadcasts")
+    @PreAuthorize("hasAnyRole('ADMIN','INSTRUCTOR')")
+    public List<BroadcastService.HistoryItem> broadcastHistory(@AuthenticationPrincipal User user) {
+        return broadcasts.history(user.getId());
+    }
+
     @PostMapping("/broadcasts")
     @PreAuthorize("hasAnyRole('ADMIN','INSTRUCTOR')")
     public BroadcastService.Receipt broadcast(@AuthenticationPrincipal User user, @RequestBody Broadcast input) {
@@ -113,6 +125,36 @@ public class ChatController {
     public ChatService.History history(@AuthenticationPrincipal User user, @PathVariable UUID id,
                                        @RequestParam(required = false) Long before, @RequestParam(required = false) Long after) {
         return chats.history(user.getId(), id, before, after);
+    }
+
+    @GetMapping("/{id}/search")
+    public List<ChatService.Message> search(@AuthenticationPrincipal User user, @PathVariable UUID id,
+                                            @RequestParam(name = "q", defaultValue = "") String query) {
+        return chats.search(user.getId(), id, query);
+    }
+
+    @PostMapping(value = "/{id}/attachments", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ChatService.Message sendAttachment(@AuthenticationPrincipal User user,
+                                              @PathVariable UUID id,
+                                              @RequestPart("file") MultipartFile file,
+                                              @RequestParam(name = "body", required = false) String body) {
+        return chats.sendAttachment(user.getId(), id, file, body);
+    }
+
+    @GetMapping("/attachments/{attachmentId}")
+    public ResponseEntity<Resource> downloadAttachment(@AuthenticationPrincipal User user,
+                                                       @PathVariable UUID attachmentId) {
+        var download = chats.downloadAttachment(user.getId(), attachmentId);
+        boolean inline = download.contentType().startsWith("image/");
+        ContentDisposition disposition = (inline ? ContentDisposition.inline() : ContentDisposition.attachment())
+                .filename(download.fileName(), StandardCharsets.UTF_8)
+                .build();
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, disposition.toString())
+                .header("X-Content-Type-Options", "nosniff")
+                .contentType(MediaType.parseMediaType(download.contentType()))
+                .contentLength(download.sizeBytes())
+                .body(download.resource());
     }
 
     @PostMapping("/{id}/send")

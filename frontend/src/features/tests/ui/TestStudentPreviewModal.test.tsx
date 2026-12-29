@@ -85,9 +85,10 @@ describe("TestStudentPreviewModal", () => {
     );
 
     expect(
-      screen.getByText(
-        "Режим предпросмотра — глазами студента (попытка не создаётся, ответы не сохраняются)",
-      ),
+      screen.getByText("Режим предпросмотра — глазами студента"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("Попытка не создаётся, ответы не сохраняются"),
     ).toBeInTheDocument();
 
     await waitFor(() => {

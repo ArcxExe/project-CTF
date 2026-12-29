@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { BarChart3, Calendar, CheckSquare, Clock, Copy, Flag, Plus, RotateCcw, Search, Users } from "lucide-react";
+import { BarChart3, Calendar, CheckSquare, Clock, Copy, Eye, Flag, Plus, RotateCcw, Search, Users } from "lucide-react";
 import { useToastStore } from "@/entities/notification/model/toastStore";
 import { AudienceScopeFields, formatAudienceScopeLabel } from "@/features/academic/ui/AudienceScopeFields";
+import { CompetitionStudentPreviewModal } from "@/features/preview/ui/CompetitionStudentPreviewModal";
 import { challengesApi } from "@/shared/api/services/challenges";
 import type { Challenge } from "@/shared/api/services/challenges";
 import { adminCompetitionsApi } from "@/shared/api/services/competitions";
@@ -122,6 +123,7 @@ export const CompetitionsPage = () => {
     taskIds: string[];
   }>({ form: initialForm, taskIds: [] });
   const [deleteTarget, setDeleteTarget] = useState<Competition | null>(null);
+  const [previewCompetition, setPreviewCompetition] = useState<Competition | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const urlSearch = useUrlSearchQuery();
@@ -689,6 +691,15 @@ export const CompetitionsPage = () => {
                         size="sm"
                         className="min-h-[40px] md:min-h-[34px]"
                         variant="secondary"
+                        onClick={() => setPreviewCompetition(competition)}
+                      >
+                        <Eye className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        <span>Глазами студента</span>
+                      </Button>
+                      <Button
+                        size="sm"
+                        className="min-h-[40px] md:min-h-[34px]"
+                        variant="secondary"
                         onClick={() => handleEditClick(competition)}
                       >
                         Редактировать
@@ -1084,6 +1095,14 @@ export const CompetitionsPage = () => {
         isLoading={isDeleting}
         onConfirm={handleConfirmDelete}
         onCancel={() => setDeleteTarget(null)}
+      />
+
+      <CompetitionStudentPreviewModal
+        open={Boolean(previewCompetition)}
+        competition={previewCompetition}
+        tasks={allTasks}
+        groups={groups}
+        onClose={() => setPreviewCompetition(null)}
       />
     </div>
   );

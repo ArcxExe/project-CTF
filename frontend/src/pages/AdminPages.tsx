@@ -11,6 +11,7 @@ import { adminChallengesApi } from "@/shared/api/services/challenges";
 import type { Challenge, TaskImportResultDto } from "@/shared/api/services/challenges";
 import { adminCompetitionsApi } from "@/shared/api/services/competitions";
 import { AdminPromoCodesView } from "@/features/promo/ui/AdminPromoCodesView";
+import { TaskHintsEditor } from "@/features/challenges/ui/TaskHintsEditor";
 import { adminTestsApi } from "@/shared/api/services/tests";
 import type { CtfTest, QuizQuestion, QuizOption } from "@/shared/api/services/tests";
 import type { Competition, VisibilityScope } from "@/shared/types/competition";
@@ -1111,6 +1112,8 @@ const AdminTasksManagerPage = () => {
               disabled={isLoadingSecrets}
             />
           </label>
+
+          {editingTask && <TaskHintsEditor taskId={editingTask.id} />}
 
           <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end sm:gap-3">
             <Button
@@ -2995,6 +2998,7 @@ export const AdminGroupsPage = () => {
               .
             </div>
           )}
+
           <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end sm:gap-3">
             <Button
               type="button"
@@ -3246,6 +3250,7 @@ export const AdminStreamsPage = () => {
             placeholder="2026/2027"
             onChange={(e) => setForm((curr) => ({ ...curr, academicYear: e.target.value }))}
           />
+
           <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end sm:gap-3">
             <Button
               type="button"

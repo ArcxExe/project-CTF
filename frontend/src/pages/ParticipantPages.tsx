@@ -21,6 +21,7 @@ import { Link, Navigate, useInRouterContext, useNavigate, useParams, useSearchPa
 import { cn } from "@/shared/lib/cn";
 import { useToastStore } from "@/entities/notification/model/toastStore";
 import { useAuthStore } from "@/features/auth/model/authStore";
+import { TaskHintsSection } from "@/features/challenges/ui/TaskHintsSection";
 import { SeasonalBrandIcon } from "@/features/seasonal/ui/SeasonalBrandIcon";
 import { SeasonalToggle } from "@/features/seasonal/ui/SeasonalToggle";
 import { ThemeToggle } from "@/features/theme/ui/ThemeToggle";
@@ -41,6 +42,7 @@ import { Badge } from "@/shared/ui/Badge/Badge";
 import { Button } from "@/shared/ui/Button/Button";
 import { Card } from "@/shared/ui/Card/Card";
 import { DataTable } from "@/shared/ui/DataTable/DataTable";
+import { ErrorState } from "@/shared/ui/ErrorState/ErrorState";
 import { Input } from "@/shared/ui/Input/Input";
 import { Loader } from "@/shared/ui/Loader/Loader";
 import { CollapsibleDescription } from "@/shared/ui/CollapsibleDescription/CollapsibleDescription";
@@ -372,6 +374,7 @@ export const ParticipantCompetitionPage = () => {
   const [competitions, setCompetitions] = useState<Competition[]>([]);
   const [tests, setTests] = useState<CtfTest[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const hasActiveCountdown = useMemo(
     () =>
@@ -387,30 +390,56 @@ export const ParticipantCompetitionPage = () => {
   const nowMs = useCurrentTime(hasActiveCountdown);
   const now = new Date(nowMs);
 
-  useEffect(() => {
-    void Promise.all([
-      competitionsApi.getAll({ includeTasks: false }),
-      testsApi.getPublished()
-    ])
-      .then(([comps, testRows]) => {
-        if (competitionId) {
-          setCompetitions(comps.filter((c) => c.id === competitionId));
-        } else {
-          setCompetitions(comps);
-        }
-        setTests(testRows);
-      })
-      .catch((error: unknown) => {
-        push({
-          title: error instanceof Error ? error.message : "Не удалось загрузить соревнования",
-          variant: "error",
-        });
-      })
-      .finally(() => setIsLoading(false));
+  const loadCompetitions = useCallback(async () => {
+    setIsLoading(true);
+    setLoadError(null);
+    try {
+      const [comps, testRows] = await Promise.all([
+        competitionsApi.getAll({ includeTasks: false }),
+        testsApi.getPublished(),
+      ]);
+      if (competitionId) {
+        setCompetitions(comps.filter((c) => c.id === competitionId));
+      } else {
+        setCompetitions(comps);
+      }
+      setTests(testRows);
+    } catch (error: unknown) {
+      const message =
+        error instanceof Error ? error.message : "Не удалось загрузить соревнования";
+      setLoadError(message);
+      push({
+        title: message,
+        variant: "error",
+      });
+    } finally {
+      setIsLoading(false);
+    }
   }, [push, competitionId]);
+
+  useEffect(() => {
+    void loadCompetitions();
+  }, [loadCompetitions]);
 
   if (isLoading) {
     return <Loader label="Загружаем соревнования..." />;
+  }
+
+  if (loadError) {
+    return (
+      <div className="space-y-5">
+        <PageHeader
+          title="Соревнования"
+          subtitle="Обзор этапов, сроков, допуска и быстрых переходов участника."
+        />
+        <ErrorState
+          title="Не удалось загрузить соревнования"
+          message={loadError}
+          onRetry={() => void loadCompetitions()}
+          homeTo="/participant"
+        />
+      </div>
+    );
   }
 
   return (
@@ -648,27 +677,54 @@ export const ParticipantTestPage = () => {
   const [tests, setTests] = useState<CtfTest[]>([]);
   const [attempts, setAttempts] = useState<QuizAttempt[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  const loadTests = useCallback(async () => {
+    setIsLoading(true);
+    setLoadError(null);
+    try {
+      const [testRows, attemptRows] = await Promise.all([
+        testsApi.getPublished(),
+        testsApi.getAttempts(),
+      ]);
+      setTests(testRows);
+      setAttempts(attemptRows);
+    } catch (error: unknown) {
+      const message =
+        error instanceof Error ? error.message : "Не удалось загрузить тесты";
+      setLoadError(message);
+      push({
+        title: message,
+        variant: "error",
+      });
+    } finally {
+      setIsLoading(false);
+    }
+  }, [push]);
 
   useEffect(() => {
-    void Promise.all([
-      testsApi.getPublished(),
-      testsApi.getAttempts()
-    ])
-      .then(([testRows, attemptRows]) => {
-        setTests(testRows);
-        setAttempts(attemptRows);
-      })
-      .catch((error: unknown) => {
-        push({
-          title: error instanceof Error ? error.message : "Не удалось загрузить тесты",
-          variant: "error",
-        });
-      })
-      .finally(() => setIsLoading(false));
-  }, [push]);
+    void loadTests();
+  }, [loadTests]);
 
   if (isLoading) {
     return <Loader label="Загружаем тесты..." />;
+  }
+
+  if (loadError) {
+    return (
+      <div className="space-y-5">
+        <PageHeader
+          title="Тесты"
+          subtitle="Список доступных тестов и контрольных точек (КТ) для прохождения."
+        />
+        <ErrorState
+          title="Не удалось загрузить тесты"
+          message={loadError}
+          onRetry={() => void loadTests()}
+          homeTo="/participant"
+        />
+      </div>
+    );
   }
 
   return (
@@ -1290,6 +1346,7 @@ export const ParticipantTaskPage = () => {
               <div className="min-w-0">
                 <MarkdownContent content={task.description} emptyText="Описание задания отсутствует." />
               </div>
+              <TaskHintsSection taskId={task.id} />
             </div>
 
             <div className="grid gap-2.5 rounded-sm border border-dashed border-border bg-muted p-3.5 sm:p-4">

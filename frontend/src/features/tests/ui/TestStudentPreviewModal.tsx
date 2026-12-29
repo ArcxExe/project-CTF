@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Clock, Eye, ListChecks, RotateCcw, Target } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Clock, ListChecks, RotateCcw, Target } from "lucide-react";
+import { StudentPreviewBanner } from "@/features/preview/ui/StudentPreviewBanner";
 import { adminTestsApi } from "@/shared/api/services/tests";
 import type { CtfTest, QuizQuestion } from "@/shared/api/services/tests";
 import { cn } from "@/shared/lib/cn";
@@ -165,15 +166,11 @@ export const TestStudentPreviewModal = ({
   return (
     <Modal open={open} size="xl" title={`Предпросмотр теста: ${test.title}`} onClose={onClose}>
       <div className="space-y-4">
-        <div
-          role="note"
-          className="flex items-start gap-2.5 rounded-sm border border-amber-500/30 bg-amber-500/[0.12] px-4 py-3 text-sm font-medium text-warning"
-        >
-          <Eye className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-          <span>
-            Режим предпросмотра — глазами студента (попытка не создаётся, ответы не сохраняются)
-          </span>
-        </div>
+        <StudentPreviewBanner
+          notice="Попытка не создаётся, ответы не сохраняются"
+          onExit={onClose}
+          exitLabel="Выйти"
+        />
 
         <div className="space-y-3 rounded-sm border border-border bg-muted/40 p-3.5">
           {test.description && test.description.trim().length > 0 && (

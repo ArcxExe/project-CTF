@@ -1,6 +1,15 @@
 import { useEffect, useState } from "react";
-import { CheckCircle2, Send } from "lucide-react";
-import { createUuid, errorText, filterContacts, defaultFilters, request, subtitle, type Contact } from "./model";
+import { CheckCircle2, History as HistoryIcon, Send } from "lucide-react";
+import {
+  createUuid,
+  errorText,
+  filterContacts,
+  defaultFilters,
+  request,
+  subtitle,
+  type BroadcastHistoryItem,
+  type Contact,
+} from "./model";
 import { refreshChat } from "./updates";
 
 type Props = {
@@ -11,6 +20,10 @@ type Props = {
 };
 
 export function BroadcastComposer({ contacts, visible, close, onStateChange }: Props) {
+  const [mode, setMode] = useState<"compose" | "history">("compose");
+  const [historyItems, setHistoryItems] = useState<BroadcastHistoryItem[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState("");
   const [scope, setScope] = useState(visible.length < contacts.length ? "visible" : "all");
   const [groups, setGroups] = useState<string[]>([]);
   const [excluded, setExcluded] = useState<string[]>([]);
@@ -24,6 +37,26 @@ export function BroadcastComposer({ contacts, visible, close, onStateChange }: P
   useEffect(() => {
     onStateChange?.({ dirty: Boolean(body.trim()) && !sent, busy });
   }, [body, sent, busy, onStateChange]);
+
+  useEffect(() => {
+    if (mode !== "history") return;
+    let active = true;
+    setHistoryLoading(true);
+    setHistoryError("");
+    request<BroadcastHistoryItem[]>("/broadcasts")
+      .then((rows) => {
+        if (active) setHistoryItems(rows);
+      })
+      .catch((e) => {
+        if (active) setHistoryError(errorText(e));
+      })
+      .finally(() => {
+        if (active) setHistoryLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [mode]);
 
   const groupList = [...new Map(contacts.map(c => [c.groupId, c.groupName]))]
     .sort((a,b) => a[1].localeCompare(b[1], "ru", { numeric: true }));
@@ -81,6 +114,67 @@ export function BroadcastComposer({ contacts, visible, close, onStateChange }: P
   </div>;
 
   return <div className="msg-controls">
+    <div className="flex flex-wrap gap-2 border-b border-border pb-2">
+      <button
+        type="button"
+        className={mode === "compose" ? "msg-primary" : "msg-link"}
+        onClick={() => setMode("compose")}
+      >
+        <Send size={14} aria-hidden="true" /> Новая рассылка
+      </button>
+      <button
+        type="button"
+        className={mode === "history" ? "msg-primary" : "msg-link"}
+        onClick={() => setMode("history")}
+      >
+        <HistoryIcon size={14} aria-hidden="true" /> История рассылок
+      </button>
+    </div>
+
+    {mode === "history" ? (
+      <div className="space-y-2">
+        {historyLoading && <p className="text-sm text-muted-foreground">Загружаем историю рассылок…</p>}
+        {historyError && <p role="alert" className="text-sm text-danger">{historyError}</p>}
+        {!historyLoading && !historyError && historyItems.length === 0 && (
+          <p className="text-sm text-muted-foreground">Рассылок пока не было.</p>
+        )}
+        {!historyLoading && !historyError && historyItems.length > 0 && (
+          <ul className="max-h-80 space-y-2 overflow-y-auto pr-1">
+            {historyItems.map((item) => (
+              <li
+                key={item.id}
+                className="space-y-1 rounded-sm border border-border bg-surface p-3 text-sm"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+                  <span className="font-medium text-foreground">
+                    {item.audienceLabel ?? `${item.delivered} получателей`}
+                  </span>
+                  <span>
+                    {new Date(item.sentAt).toLocaleString("ru-RU", {
+                      day: "2-digit",
+                      month: "short",
+                      hour: "2-digit",
+                      minute: "2-digit",
+                    })}
+                  </span>
+                </div>
+                <p className="line-clamp-3 whitespace-pre-wrap text-sm text-foreground">
+                  {item.body ?? "Текст не сохранён"}
+                </p>
+                <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                  <span>Доставлено: {item.delivered}</span>
+                  <span className="rounded-sm border border-border px-1.5 py-0.5 text-[11px]">
+                    {item.viaTelegram ? "Telegram" : "Чат платформы"}
+                  </span>
+                  <span>{item.authorName}</span>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    ) : (
+    <>
     <label>Кому отправить
       <select value={scope} onChange={e => { setScope(e.target.value); setExcluded([]); setSearch(""); }}>
         <option value="all">Студенты всех групп · {contacts.length}</option>
@@ -115,5 +209,7 @@ export function BroadcastComposer({ contacts, visible, close, onStateChange }: P
       <button type="button" className="msg-primary" disabled={!body.trim() || !selected.length}
         onClick={() => review({ id: createUuid(), people: selected })}>Проверить · {selected.length}</button>
     </div>
+    </>
+    )}
   </div>;
 }

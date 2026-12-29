@@ -1,26 +1,63 @@
 package com.arcx.ctfplatform.messaging;
 
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.core.io.Resource;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.NoSuchElementException;
+import java.util.Set;
 import java.util.UUID;
 
 @Service
 @RequiredArgsConstructor
 @Transactional
 public class ChatService {
+    public static final long MAX_ATTACHMENT_SIZE_BYTES = 5L * 1024L * 1024L;
+    public static final String CHAT_ATTACHMENTS_SUBDIR = "chat-attachments";
+    private static final Set<String> ALLOWED_ATTACHMENT_TYPES = Set.of(
+            "image/png",
+            "image/jpeg",
+            "image/webp",
+            "image/gif",
+            "application/pdf",
+            "text/plain",
+            "application/zip"
+    );
+
     private final JdbcClient db;
     private final ApplicationEventPublisher events;
 
+    @Value("${app.storage.upload-dir:uploads}")
+    private String uploadDir = "uploads";
+
+    void setUploadDir(String uploadDir) {
+        this.uploadDir = uploadDir;
+    }
+
+    public record AttachmentDto(UUID id, String fileName, String contentType, long sizeBytes) {}
+    public record AttachmentDownload(String fileName, String contentType, long sizeBytes, Resource resource) {}
     record Contact(UUID studentId, UUID accountId, UUID teacherId, String fullName, String studentCode,
                    String teacherName, UUID groupId, String groupName, Integer studyYear, String flowName,
                    Integer pairNumber, UUID conversationId, boolean pinned, boolean waiting, long unread,
@@ -28,7 +65,15 @@ public class ChatService {
                    String previewAuthor, boolean ownPreview) {}
     record Members(UUID accountId, UUID teacherId, UUID studentId, String accountName, int maxLabs, UUID notificationTeacher) {}
     record Message(long id, boolean fromTeacher, String body, Instant sentAt, boolean telegram, boolean broadcast,
-                   UUID authorId, String authorName) {}
+                   UUID authorId, String authorName, List<AttachmentDto> attachments) {
+        Message(long id, boolean fromTeacher, String body, Instant sentAt, boolean telegram, boolean broadcast,
+                UUID authorId, String authorName) {
+            this(id, fromTeacher, body, sentAt, telegram, broadcast, authorId, authorName, List.of());
+        }
+        Message {
+            attachments = attachments == null ? List.of() : List.copyOf(attachments);
+        }
+    }
     record History(List<Message> messages, long selfRead, long peerRead, boolean older, boolean newer, long firstId,
                    Map<UUID,String> authors) {}
 
@@ -138,8 +183,19 @@ public class ChatService {
                 FROM chat_messages m LEFT JOIN users u ON u.id=m.author_id
                 WHERE m.conversation_id=? AND
                 """ + range + " LIMIT 60").params(id, after != null ? after : before == null ? Long.MAX_VALUE : before)
-                .query(Message.class).list();
+                .query((rs, rowNum) -> new Message(
+                        rs.getLong("id"),
+                        rs.getBoolean("from_teacher"),
+                        rs.getString("body"),
+                        rs.getTimestamp("sent_at").toInstant(),
+                        rs.getBoolean("telegram"),
+                        rs.getBoolean("broadcast"),
+                        rs.getObject("author_id", UUID.class),
+                        rs.getString("author_name"),
+                        List.of()
+                )).list();
         if (after == null) page = page.reversed();
+        page = attachFiles(page);
         boolean older = !page.isEmpty() && exists(id, "<", page.getFirst().id());
         boolean newer = !page.isEmpty() && exists(id, ">", page.getLast().id());
         // Incremental requests may return no messages after a rename. Update cached signatures too.
@@ -151,6 +207,273 @@ public class ChatService {
                 """).param(id).query(rs -> { authors.put(rs.getObject(1, UUID.class),rs.getString(2)); });
         return new History(page, self, reads[teacher ? 0 : 1], older, newer, reads[3], authors);
     }
+
+    private List<Message> attachFiles(List<Message> messages) {
+        if (messages.isEmpty()) {
+            return messages;
+        }
+        List<Long> messageIds = messages.stream().map(Message::id).toList();
+        Map<Long, List<AttachmentDto>> byMessage = new HashMap<>();
+        db.sql("""
+                SELECT id, message_id, file_name, content_type, size_bytes
+                FROM chat_message_attachments
+                WHERE message_id IN (:ids)
+                ORDER BY created_at ASC, id ASC
+                """)
+                .param("ids", messageIds)
+                .query(rs -> {
+                    long msgId = rs.getLong("message_id");
+                    byMessage.computeIfAbsent(msgId, ignored -> new ArrayList<>())
+                            .add(new AttachmentDto(
+                                    rs.getObject("id", UUID.class),
+                                    rs.getString("file_name"),
+                                    rs.getString("content_type"),
+                                    rs.getLong("size_bytes")
+                            ));
+                });
+        if (byMessage.isEmpty()) {
+            return messages;
+        }
+        return messages.stream()
+                .map(m -> new Message(
+                        m.id(),
+                        m.fromTeacher(),
+                        m.body(),
+                        m.sentAt(),
+                        m.telegram(),
+                        m.broadcast(),
+                        m.authorId(),
+                        m.authorName(),
+                        byMessage.getOrDefault(m.id(), List.of())
+                ))
+                .toList();
+    }
+
+    static String escapeLike(String raw) {
+        return raw.replace("\\", "\\\\")
+                .replace("%", "\\%")
+                .replace("_", "\\_");
+    }
+
+    @Transactional(readOnly = true)
+    public List<Message> search(UUID user, UUID id, String query) {
+        members(user, id);
+        if (query == null || query.isBlank()) {
+            return List.of();
+        }
+        String pattern = "%" + escapeLike(query.strip()) + "%";
+        List<Message> matches = db.sql("""
+                SELECT m.id,m.from_teacher,m.body,m.sent_at,m.telegram_message IS NOT NULL OR EXISTS (
+                    SELECT FROM chat_broadcasts b WHERE b.id=m.broadcast_id AND via_telegram
+                ) AS telegram, m.broadcast_id IS NOT NULL AS broadcast,
+                    m.author_id, coalesce(u.chat_display_name,u.username) AS author_name
+                FROM chat_messages m LEFT JOIN users u ON u.id=m.author_id
+                WHERE m.conversation_id = :id AND m.body ILIKE :pattern ESCAPE '\\'
+                ORDER BY m.id DESC
+                LIMIT 50
+                """)
+                .param("id", id)
+                .param("pattern", pattern)
+                .query((rs, rowNum) -> new Message(
+                        rs.getLong("id"),
+                        rs.getBoolean("from_teacher"),
+                        rs.getString("body"),
+                        rs.getTimestamp("sent_at").toInstant(),
+                        rs.getBoolean("telegram"),
+                        rs.getBoolean("broadcast"),
+                        rs.getObject("author_id", UUID.class),
+                        rs.getString("author_name"),
+                        List.of()
+                ))
+                .list();
+        return attachFiles(matches);
+    }
+
+    public Message sendAttachment(UUID user, UUID id, MultipartFile file, String caption) {
+        var pair = lock(user, id);
+        boolean teacher = !pair.accountId().equals(user);
+        if (!teacher && !db.sql("""
+                SELECT p.student_writing AND g.student_writing AND s.student_writing
+                FROM students s JOIN academic_groups g ON g.id=s.group_id CROSS JOIN chat_policy p
+                WHERE s.id=? FOR SHARE OF p
+                """).param(pair.studentId()).query(Boolean.class).single()) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Преподаватель отключил отправку сообщений");
+        }
+        if (!teacher && db.sql("""
+                SELECT count(*) FROM chat_messages WHERE conversation_id=? AND NOT from_teacher
+                AND sent_at > now() - interval '1 minute'
+                """).param(id).query(Long.class).single() >= 30) {
+            throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "Слишком много сообщений. Подождите минуту");
+        }
+        if (file == null || file.isEmpty()) {
+            throw new IllegalArgumentException("Выберите файл для отправки");
+        }
+        if (file.getSize() > MAX_ATTACHMENT_SIZE_BYTES) {
+            throw new IllegalArgumentException("Размер файла превышает 5 МБ");
+        }
+        String contentType = normalizeAllowedMimeType(file.getContentType());
+        String originalName = sanitizeOriginalFilename(file.getOriginalFilename());
+        String body = caption != null && !caption.isBlank() ? caption.strip() : originalName;
+        validateText(body);
+
+        Path targetDir = resolveAttachmentRoot();
+        String storedName = UUID.randomUUID() + extractSafeExtension(originalName);
+        Path targetPath = targetDir.resolve(storedName).normalize();
+        if (!targetPath.startsWith(targetDir)) {
+            throw new IllegalArgumentException("Недопустимый путь для сохранения файла");
+        }
+        try {
+            Files.createDirectories(targetDir);
+            try (InputStream in = file.getInputStream()) {
+                Files.copy(in, targetPath, StandardCopyOption.REPLACE_EXISTING);
+            }
+        } catch (IOException ex) {
+            throw new IllegalStateException("Не удалось сохранить вложение", ex);
+        }
+
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCompletion(int status) {
+                    if (status != STATUS_COMMITTED) {
+                        try {
+                            Files.deleteIfExists(targetPath);
+                        } catch (IOException ignored) {
+                            // Best-effort cleanup on rollback.
+                        }
+                    }
+                }
+            });
+        }
+
+        String storagePath = CHAT_ATTACHMENTS_SUBDIR + "/" + storedName;
+        var row = db.sql("""
+                INSERT INTO chat_messages(conversation_id,from_teacher,body,author_id)
+                VALUES (?,?,?,?)
+                RETURNING id, sent_at
+                """)
+                .params(id, teacher, body, teacher ? user : null)
+                .query((rs, rowNum) -> new Object[]{rs.getLong("id"), rs.getTimestamp("sent_at").toInstant()})
+                .single();
+        long messageId = (long) row[0];
+        Instant sentAt = (Instant) row[1];
+
+        UUID attachmentId = db.sql("""
+                INSERT INTO chat_message_attachments(message_id, file_name, content_type, size_bytes, storage_path)
+                VALUES (?, ?, ?, ?, ?)
+                RETURNING id
+                """)
+                .params(messageId, originalName, contentType, file.getSize(), storagePath)
+                .query(UUID.class)
+                .single();
+
+        db.sql("UPDATE chat_conversations SET resolved=false WHERE id=?").param(id).update();
+        if (!teacher) {
+            db.sql("""
+                    INSERT INTO chat_telegram_queue(message_id,chat_id)
+                    SELECT ?,chat_id FROM chat_telegram_links WHERE teacher_id=? AND enabled AND chat_id IS NOT NULL FOR SHARE
+                    """).param(messageId).param(pair.notificationTeacher()).update();
+        } else {
+            db.sql("""
+                    INSERT INTO chat_telegram_queue(message_id,chat_id)
+                    SELECT ?,chat_id FROM chat_telegram_links
+                    WHERE teacher_id=? AND enabled AND notify_chat AND chat_id IS NOT NULL FOR SHARE
+                    """).param(messageId).param(pair.accountId()).update();
+        }
+        changed(pair);
+        String authorName = teacher
+                ? db.sql("SELECT coalesce(chat_display_name, username) FROM users WHERE id=?")
+                        .param(user).query(String.class).optional().orElse(null)
+                : null;
+        return new Message(
+                messageId,
+                teacher,
+                body,
+                sentAt,
+                false,
+                false,
+                teacher ? user : null,
+                authorName,
+                List.of(new AttachmentDto(attachmentId, originalName, contentType, file.getSize()))
+        );
+    }
+
+    @Transactional(readOnly = true)
+    public AttachmentDownload downloadAttachment(UUID user, UUID attachmentId) {
+        var meta = db.sql("""
+                SELECT a.id, a.file_name, a.content_type, a.size_bytes, a.storage_path, m.conversation_id
+                FROM chat_message_attachments a
+                JOIN chat_messages m ON m.id = a.message_id
+                WHERE a.id = ?
+                """)
+                .param(attachmentId)
+                .query((rs, rowNum) -> new StoredAttachmentRow(
+                        rs.getObject("id", UUID.class),
+                        rs.getString("file_name"),
+                        rs.getString("content_type"),
+                        rs.getLong("size_bytes"),
+                        rs.getString("storage_path"),
+                        rs.getObject("conversation_id", UUID.class)
+                ))
+                .optional()
+                .orElseThrow(() -> new NoSuchElementException("Вложение не найдено"));
+
+        // Strictly verify caller is a member of the conversation or staff.
+        members(user, meta.conversationId());
+
+        Path root = Paths.get(uploadDir).toAbsolutePath().normalize();
+        Path resolved = root.resolve(meta.storagePath()).normalize();
+        if (!resolved.startsWith(root) || !Files.isRegularFile(resolved)) {
+            throw new NoSuchElementException("Файл вложения недоступен");
+        }
+        return new AttachmentDownload(
+                meta.fileName(),
+                meta.contentType(),
+                meta.sizeBytes(),
+                new FileSystemResource(resolved)
+        );
+    }
+
+    private Path resolveAttachmentRoot() {
+        return Paths.get(uploadDir).toAbsolutePath().normalize().resolve(CHAT_ATTACHMENTS_SUBDIR).normalize();
+    }
+
+    static String normalizeAllowedMimeType(String contentType) {
+        if (contentType == null || contentType.isBlank()) {
+            throw new IllegalArgumentException("Недопустимый тип файла");
+        }
+        String normalized = contentType.split(";", 2)[0].strip().toLowerCase(Locale.ROOT);
+        if (!ALLOWED_ATTACHMENT_TYPES.contains(normalized)) {
+            throw new IllegalArgumentException("Тип файла не поддерживается: " + normalized);
+        }
+        return normalized;
+    }
+
+    private static String sanitizeOriginalFilename(String rawName) {
+        if (rawName == null || rawName.isBlank()) {
+            return "attachment";
+        }
+        String normalized = rawName.replace('\\', '/');
+        int slash = normalized.lastIndexOf('/');
+        String base = slash >= 0 ? normalized.substring(slash + 1) : normalized;
+        base = base.replaceAll("[\\p{Cntrl}]", "").strip();
+        if (base.isEmpty()) {
+            return "attachment";
+        }
+        return base.length() > 255 ? base.substring(base.length() - 255) : base;
+    }
+
+    private static String extractSafeExtension(String fileName) {
+        int dot = fileName.lastIndexOf('.');
+        if (dot <= 0 || dot == fileName.length() - 1) {
+            return "";
+        }
+        String ext = fileName.substring(dot).toLowerCase(Locale.ROOT);
+        return ext.matches("\\.[a-z0-9]{1,10}") ? ext : "";
+    }
+
+    private record StoredAttachmentRow(UUID id, String fileName, String contentType, long sizeBytes,
+                                       String storagePath, UUID conversationId) {}
 
     private boolean exists(UUID id, String op, long bound) {
         return db.sql("SELECT EXISTS(SELECT FROM chat_messages WHERE conversation_id=? AND id " + op + " ?)")
