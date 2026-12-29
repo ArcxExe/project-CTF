@@ -147,7 +147,7 @@ jobs:
           mkdir -p /tmp/ctf-deploy/telegram/tgcloud/lib
           cp telegram/{Dockerfile,.dockerignore,package.json,package-lock.json,local-adapter.mjs} /tmp/ctf-deploy/telegram/
           cp -r telegram/server /tmp/ctf-deploy/telegram/
-          cp telegram/tgcloud/lib/{chat.js,broadcast.js} /tmp/ctf-deploy/telegram/tgcloud/lib/
+          cp telegram/tgcloud/lib/{chat.js,broadcast.js,markdown.js} /tmp/ctf-deploy/telegram/tgcloud/lib/
           mkdir -p /tmp/ctf-deploy/arch-wisp
           cp arch-wisp/{Dockerfile,.dockerignore,package.json,package-lock.json,ssrf-guard.mjs,server.mjs} /tmp/ctf-deploy/arch-wisp/
           cp backend/Dockerfile.runtime /tmp/ctf-deploy/backend/Dockerfile.runtime

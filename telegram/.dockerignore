@@ -10,3 +10,4 @@ tgcloud/*
 tgcloud/lib/*
 !tgcloud/lib/chat.js
 !tgcloud/lib/broadcast.js
+!tgcloud/lib/markdown.js
