@@ -1,6 +1,8 @@
 package com.arcx.ctfplatform.academic.controller;
 
+import com.arcx.ctfplatform.academic.entity.StudentBindingRequestStatus;
 import com.arcx.ctfplatform.academic.entity.StudentStatus;
+import com.arcx.ctfplatform.academic.repository.StudentBindingRequestRepository;
 import com.arcx.ctfplatform.academic.repository.StudentRepository;
 import com.arcx.ctfplatform.attempts.repository.AttemptRepository;
 import com.arcx.ctfplatform.audit.controller.AuditLogController.AuditLogDto;
@@ -45,6 +47,7 @@ public class AdminDashboardController {
     private final AuditLogQueryService auditLogQueryService;
     private final QuizAttemptRepository quizAttemptRepository;
     private final StudentLabRepository studentLabRepository;
+    private final StudentBindingRequestRepository bindingRequestRepository;
 
     public AdminDashboardController(
             StudentRepository studentRepository,
@@ -57,7 +60,24 @@ public class AdminDashboardController {
             AuditLogQueryService auditLogQueryService
     ) {
         this(studentRepository, ctfTaskRepository, attemptRepository, competitionRepository,
-                testRepository, promoCodeRepository, userRepository, auditLogQueryService, null, null);
+                testRepository, promoCodeRepository, userRepository, auditLogQueryService, null, null, null);
+    }
+
+    public AdminDashboardController(
+            StudentRepository studentRepository,
+            CtfTaskRepository ctfTaskRepository,
+            AttemptRepository attemptRepository,
+            CompetitionRepository competitionRepository,
+            TestRepository testRepository,
+            PromoCodeRepository promoCodeRepository,
+            UserRepository userRepository,
+            AuditLogQueryService auditLogQueryService,
+            QuizAttemptRepository quizAttemptRepository,
+            StudentLabRepository studentLabRepository
+    ) {
+        this(studentRepository, ctfTaskRepository, attemptRepository, competitionRepository,
+                testRepository, promoCodeRepository, userRepository, auditLogQueryService,
+                quizAttemptRepository, studentLabRepository, null);
     }
 
     @Autowired
@@ -71,7 +91,8 @@ public class AdminDashboardController {
             UserRepository userRepository,
             AuditLogQueryService auditLogQueryService,
             @Autowired(required = false) QuizAttemptRepository quizAttemptRepository,
-            @Autowired(required = false) StudentLabRepository studentLabRepository
+            @Autowired(required = false) StudentLabRepository studentLabRepository,
+            @Autowired(required = false) StudentBindingRequestRepository bindingRequestRepository
     ) {
         this.studentRepository = studentRepository;
         this.ctfTaskRepository = ctfTaskRepository;
@@ -83,6 +104,7 @@ public class AdminDashboardController {
         this.auditLogQueryService = auditLogQueryService;
         this.quizAttemptRepository = quizAttemptRepository;
         this.studentLabRepository = studentLabRepository;
+        this.bindingRequestRepository = bindingRequestRepository;
     }
 
     public record DashboardResponse(
@@ -135,7 +157,9 @@ public class AdminDashboardController {
         long activePromoCodesCount = promoCodeRepository.countActive(now);
         long totalUsersCount = userRepository.count();
         List<AuditLogDto> recentAuditLogs = auditLogQueryService.getRecent(5);
-        long pendingBindingsCount = studentRepository.countByStatus(StudentStatus.PENDING_BINDING_VERIFICATION);
+        long pendingBindingsCount = bindingRequestRepository != null
+                ? bindingRequestRepository.countByStatus(StudentBindingRequestStatus.PENDING)
+                : studentRepository.countByStatus(StudentStatus.PENDING_BINDING_VERIFICATION);
         long pendingQuizReviewsCount = quizAttemptRepository != null
                 ? quizAttemptRepository.countByStatus(QuizAttemptStatus.PENDING_REVIEW)
                 : 0L;

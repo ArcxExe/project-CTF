@@ -25,5 +25,7 @@ public interface StudentBindingRequestRepository extends JpaRepository<StudentBi
 
     boolean existsByStudentIdAndStatus(UUID studentId, StudentBindingRequestStatus status);
 
+    long countByStatus(StudentBindingRequestStatus status);
+
     void deleteByStudentId(UUID studentId);
 }

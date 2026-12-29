@@ -1,6 +1,8 @@
 package com.arcx.ctfplatform.academic.controller;
 
+import com.arcx.ctfplatform.academic.entity.StudentBindingRequestStatus;
 import com.arcx.ctfplatform.academic.entity.StudentStatus;
+import com.arcx.ctfplatform.academic.repository.StudentBindingRequestRepository;
 import com.arcx.ctfplatform.academic.repository.StudentRepository;
 import com.arcx.ctfplatform.attempts.repository.AttemptRepository;
 import com.arcx.ctfplatform.audit.service.AuditLogQueryService;
@@ -47,6 +49,7 @@ class AdminDashboardControllerTest {
     @Mock private AuditLogQueryService auditLogQueryService;
     @Mock private QuizAttemptRepository quizAttemptRepository;
     @Mock private StudentLabRepository studentLabRepository;
+    @Mock private StudentBindingRequestRepository bindingRequestRepository;
 
     @Test
     @DisplayName("Issue #34: publishedChallenges counts only unique non-RESERVE tasks in ACTIVE competitions or PUBLISHED tests")
@@ -54,7 +57,7 @@ class AdminDashboardControllerTest {
         AdminDashboardController controller = new AdminDashboardController(
                 studentRepository, ctfTaskRepository, attemptRepository, competitionRepository,
                 testRepository, promoCodeRepository, userRepository, auditLogQueryService,
-                quizAttemptRepository, studentLabRepository
+                quizAttemptRepository, studentLabRepository, bindingRequestRepository
         );
 
         CtfTask mainInBoth = new CtfTask();
@@ -89,7 +92,7 @@ class AdminDashboardControllerTest {
         when(promoCodeRepository.countActive(any())).thenReturn(0L);
         when(userRepository.count()).thenReturn(12L);
         when(auditLogQueryService.getRecent(5)).thenReturn(List.of());
-        when(studentRepository.countByStatus(StudentStatus.PENDING_BINDING_VERIFICATION)).thenReturn(3L);
+        when(bindingRequestRepository.countByStatus(StudentBindingRequestStatus.PENDING)).thenReturn(3L);
         when(quizAttemptRepository.countByStatus(QuizAttemptStatus.PENDING_REVIEW)).thenReturn(4L);
         when(studentLabRepository.countPendingConfirmation()).thenReturn(7L);
 
@@ -102,6 +105,34 @@ class AdminDashboardControllerTest {
         assertThat(resp.getBody().pendingQuizReviewsCount()).isEqualTo(4L);
         assertThat(resp.getBody().pendingLabsCount()).isEqualTo(7L);
         verify(auditLogQueryService).getRecent(5);
+        verify(studentRepository, never()).countByStatus(StudentStatus.PENDING_BINDING_VERIFICATION);
+    }
+
+    @Test
+    @DisplayName("Falls back to students.status count when StudentBindingRequestRepository is absent")
+    void fallsBackToStudentStatusWhenBindingRequestRepositoryMissing() {
+        AdminDashboardController controller = new AdminDashboardController(
+                studentRepository, ctfTaskRepository, attemptRepository, competitionRepository,
+                testRepository, promoCodeRepository, userRepository, auditLogQueryService,
+                quizAttemptRepository, studentLabRepository
+        );
+
+        when(studentRepository.count()).thenReturn(10L);
+        when(competitionRepository.findAllByStatus(CompetitionStatus.ACTIVE)).thenReturn(List.of());
+        when(testRepository.findAllByStatus(TestStatus.PUBLISHED)).thenReturn(List.of());
+        when(attemptRepository.count()).thenReturn(0L);
+        when(attemptRepository.countDistinctSolvedTasks()).thenReturn(0L);
+        when(promoCodeRepository.countActive(any())).thenReturn(0L);
+        when(userRepository.count()).thenReturn(12L);
+        when(auditLogQueryService.getRecent(5)).thenReturn(List.of());
+        when(studentRepository.countByStatus(StudentStatus.PENDING_BINDING_VERIFICATION)).thenReturn(2L);
+        when(quizAttemptRepository.countByStatus(QuizAttemptStatus.PENDING_REVIEW)).thenReturn(0L);
+        when(studentLabRepository.countPendingConfirmation()).thenReturn(0L);
+
+        ResponseEntity<AdminDashboardController.DashboardResponse> resp = controller.getDashboard();
+
+        assertThat(resp.getBody()).isNotNull();
+        assertThat(resp.getBody().pendingBindingsCount()).isEqualTo(2L);
     }
 
     @Test
@@ -110,7 +141,7 @@ class AdminDashboardControllerTest {
         AdminDashboardController controller = new AdminDashboardController(
                 studentRepository, ctfTaskRepository, attemptRepository, competitionRepository,
                 testRepository, promoCodeRepository, userRepository, auditLogQueryService,
-                quizAttemptRepository, studentLabRepository
+                quizAttemptRepository, studentLabRepository, bindingRequestRepository
         );
 
         when(studentRepository.count()).thenReturn(25L);
@@ -121,7 +152,7 @@ class AdminDashboardControllerTest {
         when(promoCodeRepository.countActive(any())).thenReturn(5L);
         when(userRepository.count()).thenReturn(28L);
         when(auditLogQueryService.getRecent(5)).thenReturn(List.of());
-        when(studentRepository.countByStatus(StudentStatus.PENDING_BINDING_VERIFICATION)).thenReturn(1L);
+        when(bindingRequestRepository.countByStatus(StudentBindingRequestStatus.PENDING)).thenReturn(1L);
         when(quizAttemptRepository.countByStatus(QuizAttemptStatus.PENDING_REVIEW)).thenReturn(2L);
         when(studentLabRepository.countPendingConfirmation()).thenReturn(3L);
 
