@@ -365,13 +365,6 @@ export const RegisterPage = () => {
           </p>
         </Card>
       </div>
-
-      <TaskMaterialPreviewModal
-        taskId={task.id}
-        competitionId={activeCompetitionParam ?? undefined}
-        material={previewTaskMaterial}
-        onClose={() => setPreviewTaskMaterial(null)}
-      />
     </div>
   );
 };
