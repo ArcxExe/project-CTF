@@ -78,10 +78,16 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks(id) {
-          if (!id.includes("node_modules")) {
+          const normalized = id.replace(/\\/g, "/");
+          if (
+            normalized.includes("vite/preload-helper") ||
+            normalized.includes("commonjsHelpers")
+          ) {
+            return "react-vendor";
+          }
+          if (!normalized.includes("node_modules")) {
             return undefined;
           }
-          const normalized = id.replace(/\\/g, "/");
           if (ARCH_VM_VENDOR_PATTERNS.some((pattern) => normalized.includes(pattern))) {
             return "arch-vm-vendor";
           }

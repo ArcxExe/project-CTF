@@ -154,6 +154,7 @@ export const ArchVmPage = () => {
   const [isResetModalOpen, setIsResetModalOpen] = useState(false);
   const [isExitModalOpen, setIsExitModalOpen] = useState(false);
   const [isBusyAction, setIsBusyAction] = useState(false);
+  const [hasController, setHasController] = useState(false);
 
   const terminalRef = useRef<ArchVmTerminalHandle | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -176,6 +177,7 @@ export const ArchVmPage = () => {
   const destroyCurrentController = useCallback(async () => {
     const existing = controllerRef.current;
     controllerRef.current = null;
+    setHasController(false);
     if (existing) {
       await existing.destroy();
     }
@@ -248,6 +250,7 @@ export const ArchVmPage = () => {
         }
 
         controllerRef.current = controller;
+        setHasController(true);
       } catch (err) {
         if (!mountedRef.current || bootIdRef.current !== thisBootId) {
           return;
@@ -718,7 +721,7 @@ export const ArchVmPage = () => {
 
   const statusMeta = VM_STATUS_META[vmStatus];
   const isVmRunning = pageMode === "running" && vmStatus === "running";
-  const canReconnect = pageMode === "running" && Boolean(controllerRef.current);
+  const canReconnect = pageMode === "running" && hasController;
 
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-[#0b1016] text-slate-100">
