@@ -1,4 +1,4 @@
-import { apiRequest, authTokenStorage } from "@/shared/api/client";
+import { ApiError, apiRequest, fetchWithAuthRefresh, notifyUnauthorized } from "@/shared/api/client";
 
 export interface Contact {
   studentId: string;
@@ -151,14 +151,29 @@ export function uploadAttachment(conversationId: string, file: File, body?: stri
 }
 
 export async function fetchAttachmentBlob(attachmentId: string): Promise<Blob> {
-  const token = authTokenStorage.get();
-  const baseUrl = import.meta.env.VITE_API_BASE_URL ?? "";
-  const response = await fetch(`${baseUrl}/api/messages/attachments/${attachmentId}`, {
-    headers: token ? { Authorization: `Bearer ${token}` } : undefined,
-    credentials: "include",
-  });
+  const response = await fetchWithAuthRefresh(`/api/messages/attachments/${attachmentId}`);
   if (!response.ok) {
-    throw new Error("Не удалось загрузить вложение");
+    if (response.status === 401) {
+      notifyUnauthorized();
+    }
+    const contentType = response.headers.get("Content-Type") ?? "";
+    let message = `Не удалось загрузить вложение (${response.status})`;
+    try {
+      if (contentType.includes("application/json")) {
+        const json = (await response.json()) as { message?: string };
+        if (json?.message) {
+          message = json.message;
+        }
+      } else {
+        const text = await response.text();
+        if (text.trim()) {
+          message = text.trim();
+        }
+      }
+    } catch {
+      // Keep fallback message
+    }
+    throw new ApiError(message, response.status);
   }
   return response.blob();
 }

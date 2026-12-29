@@ -515,11 +515,11 @@
 }
 .msg-attachment-card--mine .msg-attachment-action {
   border-color: var(--chat-out-border);
-  background: var(--bg-elevated);
+  background: color-mix(in srgb, var(--chat-out-bg) 85%, var(--chat-out-text) 6%);
   color: var(--chat-out-text);
 }
 .msg-attachment-card--mine .msg-attachment-action:hover:not(:disabled) {
-  background: var(--surface-hover);
+  background: color-mix(in srgb, var(--chat-out-bg) 78%, var(--chat-out-text) 12%);
 }
 .msg-attachment-action--primary {
   border-color: rgb(var(--primary-rgb) / 0.45);
