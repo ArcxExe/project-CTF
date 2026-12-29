@@ -12,10 +12,15 @@ limit_req_zone $binary_remote_addr zone=api_limit:10m rate=60r/s;
 limit_req_zone $binary_remote_addr zone=upload_limit:2m rate=12r/m;
 limit_conn_zone $binary_remote_addr zone=perip:10m;
 limit_conn_zone $binary_remote_addr zone=sse_perip:1m;
+limit_conn_zone $binary_remote_addr zone=arch_wisp_perip:1m;
 
 upstream ctf_backend {
     server backend:8080;
     keepalive 32;
+}
+
+upstream arch_wisp {
+    server arch-wisp:8085;
 }
 
 map $uri $static_cache_control {
@@ -81,7 +86,7 @@ server {
     add_header X-Frame-Options "DENY" always;
     add_header Referrer-Policy "no-referrer" always;
     add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
-    add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'" always;
+    add_header Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' wss:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'" always;
     add_header Cache-Control $static_cache_control always;
     proxy_hide_header X-Content-Type-Options;
     proxy_hide_header X-Frame-Options;
@@ -244,6 +249,71 @@ server {
         proxy_read_timeout 60s;
         proxy_send_timeout 60s;
         proxy_connect_timeout 10s;
+    }
+
+    location = /_arch_auth {
+        internal;
+        proxy_pass http://ctf_backend/api/users/me;
+        proxy_http_version 1.1;
+        proxy_pass_request_body off;
+        proxy_set_header Content-Length "";
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header Cookie $http_cookie;
+        proxy_set_header Upgrade "";
+        proxy_set_header Connection "";
+        proxy_connect_timeout 5s;
+        proxy_read_timeout 5s;
+        proxy_send_timeout 5s;
+    }
+
+    location /ws/arch-wisp/ {
+        auth_request /_arch_auth;
+        limit_conn perip 200;
+        limit_conn arch_wisp_perip 40;
+        access_log /var/log/nginx/access.log main_no_query;
+
+        proxy_pass http://arch_wisp/wisp/;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header Cookie "";
+        proxy_set_header Authorization "";
+        proxy_buffering off;
+        proxy_read_timeout 3600s;
+        proxy_send_timeout 3600s;
+        proxy_connect_timeout 10s;
+    }
+
+    location = /arch-vm/manifest.json {
+        alias /usr/share/nginx/arch-vm/manifest.json;
+        add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header X-Frame-Options "DENY" always;
+        add_header Referrer-Policy "no-referrer" always;
+        add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
+        add_header Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' wss:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'" always;
+        add_header Cache-Control "no-cache" always;
+    }
+
+    location ^~ /arch-vm/ {
+        alias /usr/share/nginx/arch-vm/;
+        autoindex off;
+        gzip off;
+        add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header X-Frame-Options "DENY" always;
+        add_header Referrer-Policy "no-referrer" always;
+        add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
+        add_header Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' wss:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'" always;
+        add_header Accept-Ranges bytes always;
+        add_header Cache-Control "public, max-age=86400";
     }
 
     location ^~ /assets/ {

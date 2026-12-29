@@ -5,6 +5,8 @@ import { fileURLToPath } from "node:url";
 
 const rootDir = path.dirname(fileURLToPath(import.meta.url));
 
+const ARCH_VM_VENDOR_PATTERNS = ["/v86/", "/@xterm/"];
+
 const MARKDOWN_VENDOR_PATTERNS = [
   "/react-markdown/",
   "/remark-",
@@ -60,16 +62,35 @@ export default defineConfig({
         target: "http://localhost:8080",
         changeOrigin: true,
       },
+      "/ws/arch-wisp": {
+        target: "http://127.0.0.1:8085",
+        ws: true,
+        changeOrigin: true,
+        rewrite: (requestPath) => requestPath.replace(/^\/ws\/arch-wisp/, "/wisp"),
+      },
+      "/arch-vm": {
+        target: process.env.ARCH_VM_ASSETS_ORIGIN || "http://127.0.0.1:8086",
+        changeOrigin: true,
+      },
     },
   },
   build: {
     rollupOptions: {
       output: {
         manualChunks(id) {
-          if (!id.includes("node_modules")) {
+          const normalized = id.replace(/\\/g, "/");
+          if (
+            normalized.includes("vite/preload-helper") ||
+            normalized.includes("commonjsHelpers")
+          ) {
+            return "react-vendor";
+          }
+          if (!normalized.includes("node_modules")) {
             return undefined;
           }
-          const normalized = id.replace(/\\/g, "/");
+          if (ARCH_VM_VENDOR_PATTERNS.some((pattern) => normalized.includes(pattern))) {
+            return "arch-vm-vendor";
+          }
           if (MARKDOWN_VENDOR_PATTERNS.some((pattern) => normalized.includes(pattern))) {
             return "markdown-vendor";
           }

@@ -11,3 +11,5 @@
 uploads/
 certs/
 .worktrees/
+frontend/public/arch-vm-runtime/
+arch-vm-data/

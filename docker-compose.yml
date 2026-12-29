@@ -57,8 +57,22 @@ services:
     depends_on:
       backend:
         condition: service_healthy
+      arch-wisp:
+        condition: service_started
+    volumes:
+      - ${ARCH_VM_DIR:-./arch-vm-data}:/usr/share/nginx/arch-vm:ro
     ports:
       - "${FRONTEND_PORT:-3000}:80"
+
+  arch-wisp:
+    build: ./arch-wisp
+    init: true
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: ${ARCH_WISP_MEM_LIMIT:-64m}
 
   telegram:
     build: ./telegram

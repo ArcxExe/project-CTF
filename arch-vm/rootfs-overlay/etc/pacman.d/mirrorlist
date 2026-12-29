@@ -1,0 +1,6 @@
+##
+## Arch Linux 32 mirrorlist (i686)
+##
+
+Server = https://mirror.archlinux32.org/$arch/$repo
+Server = https://de.mirror.archlinux32.org/$arch/$repo

@@ -75,12 +75,24 @@ services:
     restart: unless-stopped
     depends_on:
       - backend
+      - arch-wisp
     mem_limit: ${FRONTEND_MEM_LIMIT:-256m}
     volumes:
       - ${TLS_CERTS_DIR:-./certs}:/etc/nginx/certs:ro
+      - ${ARCH_VM_DIR:-./arch-vm-data}:/usr/share/nginx/arch-vm:ro
     ports:
       - "0.0.0.0:${HTTP_PORT:-80}:80"
       - "0.0.0.0:${HTTPS_PORT:-443}:443"
+
+  arch-wisp:
+    build: ./arch-wisp
+    init: true
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: ${ARCH_WISP_MEM_LIMIT:-64m}
 
   telegram:
     build: ./telegram

@@ -148,6 +148,8 @@ jobs:
           cp telegram/{Dockerfile,.dockerignore,package.json,package-lock.json,local-adapter.mjs} /tmp/ctf-deploy/telegram/
           cp -r telegram/server /tmp/ctf-deploy/telegram/
           cp telegram/tgcloud/lib/{chat.js,broadcast.js} /tmp/ctf-deploy/telegram/tgcloud/lib/
+          mkdir -p /tmp/ctf-deploy/arch-wisp
+          cp arch-wisp/{Dockerfile,.dockerignore,package.json,package-lock.json,ssrf-guard.mjs,server.mjs} /tmp/ctf-deploy/arch-wisp/
           cp backend/Dockerfile.runtime /tmp/ctf-deploy/backend/Dockerfile.runtime
           cp backend/Dockerfile.runtime.dockerignore /tmp/ctf-deploy/backend/Dockerfile.runtime.dockerignore
 
@@ -303,8 +305,8 @@ jobs:
             )
           fi
 
-          mkdir -p certs
-          rm -rf backend/build/libs frontend/dist telegram
+          mkdir -p certs arch-vm-data
+          rm -rf backend/build/libs frontend/dist telegram arch-wisp
           tar -xzf deploy.tar.gz
           chmod +x frontend/40-enable-tls.sh
           rm -f deploy.tar.gz
@@ -322,6 +324,12 @@ jobs:
                 echo "::error::telegram container is not running"
                 docker compose ps
                 docker compose logs --tail=50 telegram
+                exit 1
+              fi
+              if ! docker compose ps --status running --services | grep -qx arch-wisp; then
+                echo "::error::arch-wisp container is not running"
+                docker compose ps
+                docker compose logs --tail=50 arch-wisp
                 exit 1
               fi
               docker compose ps

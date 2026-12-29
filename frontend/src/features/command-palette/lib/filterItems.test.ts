@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { CommandItem } from "../model/commandPaletteTypes";
-import { filterCommandItems } from "./filterItems";
+import { ARCH_EASTER_COMMAND_ITEM, type CommandItem } from "../model/commandPaletteTypes";
+import { filterCommandItems, matchesEasterTrigger } from "./filterItems";
 
 const sampleItems: CommandItem[] = [
   { id: "p1", category: "page", title: "Панель управления", sectionLabel: "Обзор", to: "/admin/dashboard" },
@@ -63,5 +63,36 @@ describe("filterCommandItems", () => {
     const groups = filterCommandItems(itemsWithYo, "семен");
     expect(groups.map((g) => g.category)).toEqual(["student"]);
     expect(groups[0].items.map((item) => item.id)).toEqual(["yo-1"]);
+  });
+
+  it("hides easter items on empty query and non-trigger prefixes like архив or arc", () => {
+    const items = [...sampleItems, ARCH_EASTER_COMMAND_ITEM];
+    for (const query of ["", "   ", "а", "ар", "арх", "архив", "аналитика", "a", "ar", "arc", "запустить", "терминал"]) {
+      const ids = filterCommandItems(items, query).flatMap((g) => g.items.map((i) => i.id));
+      expect(ids).not.toContain(ARCH_EASTER_COMMAND_ITEM.id);
+    }
+  });
+
+  it("shows easter item for explicit Arch triggers regardless of case and extra spaces", () => {
+    const items = [...sampleItems, ARCH_EASTER_COMMAND_ITEM];
+    for (const query of ["arch", "ARCH Linux", "archlinux", "арч", "арч   линукс", "arch btw", "i use arch"]) {
+      const groups = filterCommandItems(items, query);
+      expect(groups.flatMap((g) => g.items.map((i) => i.id))).toContain(ARCH_EASTER_COMMAND_ITEM.id);
+      const easterGroup = groups.find((g) => g.category === "easter");
+      expect(easterGroup?.label).toBe("Терминал");
+    }
+  });
+
+  it("matchesEasterTrigger respects word boundaries and exact triggers", () => {
+    const triggers = ARCH_EASTER_COMMAND_ITEM.triggerQueries ?? [];
+    expect(matchesEasterTrigger("arch", triggers)).toBe(true);
+    expect(matchesEasterTrigger("arch linux", triggers)).toBe(true);
+    expect(matchesEasterTrigger("arch l", triggers)).toBe(true);
+    expect(matchesEasterTrigger("арч", triggers)).toBe(true);
+    expect(matchesEasterTrigger("арч л", triggers)).toBe(true);
+    expect(matchesEasterTrigger("arc", triggers)).toBe(false);
+    expect(matchesEasterTrigger("архив", triggers)).toBe(false);
+    expect(matchesEasterTrigger("арчи", triggers)).toBe(false);
+    expect(matchesEasterTrigger("archive", triggers)).toBe(false);
   });
 });

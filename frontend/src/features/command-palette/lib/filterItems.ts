@@ -17,6 +17,42 @@ const DEFAULT_EMPTY_QUERY_CATEGORIES: readonly CommandCategory[] = ["page"];
 const normalize = (value: string): string =>
   value.trim().toLowerCase().replace(/ё/g, "е").replace(/\s+/g, " ");
 
+export const matchesEasterTrigger = (
+  normalizedQuery: string,
+  triggers: readonly string[],
+): boolean => {
+  const query = normalize(normalizedQuery);
+  if (!query || triggers.length === 0) return false;
+
+  const normalizedTriggers = triggers.map(normalize).filter(Boolean);
+  if (normalizedTriggers.includes(query)) {
+    return true;
+  }
+
+  const hasLatinArchTrigger = normalizedTriggers.some(
+    (trigger) =>
+      trigger === "arch" || trigger.startsWith("arch ") || trigger.startsWith("archlinux"),
+  );
+  if (
+    hasLatinArchTrigger &&
+    query.length >= 4 &&
+    (query === "arch" ||
+      query.startsWith("arch ") ||
+      normalizedTriggers.some((trigger) => trigger.startsWith(query)))
+  ) {
+    return true;
+  }
+
+  const hasCyrillicArchTrigger = normalizedTriggers.some(
+    (trigger) => trigger === "арч" || trigger.startsWith("арч "),
+  );
+  if (hasCyrillicArchTrigger && (query === "арч" || query.startsWith("арч "))) {
+    return true;
+  }
+
+  return normalizedTriggers.some((trigger) => query.startsWith(`${trigger} `));
+};
+
 const getSearchableText = (item: CommandItem): string =>
   normalize(
     [item.title, item.subtitle, item.sectionLabel, ...(item.keywords ?? [])]
@@ -68,6 +104,19 @@ export const filterCommandItems = (
   const buckets = new Map<CommandCategory, Array<{ item: CommandItem; score: number }>>();
 
   for (const item of items) {
+    if (item.category === "easter" || item.triggerQueries) {
+      if (!matchesEasterTrigger(normalizedQuery, item.triggerQueries ?? [])) {
+        continue;
+      }
+      const bucket = buckets.get(item.category);
+      if (bucket) {
+        bucket.push({ item, score: 0 });
+      } else {
+        buckets.set(item.category, [{ item, score: 0 }]);
+      }
+      continue;
+    }
+
     const score = scoreItem(item, normalizedQuery, tokens);
     if (score === null) continue;
     const bucket = buckets.get(item.category);

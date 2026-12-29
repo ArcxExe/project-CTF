@@ -1,4 +1,4 @@
-export type CommandCategory = "page" | "student" | "group" | "competition" | "task";
+export type CommandCategory = "page" | "student" | "group" | "competition" | "task" | "easter";
 
 export interface CommandItem {
   id: string;
@@ -9,6 +9,7 @@ export interface CommandItem {
   to: string;
   newWindow?: boolean;
   sectionLabel?: string;
+  triggerQueries?: readonly string[];
 }
 
 export interface CommandGroup {
@@ -29,6 +30,7 @@ export const CATEGORY_ORDER: readonly CommandCategory[] = [
   "group",
   "competition",
   "task",
+  "easter",
 ];
 
 export const CATEGORY_LABELS: Record<CommandCategory, string> = {
@@ -37,4 +39,22 @@ export const CATEGORY_LABELS: Record<CommandCategory, string> = {
   group: "Группы",
   competition: "Соревнования",
   task: "Задания",
+  easter: "Терминал",
+};
+
+export const ARCH_EASTER_COMMAND_ITEM: CommandItem = {
+  id: "easter:/arch",
+  category: "easter",
+  title: "Запустить Arch Linux",
+  subtitle: "Полноценный Arch Linux в браузере",
+  to: "/arch",
+  triggerQueries: [
+    "arch",
+    "arch linux",
+    "archlinux",
+    "арч",
+    "арч линукс",
+    "arch btw",
+    "i use arch",
+  ],
 };
