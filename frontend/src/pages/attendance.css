@@ -13,44 +13,6 @@
   flex-shrink: 0;
 }
 
-.attendance-chip--present,
-.attendance-cell--present {
-  background: rgba(34, 197, 94, 0.15);
-  border-color: rgba(34, 197, 94, 0.45);
-  color: var(--success);
-}
-
-.attendance-chip--absent,
-.attendance-cell--absent {
-  background: rgba(239, 68, 68, 0.14);
-  border-color: rgba(239, 68, 68, 0.45);
-  color: var(--danger);
-}
-
-.attendance-chip--excused,
-.attendance-cell--excused {
-  background: rgba(234, 179, 8, 0.18);
-  border-color: rgba(234, 179, 8, 0.5);
-  color: #a16207;
-}
-
-:is([data-theme="dark"], [data-theme="graphite"], [data-theme="warm"]) .attendance-chip--excused,
-:is([data-theme="dark"], [data-theme="graphite"], [data-theme="warm"]) .attendance-cell--excused {
-  color: #facc15;
-}
-
-.attendance-chip--self-marked,
-.attendance-cell--self-marked {
-  background: rgba(59, 130, 246, 0.16);
-  border-color: rgba(59, 130, 246, 0.5);
-  color: #1d4ed8;
-}
-
-:is([data-theme="dark"], [data-theme="graphite"], [data-theme="warm"]) .attendance-chip--self-marked,
-:is([data-theme="dark"], [data-theme="graphite"], [data-theme="warm"]) .attendance-cell--self-marked {
-  color: #60a5fa;
-}
-
 .attendance-table-wrap {
   min-width: 0;
   max-width: 100%;
@@ -181,11 +143,14 @@
   font-size: 13px;
   font-weight: 700;
   cursor: pointer;
-  transition: border-color 0.15s ease, transform 0.1s ease;
+  transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease,
+    box-shadow 0.15s ease, transform 0.1s ease;
 }
 
 .attendance-cell:hover:not(:disabled) {
-  border-color: var(--primary);
+  border-color: var(--att-hover-border, var(--primary));
+  background: var(--att-hover-bg, var(--surface-hover));
+  box-shadow: var(--att-hover-glow, none);
 }
 
 .attendance-cell:focus-visible {
@@ -196,6 +161,69 @@
 .attendance-cell:disabled {
   opacity: 0.6;
   cursor: wait;
+}
+
+/* Shared status palette for legend chips and table cells (placed after .attendance-cell so it overrides base colors) */
+.attendance-chip--present,
+.attendance-cell--present {
+  --att-bg: rgba(34, 197, 94, 0.15);
+  --att-border: rgba(34, 197, 94, 0.45);
+  --att-color: var(--success);
+  --att-hover-bg: rgba(34, 197, 94, 0.24);
+  --att-hover-border: rgba(34, 197, 94, 0.72);
+  --att-hover-glow: 0 0 0 1px rgba(34, 197, 94, 0.2), 0 0 10px rgba(34, 197, 94, 0.18);
+  background: var(--att-bg);
+  border-color: var(--att-border);
+  color: var(--att-color);
+}
+
+.attendance-chip--absent,
+.attendance-cell--absent {
+  --att-bg: rgba(239, 68, 68, 0.14);
+  --att-border: rgba(239, 68, 68, 0.45);
+  --att-color: var(--danger);
+  --att-hover-bg: rgba(239, 68, 68, 0.23);
+  --att-hover-border: rgba(239, 68, 68, 0.72);
+  --att-hover-glow: 0 0 0 1px rgba(239, 68, 68, 0.2), 0 0 10px rgba(239, 68, 68, 0.18);
+  background: var(--att-bg);
+  border-color: var(--att-border);
+  color: var(--att-color);
+}
+
+.attendance-chip--excused,
+.attendance-cell--excused {
+  --att-bg: rgba(234, 179, 8, 0.18);
+  --att-border: rgba(234, 179, 8, 0.5);
+  --att-color: #a16207;
+  --att-hover-bg: rgba(234, 179, 8, 0.27);
+  --att-hover-border: rgba(234, 179, 8, 0.78);
+  --att-hover-glow: 0 0 0 1px rgba(234, 179, 8, 0.22), 0 0 10px rgba(234, 179, 8, 0.2);
+  background: var(--att-bg);
+  border-color: var(--att-border);
+  color: var(--att-color);
+}
+
+:is([data-theme="dark"], [data-theme="graphite"], [data-theme="warm"]) .attendance-chip--excused,
+:is([data-theme="dark"], [data-theme="graphite"], [data-theme="warm"]) .attendance-cell--excused {
+  --att-color: #facc15;
+}
+
+.attendance-chip--self-marked,
+.attendance-cell--self-marked {
+  --att-bg: rgba(59, 130, 246, 0.16);
+  --att-border: rgba(59, 130, 246, 0.5);
+  --att-color: #1d4ed8;
+  --att-hover-bg: rgba(59, 130, 246, 0.25);
+  --att-hover-border: rgba(59, 130, 246, 0.78);
+  --att-hover-glow: 0 0 0 1px rgba(59, 130, 246, 0.22), 0 0 10px rgba(59, 130, 246, 0.2);
+  background: var(--att-bg);
+  border-color: var(--att-border);
+  color: var(--att-color);
+}
+
+:is([data-theme="dark"], [data-theme="graphite"], [data-theme="warm"]) .attendance-chip--self-marked,
+:is([data-theme="dark"], [data-theme="graphite"], [data-theme="warm"]) .attendance-cell--self-marked {
+  --att-color: #60a5fa;
 }
 
 .attendance-cell--has-comment::after {

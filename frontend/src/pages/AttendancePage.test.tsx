@@ -255,4 +255,51 @@ describe("AdminAttendancePage", () => {
       screen.queryByText(/Одиночный клик по ячейке циклически меняет статус/i),
     ).not.toBeInTheDocument();
   });
+
+  it("applies matching status color classes across lectures, practices, and all modes", async () => {
+    const richRow: StudentAttendanceRow = {
+      ...baseRow,
+      lectures: { "1": "PRESENT", "2": "ABSENT", "3": "EXCUSED", "4": "SELF_MARKED" },
+      practices: { "1": "PRESENT", "2": "ABSENT" },
+      lecturesPresentCount: 1,
+      practicesPresentCount: 1,
+      excusedCount: 1,
+      attendancePercent: 50,
+    };
+    vi.mocked(attendanceApi.getSheet).mockResolvedValue([richRow]);
+
+    render(
+      <MemoryRouter>
+        <AdminAttendancePage />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => expect(screen.getByText("Алиса Смирнова")).toBeInTheDocument());
+
+    expect(screen.getByRole("button", { name: /Лекция 1 — Алиса Смирнова: Присутствовал/i }))
+      .toHaveClass("attendance-cell", "attendance-cell--present");
+    expect(screen.getByRole("button", { name: /Лекция 2 — Алиса Смирнова: Пропуск/i }))
+      .toHaveClass("attendance-cell", "attendance-cell--absent");
+    expect(screen.getByRole("button", { name: /Лекция 3 — Алиса Смирнова: Уважительная причина/i }))
+      .toHaveClass("attendance-cell", "attendance-cell--excused");
+    expect(screen.getByRole("button", { name: /Лекция 4 — Алиса Смирнова: Отметился сам/i }))
+      .toHaveClass("attendance-cell", "attendance-cell--self-marked");
+    const emptyCell = screen.getByRole("button", { name: /Лекция 5 — Алиса Смирнова: не отмечено/i });
+    expect(emptyCell).toHaveClass("attendance-cell");
+    expect(emptyCell.className).not.toMatch(/attendance-cell--(present|absent|excused|self-marked)/);
+
+    // Practices tab
+    await userEvent.click(screen.getByRole("button", { name: /Практики/i }));
+    expect(screen.getByRole("button", { name: /Практика 1 — Алиса Смирнова: Присутствовал/i }))
+      .toHaveClass("attendance-cell--present");
+    expect(screen.getByRole("button", { name: /Практика 2 — Алиса Смирнова: Пропуск/i }))
+      .toHaveClass("attendance-cell--absent");
+
+    // All tab
+    await userEvent.click(screen.getByRole("button", { name: /Все \(Лек/i }));
+    expect(screen.getByRole("button", { name: /Лекция 1 — Алиса Смирнова: Присутствовал/i }))
+      .toHaveClass("attendance-cell--present");
+    expect(screen.getByRole("button", { name: /Практика 2 — Алиса Смирнова: Пропуск/i }))
+      .toHaveClass("attendance-cell--absent");
+  });
 });
