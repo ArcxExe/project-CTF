@@ -59,6 +59,7 @@ import com.arcx.ctfplatform.users.entity.Role;
 import com.arcx.ctfplatform.users.entity.User;
 import com.arcx.ctfplatform.users.entity.UserStatus;
 import com.arcx.ctfplatform.users.repository.UserRepository;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -76,6 +77,7 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -699,5 +701,54 @@ class NotificationTriggersTest {
         verify(eventPublisher).publishEvent(captor.capture());
         assertThat(captor.getValue().type()).isEqualTo(NotificationType.COMPETITION_SCHEDULED);
         assertThat(captor.getValue().link()).isEqualTo("/participant/competitions/" + compId);
+    }
+
+    @Test
+    @DisplayName("createCompetition flushes competition row before JDBC dispatch insert to avoid FK failure")
+    void createActiveCompetitionFlushesBeforeDispatchInsert() {
+        CompetitionRepository compRepo = mock(CompetitionRepository.class);
+        CtfTaskRepository taskRepo = mock(CtfTaskRepository.class);
+        @SuppressWarnings("unchecked")
+        IMapping<Competition, CompetitionResponse> mapper = mock(IMapping.class);
+        org.springframework.jdbc.core.simple.JdbcClient jdbcClient =
+                mock(org.springframework.jdbc.core.simple.JdbcClient.class);
+        org.springframework.jdbc.core.simple.JdbcClient.StatementSpec stmtSpec =
+                mock(org.springframework.jdbc.core.simple.JdbcClient.StatementSpec.class);
+
+        UUID compId = UUID.randomUUID();
+        Student student = Student.builder().id(UUID.randomUUID()).userId(UUID.randomUUID()).status(StudentStatus.ACTIVE).build();
+        when(studentRepository.findAllWithAcademicGroup()).thenReturn(List.of(student));
+        when(compRepo.save(any(Competition.class))).thenAnswer(inv -> {
+            Competition c = inv.getArgument(0);
+            c.setId(compId);
+            return c;
+        });
+        when(mapper.mapping(any(Competition.class))).thenAnswer(inv -> {
+            Competition c = inv.getArgument(0);
+            return new CompetitionResponse(
+                    c.getId(), c.getTitle(), c.getDescription(), c.getStartDate(), c.getEndDate(),
+                    c.getStatus(), c.getCreatedAt(), c.isSumTestPoints(), c.isLeaderboardHidden(),
+                    List.of(), List.of(), List.of(), 0, c.getVisibilityScope(),
+                    List.of(), List.of(), List.of(), List.of()
+            );
+        });
+        when(jdbcClient.sql(any(String.class))).thenReturn(stmtSpec);
+        when(stmtSpec.params(any(Object[].class))).thenReturn(stmtSpec);
+        when(stmtSpec.update()).thenReturn(1);
+
+        CompetitionService compService = new CompetitionService(compRepo, taskRepo, mapper);
+        compService.setStudentRepository(studentRepository);
+        compService.setEventPublisher(eventPublisher);
+        compService.setJdbcClient(jdbcClient);
+
+        compService.createCompetition(new CompetitionRequest(
+                "Новый активный CTF", null, null, null, CompetitionStatus.ACTIVE,
+                false, false, List.of(), VisibilityScope.ALL, List.of(), List.of(), List.of(), false
+        ));
+
+        org.mockito.InOrder order = inOrder(compRepo, jdbcClient);
+        order.verify(compRepo).save(any(Competition.class));
+        order.verify(compRepo).flush();
+        order.verify(jdbcClient).sql(any(String.class));
     }
 }

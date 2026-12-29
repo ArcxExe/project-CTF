@@ -216,4 +216,68 @@ describe("AdminMaterialsPage", () => {
     expect(materialsApi.remove).not.toHaveBeenCalled();
     expect(screen.getByRole("heading", { name: "Описание курса" })).toBeInTheDocument();
   });
+
+  it("supports custom category creation and displays custom category filter pill", async () => {
+    const user = userEvent.setup();
+    vi.mocked(materialsApi.list).mockResolvedValue([
+      ...initialMaterials,
+      {
+        id: "m-web",
+        title: "SQLi Notes",
+        description: null,
+        category: "CTF Web",
+        visibilityScope: "ALL",
+        published: false,
+        originalFilename: "sqli.md",
+        contentType: "text/markdown; charset=utf-8",
+        fileSize: 512,
+        viewable: true,
+        previewType: "MARKDOWN",
+        createdAt: "2026-12-03T10:00:00Z",
+        updatedAt: "2026-12-03T10:00:00Z",
+      },
+    ]);
+    vi.mocked(materialsApi.create).mockResolvedValue({
+      id: "m-custom",
+      title: "Custom Guide",
+      description: "",
+      category: "My Custom Track",
+      visibilityScope: "ALL",
+      published: false,
+      originalFilename: "custom.md",
+      contentType: "text/markdown; charset=utf-8",
+      fileSize: 128,
+      viewable: true,
+      previewType: "MARKDOWN",
+      createdAt: "2026-12-04T10:00:00Z",
+      updatedAt: "2026-12-04T10:00:00Z",
+    });
+
+    render(<AdminMaterialsPage />);
+    expect(await screen.findByRole("button", { name: /CTF Web/i })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /Добавить материал/i }));
+    const dialog = await screen.findByRole("dialog");
+
+    await user.type(within(dialog).getByLabelText(/Название \/ подпись/i), "Custom Guide");
+    await user.selectOptions(within(dialog).getByLabelText(/Категория/i), "__custom__");
+    await user.type(within(dialog).getByLabelText("Своя категория"), "My Custom Track");
+
+    const fileInput = dialog.querySelector('input[type="file"]') as HTMLInputElement;
+    fireEvent.change(fileInput, {
+      target: { files: [new File(["# Hi"], "custom.md", { type: "text/markdown" })] },
+    });
+    await user.click(within(dialog).getByLabelText(/Опубликован/i));
+    await user.click(within(dialog).getByRole("button", { name: /Загрузить материал/i }));
+
+    await waitFor(() => {
+      expect(materialsApi.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title: "Custom Guide",
+          category: "My Custom Track",
+          published: false,
+        }),
+      );
+    });
+  });
 });

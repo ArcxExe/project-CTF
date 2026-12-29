@@ -3,9 +3,10 @@ import { FileUp, Upload } from "lucide-react";
 import { cn } from "@/shared/lib/cn";
 import type { Group, Stream } from "@/shared/types/education";
 import {
+  DEFAULT_CTF_MATERIAL_CATEGORIES,
   formatFileSize,
+  formatMaterialCategoryLabel,
   MATERIAL_ACCEPT_ATTR,
-  MATERIAL_CATEGORY_LABELS,
   MATERIAL_CATEGORY_ORDER,
   MATERIAL_MAX_SIZE_BYTES,
   type CourseMaterial,
@@ -17,11 +18,14 @@ import { Button } from "@/shared/ui/Button/Button";
 import { Input } from "@/shared/ui/Input/Input";
 import { Modal } from "@/shared/ui/Modal/Modal";
 
+const CUSTOM_CATEGORY_OPTION = "__custom__";
+
 export interface MaterialFormModalProps {
   open: boolean;
   editingMaterial: CourseMaterial | null;
   streams: Stream[];
   groups: Group[];
+  existingCategories?: string[];
   isSubmitting: boolean;
   onClose: () => void;
   onSubmit: (payload: MaterialSavePayload) => Promise<void>;
@@ -35,6 +39,7 @@ export const MaterialFormModal = ({
   editingMaterial,
   streams,
   groups,
+  existingCategories = [],
   isSubmitting,
   onClose,
   onSubmit,
@@ -43,6 +48,7 @@ export const MaterialFormModal = ({
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [category, setCategory] = useState<MaterialCategory>("LECTURE");
+  const [isCustomCategory, setIsCustomCategory] = useState(false);
   const [visibilityScope, setVisibilityScope] = useState<MaterialVisibilityScope>("ALL");
   const [streamId, setStreamId] = useState("");
   const [groupId, setGroupId] = useState("");
@@ -51,6 +57,14 @@ export const MaterialFormModal = ({
   const [fileError, setFileError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
+
+  const categoryOptions = Array.from(
+    new Set([
+      ...MATERIAL_CATEGORY_ORDER,
+      ...DEFAULT_CTF_MATERIAL_CATEGORIES,
+      ...existingCategories.map((c) => c.trim()).filter(Boolean),
+    ]),
+  );
 
   useEffect(() => {
     if (!open) {
@@ -62,9 +76,11 @@ export const MaterialFormModal = ({
     setIsDragging(false);
 
     if (editingMaterial) {
+      const cat = editingMaterial.category?.trim() || "OTHER";
       setTitle(editingMaterial.title);
       setDescription(editingMaterial.description ?? "");
-      setCategory(editingMaterial.category);
+      setCategory(cat);
+      setIsCustomCategory(!categoryOptions.includes(cat));
       setVisibilityScope(editingMaterial.visibilityScope);
       setStreamId(editingMaterial.streamId ?? "");
       setGroupId(editingMaterial.groupId ?? "");
@@ -73,6 +89,7 @@ export const MaterialFormModal = ({
       setTitle("");
       setDescription("");
       setCategory("LECTURE");
+      setIsCustomCategory(false);
       setVisibilityScope("ALL");
       setStreamId("");
       setGroupId("");
@@ -115,6 +132,11 @@ export const MaterialFormModal = ({
       setFormError("Необходимо указать название материала");
       return;
     }
+    const trimmedCategory = category.trim();
+    if (!trimmedCategory) {
+      setFormError("Укажите название категории");
+      return;
+    }
     if (!editingMaterial && !selectedFile) {
       setFileError("Выберите файл для загрузки");
       return;
@@ -135,7 +157,7 @@ export const MaterialFormModal = ({
       file: selectedFile,
       title: trimmedTitle,
       description: description.trim(),
-      category,
+      category: trimmedCategory,
       visibilityScope,
       streamId: visibilityScope === "STREAM" ? streamId : undefined,
       groupId: visibilityScope === "GROUP" ? groupId : undefined,
@@ -168,15 +190,36 @@ export const MaterialFormModal = ({
             <select
               id="material-category"
               className={selectClasses}
-              value={category}
-              onChange={(e) => setCategory(e.target.value as MaterialCategory)}
+              value={isCustomCategory ? CUSTOM_CATEGORY_OPTION : category}
+              onChange={(e) => {
+                const next = e.target.value;
+                if (next === CUSTOM_CATEGORY_OPTION) {
+                  setIsCustomCategory(true);
+                  setCategory("");
+                } else {
+                  setIsCustomCategory(false);
+                  setCategory(next);
+                }
+              }}
             >
-              {MATERIAL_CATEGORY_ORDER.map((cat) => (
+              {categoryOptions.map((cat) => (
                 <option key={cat} value={cat}>
-                  {MATERIAL_CATEGORY_LABELS[cat]}
+                  {formatMaterialCategoryLabel(cat)}
                 </option>
               ))}
+              <option value={CUSTOM_CATEGORY_OPTION}>Своя категория...</option>
             </select>
+            {isCustomCategory && (
+              <input
+                type="text"
+                className={selectClasses}
+                aria-label="Своя категория"
+                placeholder="Например: CTF Web"
+                maxLength={100}
+                value={category}
+                onChange={(e) => setCategory(e.target.value)}
+              />
+            )}
           </div>
 
           <div className="space-y-1.5">
@@ -326,15 +369,20 @@ export const MaterialFormModal = ({
           {fileError && <p className="text-xs font-medium text-danger">{fileError}</p>}
         </div>
 
-        <label className="flex cursor-pointer items-center gap-2.5 text-sm text-foreground">
-          <input
-            type="checkbox"
-            checked={published}
-            onChange={(e) => setPublished(e.target.checked)}
-            className="h-4 w-4 rounded border-border accent-primary"
-          />
-          <span>Опубликован (виден студентам)</span>
-        </label>
+        <div className="space-y-1">
+          <label className="flex cursor-pointer items-center gap-2.5 text-sm text-foreground">
+            <input
+              type="checkbox"
+              checked={published}
+              onChange={(e) => setPublished(e.target.checked)}
+              className="h-4 w-4 rounded border-border accent-primary"
+            />
+            <span>Опубликован (виден студентам)</span>
+          </label>
+          <p className="pl-6 text-xs text-muted-foreground">
+            Если снять галочку, материал будет скрыт в общем разделе, но его (.md) можно прикрепить к CTF-заданию.
+          </p>
+        </div>
 
         {formError && <p className="text-xs font-medium text-danger">{formError}</p>}
 

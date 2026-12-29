@@ -4,6 +4,7 @@ import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { adminChallengesApi, type Challenge } from "@/shared/api/services/challenges";
 import { adminCompetitionsApi } from "@/shared/api/services/competitions";
+import { materialsApi } from "@/shared/api/services/materials";
 import { AdminTasksPage } from "./AdminPages";
 
 const mockPush = vi.fn();
@@ -28,6 +29,12 @@ vi.mock("@/shared/api/services/competitions", () => ({
   },
 }));
 
+vi.mock("@/shared/api/services/materials", () => ({
+  materialsApi: {
+    list: vi.fn(),
+  },
+}));
+
 const makeTask = (overrides: Partial<Challenge> = {}): Challenge => ({
   id: "task-1",
   title: "Существующее задание",
@@ -47,6 +54,7 @@ describe("AdminTasksPage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(adminCompetitionsApi.getAll).mockResolvedValue([]);
+    vi.mocked(materialsApi.list).mockResolvedValue([]);
     vi.mocked(adminChallengesApi.getAll).mockResolvedValue([makeTask()]);
     vi.mocked(adminChallengesApi.getFlag).mockResolvedValue({
       flag: "CTF{existing}",
@@ -260,5 +268,82 @@ describe("AdminTasksPage", () => {
 
     expect((await screen.findAllByText("RSA Crypto")).length).toBeGreaterThan(0);
     expect(screen.queryByText("SQL Injection")).not.toBeInTheDocument();
+  });
+
+  it("adds website link and attaches hidden markdown material from Materials tab while excluding non-md", async () => {
+    const user = userEvent.setup();
+    vi.mocked(materialsApi.list).mockResolvedValue([
+      {
+        id: "mat-md",
+        title: "Скрытая памятка Web",
+        category: "CTF Web",
+        visibilityScope: "ALL",
+        published: false,
+        originalFilename: "web-hint.md",
+        contentType: "text/markdown; charset=utf-8",
+        fileSize: 512,
+        viewable: true,
+        previewType: "MARKDOWN",
+        createdAt: "2026-12-01T00:00:00Z",
+        updatedAt: "2026-12-01T00:00:00Z",
+      },
+      {
+        id: "mat-pdf",
+        title: "PDF Лекция",
+        category: "LECTURE",
+        visibilityScope: "ALL",
+        published: true,
+        originalFilename: "lecture.pdf",
+        contentType: "application/pdf",
+        fileSize: 2048,
+        viewable: true,
+        previewType: "PDF",
+        createdAt: "2026-12-01T00:00:00Z",
+        updatedAt: "2026-12-01T00:00:00Z",
+      },
+    ]);
+    vi.mocked(adminChallengesApi.create).mockResolvedValue(
+      makeTask({
+        id: "task-mat",
+        title: "Web Auth",
+        attachments: ["https://tacto.space/login"],
+        attachedMaterials: [
+          {
+            id: "mat-md",
+            title: "Скрытая памятка Web",
+            category: "CTF Web",
+            originalFilename: "web-hint.md",
+            fileSize: 512,
+          },
+        ],
+      }),
+    );
+
+    render(<AdminTasksPage />);
+    await user.click(await screen.findByRole("button", { name: "Создать задание" }));
+    const dialog = await screen.findByRole("dialog", { name: "Новое задание" });
+
+    expect(await within(dialog).findByText("Скрытая памятка Web")).toBeInTheDocument();
+    expect(within(dialog).queryByText("PDF Лекция")).not.toBeInTheDocument();
+
+    await user.type(within(dialog).getByLabelText("Название"), "Web Auth");
+    await user.type(within(dialog).getByLabelText("Ссылка на материал"), "https://tacto.space/login");
+    await user.click(within(dialog).getByRole("button", { name: "Добавить" }));
+    await user.click(within(dialog).getByRole("button", { name: "Прикрепить" }));
+    await user.type(
+      within(dialog).getByLabelText("Флаг (рекомендуемый шаблон CTF{...}, произвольный формат также допускается)"),
+      "CTF{{ok}",
+    );
+    await user.click(within(dialog).getByRole("button", { name: "Создать" }));
+
+    await waitFor(() => {
+      expect(adminChallengesApi.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title: "Web Auth",
+          attachments: ["https://tacto.space/login"],
+          materialIds: ["mat-md"],
+        }),
+      );
+    });
   });
 });

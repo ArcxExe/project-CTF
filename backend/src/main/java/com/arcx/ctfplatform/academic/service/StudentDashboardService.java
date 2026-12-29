@@ -461,16 +461,8 @@ public class StudentDashboardService {
         };
     }
 
-    private String formatCategoryName(MaterialCategory category) {
-        if (category == null) {
-            return "Другое";
-        }
-        return switch (category) {
-            case COURSE_OVERVIEW -> "Обзор курса";
-            case LECTURE -> "Лекция";
-            case LAB -> "Лабораторная работа";
-            case OTHER -> "Другое";
-        };
+    private String formatCategoryName(String category) {
+        return MaterialCategory.displayLabel(category);
     }
 
     private String resolveFallbackName(User user) {

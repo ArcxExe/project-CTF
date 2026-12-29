@@ -20,6 +20,7 @@ import { cn } from "@/shared/lib/cn";
 import { useToastStore } from "@/entities/notification/model/toastStore";
 import { useAuthStore } from "@/features/auth/model/authStore";
 import { TaskHintsSection } from "@/features/challenges/ui/TaskHintsSection";
+import { TaskMaterialPreviewModal } from "@/features/challenges/ui/TaskMaterialPreviewModal";
 import { SeasonalBrandIcon } from "@/features/seasonal/ui/SeasonalBrandIcon";
 import { SeasonalToggle } from "@/features/seasonal/ui/SeasonalToggle";
 import { ThemeToggle } from "@/features/theme/ui/ThemeToggle";
@@ -27,7 +28,7 @@ import { ApiError, authTokenStorage, connectSseStream, type SseConnectionStatus 
 import { attemptsApi } from "@/shared/api/services/attempts";
 import type { AttemptHistoryEntry, FlagRateLimitStatus } from "@/shared/api/services/attempts";
 import { challengesApi } from "@/shared/api/services/challenges";
-import type { Challenge } from "@/shared/api/services/challenges";
+import type { Challenge, TaskAttachedMaterial } from "@/shared/api/services/challenges";
 import { leaderboardApi } from "@/shared/api/services/leaderboard";
 import type { LeaderboardRow } from "@/shared/api/services/leaderboard";
 import { testsApi } from "@/shared/api/services/tests";
@@ -364,6 +365,13 @@ export const RegisterPage = () => {
           </p>
         </Card>
       </div>
+
+      <TaskMaterialPreviewModal
+        taskId={task.id}
+        competitionId={activeCompetitionParam ?? undefined}
+        material={previewTaskMaterial}
+        onClose={() => setPreviewTaskMaterial(null)}
+      />
     </div>
   );
 };
@@ -885,6 +893,7 @@ export const ParticipantTaskPage = () => {
   const [searchParams] = useSearchParams();
   const { push } = useToastStore();
   const [task, setTask] = useState<Challenge | null>(null);
+  const [previewTaskMaterial, setPreviewTaskMaterial] = useState<TaskAttachedMaterial | null>(null);
   const [siblingTasks, setSiblingTasks] = useState<Challenge[]>([]);
   const [history, setHistory] = useState<AttemptHistoryEntry[]>([]);
   const [flag, setFlag] = useState("");
@@ -1336,7 +1345,11 @@ export const ParticipantTaskPage = () => {
               <TaskHintsSection taskId={task.id} />
             </div>
 
-            <TaskAttachments attachments={task.attachments} />
+            <TaskAttachments
+              attachments={task.attachments}
+              attachedMaterials={task.attachedMaterials}
+              onOpenMaterial={setPreviewTaskMaterial}
+            />
           </div>
         </Card>
 
@@ -1439,6 +1452,13 @@ export const ParticipantTaskPage = () => {
           </div>
         </Card>
       </div>
+
+      <TaskMaterialPreviewModal
+        taskId={task.id}
+        competitionId={activeCompetitionParam ?? undefined}
+        material={previewTaskMaterial}
+        onClose={() => setPreviewTaskMaterial(null)}
+      />
     </div>
   );
 };

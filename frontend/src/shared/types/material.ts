@@ -1,4 +1,4 @@
-export type MaterialCategory = "COURSE_OVERVIEW" | "LECTURE" | "LAB" | "OTHER";
+export type MaterialCategory = string;
 
 export type MaterialVisibilityScope = "ALL" | "STREAM" | "GROUP";
 
@@ -44,19 +44,51 @@ export interface MaterialSavePayload {
   published: boolean;
 }
 
-export const MATERIAL_CATEGORY_ORDER: MaterialCategory[] = [
+export const MATERIAL_CATEGORY_ORDER: readonly string[] = [
   "COURSE_OVERVIEW",
   "LECTURE",
   "LAB",
   "OTHER",
 ];
 
-export const MATERIAL_CATEGORY_LABELS: Record<MaterialCategory, string> = {
+export const DEFAULT_CTF_MATERIAL_CATEGORIES: readonly string[] = [
+  "CTF Web",
+  "CTF Crypto",
+  "CTF Forensics",
+  "CTF Linux",
+  "CTF Network",
+  "CTF OSINT",
+  "CTF Recon",
+  "CTF Misc",
+];
+
+export const MATERIAL_CATEGORY_LABELS: Record<string, string> = {
   COURSE_OVERVIEW: "Описание курса",
   LECTURE: "Лекции",
   LAB: "Лабораторные",
   OTHER: "Прочее",
 };
+
+export function formatMaterialCategoryLabel(category: string): string {
+  const trimmed = category?.trim();
+  if (!trimmed) {
+    return MATERIAL_CATEGORY_LABELS.OTHER;
+  }
+  return MATERIAL_CATEGORY_LABELS[trimmed] ?? trimmed;
+}
+
+export function getAvailableMaterialCategories(materials: CourseMaterial[]): string[] {
+  const builtInSet = new Set(MATERIAL_CATEGORY_ORDER);
+  const customSet = new Set<string>();
+  for (const item of materials) {
+    const trimmed = item.category?.trim();
+    if (trimmed && !builtInSet.has(trimmed)) {
+      customSet.add(trimmed);
+    }
+  }
+  const sortedCustom = Array.from(customSet).sort((a, b) => a.localeCompare(b, "ru"));
+  return [...MATERIAL_CATEGORY_ORDER, ...sortedCustom];
+}
 
 export const MATERIAL_SCOPE_LABELS: Record<MaterialVisibilityScope, string> = {
   ALL: "Все студенты",

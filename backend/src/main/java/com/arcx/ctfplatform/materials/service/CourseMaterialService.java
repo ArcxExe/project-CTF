@@ -62,7 +62,7 @@ public class CourseMaterialService {
     @Transactional(readOnly = true)
     public List<CourseMaterialResponse> listMaterials(
             User currentUser,
-            MaterialCategory category,
+            String category,
             MaterialVisibilityScope scope,
             UUID streamId,
             UUID groupId,
@@ -85,7 +85,7 @@ public class CourseMaterialService {
         String normalizedSearch = search == null ? "" : search.trim().toLowerCase(Locale.ROOT);
 
         return base.stream()
-                .filter(m -> category == null || m.getCategory() == category)
+                .filter(m -> category == null || category.isBlank() || category.trim().equalsIgnoreCase(m.getCategory()))
                 .filter(m -> !staff || scope == null || m.getVisibilityScope() == scope)
                 .filter(m -> !staff || streamId == null || (m.getAcademicFlow() != null && streamId.equals(m.getAcademicFlow().getId())))
                 .filter(m -> !staff || groupId == null || (m.getAcademicGroup() != null && groupId.equals(m.getAcademicGroup().getId())))
@@ -101,7 +101,7 @@ public class CourseMaterialService {
             MultipartFile file,
             String title,
             String description,
-            MaterialCategory category,
+            String category,
             MaterialVisibilityScope visibilityScope,
             UUID streamId,
             UUID groupId,
@@ -109,7 +109,7 @@ public class CourseMaterialService {
     ) {
         String normalizedTitle = normalizeTitle(title);
         String normalizedDescription = normalizeDescription(description);
-        MaterialCategory resolvedCategory = category != null ? category : MaterialCategory.OTHER;
+        String resolvedCategory = MaterialCategory.normalize(category);
         MaterialVisibilityScope resolvedScope = visibilityScope != null ? visibilityScope : MaterialVisibilityScope.ALL;
         boolean resolvedPublished = published == null || published;
 
@@ -166,7 +166,7 @@ public class CourseMaterialService {
             MultipartFile newFile,
             String title,
             String description,
-            MaterialCategory category,
+            String category,
             MaterialVisibilityScope visibilityScope,
             UUID streamId,
             UUID groupId,
@@ -177,7 +177,9 @@ public class CourseMaterialService {
 
         String normalizedTitle = normalizeTitle(title);
         String normalizedDescription = normalizeDescription(description);
-        MaterialCategory resolvedCategory = category != null ? category : material.getCategory();
+        String resolvedCategory = (category != null && !category.isBlank())
+                ? MaterialCategory.normalize(category)
+                : material.getCategory();
         MaterialVisibilityScope resolvedScope = visibilityScope != null ? visibilityScope : material.getVisibilityScope();
         boolean wasPublished = material.isPublished();
         boolean resolvedPublished = published != null ? published : wasPublished;

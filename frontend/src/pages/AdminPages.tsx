@@ -10,8 +10,11 @@ import { connectSseStream, type SseConnectionStatus } from "@/shared/api/client"
 import { adminChallengesApi } from "@/shared/api/services/challenges";
 import type { Challenge, TaskImportResultDto } from "@/shared/api/services/challenges";
 import { adminCompetitionsApi } from "@/shared/api/services/competitions";
+import { materialsApi } from "@/shared/api/services/materials";
+import type { CourseMaterial } from "@/shared/types/material";
 import { AdminPromoCodesView } from "@/features/promo/ui/AdminPromoCodesView";
 import { TaskHintsEditor } from "@/features/challenges/ui/TaskHintsEditor";
+import { splitLinksInput, TaskMaterialsEditor } from "@/features/challenges/ui/TaskMaterialsEditor";
 import { adminTestsApi } from "@/shared/api/services/tests";
 import type { CtfTest, QuizQuestion, QuizOption } from "@/shared/api/services/tests";
 import type { Competition, VisibilityScope } from "@/shared/types/competition";
@@ -87,7 +90,9 @@ const emptyTaskForm = {
   bankId: "GLOBAL",
   pool: "MAIN",
   wave: "",
-  artifactUrl: "",
+  links: [] as string[],
+  pendingLink: "",
+  materialIds: [] as string[],
   solutionInternal: "",
 };
 
@@ -119,6 +124,48 @@ const AdminTasksManagerPage = () => {
   const [isCustomCategory, setIsCustomCategory] = useState(false);
   const [isCustomBank, setIsCustomBank] = useState(false);
   const [isCustomWave, setIsCustomWave] = useState(false);
+  const [availableMaterials, setAvailableMaterials] = useState<CourseMaterial[]>([]);
+  const [isLoadingMaterials, setIsLoadingMaterials] = useState(false);
+
+  const markdownMaterials = useMemo(
+    () =>
+      availableMaterials.filter(
+        (m) =>
+          m.previewType === "MARKDOWN" ||
+          m.originalFilename.toLowerCase().endsWith(".md"),
+      ),
+    [availableMaterials],
+  );
+
+  useEffect(() => {
+    if (!isModalOpen) {
+      return;
+    }
+    if (typeof materialsApi?.list !== "function") {
+      return;
+    }
+    let cancelled = false;
+    setIsLoadingMaterials(true);
+    Promise.resolve(materialsApi.list())
+      .then((rows) => {
+        if (!cancelled && Array.isArray(rows)) {
+          setAvailableMaterials(rows);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setAvailableMaterials([]);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setIsLoadingMaterials(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isModalOpen]);
 
   const isTaskFormDirty = useMemo(
     () => !isLoadingSecrets && JSON.stringify(form) !== JSON.stringify(initialTaskForm),
@@ -253,12 +300,41 @@ const AdminTasksManagerPage = () => {
     }
   };
 
+  const mergeFormLinks = () => {
+    const pending = splitLinksInput(form.pendingLink);
+    if (pending.length === 0) {
+      return form.links;
+    }
+    const seen = new Set(form.links);
+    const merged = [...form.links];
+    for (const item of pending) {
+      if (!seen.has(item)) {
+        seen.add(item);
+        merged.push(item);
+      }
+    }
+    return merged;
+  };
+
   const handleOpenTaskDraftPreview = () => {
-    const attachments = form.artifactUrl
-      .split(/[;\n]+/)
-      .map((s) => s.trim())
-      .filter(Boolean);
+    const attachments = mergeFormLinks();
+    const attachedMaterials = form.materialIds
+      .map((id) => {
+        const found = markdownMaterials.find((m) => m.id === id);
+        if (found) {
+          return {
+            id: found.id,
+            title: found.title,
+            category: found.category,
+            originalFilename: found.originalFilename,
+            fileSize: found.fileSize,
+          };
+        }
+        return editingTask?.attachedMaterials?.find((m) => m.id === id) ?? null;
+      })
+      .filter((item): item is NonNullable<typeof item> => Boolean(item));
     setPreviewTask({
+      id: editingTask?.id,
       taskCode: form.taskCode.trim() || undefined,
       title: form.title,
       description: form.description,
@@ -267,6 +343,7 @@ const AdminTasksManagerPage = () => {
       points: Number(form.baseScore) || 0,
       baseScore: Number(form.baseScore) || 0,
       attachments,
+      attachedMaterials,
       isFirstBloodOnly: form.isFirstBloodOnly,
       pool: form.pool || "MAIN",
     });
@@ -278,10 +355,7 @@ const AdminTasksManagerPage = () => {
 
     try {
       const parsedWave = form.wave.trim() ? Number(form.wave.trim()) : undefined;
-      const attachments = form.artifactUrl
-        .split(/[;\n]+/)
-        .map((s) => s.trim())
-        .filter(Boolean);
+      const attachments = mergeFormLinks();
 
       const payload = {
         taskCode: form.taskCode.trim() || undefined,
@@ -296,6 +370,7 @@ const AdminTasksManagerPage = () => {
         pool: form.pool || "MAIN",
         wave: parsedWave != null && Number.isInteger(parsedWave) && parsedWave >= 1 ? parsedWave : undefined,
         attachments,
+        materialIds: form.materialIds,
         solutionInternal: form.solutionInternal || undefined,
       };
 
@@ -342,7 +417,9 @@ const AdminTasksManagerPage = () => {
       bankId: bankVal,
       pool: task.pool || "MAIN",
       wave: waveVal,
-      artifactUrl: (task.attachments || []).join("; "),
+      links: [...(task.attachments || [])],
+      pendingLink: "",
+      materialIds: (task.attachedMaterials || []).map((m) => m.id),
       solutionInternal: "",
     };
 
@@ -1065,11 +1142,19 @@ const AdminTasksManagerPage = () => {
             </div>
           </div>
 
-          <Input
-            label="Ссылка на артефакт (artifact_url)"
-            placeholder="https://... (несколько через ;)"
-            value={form.artifactUrl}
-            onChange={(event) => setForm((current) => ({ ...current, artifactUrl: event.target.value }))}
+          <TaskMaterialsEditor
+            links={form.links}
+            onLinksChange={(links) => setForm((current) => ({ ...current, links }))}
+            pendingLinkInput={form.pendingLink}
+            onPendingLinkInputChange={(pendingLink) =>
+              setForm((current) => ({ ...current, pendingLink }))
+            }
+            selectedMaterialIds={form.materialIds}
+            onSelectedMaterialIdsChange={(materialIds) =>
+              setForm((current) => ({ ...current, materialIds }))
+            }
+            markdownMaterials={markdownMaterials}
+            isLoadingMaterials={isLoadingMaterials}
           />
 
           <Input

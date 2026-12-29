@@ -1,4 +1,4 @@
-import { Children, isValidElement, useEffect, useRef, useState, type ReactNode } from "react";
+import { Children, isValidElement, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import rehypeHighlight from "rehype-highlight";
 import remarkBreaks from "remark-breaks";
@@ -11,6 +11,7 @@ export interface MarkdownContentProps {
   className?: string;
   compact?: boolean;
   emptyText?: string;
+  disableCopy?: boolean;
 }
 
 const SAFE_URL_PATTERN = /^((https?:|mailto:)|\/|#)/i;
@@ -62,7 +63,13 @@ function copyTextFallback(text: string): boolean {
   }
 }
 
-const CodeBlock = ({ children }: { children?: ReactNode }) => {
+const CodeBlock = ({
+  children,
+  disableCopy = false,
+}: {
+  children?: ReactNode;
+  disableCopy?: boolean;
+}) => {
   const [copied, setCopied] = useState(false);
   const timerRef = useRef<number | null>(null);
   const language = extractLanguage(children);
@@ -105,13 +112,15 @@ const CodeBlock = ({ children }: { children?: ReactNode }) => {
     <div className="md-code-block">
       <div className="md-code-block__header">
         <span className="md-code-block__lang">{language ?? ""}</span>
-        <button
-          type="button"
-          className="md-code-block__copy"
-          onClick={() => void handleCopy()}
-        >
-          {copied ? "Скопировано" : "Копировать"}
-        </button>
+        {!disableCopy && (
+          <button
+            type="button"
+            className="md-code-block__copy"
+            onClick={() => void handleCopy()}
+          >
+            {copied ? "Скопировано" : "Копировать"}
+          </button>
+        )}
       </div>
       <pre className="md-code-block__pre overflow-x-auto">{children}</pre>
     </div>
@@ -122,10 +131,12 @@ const MarkdownImage = ({
   src,
   alt,
   title,
+  disableCopy = false,
 }: {
   src?: string;
   alt?: string;
   title?: string;
+  disableCopy?: boolean;
 }) => {
   const trimmedSrc = src?.trim() ?? "";
   const altText = alt?.trim() ?? "";
@@ -160,13 +171,14 @@ const MarkdownImage = ({
   return (
     <span className="md-image">
       <img
-        className="md-image__img"
+        className={cn("md-image__img", disableCopy && "select-none")}
         src={trimmedSrc}
         alt={altText}
         title={title}
         loading="lazy"
         decoding="async"
         referrerPolicy="no-referrer"
+        draggable={disableCopy ? false : undefined}
         onError={() => setHasError(true)}
       />
       {altText && <span className="md-image__caption">{altText}</span>}
@@ -174,46 +186,60 @@ const MarkdownImage = ({
   );
 };
 
-const markdownComponents: Components = {
-  a: ({ href, children }) => {
-    const trimmed = href?.trim() ?? "";
-    if (!trimmed || !SAFE_URL_PATTERN.test(trimmed)) {
-      return <span>{children}</span>;
-    }
-    if (/^https?:/i.test(trimmed)) {
-      return (
-        <a href={trimmed} target="_blank" rel="noopener noreferrer">
-          {children}
-        </a>
-      );
-    }
-    return <a href={trimmed}>{children}</a>;
-  },
-  img: ({ src, alt, title }) => <MarkdownImage src={src} alt={alt} title={title} />,
-  pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
-  table: ({ children }) => (
-    <div className="md-table-wrap overflow-x-auto">
-      <table>{children}</table>
-    </div>
-  ),
-};
+function buildMarkdownComponents(disableCopy: boolean): Components {
+  return {
+    a: ({ href, children }) => {
+      const trimmed = href?.trim() ?? "";
+      if (!trimmed || !SAFE_URL_PATTERN.test(trimmed)) {
+        return <span>{children}</span>;
+      }
+      if (/^https?:/i.test(trimmed)) {
+        return (
+          <a href={trimmed} target="_blank" rel="noopener noreferrer">
+            {children}
+          </a>
+        );
+      }
+      return <a href={trimmed}>{children}</a>;
+    },
+    img: ({ src, alt, title }) => (
+      <MarkdownImage src={src} alt={alt} title={title} disableCopy={disableCopy} />
+    ),
+    pre: ({ children }) => <CodeBlock disableCopy={disableCopy}>{children}</CodeBlock>,
+    table: ({ children }) => (
+      <div className="md-table-wrap overflow-x-auto">
+        <table>{children}</table>
+      </div>
+    ),
+  };
+}
 
 export const MarkdownContent = ({
   content,
   className,
   compact = false,
   emptyText,
+  disableCopy = false,
 }: MarkdownContentProps) => {
+  const components = useMemo(() => buildMarkdownComponents(disableCopy), [disableCopy]);
+
   if (!content || !content.trim()) {
     return emptyText ? <p className="text-sm text-muted-foreground">{emptyText}</p> : null;
   }
 
   return (
-    <div className={cn("md-content min-w-0 max-w-full", compact && "md-content--compact", className)}>
+    <div
+      className={cn(
+        "md-content min-w-0 max-w-full",
+        compact && "md-content--compact",
+        disableCopy && "select-none",
+        className,
+      )}
+    >
       <ReactMarkdown
         remarkPlugins={[remarkGfm, remarkBreaks]}
         rehypePlugins={[[rehypeHighlight, { detect: false, ignoreMissing: true }]]}
-        components={markdownComponents}
+        components={components}
       >
         {content}
       </ReactMarkdown>

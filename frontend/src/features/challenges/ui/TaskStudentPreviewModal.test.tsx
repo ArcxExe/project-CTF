@@ -33,7 +33,15 @@ describe("TaskStudentPreviewModal", () => {
     expect(screen.getByText("Сложная")).toBeInTheDocument();
     expect(screen.getByText("250 б.")).toBeInTheDocument();
     expect(screen.getByText("First Blood Only")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "https://example.com/app.zip" })).toBeInTheDocument();
+    expect(screen.getByText("app.zip")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Перейти" })).toHaveAttribute(
+      "href",
+      "https://example.com/app.zip",
+    );
+    expect(screen.getByRole("link", { name: "Скачать" })).toHaveAttribute(
+      "href",
+      "https://example.com/app.zip",
+    );
 
     const flagInput = screen.getByLabelText("Флаг (недоступно в предпросмотре)");
     expect(flagInput).toBeDisabled();

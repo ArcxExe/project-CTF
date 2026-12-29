@@ -470,16 +470,8 @@ public class AiContextBuilder {
         return String.join(", ", meta);
     }
 
-    private static String formatMaterialCategory(MaterialCategory category) {
-        if (category == null) {
-            return "Материал";
-        }
-        return switch (category) {
-            case COURSE_OVERVIEW -> "Обзор курса";
-            case LECTURE -> "Лекция";
-            case LAB -> "Лабораторная";
-            case OTHER -> "Другое";
-        };
+    private static String formatMaterialCategory(String category) {
+        return MaterialCategory.displayLabel(category);
     }
 
     private String assembleWithinBudget(List<String> sections, int maxChars) {

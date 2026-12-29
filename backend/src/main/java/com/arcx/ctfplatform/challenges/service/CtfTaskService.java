@@ -1,14 +1,20 @@
 package com.arcx.ctfplatform.challenges.service;
 
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.NoSuchElementException;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
@@ -28,13 +34,20 @@ import com.arcx.ctfplatform.attempts.repository.AttemptRepository;
 import com.arcx.ctfplatform.attempts.repository.StudentTaskOpenRepository;
 import com.arcx.ctfplatform.challenges.dto.CtfTaskRequest;
 import com.arcx.ctfplatform.challenges.dto.CtfTaskResponse;
+import com.arcx.ctfplatform.challenges.dto.TaskAttachedMaterialDto;
 import com.arcx.ctfplatform.challenges.dto.TaskBulkActionRequest;
+import com.arcx.ctfplatform.challenges.dto.TaskMaterialContentResponse;
 import com.arcx.ctfplatform.common.response.BulkActionResponse;
 import com.arcx.ctfplatform.challenges.entity.CtfTask;
+import com.arcx.ctfplatform.challenges.entity.CtfTaskMaterial;
 import com.arcx.ctfplatform.challenges.entity.TaskType;
+import com.arcx.ctfplatform.challenges.repository.CtfTaskMaterialRepository;
 import com.arcx.ctfplatform.challenges.repository.CtfTaskRepository;
 import com.arcx.ctfplatform.common.config.IMapping;
 import com.arcx.ctfplatform.common.security.FlagHashService;
+import com.arcx.ctfplatform.common.storage.FileStorageService;
+import com.arcx.ctfplatform.materials.entity.CourseMaterial;
+import com.arcx.ctfplatform.materials.repository.CourseMaterialRepository;
 import com.arcx.ctfplatform.common.visibility.AudienceScope;
 import com.arcx.ctfplatform.competitions.entity.Competition;
 import com.arcx.ctfplatform.competitions.entity.CompetitionStatus;
@@ -73,6 +86,27 @@ public class CtfTaskService {
 
     @Autowired(required = false)
     private CompetitionAccessService competitionAccessService;
+
+    @Autowired(required = false)
+    private CtfTaskMaterialRepository ctfTaskMaterialRepository;
+
+    @Autowired(required = false)
+    private CourseMaterialRepository courseMaterialRepository;
+
+    @Autowired(required = false)
+    private FileStorageService fileStorageService;
+
+    public void setCtfTaskMaterialRepository(CtfTaskMaterialRepository ctfTaskMaterialRepository) {
+        this.ctfTaskMaterialRepository = ctfTaskMaterialRepository;
+    }
+
+    public void setCourseMaterialRepository(CourseMaterialRepository courseMaterialRepository) {
+        this.courseMaterialRepository = courseMaterialRepository;
+    }
+
+    public void setFileStorageService(FileStorageService fileStorageService) {
+        this.fileStorageService = fileStorageService;
+    }
 
     public void setFlagHashService(FlagHashService flagHashService) {
         this.flagHashService = flagHashService;
@@ -145,7 +179,7 @@ public class CtfTaskService {
             return getStudentVisibleTasks();
         }
         List<CtfTask> all = ctfTaskRepository.findAll();
-        return enrichWithSolveStats(ctfTaskMapper.mappingList(all), false);
+        return enrichWithAttachedMaterials(enrichWithSolveStats(ctfTaskMapper.mappingList(all), false));
     }
 
     @Transactional(readOnly = true)
@@ -155,7 +189,7 @@ public class CtfTaskService {
             return Collections.emptyList();
         }
         List<CtfTask> visible = ctfTaskRepository.findAllById(allowedIds);
-        return enrichWithSolveStats(ctfTaskMapper.mappingList(visible), true);
+        return enrichWithAttachedMaterials(enrichWithSolveStats(ctfTaskMapper.mappingList(visible), true));
     }
 
     @Transactional
@@ -177,7 +211,9 @@ public class CtfTaskService {
             }
             recordStudentTaskOpen(task.getId(), resolvedComp, competitionId != null);
         }
-        return enrichWithSolveStats(ctfTaskMapper.mapping(task), forStudent, resolvedComp, competitionId);
+        return enrichWithAttachedMaterials(
+                enrichWithSolveStats(ctfTaskMapper.mapping(task), forStudent, resolvedComp, competitionId)
+        );
     }
 
     @Transactional
@@ -196,7 +232,9 @@ public class CtfTaskService {
             throw new AccessDeniedException("Task is not available");
         }
         recordStudentTaskOpen(task.getId(), resolvedComp, competitionId != null);
-        return enrichWithSolveStats(ctfTaskMapper.mapping(task), true, resolvedComp, competitionId);
+        return enrichWithAttachedMaterials(
+                enrichWithSolveStats(ctfTaskMapper.mapping(task), true, resolvedComp, competitionId)
+        );
     }
 
     private void recordStudentTaskOpen(UUID taskId, Competition resolvedComp, boolean explicitCompetition) {
@@ -416,7 +454,10 @@ public class CtfTaskService {
         task.setSolutionInternal(normalizeOptional(request.solutionInternal()));
 
         CtfTask savedTask = ctfTaskRepository.save(task);
-        return ctfTaskMapper.mapping(savedTask);
+        if (request.materialIds() != null) {
+            syncTaskMaterials(savedTask.getId(), request.materialIds());
+        }
+        return enrichWithAttachedMaterials(ctfTaskMapper.mapping(savedTask));
     }
 
     @Transactional
@@ -482,7 +523,10 @@ public class CtfTaskService {
         }
 
         CtfTask updatedTask = ctfTaskRepository.save(task);
-        return ctfTaskMapper.mapping(updatedTask);
+        if (request.materialIds() != null) {
+            syncTaskMaterials(updatedTask.getId(), request.materialIds());
+        }
+        return enrichWithAttachedMaterials(ctfTaskMapper.mapping(updatedTask));
     }
 
     @Transactional(readOnly = true)
@@ -800,7 +844,152 @@ public class CtfTaskService {
         copy.setSolutionInternal(source.getSolutionInternal());
 
         CtfTask saved = ctfTaskRepository.save(copy);
-        return ctfTaskMapper.mapping(saved);
+        if (ctfTaskMaterialRepository != null) {
+            List<CtfTaskMaterial> sourceLinks =
+                    ctfTaskMaterialRepository.findByTaskIdWithMaterialOrderBySortOrderAsc(source.getId());
+            if (sourceLinks != null && !sourceLinks.isEmpty()) {
+                int idx = 0;
+                for (CtfTaskMaterial link : sourceLinks) {
+                    if (link != null && link.getMaterialId() != null) {
+                        CtfTaskMaterial clonedLink = new CtfTaskMaterial();
+                        clonedLink.setTaskId(saved.getId());
+                        clonedLink.setMaterialId(link.getMaterialId());
+                        clonedLink.setSortOrder(idx++);
+                        ctfTaskMaterialRepository.save(clonedLink);
+                    }
+                }
+            }
+        }
+        return enrichWithAttachedMaterials(ctfTaskMapper.mapping(saved));
+    }
+
+    @Transactional(readOnly = true)
+    public TaskMaterialContentResponse getAttachedMaterialContent(UUID taskId, UUID materialId, UUID competitionId) {
+        CtfTask task = ctfTaskRepository.findById(taskId)
+                .orElseThrow(() -> new IllegalArgumentException("Task not found"));
+
+        if (shouldFilterForStudent()) {
+            if (competitionId != null) {
+                resolveRequestedActiveCompetitionForTask(task, competitionId);
+            } else if (!getStudentAccessibleTaskIds().contains(task.getId())) {
+                throw new AccessDeniedException("Task is not available");
+            }
+        }
+
+        if (ctfTaskMaterialRepository == null || fileStorageService == null) {
+            throw new NoSuchElementException("Material is not attached to this task");
+        }
+
+        CtfTaskMaterial link = ctfTaskMaterialRepository.findByTaskIdAndMaterialIdWithMaterial(taskId, materialId)
+                .orElseThrow(() -> new NoSuchElementException("Material is not attached to this task"));
+
+        CourseMaterial material = link.getMaterial();
+        if (material == null) {
+            throw new NoSuchElementException("Material not found");
+        }
+        if (!"MARKDOWN".equals(FileStorageService.resolvePreviewType(material.getOriginalFilename()))) {
+            throw new IllegalArgumentException("К заданию можно прикрепить только Markdown-материалы (.md)");
+        }
+
+        Path filePath = fileStorageService.resolveMaterialFile(material.getStoredPath());
+        if (!Files.exists(filePath)) {
+            throw new NoSuchElementException("Material file not found on disk");
+        }
+
+        try {
+            String content = Files.readString(filePath, StandardCharsets.UTF_8);
+            return new TaskMaterialContentResponse(
+                    material.getId(),
+                    material.getTitle(),
+                    material.getCategory(),
+                    material.getOriginalFilename(),
+                    material.getFileSize(),
+                    content
+            );
+        } catch (IOException ex) {
+            throw new RuntimeException("Could not read material file", ex);
+        }
+    }
+
+    private void syncTaskMaterials(UUID taskId, List<UUID> materialIds) {
+        if (materialIds == null || ctfTaskMaterialRepository == null || courseMaterialRepository == null) {
+            return;
+        }
+        Set<UUID> uniqueIds = new LinkedHashSet<>();
+        for (UUID materialId : materialIds) {
+            if (materialId != null) {
+                uniqueIds.add(materialId);
+            }
+        }
+        List<CourseMaterial> validated = new ArrayList<>(uniqueIds.size());
+        for (UUID materialId : uniqueIds) {
+            CourseMaterial material = courseMaterialRepository.findById(materialId)
+                    .orElseThrow(() -> new IllegalArgumentException("Материал не найден: " + materialId));
+            if (!"MARKDOWN".equals(FileStorageService.resolvePreviewType(material.getOriginalFilename()))) {
+                throw new IllegalArgumentException("К заданию можно прикрепить только Markdown-материалы (.md)");
+            }
+            validated.add(material);
+        }
+
+        ctfTaskMaterialRepository.deleteByTaskId(taskId);
+        ctfTaskMaterialRepository.flush();
+
+        int sortOrder = 0;
+        for (CourseMaterial material : validated) {
+            CtfTaskMaterial link = new CtfTaskMaterial();
+            link.setTaskId(taskId);
+            link.setMaterialId(material.getId());
+            link.setSortOrder(sortOrder++);
+            ctfTaskMaterialRepository.save(link);
+        }
+    }
+
+    private CtfTaskResponse enrichWithAttachedMaterials(CtfTaskResponse response) {
+        if (response == null || response.id() == null || ctfTaskMaterialRepository == null) {
+            return response;
+        }
+        List<CtfTaskResponse> enriched = enrichWithAttachedMaterials(List.of(response));
+        return enriched.isEmpty() ? response : enriched.get(0);
+    }
+
+    private List<CtfTaskResponse> enrichWithAttachedMaterials(List<CtfTaskResponse> responses) {
+        if (responses == null || responses.isEmpty() || ctfTaskMaterialRepository == null) {
+            return responses;
+        }
+        List<UUID> taskIds = responses.stream()
+                .filter(Objects::nonNull)
+                .map(CtfTaskResponse::id)
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+        if (taskIds.isEmpty()) {
+            return responses;
+        }
+        List<CtfTaskMaterial> links =
+                ctfTaskMaterialRepository.findByTaskIdInWithMaterialOrderBySortOrderAsc(taskIds);
+        if (links == null || links.isEmpty()) {
+            return responses;
+        }
+        Map<UUID, List<TaskAttachedMaterialDto>> byTaskId = new HashMap<>();
+        for (CtfTaskMaterial link : links) {
+            if (link == null || link.getTaskId() == null || link.getMaterial() == null) {
+                continue;
+            }
+            CourseMaterial material = link.getMaterial();
+            byTaskId.computeIfAbsent(link.getTaskId(), ignored -> new ArrayList<>())
+                    .add(new TaskAttachedMaterialDto(
+                            material.getId(),
+                            material.getTitle(),
+                            material.getCategory(),
+                            material.getOriginalFilename(),
+                            material.getFileSize()
+                    ));
+        }
+        return responses.stream()
+                .map(r -> r == null || r.id() == null
+                        ? r
+                        : r.withAttachedMaterials(byTaskId.getOrDefault(r.id(), Collections.emptyList())))
+                .toList();
     }
 
     private static String appendTaskCopySuffix(String title, int maxLength) {

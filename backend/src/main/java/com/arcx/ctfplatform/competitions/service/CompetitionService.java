@@ -14,6 +14,8 @@ import java.util.Set;
 import java.util.UUID;
 
 import org.hibernate.Hibernate;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.access.AccessDeniedException;
@@ -59,6 +61,8 @@ import com.arcx.ctfplatform.users.repository.UserRepository;
 
 @Service
 public class CompetitionService {
+
+    private static final Logger log = LoggerFactory.getLogger(CompetitionService.class);
 
     private final CompetitionRepository competitionRepository;
     private final CtfTaskRepository ctfTaskRepository;
@@ -511,6 +515,7 @@ public class CompetitionService {
 
         Competition saved = competitionRepository.save(competition);
         if (saved.getStatus() == CompetitionStatus.ACTIVE) {
+            competitionRepository.flush();
             publishCompetitionStageOnActivation(saved, Instant.now());
         }
         broadcastLeaderboard();
@@ -947,8 +952,8 @@ public class CompetitionService {
                 return;
             }
             publishCompetitionStageForRecipients(competition, recipients, now, true);
-        } catch (RuntimeException ignored) {
-            // Notification failures must not disrupt competition creation/update
+        } catch (RuntimeException ex) {
+            log.warn("Failed to publish notification stage for competition id={}", competition.getId(), ex);
         }
     }
 
