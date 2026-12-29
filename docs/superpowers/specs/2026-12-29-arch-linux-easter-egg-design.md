@@ -1,7 +1,7 @@
 # Arch Linux в браузере (скрытая пасхалка через `Ctrl+K`)
 
 Дата: 2026-12-29  
-Статус: на утверждении  
+Статус: утверждено  
 Размер задачи: крупный проект (фронтенд + новый сервис `arch-wisp` + Nginx/Docker/CD + генератор образа `arch-vm`; Java-бэкенд не меняется)
 
 ## Цель и зачем
@@ -41,7 +41,7 @@
 ## Подходы
 
 1. **Свой мини-образ Arch Linux 32 на Nginx (`hda` raw `ext4` по HTTP `Range`) + свой лёгкий `arch-wisp` (выбран)**
-   - **Как устроено:** Docker-скрипт один раз собирает компактный образ `arch.img` (`ext4`), ядро `vmlinuz`, `initramfs.img` и `manifest.json`. Nginx раздаёт их со своего домена с поддержкой HTTP `Range` (`gzip off`). Для сети в `docker-compose` добавляется контейнер `arch-wisp` (`@mercuryworkshop/wisp-server-node`, `mem_limit: 64m`), закрытый `auth_request` и SSRF-фильтром.
+   - **Как устроено:** Docker-скрипт один раз собирает компактный образ `arch.img` (`ext4`), ядро `vmlinuz`, `initramfs.img` и `manifest.json`. Nginx раздаёт их со своего домена с поддержкой HTTP `Range` (`gzip off`). Для сети в `docker-compose` добавляется контейнер `arch-wisp` (`@mercuryworkshop/wisp-js`, `mem_limit: 64m`), закрытый `auth_request` и SSRF-фильтром.
    - **Плюсы:** полноценный Arch с живыми логами загрузки и своим MOTD; работают `pacman`, `curl`, `git` и HTTPS; нет зависимости от сторонних серверов и CORS; надёжная работа `save_state()` вместе с изменёнными файлами на `ext4`.
    - **Минусы:** требуется ~300–768 МБ на диске VPS под образ (вне git) и ~40–64 МБ ОЗУ под сетевой релей.
 
@@ -105,7 +105,7 @@
      - `memory_size: manifest.memorySizeMb * 1024 * 1024` (по умолчанию 512 МБ);
      - `hda: { url: manifest.diskUrl, async: true, size: manifest.diskSizeBytes }`;
      - `bzimage: { url: manifest.kernelUrl }`, `initrd: { url: manifest.initrdUrl }`, `cmdline: manifest.cmdline`;
-     - `net_device: { type: "virtio", relay_url: resolveWispUrl() }` (`wss://<host>/ws/arch-wisp/` на HTTPS, `ws://<host>/ws/arch-wisp/` на HTTP; точный формат URL проверяется по используемой версии `v86`);
+     - `net_device: { type: "virtio", relay_url: resolveWispUrl() }` (`wisps://<host>/ws/arch-wisp/` на HTTPS, `wisp://<host>/ws/arch-wisp/` на HTTP — `v86` использует схему `wisp://` / `wisps://`, а не `ws://` / `wss://`);
      - подключение `serial0-output-byte` и `serial0_send` к `xterm.js` (`@xterm/xterm` + `@xterm/addon-fit`).
      - при ручном переподключении WebSocket-сети (после обрыва или истечения 30-минутной access-cookie) повторно вызывать `authApi.getCurrentUser()` до открытия нового соединения к `/ws/arch-wisp/`.
   5. Жизненный цикл и очистка:
@@ -127,7 +127,7 @@
 
 ### 3. Сетевой релей `arch-wisp/`
 
-- Самостоятельный Node.js-сервис в каталоге `arch-wisp/` (по аналогии с `telegram/`): базовый образ `node:24-alpine`, зависимость `@mercuryworkshop/wisp-server-node`.
+- Самостоятельный Node.js-сервис в каталоге `arch-wisp/` (по аналогии с `telegram/`): базовый образ `node:24-alpine`, зависимость `@mercuryworkshop/wisp-js` (`@mercuryworkshop/wisp-js/server`; старый пакет `@mercuryworkshop/wisp-server-node` помечен deprecated).
 - Слушает только внутри Docker-сети (`0.0.0.0:8085`, без публикации `ports:` на хост).
 - Ограничения безопасности контейнера: `init: true`, `read_only: true`, `cap_drop: [ALL]`, `security_opt: [no-new-privileges:true]`, `mem_limit: ${ARCH_WISP_MEM_LIMIT:-64m}`, запуск от непривилегированного пользователя (`USER node`).
 - **SSRF-защита (`arch-wisp/ssrf-guard.mjs`):**
