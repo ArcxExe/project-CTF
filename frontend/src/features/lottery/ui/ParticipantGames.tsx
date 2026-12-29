@@ -1,6 +1,7 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation } from "react-router-dom";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, Moon, Sun } from "lucide-react";
+import { useDodepReward } from "./DodepGuard";
 import { BlackjackTable } from "@/features/blackjack/BlackjackTable";
 import { CrashGame } from "@/features/crash/CrashGame";
 import { DropLink } from "@/features/drop/DropLink";
@@ -14,8 +15,38 @@ import trophy from "./trophy.webp";
 import "./casino.css";
 import "./casino-motion.css";
 
+const Room12 = lazy(() => import("@/features/room12/Room12"));
+const suits = ["Пики", "Черви", "Бубны", "Трефы"];
+const sequence = "131423";
+
+function Suits({ open }: { open: () => void }) {
+  const entered = useRef("");
+  const row = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const clue = document.createComment(" ПОДВАЛ • " + [...sequence].map(n => "0" + n).join(" ") + " ");
+    row.current?.append(clue);
+    return () => clue.remove();
+  }, []);
+  function press(index: number) {
+    entered.current = (entered.current + (index + 1)).slice(-sequence.length);
+    if (entered.current === sequence) open();
+  }
+  return <div className="casino-suits" ref={row}>
+    {["♠", "♥", "♦", "♣"].map((suit, i) =>
+      <button key={suit} aria-label={suits[i]} onClick={() => press(i)}>
+        {suit}
+        {[...sequence].map((n, step) => Number(n) === i + 1 &&
+          <span key={step} aria-hidden="true" style={{ animationDelay: 12 + step * .65 + "s" }}>{suit}</span>
+        )}
+      </button>
+    )}
+  </div>;
+}
+
 export function ParticipantGames({ children }: { children: ReactNode }) {
   const { pathname, search, hash } = useLocation();
+  const reward = useDodepReward();
+  const [room, setRoom] = useState(false);
   const lobby = pathname + search;
   const games = [
     { id: "wheel", label: "Колесо фортуны", view: children },
@@ -26,9 +57,9 @@ export function ParticipantGames({ children }: { children: ReactNode }) {
   const active = hash === "#rating"
     ? { label: "Рейтинг", view: <LotteryRatingTab /> }
     : games.find(game => hash === "#" + game.id);
-  const title = active ? active.label + " · Додеп" : "Додеп";
+  const title = room ? "Додеп: Подвал" : active ? active.label + " · Додеп" : "Додеп";
   const menu = useRef<HTMLElement>(null);
-  const inLobby = !active;
+  const inLobby = !active && !room;
 
   useEffect(() => {
     if (!inLobby) return;
@@ -44,6 +75,12 @@ export function ParticipantGames({ children }: { children: ReactNode }) {
     if (window.scrollY > 0) window.scrollTo(0, 0);
     return () => { document.title = previous; };
   }, [title]);
+
+  if (room) return (
+    <Suspense fallback={<main className="min-h-screen bg-black" aria-label="Открываем подвал…" />}>
+      <Room12 exit={() => { setRoom(false); reward?.refresh(); }} />
+    </Suspense>
+  );
 
   if (active) return (
     <main className="casino-game" data-theme="dark">
@@ -72,7 +109,14 @@ export function ParticipantGames({ children }: { children: ReactNode }) {
         <DropLink />
         <RouletteLink />
       </nav>
-      <div className="casino-suits" aria-hidden="true">♠ ♥ ♦ ♣</div>
+      <Suits open={() => setRoom(true)} />
+      {reward?.theme && (
+        <button className="casino-theme" disabled={reward.saving} aria-pressed={reward.theme === "night"}
+          onClick={() => reward.select(reward.theme === "night" ? "classic" : "night")}>
+          {reward.theme === "night" ? <Moon size={16} /> : <Sun size={16} />}
+          Ночная тема <span className="casino-theme-track" aria-hidden="true" />
+        </button>
+      )}
     </main>
   );
 }
