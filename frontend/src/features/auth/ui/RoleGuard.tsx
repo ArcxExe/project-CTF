@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { AlertTriangle, RefreshCw } from "lucide-react";
 import { Navigate, useLocation } from "react-router-dom";
 import type { PropsWithChildren } from "react";
 import type { Role } from "@/shared/types/common";
@@ -21,14 +22,27 @@ const SessionRestoreErrorState = ({
   onRetry: () => void;
   onLogout: () => void;
 }) => (
-  <div className="auth-page">
-    <Card className="auth-card">
-      <div className="page-stack">
-        <h3>Не удалось проверить сессию</h3>
-        <p className="muted">{message}</p>
-        <div style={{ display: "flex", gap: "0.75rem", flexWrap: "wrap" }}>
-          <Button onClick={onRetry}>Повторить подключение</Button>
-          <Button variant="secondary" onClick={onLogout}>
+  <div className="flex min-h-screen items-center justify-center bg-bg px-4 py-8">
+    <Card className="w-full max-w-md">
+      <div className="space-y-4 text-center">
+        <div
+          className="mx-auto inline-flex h-11 w-11 items-center justify-center rounded-sm bg-warning/15 text-warning"
+          aria-hidden="true"
+        >
+          <AlertTriangle className="h-5 w-5" aria-hidden="true" />
+        </div>
+        <div className="space-y-1.5">
+          <h3 className="text-lg font-bold tracking-tight text-foreground">
+            Не удалось проверить сессию
+          </h3>
+          <p className="text-sm leading-relaxed text-muted-foreground">{message}</p>
+        </div>
+        <div className="flex flex-col gap-2 pt-1 sm:flex-row">
+          <Button onClick={onRetry} className="flex-1">
+            <RefreshCw className="h-4 w-4" aria-hidden="true" />
+            Повторить подключение
+          </Button>
+          <Button variant="secondary" onClick={onLogout} className="flex-1">
             Войти заново
           </Button>
         </div>
