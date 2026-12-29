@@ -7,16 +7,20 @@ import java.util.UUID;
 
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 
 import com.arcx.ctfplatform.common.visibility.VisibilityScope;
 import com.arcx.ctfplatform.competitions.entity.CompetitionStatus;
 
 public record CompetitionRequest(
-        @NotBlank String title,
+        @NotBlank(message = "Название соревнования не может быть пустым")
+        @Size(max = 200, message = "Название соревнования не должно превышать 200 символов")
+        String title,
         String description,
         Instant startDate,
         Instant endDate,
-        @NotNull CompetitionStatus status,
+        @NotNull(message = "Статус соревнования обязателен для заполнения")
+        CompetitionStatus status,
         boolean sumTestPoints,
         boolean leaderboardHidden,
         List<UUID> hiddenStudentIds,

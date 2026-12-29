@@ -33,6 +33,7 @@ import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.NoSuchElementException;
+import java.util.stream.Collectors;
 
 @RestControllerAdvice
 @RequiredArgsConstructor
@@ -49,7 +50,14 @@ public class GlobalExceptionHandler {
         for (FieldError fieldError : ex.getBindingResult().getFieldErrors()) {
             errors.put(fieldError.getField(), localizeMessage(fieldError.getDefaultMessage()));
         }
-        return build(HttpStatus.BAD_REQUEST, "Ошибка проверки полей формы", request, errors);
+        String details = errors.values().stream()
+                .filter(msg -> msg != null && !msg.isBlank())
+                .distinct()
+                .collect(Collectors.joining("; "));
+        String summary = details.isBlank()
+                ? "Ошибка проверки полей формы"
+                : "Ошибка проверки полей формы: " + details;
+        return build(HttpStatus.BAD_REQUEST, summary, request, errors);
     }
 
     @ExceptionHandler(ConstraintViolationException.class)

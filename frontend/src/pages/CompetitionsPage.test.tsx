@@ -309,4 +309,34 @@ describe("CompetitionsPage filtering and sorting", () => {
     expect(await screen.findByText("Анонс КИБ")).toBeInTheDocument();
     expect(screen.queryByText("Общий CTF")).not.toBeInTheDocument();
   });
+
+  it("shows specific reason when competition validation or creation fails", async () => {
+    const user = userEvent.setup();
+    render(<CompetitionsPage />);
+    expect(await screen.findByText("Общий CTF")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /Создать соревнование/i }));
+
+    // Blank title shows clear inline message without calling API
+    await user.click(screen.getByRole("button", { name: /^Создать$/i }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Укажите название соревнования");
+    expect(adminCompetitionsApi.create).not.toHaveBeenCalled();
+
+    // Selecting active status with no tasks shows non-blocking warning
+    await user.selectOptions(screen.getByLabelText("Статус"), "active");
+    expect(
+      screen.getByText(/Не выбрано ни одного задания CTF/i),
+    ).toBeInTheDocument();
+
+    // Server error displays both action and exact reason
+    vi.mocked(adminCompetitionsApi.create).mockRejectedValueOnce(
+      new Error("Поле «Название»: Название соревнования не должно превышать 200 символов"),
+    );
+    await user.type(screen.getByLabelText("Название"), "Тестовое соревнование");
+    await user.click(screen.getByRole("button", { name: /^Создать$/i }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Не удалось создать соревнование: Поле «Название»: Название соревнования не должно превышать 200 символов",
+    );
+  });
 });

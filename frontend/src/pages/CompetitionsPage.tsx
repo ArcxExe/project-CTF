@@ -260,6 +260,20 @@ export const CompetitionsPage = () => {
     event.preventDefault();
     setFormError(null);
 
+    const trimmedTitle = form.title.trim();
+    if (!trimmedTitle) {
+      const msg = "Укажите название соревнования";
+      setFormError(msg);
+      push({ title: "Не удалось сохранить соревнование", description: msg, variant: "error" });
+      return;
+    }
+    if (trimmedTitle.length > 200) {
+      const msg = "Название соревнования не должно превышать 200 символов";
+      setFormError(msg);
+      push({ title: "Не удалось сохранить соревнование", description: msg, variant: "error" });
+      return;
+    }
+
     if (startsAtInputRef.current?.validity?.badInput || endsAtInputRef.current?.validity?.badInput) {
       const msg =
         "Некорректно заполнены поля даты/времени. Проверьте все сегменты даты и времени.";
@@ -345,10 +359,17 @@ export const CompetitionsPage = () => {
       setEditingId(null);
       setSelectedTaskIds([]);
     } catch (error) {
-      const msg = error instanceof Error ? error.message : "Не удалось сохранить соревнование";
-      setFormError(msg);
+      const actionLabel = editingId
+        ? "Не удалось обновить соревнование"
+        : "Не удалось создать соревнование";
+      const reason =
+        error instanceof Error && error.message.trim()
+          ? error.message.trim()
+          : "Сервер отклонил запрос без описания причины";
+      setFormError(`${actionLabel}: ${reason}`);
       push({
-        title: msg,
+        title: actionLabel,
+        description: reason,
         variant: "error",
       });
     } finally {
@@ -737,7 +758,7 @@ export const CompetitionsPage = () => {
         onClose={() => setIsModalOpen(false)}
         isDirty={isFormDirty}
       >
-        <form className="grid gap-4" onSubmit={handleSubmit}>
+        <form className="grid gap-4" noValidate onSubmit={handleSubmit}>
           <Input
             label="Название"
             value={form.title}
@@ -895,6 +916,11 @@ export const CompetitionsPage = () => {
             <span className="ui-field__label tabular-nums">
               Задания CTF (выберите из пула — выбрано: {selectedTaskIds.length})
             </span>
+            {form.status === "active" && selectedTaskIds.length === 0 && (
+              <p className="rounded-sm border border-amber-500/35 bg-amber-500/[0.1] px-3 py-2 text-xs text-warning">
+                Не выбрано ни одного задания CTF — в активном соревновании пока не будет вопросов.
+              </p>
+            )}
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:flex lg:items-center">
               <input
                 type="text"

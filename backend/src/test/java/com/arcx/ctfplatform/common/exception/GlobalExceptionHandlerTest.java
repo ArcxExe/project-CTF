@@ -15,7 +15,10 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.BadCredentialsException;
+import org.springframework.validation.BeanPropertyBindingResult;
+import org.springframework.validation.FieldError;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
+import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.context.request.async.AsyncRequestNotUsableException;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
@@ -198,5 +201,24 @@ class GlobalExceptionHandlerTest {
         ResponseEntity<Void> asyncResp = handler.handleAsyncRequestNotUsable(
                 new AsyncRequestNotUsableException("Broken pipe"), request);
         assertThat(asyncResp).isNull();
+    }
+
+    @Test
+    @DisplayName("Includes specific field error details in validation error summary message")
+    void includesFieldDetailsInValidationMessage() {
+        BeanPropertyBindingResult bindingResult = new BeanPropertyBindingResult(new Object(), "competitionRequest");
+        bindingResult.addError(new FieldError(
+                "competitionRequest", "title", "Название соревнования не должно превышать 200 символов"));
+
+        ResponseEntity<ApiErrorResponse> resp = handler.handleValidation(
+                new MethodArgumentNotValidException(null, bindingResult),
+                request
+        );
+        assertThat(resp.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(resp.getBody()).isNotNull();
+        assertThat(resp.getBody().getMessage())
+                .contains("Название соревнования не должно превышать 200 символов");
+        assertThat(resp.getBody().getValidationErrors())
+                .containsEntry("title", "Название соревнования не должно превышать 200 символов");
     }
 }
