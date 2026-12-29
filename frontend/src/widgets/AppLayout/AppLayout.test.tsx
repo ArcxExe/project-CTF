@@ -122,7 +122,7 @@ describe("AppLayout", () => {
     expect(wrappedLink).toHaveAttribute("href", "/participant/wrapped");
   });
 
-  it("renders grouped admin navigation with all 5 sections and 19 links", () => {
+  it("renders grouped admin navigation with all 5 sections and 21 links", () => {
     useAuthStore.setState({
       currentUser: {
         id: "a1",
@@ -150,8 +150,10 @@ describe("AppLayout", () => {
     expect(screen.getByText("Настройки")).toBeInTheDocument();
 
     const nav = screen.getByRole("navigation", { name: "Администрирование" });
-    expect(nav.querySelectorAll("a")).toHaveLength(19);
+    expect(nav.querySelectorAll("a")).toHaveLength(21);
     expect(within(nav).getByRole("link", { name: "Сообщения" })).toHaveAttribute("href", "/admin/messages");
+    expect(within(nav).getByRole("link", { name: "Telegram-бот" })).toHaveAttribute("href", "/admin/settings/telegram");
+    expect(within(nav).getByRole("link", { name: "Права на переписку" })).toHaveAttribute("href", "/admin/settings/chat-policy");
     expect(screen.getByRole("link", { name: /Журнал аудита/i })).toHaveAttribute("href", "/admin/audit");
     expect(nav.querySelector('a[href="/admin/labs"]')).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Материалы/i })).toBeInTheDocument();
@@ -219,7 +221,7 @@ describe("AppLayout", () => {
     expect(document.title).toBe("Студенты — CTF Платформа");
   });
 
-  it("opens command palette on Ctrl+K with all 19 admin sections and keeps nav link count intact", async () => {
+  it("opens command palette on Ctrl+K with all 21 admin sections and keeps nav link count intact", async () => {
     const loadSpy = vi.spyOn(searchIndex, "loadCommandSearchIndex").mockResolvedValue({
       items: [],
       errors: [],
@@ -247,11 +249,11 @@ describe("AppLayout", () => {
 
     expect(screen.getAllByRole("button", { name: "Открыть быстрый поиск" }).length).toBeGreaterThan(0);
     const nav = screen.getByRole("navigation", { name: "Администрирование" });
-    expect(nav.querySelectorAll("a")).toHaveLength(19);
+    expect(nav.querySelectorAll("a")).toHaveLength(21);
 
     fireEvent.keyDown(window, { ctrlKey: true, code: "KeyK", key: "k" });
     const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getAllByRole("option")).toHaveLength(19);
+    expect(within(dialog).getAllByRole("option")).toHaveLength(21);
     expect(loadSpy).toHaveBeenCalledWith({ userId: "a1", role: "admin" });
   });
 

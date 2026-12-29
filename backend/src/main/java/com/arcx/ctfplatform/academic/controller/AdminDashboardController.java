@@ -2,7 +2,6 @@ package com.arcx.ctfplatform.academic.controller;
 
 import com.arcx.ctfplatform.academic.entity.StudentStatus;
 import com.arcx.ctfplatform.academic.repository.StudentRepository;
-import com.arcx.ctfplatform.attempts.entity.Attempt;
 import com.arcx.ctfplatform.attempts.repository.AttemptRepository;
 import com.arcx.ctfplatform.audit.controller.AuditLogController.AuditLogDto;
 import com.arcx.ctfplatform.audit.service.AuditLogQueryService;
@@ -128,19 +127,12 @@ public class AdminDashboardController {
             }
         }
         long publishedChallenges = publishedChallengeIds.size();
-        List<Attempt> allAttempts = attemptRepository.findAll();
-        long attemptsCount = allAttempts.size();
-        long solvedChallenges = allAttempts.stream()
-                .filter(Attempt::isCorrect)
-                .map(Attempt::getTaskId)
-                .distinct()
-                .count();
+        long attemptsCount = attemptRepository.count();
+        long solvedChallenges = attemptRepository.countDistinctSolvedTasks();
         long activeCompetitionsCount = activeCompetitions.size();
         long publishedTestsCount = publishedTests.size();
         java.time.Instant now = java.time.Instant.now();
-        long activePromoCodesCount = promoCodeRepository.findAll().stream()
-                .filter(p -> p.resolveStatus(now) == com.arcx.ctfplatform.modifiers.entity.PromoCodeStatus.ACTIVE)
-                .count();
+        long activePromoCodesCount = promoCodeRepository.countActive(now);
         long totalUsersCount = userRepository.count();
         List<AuditLogDto> recentAuditLogs = auditLogQueryService.getRecent(5);
         long pendingBindingsCount = studentRepository.countByStatus(StudentStatus.PENDING_BINDING_VERIFICATION);
