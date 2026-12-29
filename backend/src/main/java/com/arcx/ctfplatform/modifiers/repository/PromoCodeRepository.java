@@ -25,5 +25,8 @@ public interface PromoCodeRepository extends JpaRepository<PromoCode, UUID> {
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("UPDATE PromoCode p SET p.usedCount = (SELECT COUNT(c) FROM PromoCodeClaim c WHERE c.promoCode.id = p.id)")
     int recalculateUsedCounts();
+
+    @Query("SELECT COUNT(p) FROM PromoCode p WHERE p.usedCount < p.maxUses AND (p.expiresAt IS NULL OR p.expiresAt > :now)")
+    long countActive(@Param("now") java.time.Instant now);
 }
 

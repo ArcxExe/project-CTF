@@ -18,19 +18,31 @@ export function parseTelegramBotUsername(raw: string): string | null {
   }
 }
 
-export function Settings() {
+export function Settings({
+  initialTab,
+  visibleTabs,
+}: {
+  initialTab?: string;
+  visibleTabs?: string[];
+} = {}) {
   const admin = useAuthStore(s => s.currentUser?.backendRole === "ADMIN");
-  const [tab, change] = useState("Мой Telegram");
-  const tabs = ["Мой Telegram", "Моё имя", "Кто может писать", ...(admin ? ["Бот и прокси", "Очистка истории"] : [])];
+  const allTabs = ["Мой Telegram", "Моё имя", "Кто может писать", ...(admin ? ["Бот и прокси", "Очистка истории"] : [])];
+  const tabs = visibleTabs ? allTabs.filter(name => visibleTabs.includes(name)) : allTabs;
+  const fallbackTab = tabs[0] ?? "Мой Telegram";
+  const resolvedInitialTab = initialTab && tabs.includes(initialTab) ? initialTab : fallbackTab;
+  const [tab, change] = useState(resolvedInitialTab);
+  const activeTab = tabs.includes(tab) ? tab : resolvedInitialTab;
   return <div className="msg-controls">
-    <div className="msg-tabs">
-      {tabs.map(name =>
-        <button type="button" key={name} aria-pressed={tab === name} onClick={() => change(name)}>{name}</button>)}
-    </div>
-    {tab === "Моё имя" ? <ChatName /> :
-      tab === "Кто может писать" ? <WritingSettings /> :
-      admin && tab === "Очистка истории" ? <ClearHistory /> :
-      admin && tab === "Бот и прокси" ? <BotSettings /> : <PersonalTelegram admin={admin} />}
+    {tabs.length > 1 && (
+      <div className="msg-tabs">
+        {tabs.map(name =>
+          <button type="button" key={name} aria-pressed={activeTab === name} onClick={() => change(name)}>{name}</button>)}
+      </div>
+    )}
+    {activeTab === "Моё имя" ? <ChatName /> :
+      activeTab === "Кто может писать" ? <WritingSettings /> :
+      admin && activeTab === "Очистка истории" ? <ClearHistory /> :
+      admin && activeTab === "Бот и прокси" ? <BotSettings /> : <PersonalTelegram admin={admin} />}
   </div>;
 }
 

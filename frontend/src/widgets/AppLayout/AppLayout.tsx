@@ -21,6 +21,8 @@ import {
   LogOut,
   Menu,
   MessageSquare,
+  Send,
+  Shield,
   SlidersHorizontal,
   Sparkles,
   Ticket,
@@ -111,6 +113,8 @@ const adminGroups: NavGroup[] = [
   {
     title: "Настройки",
     items: [
+      { to: "/admin/settings/telegram", label: "Telegram-бот", icon: Send },
+      { to: "/admin/settings/chat-policy", label: "Права на переписку", icon: Shield },
       { to: "/admin/ai-support", label: "ИИ-поддержка", icon: Bot },
     ],
   },

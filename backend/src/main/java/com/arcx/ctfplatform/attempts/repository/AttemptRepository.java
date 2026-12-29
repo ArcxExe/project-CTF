@@ -23,6 +23,11 @@ public interface AttemptRepository extends JpaRepository<Attempt, UUID> {
     long countByTaskIdAndSubmittedAtBefore(UUID taskId, java.time.Instant submittedAt);
     long countByTaskIdAndIsCorrectTrueAndSubmittedAtBefore(UUID taskId, java.time.Instant submittedAt);
     long countByTaskIdAndStudentIdAndIsCorrectFalseAndSubmittedAtAfter(UUID taskId, UUID studentId, java.time.Instant submittedAt);
+
+    @org.springframework.data.jpa.repository.Query(
+        "SELECT COUNT(DISTINCT a.taskId) FROM Attempt a WHERE a.isCorrect = true"
+    )
+    long countDistinctSolvedTasks();
     java.util.List<Attempt> findAllByTaskIdAndStudentIdAndIsCorrectFalseAndSubmittedAtAfterOrderBySubmittedAtAsc(
         UUID taskId, UUID studentId, java.time.Instant submittedAt
     );

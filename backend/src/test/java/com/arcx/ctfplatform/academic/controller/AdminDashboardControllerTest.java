@@ -29,6 +29,9 @@ import java.util.Set;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -81,8 +84,9 @@ class AdminDashboardControllerTest {
         when(studentRepository.count()).thenReturn(10L);
         when(competitionRepository.findAllByStatus(CompetitionStatus.ACTIVE)).thenReturn(List.of(activeComp));
         when(testRepository.findAllByStatus(TestStatus.PUBLISHED)).thenReturn(List.of(publishedTest));
-        when(attemptRepository.findAll()).thenReturn(List.of());
-        when(promoCodeRepository.findAll()).thenReturn(List.of());
+        when(attemptRepository.count()).thenReturn(0L);
+        when(attemptRepository.countDistinctSolvedTasks()).thenReturn(0L);
+        when(promoCodeRepository.countActive(any())).thenReturn(0L);
         when(userRepository.count()).thenReturn(12L);
         when(auditLogQueryService.getRecent(5)).thenReturn(List.of());
         when(studentRepository.countByStatus(StudentStatus.PENDING_BINDING_VERIFICATION)).thenReturn(3L);
@@ -97,6 +101,37 @@ class AdminDashboardControllerTest {
         assertThat(resp.getBody().pendingBindingsCount()).isEqualTo(3L);
         assertThat(resp.getBody().pendingQuizReviewsCount()).isEqualTo(4L);
         assertThat(resp.getBody().pendingLabsCount()).isEqualTo(7L);
-        org.mockito.Mockito.verify(auditLogQueryService).getRecent(5);
+        verify(auditLogQueryService).getRecent(5);
+    }
+
+    @Test
+    @DisplayName("Uses lightweight count queries instead of findAll() for attempts and promo codes")
+    void usesCountQueriesWithoutFindAll() {
+        AdminDashboardController controller = new AdminDashboardController(
+                studentRepository, ctfTaskRepository, attemptRepository, competitionRepository,
+                testRepository, promoCodeRepository, userRepository, auditLogQueryService,
+                quizAttemptRepository, studentLabRepository
+        );
+
+        when(studentRepository.count()).thenReturn(25L);
+        when(competitionRepository.findAllByStatus(CompetitionStatus.ACTIVE)).thenReturn(List.of());
+        when(testRepository.findAllByStatus(TestStatus.PUBLISHED)).thenReturn(List.of());
+        when(attemptRepository.count()).thenReturn(142L);
+        when(attemptRepository.countDistinctSolvedTasks()).thenReturn(19L);
+        when(promoCodeRepository.countActive(any())).thenReturn(5L);
+        when(userRepository.count()).thenReturn(28L);
+        when(auditLogQueryService.getRecent(5)).thenReturn(List.of());
+        when(studentRepository.countByStatus(StudentStatus.PENDING_BINDING_VERIFICATION)).thenReturn(1L);
+        when(quizAttemptRepository.countByStatus(QuizAttemptStatus.PENDING_REVIEW)).thenReturn(2L);
+        when(studentLabRepository.countPendingConfirmation()).thenReturn(3L);
+
+        ResponseEntity<AdminDashboardController.DashboardResponse> resp = controller.getDashboard();
+
+        assertThat(resp.getBody()).isNotNull();
+        assertThat(resp.getBody().attemptsCount()).isEqualTo(142L);
+        assertThat(resp.getBody().solvedChallenges()).isEqualTo(19L);
+        assertThat(resp.getBody().activePromoCodesCount()).isEqualTo(5L);
+        verify(attemptRepository, never()).findAll();
+        verify(promoCodeRepository, never()).findAll();
     }
 }
