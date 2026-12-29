@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { AlertCircle, Eye, EyeOff } from "lucide-react";
+import { AlertCircle, Eye, EyeOff, Info } from "lucide-react";
 import { Link, Navigate, useSearchParams } from "react-router-dom";
 import { useToastStore } from "@/entities/notification/model/toastStore";
 import { useAuthStore } from "@/features/auth/model/authStore";
@@ -175,6 +175,20 @@ export const LoginPage = () => {
               {isLoading ? "Входим..." : "Войти"}
             </Button>
           </form>
+
+          <div
+            role="note"
+            className="mt-4 flex items-start gap-2.5 rounded-sm border border-border bg-muted px-3.5 py-3 text-xs leading-relaxed text-muted-foreground"
+          >
+            <Info className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
+            <div className="space-y-0.5">
+              <div className="font-semibold text-foreground">Забыли пароль?</div>
+              <p className="m-0">
+                Самостоятельный сброс пароля отключён. Обратитесь к преподавателю и сообщите свой
+                логин и учебную группу, чтобы получить временный пароль.
+              </p>
+            </div>
+          </div>
 
           <p className="mt-5 border-t border-border pt-4 text-center text-sm text-muted-foreground">
             Нет аккаунта?{" "}

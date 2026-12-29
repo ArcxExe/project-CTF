@@ -84,8 +84,20 @@ export const RegisterPage = () => {
   const [email, setEmail] = useState("");
   const [studentCode, setStudentCode] = useState("");
   const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [touched, setTouched] = useState({
+    username: false,
+    password: false,
+    confirmPassword: false,
+  });
+  const [submitted, setSubmitted] = useState(false);
   const hasStoredToken = Boolean(authTokenStorage.get());
+
+  useEffect(() => {
+    document.title = "Регистрация — CTF Платформа";
+  }, []);
 
   useEffect(() => {
     if (!isSessionHydrated && hasStoredToken) {
@@ -102,24 +114,38 @@ export const RegisterPage = () => {
     return <Navigate to={target} replace />;
   }
 
+  const trimmedUsername = username.trim();
+  const rawUsernameError = !trimmedUsername
+    ? "Введите имя пользователя"
+    : !USERNAME_CLIENT_PATTERN.test(trimmedUsername)
+      ? "От 3 до 50 символов: латинские буквы, цифры, '.', '_', '-' (без символа @)"
+      : null;
+  const rawPasswordError = !password
+    ? "Введите пароль"
+    : password.length < 8 || password.length > 72
+      ? "Длина пароля должна быть от 8 до 72 символов"
+      : null;
+  const rawConfirmPasswordError = !confirmPassword
+    ? "Подтвердите пароль"
+    : confirmPassword !== password
+      ? "Пароли не совпадают"
+      : null;
+
+  const usernameError =
+    submitted || (touched.username && trimmedUsername.length > 0) ? rawUsernameError : null;
+  const passwordError =
+    submitted || (touched.password && password.length > 0) ? rawPasswordError : null;
+  const confirmPasswordError =
+    submitted || (touched.confirmPassword && confirmPassword.length > 0)
+      ? rawConfirmPasswordError
+      : null;
+
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
+    setSubmitted(true);
+    setTouched({ username: true, password: true, confirmPassword: true });
 
-    const trimmedUsername = username.trim();
-    if (trimmedUsername && !USERNAME_CLIENT_PATTERN.test(trimmedUsername)) {
-      push({
-        title:
-          "Имя пользователя должно содержать от 3 до 50 символов: латинские буквы, цифры, '.', '_', '-' (без символа @)",
-        variant: "error",
-      });
-      return;
-    }
-
-    if (password.length < 8 || password.length > 72) {
-      push({
-        title: "Длина пароля должна быть от 8 до 72 символов",
-        variant: "error",
-      });
+    if (rawUsernameError || rawPasswordError || rawConfirmPasswordError) {
       return;
     }
 
@@ -168,16 +194,42 @@ export const RegisterPage = () => {
             </p>
           </div>
 
-          <form className="mt-6 grid gap-4" onSubmit={handleSubmit}>
-            <Input
-              label="Имя пользователя (логин)"
-              placeholder="ivanov_21 (латиница, цифры, ., _, -)"
-              autoComplete="username"
-              maxLength={50}
-              value={username}
-              onChange={(event) => setUsername(event.target.value)}
-              required
-            />
+          <form className="mt-6 grid gap-4" onSubmit={handleSubmit} noValidate>
+            <div className="ui-field">
+              <label htmlFor="register-username" className="ui-field__label">
+                Имя пользователя (логин)
+              </label>
+              <input
+                id="register-username"
+                placeholder="ivanov_21"
+                autoComplete="username"
+                maxLength={50}
+                value={username}
+                onChange={(event) => {
+                  setUsername(event.target.value);
+                  if (!touched.username) {
+                    setTouched((prev) => ({ ...prev, username: true }));
+                  }
+                }}
+                onBlur={() => setTouched((prev) => ({ ...prev, username: true }))}
+                required
+                aria-invalid={usernameError ? true : undefined}
+                aria-describedby={
+                  usernameError
+                    ? "register-username-hint register-username-error"
+                    : "register-username-hint"
+                }
+                className={cn("ui-input", usernameError && "ui-input--error")}
+              />
+              <span id="register-username-hint" className="text-xs text-muted-foreground">
+                Латинские буквы, цифры, символы «.», «_», «-» (3–50 символов, без @).
+              </span>
+              {usernameError && (
+                <span id="register-username-error" role="alert" className="ui-field__error">
+                  {usernameError}
+                </span>
+              )}
+            </div>
             <Input
               label="Email"
               type="email"
@@ -207,9 +259,21 @@ export const RegisterPage = () => {
                   placeholder="От 8 до 72 символов"
                   maxLength={72}
                   value={password}
-                  onChange={(event) => setPassword(event.target.value)}
+                  onChange={(event) => {
+                    setPassword(event.target.value);
+                    if (!touched.password) {
+                      setTouched((prev) => ({ ...prev, password: true }));
+                    }
+                  }}
+                  onBlur={() => setTouched((prev) => ({ ...prev, password: true }))}
                   required
-                  className="ui-input pr-10"
+                  aria-invalid={passwordError ? true : undefined}
+                  aria-describedby={
+                    passwordError
+                      ? "register-password-hint register-password-error"
+                      : "register-password-hint"
+                  }
+                  className={cn("ui-input pr-10", passwordError && "ui-input--error")}
                 />
                 <button
                   type="button"
@@ -225,6 +289,65 @@ export const RegisterPage = () => {
                   )}
                 </button>
               </div>
+              <span id="register-password-hint" className="text-xs text-muted-foreground">
+                Минимум 8 символов (максимум 72).
+              </span>
+              {passwordError && (
+                <span id="register-password-error" role="alert" className="ui-field__error">
+                  {passwordError}
+                </span>
+              )}
+            </div>
+            <div className="ui-field">
+              <label htmlFor="register-confirm-password" className="ui-field__label">
+                Подтверждение пароля
+              </label>
+              <div className="relative">
+                <input
+                  id="register-confirm-password"
+                  type={showConfirmPassword ? "text" : "password"}
+                  autoComplete="new-password"
+                  placeholder="Повторите пароль"
+                  maxLength={72}
+                  value={confirmPassword}
+                  onChange={(event) => {
+                    setConfirmPassword(event.target.value);
+                    if (!touched.confirmPassword) {
+                      setTouched((prev) => ({ ...prev, confirmPassword: true }));
+                    }
+                  }}
+                  onBlur={() => setTouched((prev) => ({ ...prev, confirmPassword: true }))}
+                  required
+                  aria-invalid={confirmPasswordError ? true : undefined}
+                  aria-describedby={
+                    confirmPasswordError
+                      ? "register-confirm-password-hint register-confirm-password-error"
+                      : "register-confirm-password-hint"
+                  }
+                  className={cn("ui-input pr-10", confirmPasswordError && "ui-input--error")}
+                />
+                <button
+                  type="button"
+                  aria-label={showConfirmPassword ? "Скрыть подтверждение пароля" : "Показать подтверждение пароля"}
+                  aria-pressed={showConfirmPassword}
+                  onClick={() => setShowConfirmPassword((prev) => !prev)}
+                  className="absolute right-1.5 top-1/2 inline-flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  {showConfirmPassword ? (
+                    <EyeOff className="h-4 w-4" aria-hidden="true" />
+                  ) : (
+                    <Eye className="h-4 w-4" aria-hidden="true" />
+                  )}
+                </button>
+              </div>
+              <span id="register-confirm-password-hint" className="text-xs text-muted-foreground">
+                Должен совпадать с введённым паролем.
+              </span>
+              {confirmPasswordError && (
+                <span id="register-confirm-password-error" role="alert" className="ui-field__error">
+                  {confirmPasswordError}
+                </span>
+              )}
             </div>
             <Button type="submit" fullWidth disabled={isLoading} className="mt-1">
               {isLoading ? "Регистрируем..." : "Зарегистрироваться"}
