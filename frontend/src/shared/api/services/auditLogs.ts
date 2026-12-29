@@ -39,6 +39,28 @@ export interface AuditLogQueryParams {
   to?: string;
 }
 
+export interface AuditRetentionSettings {
+  autoCleanupEnabled: boolean;
+  retentionDays: number;
+  lastCleanupAt: string | null;
+  lastDeletedCount: number;
+  updatedAt: string | null;
+}
+
+export type AuditCleanupMode = "OLDER_THAN_DAYS" | "ALL";
+
+export interface AuditCleanupRequest {
+  mode: AuditCleanupMode;
+  olderThanDays?: number;
+}
+
+export interface AuditCleanupResult {
+  deletedCount: number;
+  mode: AuditCleanupMode;
+  olderThanDays: number | null;
+  cleanedAt: string;
+}
+
 export interface RawAuditLog {
   id?: string;
   timestamp?: string;
@@ -149,5 +171,26 @@ export const auditLogsApi = {
   async getAll(page = 0, size = 200): Promise<AuditLog[]> {
     const result = await this.search({ page, size });
     return result.content;
+  },
+
+  async getRetention(): Promise<AuditRetentionSettings> {
+    return apiRequest<AuditRetentionSettings>("/api/audit-logs/retention");
+  },
+
+  async updateRetention(payload: {
+    autoCleanupEnabled: boolean;
+    retentionDays: number;
+  }): Promise<AuditRetentionSettings> {
+    return apiRequest<AuditRetentionSettings>("/api/audit-logs/retention", {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async cleanup(payload: AuditCleanupRequest): Promise<AuditCleanupResult> {
+    return apiRequest<AuditCleanupResult>("/api/audit-logs/cleanup", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
   },
 };

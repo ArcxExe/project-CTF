@@ -1,6 +1,7 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { useAuthStore } from "@/features/auth/model/authStore";
 import { AdminAuditPage } from "./AdminAuditPage";
 import { auditLogsApi, type AuditLog } from "@/shared/api/services/auditLogs";
 
@@ -49,6 +50,7 @@ describe("AdminAuditPage", () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+    useAuthStore.setState({ currentUser: null });
   });
 
   it("renders student FIO, localized action badges, and opens detail modal with old/new diff", async () => {
@@ -113,6 +115,93 @@ describe("AdminAuditPage", () => {
           from: expect.any(String),
         }),
       );
+    });
+  });
+
+  it("hides cleanup controls for non-admin instructors", async () => {
+    useAuthStore.setState({
+      currentUser: {
+        id: "inst-1",
+        fullName: "Преподаватель",
+        email: "inst@example.com",
+        role: "admin",
+        backendRole: "INSTRUCTOR",
+        isBlocked: false,
+      },
+    });
+    render(<AdminAuditPage />);
+    await screen.findAllByText("Пашутин Никита Сергеевич");
+    expect(screen.queryByRole("button", { name: "Очистка" })).not.toBeInTheDocument();
+  });
+
+  it("allows ADMIN to configure auto-retention and run confirmed manual cleanup", async () => {
+    const user = userEvent.setup();
+    useAuthStore.setState({
+      currentUser: {
+        id: "adm-1",
+        fullName: "Админ",
+        email: "admin@example.com",
+        role: "admin",
+        backendRole: "ADMIN",
+        isBlocked: false,
+      },
+    });
+    const getRetentionSpy = vi.spyOn(auditLogsApi, "getRetention").mockResolvedValue({
+      autoCleanupEnabled: true,
+      retentionDays: 180,
+      lastCleanupAt: "2026-12-20T12:00:00Z",
+      lastDeletedCount: 12,
+      updatedAt: "2026-12-20T12:00:00Z",
+    });
+    const updateRetentionSpy = vi.spyOn(auditLogsApi, "updateRetention").mockResolvedValue({
+      autoCleanupEnabled: true,
+      retentionDays: 90,
+      lastCleanupAt: "2026-12-20T12:00:00Z",
+      lastDeletedCount: 12,
+      updatedAt: "2026-12-29T12:00:00Z",
+    });
+    const cleanupSpy = vi.spyOn(auditLogsApi, "cleanup").mockResolvedValue({
+      deletedCount: 5,
+      mode: "OLDER_THAN_DAYS",
+      olderThanDays: 30,
+      cleanedAt: "2026-12-29T12:05:00Z",
+    });
+
+    render(<AdminAuditPage />);
+
+    expect(await screen.findByText("Автоочистка: 180 дн.")).toBeInTheDocument();
+    expect(getRetentionSpy).toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "Очистка" }));
+    const modal = await screen.findByRole("dialog", { name: "Очистка журнала аудита" });
+
+    const retentionInput = within(modal).getByLabelText("Срок хранения (дней)");
+    await user.clear(retentionInput);
+    await user.type(retentionInput, "90");
+    await user.click(within(modal).getByRole("button", { name: "Сохранить автоочистку" }));
+
+    await waitFor(() => {
+      expect(updateRetentionSpy).toHaveBeenCalledWith({
+        autoCleanupEnabled: true,
+        retentionDays: 90,
+      });
+    });
+
+    const cleanupInput = within(modal).getByLabelText("Удалить записи старше (дней)");
+    await user.clear(cleanupInput);
+    await user.type(cleanupInput, "30");
+    await user.click(within(modal).getByRole("button", { name: "Очистить сейчас" }));
+
+    const confirmDialog = await screen.findByRole("dialog", {
+      name: "Удалить записи старше 30 дн.?",
+    });
+    await user.click(within(confirmDialog).getByRole("button", { name: "Подтвердить очистку" }));
+
+    await waitFor(() => {
+      expect(cleanupSpy).toHaveBeenCalledWith({
+        mode: "OLDER_THAN_DAYS",
+        olderThanDays: 30,
+      });
     });
   });
 });

@@ -34,6 +34,8 @@ export const ACTION_META_MAP: Record<string, ActionMeta> = {
   GROUP_UPDATE: { label: "Обновление группы", tone: "info" },
   GROUP_DELETE: { label: "Удаление группы", tone: "danger" },
   ACADEMIC_SEMESTER_RESET: { label: "Очистка данных курса", tone: "danger" },
+  AUDIT_LOG_CLEANUP: { label: "Очистка журнала аудита", tone: "warning" },
+  AUDIT_RETENTION_UPDATE: { label: "Настройки хранения аудита", tone: "info" },
 
   GRADING_SCALE_CREATE: { label: "Создание шкалы оценок", tone: "success" },
   GRADING_SCALE_UPDATE: { label: "Обновление шкалы оценок", tone: "info" },
