@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronUp, Search } from "lucide-react";
 import type {
   CtfCompetitionAnalyticsResponse,
@@ -18,6 +18,7 @@ interface CtfCompetitionAnalyticsCardProps {
   onSelectCompetition: (competitionId: string) => void;
   onSelectStudent: (studentId: string) => void;
   isLoading?: boolean;
+  initialStudentSearch?: string;
 }
 
 const getCtfStudentStatusMeta = (status: CtfCompetitionStudentAnalytics["status"]) => {
@@ -41,10 +42,19 @@ export const CtfCompetitionAnalyticsCard = ({
   onSelectCompetition,
   onSelectStudent,
   isLoading = false,
+  initialStudentSearch = "",
 }: CtfCompetitionAnalyticsCardProps) => {
   const [viewMode, setViewMode] = useState<"students" | "tasks">("students");
-  const [studentSearch, setStudentSearch] = useState("");
+  const [studentSearch, setStudentSearch] = useState(initialStudentSearch);
+  const prevInitialSearchRef = useRef(initialStudentSearch);
   const [expandedStudentId, setExpandedStudentId] = useState<string>("");
+
+  useEffect(() => {
+    if (initialStudentSearch !== prevInitialSearchRef.current) {
+      prevInitialSearchRef.current = initialStudentSearch;
+      setStudentSearch(initialStudentSearch);
+    }
+  }, [initialStudentSearch]);
 
   const competitions = data?.competitions ?? [];
   const selectedCompetition = data?.selectedCompetition ?? null;

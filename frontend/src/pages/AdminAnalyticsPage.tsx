@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { Download, RefreshCw, Search } from "lucide-react";
 import { cn } from "@/shared/lib/cn";
 import { PageHeader } from "@/shared/ui/PageHeader/PageHeader";
@@ -13,19 +13,49 @@ import {
   analyticsApi,
   AnalyticsSummary,
   CtfCompetitionAnalyticsResponse,
+  StudentAnalytics,
   TaskAnalytics,
   StudentTestAnalytics,
   StudentChallengeAnalytics,
 } from "@/shared/api/services/analytics";
 import { CtfCompetitionAnalyticsCard } from "@/features/analytics/ui/CtfCompetitionAnalyticsCard";
 import { formatDateTime, formatDuration } from "@/shared/lib/formatDuration";
+import { useUrlSearchQuery } from "@/shared/lib/useUrlSearchQuery";
 import { gradebookApi, type GradebookRowDto } from "@/shared/api/services/gradebook";
 import { DEFAULT_CTF_NORM, formatCtfNormRange } from "@/shared/api/services/gradingSettings";
 import { groupsApi } from "@/shared/api/services/groups";
 import { streamsApi } from "@/shared/api/services/streams";
 
+const normalizeSearchText = (value?: string | null) =>
+  (value ?? "").trim().toLowerCase().replace(/\s+/g, " ");
+
+const findMatchingStudent = (
+  students: StudentAnalytics[],
+  query: string,
+): StudentAnalytics | null => {
+  const normalized = normalizeSearchText(query);
+  if (!normalized) return null;
+
+  return (
+    students.find(
+      (s) =>
+        normalizeSearchText(s.fio) === normalized ||
+        normalizeSearchText(s.fullName) === normalized,
+    ) ??
+    students.find(
+      (s) =>
+        normalizeSearchText(s.fio).includes(normalized) ||
+        normalizeSearchText(s.fullName).includes(normalized),
+    ) ??
+    null
+  );
+};
+
 export const AdminAnalyticsPage = () => {
   const { push } = useToastStore();
+  const urlSearch = useUrlSearchQuery("search");
+  const prevUrlSearchRef = useRef(urlSearch);
+  const appliedUrlSearchRef = useRef<string | null>(null);
   const [flows, setFlows] = useState<any[]>([]);
   const [groups, setGroups] = useState<any[]>([]);
 
@@ -45,9 +75,32 @@ export const AdminAnalyticsPage = () => {
   const [activeSubTab, setActiveSubTab] = useState<"gradebook" | "tests" | "challenges">("gradebook");
   const [studentCtfFilterId, setStudentCtfFilterId] = useState<string>("");
 
-  const [testSearch, setTestSearch] = useState("");
+  const [testSearch, setTestSearch] = useState(urlSearch);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (urlSearch !== prevUrlSearchRef.current) {
+      prevUrlSearchRef.current = urlSearch;
+      setTestSearch(urlSearch);
+    }
+  }, [urlSearch]);
+
+  useEffect(() => {
+    if (isLoading || !analytics) return;
+    if (appliedUrlSearchRef.current === urlSearch) return;
+
+    appliedUrlSearchRef.current = urlSearch;
+    if (!urlSearch.trim()) return;
+
+    const matched = findMatchingStudent(analytics.students, urlSearch);
+    if (!matched) return;
+
+    setSelectedStudentId(matched.id);
+    document
+      .getElementById("detailed-student-analytics")
+      ?.scrollIntoView?.({ behavior: "smooth" });
+  }, [analytics, isLoading, urlSearch]);
 
   useEffect(() => {
     void loadFilters();
@@ -98,10 +151,18 @@ export const AdminAnalyticsPage = () => {
       }
 
       if (aData.students.length > 0) {
-        setSelectedStudentId((prev) => {
-          const exists = aData.students.some((s) => s.id === prev);
-          return exists ? prev : aData.students[0].id;
-        });
+        const matched =
+          urlSearch && appliedUrlSearchRef.current !== urlSearch
+            ? findMatchingStudent(aData.students, urlSearch)
+            : null;
+        if (matched) {
+          setSelectedStudentId(matched.id);
+        } else {
+          setSelectedStudentId((prev) => {
+            const exists = aData.students.some((s) => s.id === prev);
+            return exists ? prev : aData.students[0].id;
+          });
+        }
       } else {
         setSelectedStudentId("");
       }
@@ -615,6 +676,7 @@ export const AdminAnalyticsPage = () => {
                 ?.scrollIntoView({ behavior: "smooth" });
             }}
             isLoading={isCtfLoading}
+            initialStudentSearch={urlSearch}
           />
 
           <Card>

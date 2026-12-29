@@ -1,5 +1,6 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter, useNavigate } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { analyticsApi } from "@/shared/api/services/analytics";
 import { gradebookApi } from "@/shared/api/services/gradebook";
@@ -527,5 +528,354 @@ describe("AdminAnalyticsPage", () => {
     expect(within(studentCard!).getAllByText("КТ с текстом").length).toBeGreaterThan(0);
     expect(within(studentCard!).getAllByText("На проверке").length).toBeGreaterThan(0);
     expect(within(studentCard!).getAllByText("—").length).toBeGreaterThan(0);
+  });
+
+  it("selects matching student, filters tables, and scrolls to card from URL ?search= query", async () => {
+    const scrollIntoViewMock = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoViewMock;
+
+    vi.mocked(analyticsApi.getGroupAnalytics).mockResolvedValueOnce({
+      metrics: {
+        maxLabScore: 143,
+        maxCtfScore: 300,
+        avgLabScore: 120,
+        avgCtfScore: 150,
+        admissionPercentage: 100,
+        blockedOrDisqualifiedCount: 0,
+        avgLabPercent: 84,
+        avgKtScore: 80,
+        avgKtPercent: 80,
+        avgCtfPercent: 100,
+        avgSScore: 88,
+        labAdmissionPercentage: 100,
+        avgAttendancePercent: 95,
+        grade5Count: 2,
+        grade4Count: 0,
+        grade3Count: 0,
+        grade2Count: 0,
+        maxKtScore: 100,
+        ctfNorm: 40,
+      },
+      students: [
+        {
+          id: "stu-1",
+          fullName: "Иван Иванов",
+          fio: "Иван Иванов",
+          pairNumber: 1,
+          groupName: "БИТ-21",
+          status: "ACTIVE",
+          labScore: 120,
+          exactLabScore: 120,
+          acceptedLabsCount: 8,
+          isEligible: true,
+          lPercent: 84,
+          ktScore: 80,
+          kPercent: 80,
+          totalPoints: 200,
+          ctfScore: 200,
+          ctfCoeff: 1,
+          cPercent: 100,
+          token: "TOK-1",
+          v1: 84,
+          v2: 100,
+          totalScore: 88,
+          totalScore100: 88,
+          sScore: 88,
+          recommendedGrade: "5",
+          numericGrade: 5,
+          attendancePercent: 95,
+        },
+        {
+          id: "stu-2",
+          fullName: "Васильченко Анна Николаевна",
+          fio: "Васильченко Анна Николаевна",
+          pairNumber: 2,
+          groupName: "БИТ-22",
+          status: "ACTIVE",
+          labScore: 130,
+          exactLabScore: 130,
+          acceptedLabsCount: 8,
+          isEligible: true,
+          lPercent: 90,
+          ktScore: 85,
+          kPercent: 85,
+          totalPoints: 215,
+          ctfScore: 100,
+          ctfCoeff: 1,
+          cPercent: 100,
+          token: "TOK-2",
+          v1: 90,
+          v2: 100,
+          totalScore: 92,
+          totalScore100: 92,
+          sScore: 92,
+          recommendedGrade: "5",
+          numericGrade: 5,
+          attendancePercent: 98,
+        },
+      ],
+    });
+
+    vi.mocked(analyticsApi.getStudentTestAnalytics).mockResolvedValueOnce([
+      {
+        studentId: "stu-1",
+        studentName: "Иван Иванов",
+        groupName: "БИТ-21",
+        testId: "test-1",
+        testTitle: "КТ Иванова",
+        status: "COMPLETED",
+        score: 40,
+        maxScore: 50,
+        percentage: 80,
+        passingScore: 50,
+        date: "2026-12-08T10:25:00Z",
+      },
+      {
+        studentId: "stu-2",
+        studentName: "Васильченко Анна Николаевна",
+        groupName: "БИТ-22",
+        testId: "test-2",
+        testTitle: "КТ Васильченко",
+        status: "COMPLETED",
+        score: 50,
+        maxScore: 50,
+        percentage: 100,
+        passingScore: 50,
+        date: "2026-12-08T10:25:00Z",
+      },
+    ]);
+
+    vi.mocked(analyticsApi.getCtfCompetitionAnalytics).mockResolvedValueOnce({
+      competitions: [
+        {
+          id: "comp-1",
+          title: "Осенний CTF 2026",
+          status: "ACTIVE",
+          startDate: "2026-12-08T09:00:00Z",
+          endDate: null,
+          totalTasksCount: 3,
+          maxScore: 300,
+          participatedStudentsCount: 2,
+          solvedStudentsCount: 2,
+          avgScore: 150,
+        },
+      ],
+      selectedCompetitionId: "comp-1",
+      selectedCompetition: {
+        id: "comp-1",
+        title: "Осенний CTF 2026",
+        status: "ACTIVE",
+        startDate: "2026-12-08T09:00:00Z",
+        endDate: null,
+        totalTasksCount: 3,
+        maxScore: 300,
+        participatedStudentsCount: 2,
+        solvedStudentsCount: 2,
+        avgScore: 150,
+      },
+      students: [
+        {
+          studentId: "stu-1",
+          studentName: "Иван Иванов",
+          groupName: "БИТ-21",
+          status: "PARTIAL",
+          solvedTasksCount: 2,
+          totalTasksCount: 3,
+          scoreAwarded: 200,
+          maxScore: 300,
+          percentage: 66.7,
+          attemptsCount: 2,
+          incorrectAttempts: 0,
+          startedAt: "2026-12-08T09:15:00Z",
+          lastSolvedAt: "2026-12-08T10:30:00Z",
+          durationSeconds: 1800,
+          tasks: [],
+        },
+        {
+          studentId: "stu-2",
+          studentName: "Васильченко Анна Николаевна",
+          groupName: "БИТ-22",
+          status: "COMPLETED",
+          solvedTasksCount: 3,
+          totalTasksCount: 3,
+          scoreAwarded: 300,
+          maxScore: 300,
+          percentage: 100,
+          attemptsCount: 3,
+          incorrectAttempts: 0,
+          startedAt: "2026-12-08T09:15:00Z",
+          lastSolvedAt: "2026-12-08T10:00:00Z",
+          durationSeconds: 2700,
+          tasks: [],
+        },
+      ],
+      tasks: [],
+    });
+
+    const query = encodeURIComponent("Васильченко Анна Николаевна");
+    render(
+      <MemoryRouter initialEntries={[`/admin/analytics?search=${query}`]}>
+        <AdminAnalyticsPage />
+      </MemoryRouter>,
+    );
+
+    const studentCard = await waitFor(() => {
+      const el = document.getElementById("detailed-student-analytics");
+      expect(el).not.toBeNull();
+      return el!;
+    });
+
+    expect(
+      within(studentCard).getByRole("heading", { name: "Васильченко Анна Николаевна" }),
+    ).toBeInTheDocument();
+
+    const studentSelect = within(studentCard).getByLabelText(
+      /Выберите студента для просмотра детальной истории/i,
+    ) as HTMLSelectElement;
+    expect(studentSelect.value).toBe("stu-2");
+
+    expect(scrollIntoViewMock).toHaveBeenCalled();
+
+    const testsSearchInput = screen.getByLabelText("Поиск по студенту или тесту") as HTMLInputElement;
+    expect(testsSearchInput.value).toBe("Васильченко Анна Николаевна");
+    expect(screen.getAllByText("КТ Васильченко").length).toBeGreaterThan(0);
+    expect(screen.queryByText("КТ Иванова")).not.toBeInTheDocument();
+
+    const ctfSearchInput = screen.getByLabelText("Поиск студента в CTF") as HTMLInputElement;
+    expect(ctfSearchInput.value).toBe("Васильченко Анна Николаевна");
+    const ctfHeading = screen.getByText("Аналитика по CTF-соревнованиям");
+    const ctfCard = ctfHeading.closest("section") ?? ctfHeading.parentElement?.parentElement?.parentElement;
+    expect(within(ctfCard as HTMLElement).queryByText("Иван Иванов")).not.toBeInTheDocument();
+  });
+
+  it("updates selected student when URL ?search= changes and preserves manual override", async () => {
+    Element.prototype.scrollIntoView = vi.fn();
+
+    vi.mocked(analyticsApi.getGroupAnalytics).mockResolvedValue({
+      metrics: {
+        maxLabScore: 143,
+        maxCtfScore: 300,
+        avgLabScore: 120,
+        avgCtfScore: 150,
+        admissionPercentage: 100,
+        blockedOrDisqualifiedCount: 0,
+        avgLabPercent: 84,
+        avgKtScore: 80,
+        avgKtPercent: 80,
+        avgCtfPercent: 100,
+        avgSScore: 88,
+        labAdmissionPercentage: 100,
+        avgAttendancePercent: 95,
+        grade5Count: 2,
+        grade4Count: 0,
+        grade3Count: 0,
+        grade2Count: 0,
+        maxKtScore: 100,
+        ctfNorm: 40,
+      },
+      students: [
+        {
+          id: "stu-1",
+          fullName: "Иван Иванов",
+          fio: "Иван Иванов",
+          pairNumber: 1,
+          groupName: "БИТ-21",
+          status: "ACTIVE",
+          labScore: 120,
+          exactLabScore: 120,
+          acceptedLabsCount: 8,
+          isEligible: true,
+          lPercent: 84,
+          ktScore: 80,
+          kPercent: 80,
+          totalPoints: 200,
+          ctfScore: 200,
+          ctfCoeff: 1,
+          cPercent: 100,
+          token: "TOK-1",
+          v1: 84,
+          v2: 100,
+          totalScore: 88,
+          totalScore100: 88,
+          sScore: 88,
+          recommendedGrade: "5",
+          numericGrade: 5,
+          attendancePercent: 95,
+        },
+        {
+          id: "stu-2",
+          fullName: "Васильченко Анна Николаевна",
+          fio: "Васильченко Анна Николаевна",
+          pairNumber: 2,
+          groupName: "БИТ-22",
+          status: "ACTIVE",
+          labScore: 130,
+          exactLabScore: 130,
+          acceptedLabsCount: 8,
+          isEligible: true,
+          lPercent: 90,
+          ktScore: 85,
+          kPercent: 85,
+          totalPoints: 215,
+          ctfScore: 100,
+          ctfCoeff: 1,
+          cPercent: 100,
+          token: "TOK-2",
+          v1: 90,
+          v2: 100,
+          totalScore: 92,
+          totalScore100: 92,
+          sScore: 92,
+          recommendedGrade: "5",
+          numericGrade: 5,
+          attendancePercent: 98,
+        },
+      ],
+    });
+
+    const Harness = () => {
+      const navigate = useNavigate();
+      return (
+        <>
+          <button
+            type="button"
+            onClick={() => navigate("/admin/analytics?search=%D0%98%D0%B2%D0%B0%D0%BD%20%D0%98%D0%B2%D0%B0%D0%BD%D0%BE%D0%B2")}
+          >
+            Перейти к Иванову
+          </button>
+          <AdminAnalyticsPage />
+        </>
+      );
+    };
+
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter initialEntries={["/admin/analytics?search=%20%D0%B2%D0%B0%D1%81%D0%B8%D0%BB%D1%8C%D1%87%D0%B5%D0%BD%D0%BA%D0%BE%20%20%D0%B0%D0%BD%D0%BD%D0%B0%20"]}>
+        <Harness />
+      </MemoryRouter>,
+    );
+
+    const studentCard = await waitFor(() => {
+      const el = document.getElementById("detailed-student-analytics");
+      expect(el).not.toBeNull();
+      return el!;
+    });
+    expect(
+      within(studentCard).getByRole("heading", { name: "Васильченко Анна Николаевна" }),
+    ).toBeInTheDocument();
+
+    // Manual override stays active
+    const studentSelect = within(studentCard).getByLabelText(
+      /Выберите студента для просмотра детальной истории/i,
+    );
+    await user.selectOptions(studentSelect, "stu-1");
+    expect(within(studentCard).getByRole("heading", { name: "Иван Иванов" })).toBeInTheDocument();
+
+    // Select stu-2 again, then navigate to Иванов via URL query
+    await user.selectOptions(studentSelect, "stu-2");
+    await user.click(screen.getByRole("button", { name: "Перейти к Иванову" }));
+    await waitFor(() => {
+      expect(within(studentCard).getByRole("heading", { name: "Иван Иванов" })).toBeInTheDocument();
+    });
   });
 });
