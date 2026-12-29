@@ -212,19 +212,30 @@ ssh root@<VPS_IP> "cd /opt/project-ctf && tar -xzf deploy.tar.gz && rm -f deploy
 
 ## 7. Базовый образ Arch Linux 32 (`arch-vm-data/`)
 
-Браузерный терминал-пасхалка (`v86`) использует статические артефакты образа, которые **не хранятся в git** и **не пересобираются на VPS**. Собирайте их локально один раз (или при обновлении базового образа):
+Браузерный терминал-пасхалка (`v86`) использует статические артефакты образа, которые **не хранятся в git** и **не пересобираются на VPS**. Собирайте их локально **один раз** (или повторно только если меняли `arch-vm/`):
 
 ```bash
 ./arch-vm/build-image.sh
 ```
 
-Скрипт создаёт `./arch-vm-data/` (`arch.img`, `vmlinuz`, `initramfs.img`, `seabios.bin`, `vgabios.bin`, `manifest.json`). Настройки (`DISK_SIZE_MB`, `MEMORY_SIZE_MB`, `OUT_DIR`, `KERNEL_PKG`) описаны в [arch-vm/README.md](../arch-vm/README.md).
+Скрипт создаёт `./arch-vm-data/` (`arch.img` 1024 МБ, `vmlinuz`, компактный `initramfs.img`, `seabios.bin`, `vgabios.bin`, `manifest.json`). Настройки (`DISK_SIZE_MB`, `MEMORY_SIZE_MB`, `OUT_DIR`, `KERNEL_PKG`) и чек-лист локальной проверки (`docker compose up -d --build` → `Ctrl+K` → `arch`) описаны в [arch-vm/README.md](../arch-vm/README.md).
 
-Выгрузка на VPS:
+### Выгрузка на VPS (после первого CD с этой фичей)
+
+Обычные деплои через CD **не** удаляют и не перезаписывают `/opt/project-ctf/arch-vm-data/` (CD только создаёт каталог `mkdir -p arch-vm-data`, обновляет `arch-wisp` и проверяет, что контейнер запущен). Заливать образ вручную нужно один раз — и затем только при обновлении самого `arch-vm/`:
 
 ```bash
-ssh root@<VPS_IP> "mkdir -p /opt/project-ctf/arch-vm-data"
-scp -r arch-vm-data/* root@<VPS_IP>:/opt/project-ctf/arch-vm-data/
+ssh root@<VPS_IP> "df -h /opt/project-ctf && mkdir -p /opt/project-ctf/arch-vm-data"
+scp arch-vm-data/arch.img arch-vm-data/vmlinuz arch-vm-data/initramfs.img arch-vm-data/seabios.bin arch-vm-data/vgabios.bin root@<VPS_IP>:/opt/project-ctf/arch-vm-data/
+scp arch-vm-data/manifest.json root@<VPS_IP>:/opt/project-ctf/arch-vm-data/
 ```
 
-Контейнер `frontend` монтирует `${ARCH_VM_DIR:-./arch-vm-data}` в `/usr/share/nginx/arch-vm:ro` и раздаёт файлы с поддержкой byte-range (`Accept-Ranges: bytes`). Перезапускать контейнеры после копирования новых файлов не требуется (кроме первичного создания папки до старта `docker compose up`).
+`manifest.json` загружается последним, чтобы во время обновления никто не поймал новый манифест со старым/недозагруженным `arch.img`. Контейнер `frontend` монтирует `${ARCH_VM_DIR:-./arch-vm-data}` в `/usr/share/nginx/arch-vm:ro` и раздаёт файлы с поддержкой byte-range (`Accept-Ranges: bytes`). Перезапускать контейнеры после копирования новых файлов не требуется.
+
+### Быстрая проверка на проде
+
+```bash
+docker compose ps                                # arch-wisp running (без портов на хост)
+curl -I https://<ДОМЕН>/arch-vm/manifest.json    # 200 OK, Cache-Control: no-cache
+curl -I https://<ДОМЕН>/ws/arch-wisp/            # 401 (без cookie)
+```
