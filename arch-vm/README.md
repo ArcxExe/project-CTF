@@ -7,7 +7,7 @@
 ## Требования
 
 - Docker (с доступом в интернет)
-- Около 2–3 ГБ свободного места на диске для временных файлов сборки и итогового `arch.img`
+- Около 5–6 ГБ свободного места на диске для временных файлов сборки и итогового sparse-образа `arch.img` (4 ГБ)
 
 ## Сборка образа
 
@@ -21,7 +21,7 @@
 
 | Файл | Назначение |
 | :--- | :--- |
-| `arch.img` | Образ корневой ФС `ext4` (по умолчанию `1024` МБ) |
+| `arch.img` | Образ корневой ФС `ext4` (по умолчанию `4096` МБ, sparse) |
 | `vmlinuz` | Ядро Arch Linux 32 (`linux-lts`, либо fallback на `linux`) |
 | `initramfs.img` | Компактный `initramfs` (~850 КБ) на базе `i686` `busybox` и распакованных модулей `ext4`/`ata_piix`/`virtio_*`/`ne2k-pci` |
 | `seabios.bin` | SeaBIOS ROM (загружается из `copy/v86@d7a5364`, с fallback на пакет `seabios`) |
@@ -33,7 +33,7 @@
 | Переменная | По умолчанию | Описание |
 | :--- | :--- | :--- |
 | `OUT_DIR` | `./arch-vm-data` | Каталог вывода артефактов |
-| `DISK_SIZE_MB` | `1024` | Размер `arch.img` в МиБ |
+| `DISK_SIZE_MB` | `4096` | Размер `arch.img` в МиБ |
 | `MEMORY_SIZE_MB` | `256` | Объём ОЗУ виртуальной машины в МиБ (`manifest.json`) |
 | `KERNEL_PKG` | `linux-lts` | Пакет ядра Arch Linux 32 (`linux-lts` или `linux`) |
 | `BUILDER_IMAGE` | `ctf-arch-vm-builder` | Имя Docker-образа сборщика |
@@ -43,7 +43,7 @@
 Пример кастомной сборки:
 
 ```bash
-DISK_SIZE_MB=1536 MEMORY_SIZE_MB=256 OUT_DIR=./arch-vm-data ./arch-vm/build-image.sh
+DISK_SIZE_MB=6144 MEMORY_SIZE_MB=256 OUT_DIR=./arch-vm-data ./arch-vm/build-image.sh
 ```
 
 ## Локальный запуск и проверка
@@ -72,11 +72,11 @@ DISK_SIZE_MB=1536 MEMORY_SIZE_MB=256 OUT_DIR=./arch-vm-data ./arch-vm/build-imag
 
 ```bash
 ssh root@<VPS_IP> "df -h /opt/project-ctf && mkdir -p /opt/project-ctf/arch-vm-data"
-scp arch-vm-data/arch.img arch-vm-data/vmlinuz arch-vm-data/initramfs.img arch-vm-data/seabios.bin arch-vm-data/vgabios.bin root@<VPS_IP>:/opt/project-ctf/arch-vm-data/
+rsync -avz --sparse arch-vm-data/arch.img arch-vm-data/vmlinuz arch-vm-data/initramfs.img arch-vm-data/seabios.bin arch-vm-data/vgabios.bin root@<VPS_IP>:/opt/project-ctf/arch-vm-data/
 scp arch-vm-data/manifest.json root@<VPS_IP>:/opt/project-ctf/arch-vm-data/
 ```
 
-`manifest.json` загружается последним, чтобы во время обновления никто не получил новый манифест со старым/недозагруженным `arch.img`. После выгрузки nginx сразу начнёт раздавать `/arch-vm/*` (с `Accept-Ranges: bytes` и `Cache-Control: no-cache` для `manifest.json`); пересобирать контейнеры приложения не требуется.
+`rsync --sparse` передаёт пустые блоки разреженного `arch.img` без копирования ~3 ГБ нулей и сохраняет его компактный размер на диске VPS. `manifest.json` загружается последним, чтобы во время обновления никто не получил новый манифест со старым/недозагруженным `arch.img`. После выгрузки nginx сразу начнёт раздавать `/arch-vm/*` (с `Accept-Ranges: bytes` и `Cache-Control: no-cache` для `manifest.json`); пересобирать контейнеры приложения не требуется.
 
 Проверка на проде:
 

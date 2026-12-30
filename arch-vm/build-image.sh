@@ -272,7 +272,7 @@ EOF
 
 run_host() {
     local out_dir="${OUT_DIR:-${PWD}/arch-vm-data}"
-    local disk_size_mb="${DISK_SIZE_MB:-1024}"
+    local disk_size_mb="${DISK_SIZE_MB:-4096}"
     local memory_size_mb="${MEMORY_SIZE_MB:-256}"
     local kernel_pkg="${KERNEL_PKG:-linux-lts}"
     local builder_image="${BUILDER_IMAGE:-ctf-arch-vm-builder}"
@@ -314,7 +314,7 @@ run_host() {
 
 run_inside_container() {
     local out_dir="/out"
-    local disk_size_mb="${DISK_SIZE_MB:-1024}"
+    local disk_size_mb="${DISK_SIZE_MB:-4096}"
     local memory_size_mb="${MEMORY_SIZE_MB:-256}"
     local kernel_pkg="${KERNEL_PKG:-linux-lts}"
     local overlay_dir="/overlay"
