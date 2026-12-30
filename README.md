@@ -91,7 +91,7 @@ flowchart LR
 ├── arch-wisp/                # Optional SSRF-guarded WebSocket Wisp + DoH relay
 ├── arch-vm/                  # Optional Arch Linux 32 (v86) base image builder
 ├── docs/                     # Architecture, deployment, constraints, and requirements (RU)
-├── .github/                  # CI/CD workflows, issue/PR templates, Dependabot
+├── .github/                  # CI/CD workflows and issue/PR templates
 ├── docker-compose.yml        # Local development stack
 ├── docker-compose.prod.yml   # Production runtime stack (slim runtime images)
 └── .env.example              # Environment variable template

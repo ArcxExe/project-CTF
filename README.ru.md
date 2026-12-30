@@ -89,7 +89,7 @@ flowchart LR
 ├── arch-wisp/                # Опциональный SSRF-защищённый WebSocket Wisp + DoH релей
 ├── arch-vm/                  # Опциональный сборщик образа Arch Linux 32 (v86)
 ├── docs/                     # Архитектура, развёртывание, ограничения и ТЗ
-├── .github/                  # CI/CD workflows, шаблоны issues/PR, Dependabot
+├── .github/                  # CI/CD workflows и шаблоны issues/PR
 ├── docker-compose.yml        # Стек для локальной разработки
 ├── docker-compose.prod.yml   # Production-стек (лёгкие рантайм-образы)
 └── .env.example              # Шаблон переменных окружения
