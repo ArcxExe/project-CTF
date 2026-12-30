@@ -3,19 +3,27 @@ import {
   AlertTriangle,
   Ban,
   BarChart3,
+  Check,
   CheckCircle2,
-  ClipboardList,
+  ChevronDown,
+  Copy,
+  FlaskConical,
+  KeyRound,
   MessageSquare,
+  MoreVertical,
+  Pencil,
   Plus,
   RefreshCw,
   RotateCcw,
   Search,
-  ShieldAlert,
   ShieldCheck,
   ShieldX,
+  Trash2,
   Upload,
+  UserCheck,
   UserMinus,
   Users,
+  X,
   XCircle,
 } from "lucide-react";
 import {
@@ -26,14 +34,18 @@ import {
 import { useToastStore } from "@/entities/notification/model/toastStore";
 import { AcademicResetModal } from "@/features/academic/ui/AcademicResetModal";
 import { useAuthStore } from "@/features/auth/model/authStore";
-import { StudentAttemptsModal } from "@/features/students/ui/StudentAttemptsModal";
+import {
+  PortalDropdown,
+  PortalMenuItem,
+  PortalMenuSeparator,
+} from "@/features/students/ui/PortalDropdown";
 import { authApi } from "@/shared/api/services/auth";
 import { groupsApi } from "@/shared/api/services/groups";
 import { streamsApi } from "@/shared/api/services/streams";
 import { studentsApi, type StudentBulkAction } from "@/shared/api/services/students";
+import { cn } from "@/shared/lib/cn";
 import type { Group, Stream, Student } from "@/shared/types/education";
 import { Badge } from "@/shared/ui/Badge/Badge";
-import { BulkActionBar } from "@/shared/ui/BulkActionBar/BulkActionBar";
 import { Button } from "@/shared/ui/Button/Button";
 import { Card } from "@/shared/ui/Card/Card";
 import { ConfirmModal } from "@/shared/ui/ConfirmModal/ConfirmModal";
@@ -46,6 +58,8 @@ import { PageHeader } from "@/shared/ui/PageHeader/PageHeader";
 const PAGE_SIZE_OPTIONS = [25, 50, 100] as const;
 const DEFAULT_PAGE_SIZE = 50;
 
+type KpiQuickFilter = "all" | "active" | "attention";
+
 const parsePageSize = (value: string | null): number => {
   const num = Number(value);
   return PAGE_SIZE_OPTIONS.includes(num as (typeof PAGE_SIZE_OPTIONS)[number])
@@ -53,20 +67,61 @@ const parsePageSize = (value: string | null): number => {
     : DEFAULT_PAGE_SIZE;
 };
 
-const QUICK_LINK_CLASS =
-  "inline-flex min-h-[40px] items-center gap-1 rounded-sm border border-border bg-surface px-2.5 py-1 text-xs font-medium text-foreground transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:min-h-[34px]";
+const pluralizeRu = (count: number, one: string, few: string, many: string): string => {
+  const abs = Math.abs(count) % 100;
+  const last = abs % 10;
+  if (abs >= 11 && abs <= 19) return many;
+  if (last === 1) return one;
+  if (last >= 2 && last <= 4) return few;
+  return many;
+};
 
-const SafeLink = ({ to, children }: { to: string; children: ReactNode }) => {
+const needsAttention = (student: Student): boolean => {
+  const group = student.group?.trim();
+  const hasNoGroup = !group || group === "Без группы";
+  const hasNoPair = student.pairNumber == null;
+  const hasNoNickname = !student.nickname?.trim();
+  return hasNoGroup || hasNoPair || hasNoNickname;
+};
+
+const getStudentInitials = (student: Pick<Student, "firstName" | "lastName" | "fullName">): string => {
+  const last = student.lastName?.trim();
+  const first = student.firstName?.trim();
+  if (last && first) {
+    return `${last[0]}${first[0]}`.toUpperCase();
+  }
+  const parts = student.fullName?.trim().split(/\s+/).filter(Boolean) ?? [];
+  if (parts.length >= 2) {
+    return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+  }
+  if (parts.length === 1) {
+    return parts[0].slice(0, 2).toUpperCase();
+  }
+  return "СТ";
+};
+
+const ICON_ACTION_CLASS =
+  "inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-transparent text-muted-foreground transition-colors hover:border-border hover:bg-surface-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+
+interface SafeLinkProps {
+  to: string;
+  className?: string;
+  title?: string;
+  "aria-label"?: string;
+  children: ReactNode;
+}
+
+const SafeLink = ({ to, className, title, "aria-label": ariaLabel, children }: SafeLinkProps) => {
   const locationCtx = useContext(LocationContext);
   if (!locationCtx) {
     return (
-      <a href={to} className={QUICK_LINK_CLASS}>
+      <a href={to} className={className} title={title} aria-label={ariaLabel}>
         {children}
       </a>
     );
   }
   return (
-    <Link to={to} className={QUICK_LINK_CLASS}>
+    <Link to={to} className={className} title={title} aria-label={ariaLabel}>
       {children}
     </Link>
   );
@@ -81,6 +136,17 @@ const STUDENT_STATUS_LABELS: Record<string, string> = {
   pending_verification: "Ожидает подтверждения",
   pending: "Ожидает подтверждения",
 };
+
+const SELECTABLE_STATUS_OPTIONS: Array<{
+  value: "active" | "out_of_rating" | "blocked" | "disqualified";
+  label: string;
+  dotClass: string;
+}> = [
+  { value: "active", label: "Активен", dotClass: "bg-success" },
+  { value: "out_of_rating", label: "Вне рейтинга", dotClass: "bg-primary" },
+  { value: "blocked", label: "Заблокирован", dotClass: "bg-danger" },
+  { value: "disqualified", label: "Дисквалифицирован", dotClass: "bg-danger" },
+];
 
 const getStudentStatusLabel = (status: string): string =>
   STUDENT_STATUS_LABELS[status] ?? status;
@@ -98,6 +164,20 @@ const getStudentStatusTone = (status: string): "success" | "danger" | "warning" 
   return "info";
 };
 
+const STATUS_PILL_CLASSES: Record<"success" | "danger" | "warning" | "info", string> = {
+  success: "bg-emerald-500/[0.12] text-success border-emerald-500/25 hover:bg-emerald-500/[0.18]",
+  danger: "bg-red-500/[0.12] text-danger border-red-500/25 hover:bg-red-500/[0.18]",
+  warning: "bg-amber-500/[0.14] text-warning border-amber-500/30 hover:bg-amber-500/[0.2]",
+  info: "bg-blue-500/[0.12] text-primary border-blue-500/25 hover:bg-blue-500/[0.18]",
+};
+
+const STATUS_DOT_CLASSES: Record<"success" | "danger" | "warning" | "info", string> = {
+  success: "bg-success",
+  danger: "bg-danger",
+  warning: "bg-warning",
+  info: "bg-primary",
+};
+
 const formatCodeOrToken = (student: Pick<Student, "studentCode" | "tokenInfo">): string => {
   const code = student.studentCode?.trim();
   const token = student.tokenInfo?.trim();
@@ -105,6 +185,22 @@ const formatCodeOrToken = (student: Pick<Student, "studentCode" | "tokenInfo">):
     return `${code} / ${token}`;
   }
   return code || token || "—";
+};
+
+const copyTextToClipboard = async (text: string): Promise<void> => {
+  if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+    await navigator.clipboard.writeText(text);
+    return;
+  }
+  const textarea = document.createElement("textarea");
+  textarea.value = text;
+  textarea.setAttribute("readonly", "");
+  textarea.style.position = "fixed";
+  textarea.style.opacity = "0";
+  document.body.appendChild(textarea);
+  textarea.select();
+  document.execCommand("copy");
+  document.body.removeChild(textarea);
 };
 
 export const StudentsPage = () => {
@@ -127,12 +223,17 @@ export const StudentsPage = () => {
   const urlPageSize = parsePageSize(urlParams.get("pageSize"));
 
   const prevUrlParamsRef = useRef(urlSearchString);
+  const headerCheckboxRef = useRef<HTMLInputElement>(null);
+  const copyTimerRef = useRef<number | null>(null);
+
   const [search, setSearch] = useState(urlSearch);
   const [streamFilter, setStreamFilter] = useState(urlStream);
   const [groupFilter, setGroupFilter] = useState(urlGroup);
   const [statusFilter, setStatusFilter] = useState(urlStatus);
+  const [kpiFilter, setKpiFilter] = useState<KpiQuickFilter>("all");
   const [pageSize, setPageSize] = useState<number>(urlPageSize);
   const [currentPage, setCurrentPage] = useState(1);
+  const [copiedStudentId, setCopiedStudentId] = useState<string | null>(null);
 
   const syncUrlParams = useCallback(
     (next: {
@@ -178,12 +279,12 @@ export const StudentsPage = () => {
     },
     [locationContext, navigationContext],
   );
+
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [isResetModalOpen, setIsResetModalOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<Student | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
-  const [attemptsTargetStudent, setAttemptsTargetStudent] = useState<Student | null>(null);
   const [pendingStatusChange, setPendingStatusChange] = useState<{
     student: Student;
     nextStatus: string;
@@ -236,6 +337,14 @@ export const StudentsPage = () => {
   const [isBulkMutating, setIsBulkMutating] = useState(false);
 
   const { push } = useToastStore();
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
 
   const isCreateDirty = Boolean(
     firstName || lastName || middleName || studentCode || groupId || pairNumber,
@@ -298,7 +407,25 @@ export const StudentsPage = () => {
   useEffect(() => {
     setCurrentPage(1);
     setSelectedKeys(new Set());
-  }, [search, streamFilter, groupFilter, statusFilter, pageSize]);
+  }, [search, streamFilter, groupFilter, statusFilter, kpiFilter, pageSize]);
+
+  const handleCopyToken = async (student: Student) => {
+    const value = student.tokenInfo?.trim() || student.studentCode?.trim();
+    if (!value) return;
+    try {
+      await copyTextToClipboard(value);
+      setCopiedStudentId(student.id);
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+      copyTimerRef.current = window.setTimeout(() => {
+        setCopiedStudentId((prev) => (prev === student.id ? null : prev));
+      }, 1500);
+      push({ title: "Токен скопирован", variant: "success" });
+    } catch {
+      push({ title: "Не удалось скопировать токен", variant: "error" });
+    }
+  };
 
   const handleUpdateStatus = async (id: string, status: string) => {
     setIsStatusUpdating(true);
@@ -637,6 +764,33 @@ export const StudentsPage = () => {
     [students, streamFilter],
   );
 
+  const kpiMetrics = useMemo(() => {
+    const totalProfilesCount = students.length;
+    const assignedGroupsCount = new Set(
+      students
+        .map((s) => s.group?.trim())
+        .filter((g): g is string => Boolean(g) && g !== "Без группы"),
+    ).size;
+    const assignedStreamsCount = new Set(
+      students
+        .map((s) => s.stream?.trim())
+        .filter((st): st is string => Boolean(st) && st !== "Без потока"),
+    ).size;
+    const activeProfilesCount = students.filter((s) => s.status === "active").length;
+    const activeSharePercent =
+      totalProfilesCount > 0 ? Math.round((activeProfilesCount / totalProfilesCount) * 100) : 0;
+    const attentionProfilesCount = students.filter(needsAttention).length;
+
+    return {
+      totalProfilesCount,
+      assignedGroupsCount,
+      assignedStreamsCount,
+      activeProfilesCount,
+      activeSharePercent,
+      attentionProfilesCount,
+    };
+  }, [students]);
+
   const filteredStudents = useMemo(
     () =>
       students.filter((student) => {
@@ -655,9 +809,15 @@ export const StudentsPage = () => {
         const matchesStream = streamFilter ? student.stream === streamFilter : true;
         const matchesGroup = groupFilter ? student.group === groupFilter : true;
         const matchesStatus = statusFilter ? student.status === statusFilter : true;
-        return matchesSearch && matchesStream && matchesGroup && matchesStatus;
+        const matchesKpi =
+          kpiFilter === "attention"
+            ? needsAttention(student)
+            : kpiFilter === "active"
+              ? student.status === "active"
+              : true;
+        return matchesSearch && matchesStream && matchesGroup && matchesStatus && matchesKpi;
       }),
-    [search, streamFilter, groupFilter, statusFilter, students],
+    [search, streamFilter, groupFilter, statusFilter, kpiFilter, students],
   );
 
   const totalPages = Math.max(1, Math.ceil(filteredStudents.length / pageSize));
@@ -666,6 +826,107 @@ export const StudentsPage = () => {
     const start = (safePage - 1) * pageSize;
     return filteredStudents.slice(start, start + pageSize);
   }, [filteredStudents, safePage, pageSize]);
+
+  const pageKeys = useMemo(() => paginatedStudents.map((s) => s.id), [paginatedStudents]);
+  const selectedOnPageCount = pageKeys.filter((k) => selectedKeys.has(k)).length;
+  const allOnPageSelected = pageKeys.length > 0 && selectedOnPageCount === pageKeys.length;
+  const isIndeterminate = selectedOnPageCount > 0 && selectedOnPageCount < pageKeys.length;
+
+  useEffect(() => {
+    if (headerCheckboxRef.current) {
+      headerCheckboxRef.current.indeterminate = isIndeterminate;
+    }
+  }, [isIndeterminate]);
+
+  const handleToggleAllOnPage = () => {
+    if (pageKeys.length === 0) return;
+    setSelectedKeys((prev) => {
+      const next = new Set(prev);
+      if (allOnPageSelected) {
+        pageKeys.forEach((k) => next.delete(k));
+      } else {
+        pageKeys.forEach((k) => next.add(k));
+      }
+      return next;
+    });
+  };
+
+  const handleToggleRow = (key: RowKey) => {
+    setSelectedKeys((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) {
+        next.delete(key);
+      } else {
+        next.add(key);
+      }
+      return next;
+    });
+  };
+
+  const isAllKpiActive = kpiFilter === "all" && !statusFilter;
+  const isActiveKpiActive =
+    kpiFilter === "active" || (kpiFilter === "all" && statusFilter === "active");
+  const isAttentionKpiActive = kpiFilter === "attention";
+
+  const hasAnyActiveFilter = Boolean(
+    search || streamFilter || groupFilter || statusFilter || kpiFilter !== "all",
+  );
+
+  const handleResetFilters = () => {
+    setSearch("");
+    setStreamFilter("");
+    setGroupFilter("");
+    setStatusFilter("");
+    setKpiFilter("all");
+    syncUrlParams({
+      search: "",
+      stream: "",
+      group: "",
+      status: "",
+      pageSize,
+    });
+  };
+
+  const handleKpiAllClick = () => {
+    setKpiFilter("all");
+    setStatusFilter("");
+    syncUrlParams({
+      search,
+      stream: streamFilter,
+      group: groupFilter,
+      status: "",
+      pageSize,
+    });
+  };
+
+  const handleKpiActiveClick = () => {
+    const nextStatus = isActiveKpiActive ? "" : "active";
+    setKpiFilter(nextStatus === "active" ? "active" : "all");
+    setStatusFilter(nextStatus);
+    syncUrlParams({
+      search,
+      stream: streamFilter,
+      group: groupFilter,
+      status: nextStatus,
+      pageSize,
+    });
+  };
+
+  const handleKpiAttentionClick = () => {
+    if (isAttentionKpiActive) {
+      setKpiFilter("all");
+    } else {
+      setKpiFilter("attention");
+      setStatusFilter("");
+      syncUrlParams({
+        search,
+        stream: streamFilter,
+        group: groupFilter,
+        status: "",
+        pageSize,
+      });
+    }
+  };
 
   if (isLoading) {
     return <Loader label="Загружаем списки..." />;
@@ -676,7 +937,7 @@ export const StudentsPage = () => {
       <div className="space-y-5">
         <PageHeader
           title="Студенты"
-          subtitle="Управление студентами, импорт списков и ведомостей (.xlsx / .csv), назначение пар и статусов."
+          subtitle="Управление профилями, импорт ведомостей, распределение по группам, парам и статусам."
         />
         <Card>
           <div
@@ -703,15 +964,12 @@ export const StudentsPage = () => {
   }
 
   return (
-    <div className="space-y-5">
+    <div className={cn("space-y-5", selectedKeys.size > 0 && "pb-24")}>
       <PageHeader
         title="Студенты"
-        subtitle="Управление студентами, импорт списков и ведомостей (.xlsx / .csv), назначение пар и статусов."
+        subtitle="Управление профилями, импорт ведомостей, распределение по группам, парам и статусам."
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            <Badge tone="info" className="tabular-nums">
-              Всего профилей: {students.length}
-            </Badge>
             <Button onClick={() => setIsImportModalOpen(true)} variant="secondary">
               <Upload className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span>Импорт (.xlsx / .csv)</span>
@@ -720,13 +978,139 @@ export const StudentsPage = () => {
               <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span>Добавить студента</span>
             </Button>
-            <Button variant="danger" onClick={() => setIsResetModalOpen(true)}>
-              <RotateCcw className="h-4 w-4 shrink-0" aria-hidden="true" />
-              <span>Очистить данные курса</span>
-            </Button>
+            <PortalDropdown
+              align="right"
+              minWidth={220}
+              ariaLabel="Дополнительные действия"
+              trigger={({ ref, isOpen, toggle }) => (
+                <button
+                  ref={ref}
+                  type="button"
+                  aria-label="Дополнительные действия"
+                  title="Дополнительные действия"
+                  aria-haspopup="menu"
+                  aria-expanded={isOpen}
+                  onClick={toggle}
+                  className={cn(
+                    "inline-flex h-10 w-10 items-center justify-center rounded-sm border border-border bg-surface text-foreground transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    isOpen && "bg-surface-hover",
+                  )}
+                >
+                  <MoreVertical className="h-4 w-4" aria-hidden="true" />
+                </button>
+              )}
+            >
+              {(close) => (
+                <>
+                  <PortalMenuItem
+                    onClick={() => {
+                      close();
+                      loadData();
+                    }}
+                  >
+                    <RefreshCw className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                    <span>Обновить список</span>
+                  </PortalMenuItem>
+                  <PortalMenuSeparator />
+                  <PortalMenuItem
+                    danger
+                    onClick={() => {
+                      close();
+                      setIsResetModalOpen(true);
+                    }}
+                  >
+                    <RotateCcw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <span>Очистить данные курса</span>
+                  </PortalMenuItem>
+                </>
+              )}
+            </PortalDropdown>
           </div>
         }
       />
+
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+        <button
+          type="button"
+          aria-pressed={isAllKpiActive}
+          onClick={handleKpiAllClick}
+          className={cn(
+            "w-full rounded-md border bg-surface p-4 text-left shadow-soft transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:p-5",
+            isAllKpiActive ? "border-primary/50 ring-1 ring-primary/30" : "border-border",
+          )}
+        >
+          <div className="flex flex-col gap-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-sm font-medium text-muted-foreground">Профилей в курсе</span>
+              <Users className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+            </div>
+            <strong className="text-3xl font-bold leading-none tracking-tight text-foreground tabular-nums">
+              {kpiMetrics.totalProfilesCount}
+            </strong>
+            <Badge tone="info" className="w-fit tabular-nums">
+              {kpiMetrics.assignedGroupsCount}{" "}
+              {pluralizeRu(kpiMetrics.assignedGroupsCount, "группа", "группы", "групп")} ·{" "}
+              {kpiMetrics.assignedStreamsCount}{" "}
+              {pluralizeRu(kpiMetrics.assignedStreamsCount, "поток", "потока", "потоков")}
+            </Badge>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          aria-pressed={isActiveKpiActive}
+          onClick={handleKpiActiveClick}
+          className={cn(
+            "w-full rounded-md border bg-surface p-4 text-left shadow-soft transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:p-5",
+            isActiveKpiActive
+              ? "border-success/60 bg-emerald-500/[0.04] ring-1 ring-success/35"
+              : "border-border",
+          )}
+        >
+          <div className="flex flex-col gap-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-sm font-medium text-muted-foreground">Активные профили</span>
+              <UserCheck className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+            </div>
+            <strong className="text-3xl font-bold leading-none tracking-tight text-foreground tabular-nums">
+              {kpiMetrics.activeProfilesCount}
+            </strong>
+            <Badge tone="success" className="w-fit tabular-nums">
+              {kpiMetrics.totalProfilesCount > 0
+                ? `${kpiMetrics.activeSharePercent}% от курса`
+                : "нет профилей"}
+            </Badge>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          aria-pressed={isAttentionKpiActive}
+          onClick={handleKpiAttentionClick}
+          className={cn(
+            "w-full rounded-md border bg-surface p-4 text-left shadow-soft transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:p-5",
+            isAttentionKpiActive
+              ? "border-warning/60 bg-amber-500/[0.05] ring-1 ring-warning/35"
+              : "border-border",
+          )}
+        >
+          <div className="flex flex-col gap-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-sm font-medium text-muted-foreground">Требуют внимания</span>
+              <AlertTriangle
+                className="h-4 w-4 shrink-0 text-muted-foreground"
+                aria-hidden="true"
+              />
+            </div>
+            <strong className="text-3xl font-bold leading-none tracking-tight text-foreground tabular-nums">
+              {kpiMetrics.attentionProfilesCount}
+            </strong>
+            <Badge tone="warning" className="w-fit">
+              без группы, пары или ника
+            </Badge>
+          </div>
+        </button>
+      </div>
 
       <Modal
         open={isImportModalOpen}
@@ -1095,363 +1479,572 @@ export const StudentsPage = () => {
         </Card>
       )}
 
-      <Card>
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-12 lg:items-end">
-          <div className="min-w-0 sm:col-span-2 lg:col-span-4">
-            <label className="ui-field">
-              <span className="ui-field__label">Поиск</span>
-              <div className="relative">
-                <Search
-                  className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
-                  aria-hidden="true"
-                />
-                <input
-                  className="ui-input pl-9"
-                  placeholder="ФИО, код, токен, группа, поток, ник"
-                  value={search}
-                  onChange={(event) => {
-                    const nextSearch = event.target.value;
-                    setSearch(nextSearch);
-                    syncUrlParams({
-                      search: nextSearch,
-                      stream: streamFilter,
-                      group: groupFilter,
-                      status: statusFilter,
-                      pageSize,
-                    });
-                  }}
-                />
-              </div>
-            </label>
+      <Card className="p-3 sm:p-4">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="relative min-w-[220px] flex-1">
+            <Search
+              className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+              aria-hidden="true"
+            />
+            <input
+              aria-label="Поиск студентов"
+              className="ui-input h-9 pl-9 text-sm"
+              placeholder="ФИО, код, токен, группа, поток, ник..."
+              value={search}
+              onChange={(event) => {
+                const nextSearch = event.target.value;
+                setSearch(nextSearch);
+                syncUrlParams({
+                  search: nextSearch,
+                  stream: streamFilter,
+                  group: groupFilter,
+                  status: statusFilter,
+                  pageSize,
+                });
+              }}
+            />
           </div>
-          <div className="min-w-0 lg:col-span-2">
-            <label className="ui-field">
-              <span className="ui-field__label">Поток</span>
-              <select
-                className="ui-input"
-                value={streamFilter}
-                onChange={(e) => {
-                  const nextStream = e.target.value;
-                  setStreamFilter(nextStream);
-                  syncUrlParams({
-                    search,
-                    stream: nextStream,
-                    group: groupFilter,
-                    status: statusFilter,
-                    pageSize,
-                  });
-                }}
-              >
-                <option value="">Все потоки</option>
-                {streams.map((s) => (
-                  <option key={s} value={s}>
-                    {s}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
-          <div className="min-w-0 lg:col-span-2">
-            <label className="ui-field">
-              <span className="ui-field__label">Группа</span>
-              <select
-                className="ui-input"
-                value={groupFilter}
-                onChange={(e) => {
-                  const nextGroup = e.target.value;
-                  setGroupFilter(nextGroup);
-                  syncUrlParams({
-                    search,
-                    stream: streamFilter,
-                    group: nextGroup,
-                    status: statusFilter,
-                    pageSize,
-                  });
-                }}
-              >
-                <option value="">Все группы</option>
-                {groups.map((g) => (
-                  <option key={g} value={g}>
-                    {g}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
-          <div className="min-w-0 lg:col-span-2">
-            <label className="ui-field">
-              <span className="ui-field__label">Статус</span>
-              <select
-                className="ui-input"
-                value={statusFilter}
-                onChange={(e) => {
-                  const nextStatus = e.target.value;
-                  setStatusFilter(nextStatus);
-                  syncUrlParams({
-                    search,
-                    stream: streamFilter,
-                    group: groupFilter,
-                    status: nextStatus,
-                    pageSize,
-                  });
-                }}
-              >
-                <option value="">Все статусы</option>
-                <option value="active">Активен</option>
-                <option value="pending_binding_verification">Ожидает подтверждения</option>
-                <option value="blocked">Заблокирован</option>
-                <option value="out_of_rating">Вне рейтинга</option>
-                <option value="disqualified">Дисквалифицирован</option>
-              </select>
-            </label>
-          </div>
-          <div className="min-w-0 lg:col-span-2">
-            <label className="ui-field">
-              <span className="ui-field__label">На странице</span>
-              <select
-                className="ui-input"
-                value={pageSize}
-                onChange={(e) => {
-                  const nextSize = parsePageSize(e.target.value);
-                  setPageSize(nextSize);
-                  syncUrlParams({
-                    search,
-                    stream: streamFilter,
-                    group: groupFilter,
-                    status: statusFilter,
-                    pageSize: nextSize,
-                  });
-                }}
-              >
-                {PAGE_SIZE_OPTIONS.map((opt) => (
-                  <option key={opt} value={opt}>
-                    {opt}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
+
+          <select
+            aria-label="Поток"
+            className="ui-input h-9 w-auto min-w-[138px] text-sm"
+            value={streamFilter}
+            onChange={(e) => {
+              const nextStream = e.target.value;
+              setStreamFilter(nextStream);
+              syncUrlParams({
+                search,
+                stream: nextStream,
+                group: groupFilter,
+                status: statusFilter,
+                pageSize,
+              });
+            }}
+          >
+            <option value="">Все потоки</option>
+            {streams.map((s) => (
+              <option key={s} value={s}>
+                {s}
+              </option>
+            ))}
+          </select>
+
+          <select
+            aria-label="Группа"
+            className="ui-input h-9 w-auto min-w-[138px] text-sm"
+            value={groupFilter}
+            onChange={(e) => {
+              const nextGroup = e.target.value;
+              setGroupFilter(nextGroup);
+              syncUrlParams({
+                search,
+                stream: streamFilter,
+                group: nextGroup,
+                status: statusFilter,
+                pageSize,
+              });
+            }}
+          >
+            <option value="">Все группы</option>
+            {groups.map((g) => (
+              <option key={g} value={g}>
+                {g}
+              </option>
+            ))}
+          </select>
+
+          <select
+            aria-label="Статус"
+            className="ui-input h-9 w-auto min-w-[144px] text-sm"
+            value={statusFilter}
+            onChange={(e) => {
+              const nextStatus = e.target.value;
+              setStatusFilter(nextStatus);
+              setKpiFilter(nextStatus === "active" ? "active" : "all");
+              syncUrlParams({
+                search,
+                stream: streamFilter,
+                group: groupFilter,
+                status: nextStatus,
+                pageSize,
+              });
+            }}
+          >
+            <option value="">Все статусы</option>
+            <option value="active">Активен</option>
+            <option value="pending_binding_verification">Ожидает подтверждения</option>
+            <option value="blocked">Заблокирован</option>
+            <option value="out_of_rating">Вне рейтинга</option>
+            <option value="disqualified">Дисквалифицирован</option>
+          </select>
+
+          <select
+            aria-label="На странице"
+            className="ui-input h-9 w-auto min-w-[110px] text-sm"
+            value={pageSize}
+            onChange={(e) => {
+              const nextSize = parsePageSize(e.target.value);
+              setPageSize(nextSize);
+              syncUrlParams({
+                search,
+                stream: streamFilter,
+                group: groupFilter,
+                status: statusFilter,
+                pageSize: nextSize,
+              });
+            }}
+          >
+            {PAGE_SIZE_OPTIONS.map((opt) => (
+              <option key={opt} value={opt}>
+                {opt} / стр.
+              </option>
+            ))}
+          </select>
+
+          {hasAnyActiveFilter && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-9 px-2.5 text-xs text-muted-foreground hover:text-foreground"
+              onClick={handleResetFilters}
+            >
+              Сбросить
+            </Button>
+          )}
         </div>
       </Card>
 
-      <BulkActionBar
-        selectedCount={selectedKeys.size}
-        onClearSelection={() => setSelectedKeys(new Set())}
-      >
-        <Button
-          type="button"
-          size="sm"
-          variant="secondary"
-          disabled={isBulkMutating}
-          onClick={() => {
-            setBulkTargetGroupId("");
-            setIsBulkGroupOpen(true);
-          }}
-        >
-          <Users className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-          <span>Перевести в группу</span>
-        </Button>
-        <Button
-          type="button"
-          size="sm"
-          variant="secondary"
-          disabled={isBulkMutating}
-          onClick={() => void executeBulkAction("APPROVE_BINDING")}
-        >
-          <ShieldCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-          <span>Подтвердить привязку</span>
-        </Button>
-        <Button
-          type="button"
-          size="sm"
-          variant="danger"
-          disabled={isBulkMutating}
-          onClick={() => setBulkStatusAction("REJECT_BINDING")}
-        >
-          <ShieldX className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-          <span>Отклонить привязку</span>
-        </Button>
-        <Button
-          type="button"
-          size="sm"
-          variant="secondary"
-          disabled={isBulkMutating}
-          onClick={() => void executeBulkAction("SET_OUT_OF_RATING")}
-        >
-          <UserMinus className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-          <span>Вне рейтинга</span>
-        </Button>
-        <Button
-          type="button"
-          size="sm"
-          variant="danger"
-          disabled={isBulkMutating}
-          onClick={() => setBulkStatusAction("DISQUALIFY")}
-        >
-          <XCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-          <span>Дисквалифицировать</span>
-        </Button>
-        <Button
-          type="button"
-          size="sm"
-          variant="danger"
-          disabled={isBulkMutating}
-          onClick={() => setBulkStatusAction("BLOCK")}
-        >
-          <Ban className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-          <span>Заблокировать</span>
-        </Button>
-        <Button
-          type="button"
-          size="sm"
-          variant="secondary"
-          disabled={isBulkMutating}
-          onClick={() => setBulkStatusAction("UNBLOCK")}
-        >
-          <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-          <span>Разблокировать</span>
-        </Button>
-      </BulkActionBar>
+      <section className="overflow-hidden rounded-md border border-border bg-surface shadow-soft">
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[900px] border-collapse text-left text-sm">
+            <thead>
+              <tr className="border-b border-border bg-muted/60 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                <th className="w-10 px-3 py-2.5 text-center">
+                  <input
+                    ref={headerCheckboxRef}
+                    type="checkbox"
+                    aria-label="Выбрать все на странице"
+                    className="h-4 w-4 cursor-pointer accent-primary disabled:cursor-not-allowed disabled:opacity-50"
+                    checked={allOnPageSelected}
+                    disabled={pageKeys.length === 0}
+                    onChange={handleToggleAllOnPage}
+                  />
+                </th>
+                <th className="min-w-[220px] px-3 py-2.5">Студент</th>
+                <th className="w-[165px] px-3 py-2.5">Код / Токен</th>
+                <th className="min-w-[170px] px-3 py-2.5">Группа и пара</th>
+                <th className="w-[175px] px-3 py-2.5">Статус</th>
+                <th className="w-[152px] px-3 py-2.5 text-right">Действия</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border">
+              {paginatedStudents.length > 0 ? (
+                paginatedStudents.map((student) => {
+                  const isSelected = selectedKeys.has(student.id);
+                  const displayCode = formatCodeOrToken(student);
+                  const copyValue = student.tokenInfo?.trim() || student.studentCode?.trim() || "";
+                  const isCopied = copiedStudentId === student.id;
+                  const tone = getStudentStatusTone(student.status);
+                  const statusLabel = getStudentStatusLabel(student.status);
+                  const hasGroup =
+                    Boolean(student.group?.trim()) && student.group.trim() !== "Без группы";
 
-      <DataTable
-        getRowKey={(student) => student.id}
-        selectable
-        selectedKeys={selectedKeys}
-        onSelectionChange={setSelectedKeys}
-        columns={[
-          { key: "fullName", title: "ФИО" },
-          {
-            key: "studentCode",
-            title: "Код / Токен",
-            render: (student) => (
-              <span className="tabular-nums">{formatCodeOrToken(student)}</span>
-            ),
-          },
-          {
-            key: "pairNumber",
-            title: "Пара",
-            render: (student) => <span className="tabular-nums">{student.pairNumber ?? "—"}</span>,
-          },
-          { key: "nickname", title: "Ник", render: (student) => student.nickname || "—" },
-          { key: "group", title: "Группа" },
-          { key: "stream", title: "Поток" },
-          {
-            key: "status",
-            title: "Статус",
-            render: (student) => {
-              const tone = getStudentStatusTone(student.status);
-              return (
-                <div className="flex flex-wrap items-center justify-end gap-2 md:justify-start">
-                  <Badge tone={tone}>{getStudentStatusLabel(student.status)}</Badge>
-                  <select
-                    className="ui-input min-h-[40px] w-full min-w-[140px] px-2.5 py-1 text-xs sm:w-auto md:min-h-[34px]"
-                    value={student.status}
-                    onChange={(e) => handleInlineStatusChange(student, e.target.value)}
-                  >
-                    <option value="active">Активен</option>
-                    {student.status === "pending_binding_verification" && (
-                      <option value="pending_binding_verification" disabled>
-                        Ожидает подтверждения
-                      </option>
-                    )}
-                    <option value="blocked">Заблокирован</option>
-                    <option value="out_of_rating">Вне рейтинга</option>
-                    <option value="disqualified">Дисквалифицирован</option>
-                  </select>
-                </div>
-              );
-            },
-          },
-          {
-            key: "actions",
-            title: "Действия",
-            render: (student) => (
-              <div className="flex flex-wrap justify-end gap-1.5 md:justify-start">
-                <SafeLink to={`/admin/messages?student=${encodeURIComponent(student.id)}`}>
-                  <MessageSquare className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  <span>Диалог</span>
-                </SafeLink>
-                <SafeLink to={`/admin/analytics?search=${encodeURIComponent(student.fullName)}`}>
-                  <BarChart3 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  <span>Аналитика</span>
-                </SafeLink>
-                <SafeLink to={`/admin/rating?tab=labs&search=${encodeURIComponent(student.fullName)}`}>
-                  <ClipboardList className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  <span>ЛР</span>
-                </SafeLink>
-                <Button
-                  size="sm"
-                  className="min-h-[40px] md:min-h-[34px]"
-                  variant="secondary"
-                  onClick={() => setAttemptsTargetStudent(student)}
-                >
-                  <ShieldAlert className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  <span>Попытки</span>
-                </Button>
-                <Button
-                  size="sm"
-                  className="min-h-[40px] md:min-h-[34px]"
-                  variant="secondary"
-                  onClick={() => handleEditClick(student)}
-                >
-                  Редактировать
-                </Button>
-                {isStrictAdmin && student.userId && (
-                  <Button
-                    size="sm"
-                    className="min-h-[40px] md:min-h-[34px]"
-                    variant="secondary"
-                    onClick={() => {
-                      setResetTargetStudent(student);
-                      setResetNewPassword("");
-                    }}
-                  >
-                    Сбросить пароль
-                  </Button>
-                )}
-                <Button
-                  size="sm"
-                  className="min-h-[40px] md:min-h-[34px]"
-                  variant="danger"
-                  onClick={() => setDeleteTarget(student)}
-                >
-                  Удалить
-                </Button>
-              </div>
-            ),
-          },
-        ]}
-        rows={paginatedStudents}
-      />
+                  return (
+                    <tr
+                      key={student.id}
+                      className={cn(
+                        "transition-colors hover:bg-surface-hover/60",
+                        isSelected && "bg-primary/5",
+                      )}
+                    >
+                      <td className="w-10 px-3 py-2.5 text-center align-middle">
+                        <input
+                          type="checkbox"
+                          aria-label={`Выбрать строку ${student.id}`}
+                          className="h-4 w-4 cursor-pointer accent-primary"
+                          checked={isSelected}
+                          onChange={() => handleToggleRow(student.id)}
+                        />
+                      </td>
 
-      {filteredStudents.length > pageSize && (
-        <Card>
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <span className="text-sm text-muted-foreground tabular-nums">
+                      <td className="min-w-[220px] px-3 py-2.5 align-middle">
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          <div
+                            aria-hidden="true"
+                            className="flex h-8 w-8 shrink-0 select-none items-center justify-center rounded-lg border border-primary/20 bg-primary/10 text-xs font-semibold text-primary"
+                          >
+                            {getStudentInitials(student)}
+                          </div>
+                          <div className="min-w-0">
+                            <div className="truncate font-semibold leading-snug text-foreground">
+                              {student.fullName}
+                            </div>
+                            {student.nickname?.trim() ? (
+                              <div className="truncate text-xs text-muted-foreground">
+                                @{student.nickname.trim()}
+                              </div>
+                            ) : (
+                              <div className="truncate text-xs text-muted-foreground/75">
+                                Ник не задан
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      </td>
+
+                      <td className="w-[165px] whitespace-nowrap px-3 py-2.5 align-middle">
+                        {copyValue ? (
+                          <button
+                            type="button"
+                            onClick={() => void handleCopyToken(student)}
+                            title="Скопировать токен"
+                            aria-label={`Скопировать токен ${student.fullName}`}
+                            className="inline-flex max-w-[165px] items-center gap-1.5 rounded-md border border-border bg-muted/60 px-2 py-1 font-mono text-xs text-foreground transition-colors hover:border-primary/40 hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          >
+                            <span className="truncate">{displayCode}</span>
+                            {isCopied ? (
+                              <Check className="h-3 w-3 shrink-0 text-success" aria-hidden="true" />
+                            ) : (
+                              <Copy
+                                className="h-3 w-3 shrink-0 text-muted-foreground"
+                                aria-hidden="true"
+                              />
+                            )}
+                          </button>
+                        ) : (
+                          <span className="text-xs text-muted-foreground">—</span>
+                        )}
+                      </td>
+
+                      <td className="min-w-[170px] px-3 py-2.5 align-middle">
+                        <div className="truncate leading-snug">
+                          <span className={hasGroup ? "font-medium text-foreground" : "text-muted-foreground"}>
+                            {student.group || "Без группы"}
+                          </span>
+                          {student.pairNumber != null && (
+                            <span className="text-muted-foreground tabular-nums">
+                              {" "}
+                              · Пара {student.pairNumber}
+                            </span>
+                          )}
+                        </div>
+                        <div className="truncate text-xs text-muted-foreground">
+                          {student.stream || "Без потока"}
+                        </div>
+                      </td>
+
+                      <td className="w-[175px] whitespace-nowrap px-3 py-2.5 align-middle">
+                        <PortalDropdown
+                          align="left"
+                          minWidth={195}
+                          ariaLabel={`Выбор статуса для ${student.fullName}`}
+                          trigger={({ ref, isOpen, toggle }) => (
+                            <button
+                              ref={ref}
+                              type="button"
+                              aria-label={`Статус студента ${student.fullName}: ${statusLabel}`}
+                              aria-haspopup="menu"
+                              aria-expanded={isOpen}
+                              onClick={toggle}
+                              className={cn(
+                                "inline-flex min-h-[28px] items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                                STATUS_PILL_CLASSES[tone],
+                              )}
+                            >
+                              <span
+                                className={cn("h-1.5 w-1.5 shrink-0 rounded-full", STATUS_DOT_CLASSES[tone])}
+                                aria-hidden="true"
+                              />
+                              <span>{statusLabel}</span>
+                              <ChevronDown
+                                className={cn(
+                                  "h-3 w-3 shrink-0 opacity-75 transition-transform",
+                                  isOpen && "rotate-180",
+                                )}
+                                aria-hidden="true"
+                              />
+                            </button>
+                          )}
+                        >
+                          {(close) => (
+                            <>
+                              {student.status === "pending_binding_verification" && (
+                                <>
+                                  <PortalMenuItem disabled active>
+                                    <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-warning" aria-hidden="true" />
+                                    <span className="flex-1">Ожидает подтверждения</span>
+                                    <Check className="h-3.5 w-3.5 shrink-0 text-warning" aria-hidden="true" />
+                                  </PortalMenuItem>
+                                  <PortalMenuSeparator />
+                                </>
+                              )}
+                              {SELECTABLE_STATUS_OPTIONS.map((option) => {
+                                const isCurrent = student.status === option.value;
+                                return (
+                                  <PortalMenuItem
+                                    key={option.value}
+                                    active={isCurrent}
+                                    onClick={() => {
+                                      close();
+                                      handleInlineStatusChange(student, option.value);
+                                    }}
+                                  >
+                                    <span
+                                      className={cn("h-1.5 w-1.5 shrink-0 rounded-full", option.dotClass)}
+                                      aria-hidden="true"
+                                    />
+                                    <span className="flex-1">{option.label}</span>
+                                    {isCurrent && (
+                                      <Check
+                                        className="h-3.5 w-3.5 shrink-0 text-primary"
+                                        aria-hidden="true"
+                                      />
+                                    )}
+                                  </PortalMenuItem>
+                                );
+                              })}
+                            </>
+                          )}
+                        </PortalDropdown>
+                      </td>
+
+                      <td className="w-[152px] whitespace-nowrap px-3 py-2.5 text-right align-middle">
+                        <div className="inline-flex items-center justify-end gap-1">
+                          <SafeLink
+                            to={`/admin/messages?student=${encodeURIComponent(student.id)}`}
+                            className={ICON_ACTION_CLASS}
+                            title="Диалог"
+                            aria-label="Диалог"
+                          >
+                            <MessageSquare className="h-4 w-4" aria-hidden="true" />
+                          </SafeLink>
+                          <SafeLink
+                            to={`/admin/analytics?search=${encodeURIComponent(student.fullName)}`}
+                            className={ICON_ACTION_CLASS}
+                            title="Аналитика и попытки"
+                            aria-label="Аналитика и попытки"
+                          >
+                            <BarChart3 className="h-4 w-4" aria-hidden="true" />
+                          </SafeLink>
+                          <SafeLink
+                            to={`/admin/rating?tab=labs&search=${encodeURIComponent(student.fullName)}`}
+                            className={ICON_ACTION_CLASS}
+                            title="Лабораторные работы (ЛР)"
+                            aria-label="Лабораторные работы"
+                          >
+                            <FlaskConical className="h-4 w-4" aria-hidden="true" />
+                          </SafeLink>
+                          <PortalDropdown
+                            align="right"
+                            minWidth={195}
+                            ariaLabel={`Действия для ${student.fullName}`}
+                            trigger={({ ref, isOpen, toggle }) => (
+                              <button
+                                ref={ref}
+                                type="button"
+                                title="Ещё действия"
+                                aria-label={`Действия для ${student.fullName}`}
+                                aria-haspopup="menu"
+                                aria-expanded={isOpen}
+                                onClick={toggle}
+                                className={cn(
+                                  ICON_ACTION_CLASS,
+                                  isOpen && "border-border bg-surface-hover text-foreground",
+                                )}
+                              >
+                                <MoreVertical className="h-4 w-4" aria-hidden="true" />
+                              </button>
+                            )}
+                          >
+                            {(close) => (
+                              <>
+                                <PortalMenuItem
+                                  onClick={() => {
+                                    close();
+                                    handleEditClick(student);
+                                  }}
+                                >
+                                  <Pencil className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                                  <span>Редактировать</span>
+                                </PortalMenuItem>
+                                {isStrictAdmin && student.userId && (
+                                  <PortalMenuItem
+                                    onClick={() => {
+                                      close();
+                                      setResetTargetStudent(student);
+                                      setResetNewPassword("");
+                                    }}
+                                  >
+                                    <KeyRound className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                                    <span>Сбросить пароль</span>
+                                  </PortalMenuItem>
+                                )}
+                                <PortalMenuSeparator />
+                                <PortalMenuItem
+                                  danger
+                                  onClick={() => {
+                                    close();
+                                    setDeleteTarget(student);
+                                  }}
+                                >
+                                  <Trash2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                                  <span>Удалить</span>
+                                </PortalMenuItem>
+                              </>
+                            )}
+                          </PortalDropdown>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
+              ) : (
+                <tr>
+                  <td colSpan={6} className="px-4 py-10 text-center text-sm text-muted-foreground">
+                    Студенты по заданным фильтрам не найдены.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        {filteredStudents.length > 0 && (
+          <div className="flex flex-col gap-2.5 border-t border-border bg-surface px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+            <span className="text-xs text-muted-foreground tabular-nums sm:text-sm">
               Показаны {(safePage - 1) * pageSize + 1}–
               {Math.min(safePage * pageSize, filteredStudents.length)} из {filteredStudents.length}
             </span>
-            <div className="flex flex-wrap items-center gap-2">
+            {totalPages > 1 && (
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  disabled={safePage <= 1}
+                  onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                >
+                  Назад
+                </Button>
+                <span className="text-xs text-muted-foreground tabular-nums sm:text-sm">
+                  Страница {safePage} из {totalPages}
+                </span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  disabled={safePage >= totalPages}
+                  onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                >
+                  Вперёд
+                </Button>
+              </div>
+            )}
+          </div>
+        )}
+      </section>
+
+      {selectedKeys.size > 0 && (
+        <div
+          role="region"
+          aria-label="Массовые действия"
+          className="fixed bottom-5 left-1/2 z-40 flex w-[calc(100%-2rem)] max-w-5xl -translate-x-1/2 flex-wrap items-center justify-between gap-2.5 rounded-xl border border-primary/45 bg-[var(--popover-bg)]/95 px-4 py-2.5 text-foreground shadow-[var(--popover-shadow)] backdrop-blur-md transition-all duration-200"
+        >
+          <div className="flex flex-wrap items-center gap-2.5">
+            <span className="shrink-0 text-sm font-semibold text-foreground tabular-nums">
+              Выбрано: {selectedKeys.size}
+            </span>
+            <span className="hidden h-4 w-px bg-border sm:inline-block" aria-hidden="true" />
+            <div className="flex flex-wrap items-center gap-1.5">
               <Button
+                type="button"
+                size="sm"
                 variant="secondary"
-                disabled={safePage <= 1}
-                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                disabled={isBulkMutating}
+                onClick={() => {
+                  setBulkTargetGroupId("");
+                  setIsBulkGroupOpen(true);
+                }}
               >
-                Назад
+                <Users className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>Перевести в группу</span>
               </Button>
-              <span className="text-sm text-muted-foreground tabular-nums">
-                Страница {safePage} из {totalPages}
-              </span>
               <Button
+                type="button"
+                size="sm"
                 variant="secondary"
-                disabled={safePage >= totalPages}
-                onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                disabled={isBulkMutating}
+                onClick={() => void executeBulkAction("APPROVE_BINDING")}
               >
-                Вперёд
+                <ShieldCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>Подтвердить привязку</span>
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                className="border-danger/35 text-danger hover:bg-danger/10"
+                disabled={isBulkMutating}
+                onClick={() => setBulkStatusAction("REJECT_BINDING")}
+              >
+                <ShieldX className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>Отклонить привязку</span>
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                disabled={isBulkMutating}
+                onClick={() => void executeBulkAction("SET_OUT_OF_RATING")}
+              >
+                <UserMinus className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>Вне рейтинга</span>
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                className="border-danger/35 text-danger hover:bg-danger/10"
+                disabled={isBulkMutating}
+                onClick={() => setBulkStatusAction("DISQUALIFY")}
+              >
+                <XCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>Дисквалифицировать</span>
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                className="border-danger/35 text-danger hover:bg-danger/10"
+                disabled={isBulkMutating}
+                onClick={() => setBulkStatusAction("BLOCK")}
+              >
+                <Ban className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>Заблокировать</span>
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                disabled={isBulkMutating}
+                onClick={() => setBulkStatusAction("UNBLOCK")}
+              >
+                <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>Разблокировать</span>
               </Button>
             </div>
           </div>
-        </Card>
+          <button
+            type="button"
+            aria-label="Снять выделение"
+            title="Снять выделение"
+            onClick={() => setSelectedKeys(new Set())}
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <X className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </div>
       )}
 
       <AcademicResetModal
@@ -1558,11 +2151,6 @@ export const StudentsPage = () => {
         isLoading={isStatusUpdating}
         onConfirm={handleConfirmInlineStatusChange}
         onCancel={() => setPendingStatusChange(null)}
-      />
-
-      <StudentAttemptsModal
-        student={attemptsTargetStudent}
-        onClose={() => setAttemptsTargetStudent(null)}
       />
 
       <Modal
