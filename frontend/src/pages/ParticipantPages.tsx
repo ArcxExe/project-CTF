@@ -818,7 +818,7 @@ export const ParticipantTestPage = () => {
                       </span>
                       <span className="inline-flex items-center gap-1.5 rounded-sm border border-border bg-muted px-2.5 py-1">
                         <Clock className="h-3.5 w-3.5" aria-hidden="true" />
-                        {test.timeLimitMinutes} мин
+                        {test.timeLimitMinutes > 0 ? `${test.timeLimitMinutes} мин` : "Без лимита"}
                       </span>
                       <span className="inline-flex items-center gap-1.5 rounded-sm border border-border bg-muted px-2.5 py-1">
                         <Target className="h-3.5 w-3.5" aria-hidden="true" />

@@ -3,7 +3,6 @@ import type { FormEvent } from "react";
 import { Link, useInRouterContext, useSearchParams } from "react-router-dom";
 import { Copy, Download, Eye, Plus, RotateCcw, Search, Upload } from "lucide-react";
 import { useToastStore } from "@/entities/notification/model/toastStore";
-import { cn } from "@/shared/lib/cn";
 import { getCompetitionWindowState } from "@/shared/lib/competitionWindow";
 import { useUrlSearchQuery } from "@/shared/lib/useUrlSearchQuery";
 import { connectSseStream, type SseConnectionStatus } from "@/shared/api/client";
@@ -16,7 +15,7 @@ import { AdminPromoCodesView } from "@/features/promo/ui/AdminPromoCodesView";
 import { splitLinksInput } from "@/features/challenges/ui/TaskMaterialsEditor";
 import { adminTestsApi } from "@/shared/api/services/tests";
 import type { CtfTest, QuizQuestion, QuizOption } from "@/shared/api/services/tests";
-import type { Competition, VisibilityScope } from "@/shared/types/competition";
+import type { Competition } from "@/shared/types/competition";
 import { studentsApi } from "@/shared/api/services/students";
 import type { Group, GroupKtConfig, GroupLabConfig, Stream, Student } from "@/shared/types/education";
 import { ScoreAdjustmentHistorySection } from "@/features/academic/ui/ScoreAdjustmentHistorySection";
@@ -31,7 +30,6 @@ import { DataTable, type RowKey } from "@/shared/ui/DataTable/DataTable";
 import { TasksBulkActionBar } from "@/features/challenges/ui/TasksBulkActionBar";
 import { Input } from "@/shared/ui/Input/Input";
 import { Loader } from "@/shared/ui/Loader/Loader";
-import { MarkdownEditor } from "@/shared/ui/MarkdownEditor/MarkdownEditor";
 import { Modal } from "@/shared/ui/Modal/Modal";
 import { PageHeader } from "@/shared/ui/PageHeader/PageHeader";
 import { LiveStatusBadge } from "@/shared/ui/LiveStatusBadge/LiveStatusBadge";
@@ -47,10 +45,11 @@ import { streamsApi } from "@/shared/api/services/streams";
 import { AcademicResetModal } from "@/features/academic/ui/AcademicResetModal";
 import { useAuthStore } from "@/features/auth/model/authStore";
 import { GroupChatSettings } from "@/features/messaging/GroupChatSettings";
-import { AudienceScopeFields, formatAudienceScopeLabel } from "@/features/academic/ui/AudienceScopeFields";
+import { formatAudienceScopeLabel } from "@/features/academic/ui/AudienceScopeFields";
 import { GradebookView } from "@/features/gradebook/GradebookView";
 import { AdminLabsCreditsTab } from "@/features/labs/AdminLabsCreditsTab";
 import { TestConstructorModal } from "@/features/tests/ui/TestConstructorModal";
+import { TestEditorModal, EMPTY_TEST_FORM } from "@/features/tests/ui/TestEditorModal";
 import { TestStudentPreviewModal } from "@/features/tests/ui/TestStudentPreviewModal";
 import { QuizReviewModal } from "@/features/tests/ui/QuizReviewModal";
 import { TaskEditorModal, EMPTY_TASK_FORM } from "@/features/challenges/ui/TaskEditorModal";
@@ -1011,23 +1010,7 @@ const formatDateTimeShort = (value?: string | null): string => {
   });
 };
 
-const emptyTestForm = {
-  title: "",
-  description: "",
-  status: "draft" as CtfTest["status"],
-  type: "LECTURE" as "LECTURE" | "CONTROL_POINT",
-  ktNumber: "",
-  timeLimitMinutes: "30",
-  passingScore: "50",
-  maxAttempts: "1",
-  showAnswersAfterSubmit: true,
-  answersVisibleUntil: "",
-  competitionId: "",
-  requiredForCtfAccess: false,
-  visibilityScope: "ALL" as VisibilityScope,
-  targetFlowIds: [] as string[],
-  targetGroupIds: [] as string[],
-};
+const emptyTestForm = EMPTY_TEST_FORM;
 
 const AdminTestsManagerPage = () => {
   const { push } = useToastStore();
@@ -1217,13 +1200,17 @@ const AdminTestsManagerPage = () => {
 
     const parsedPassingScore = form.passingScore.trim() !== "" ? Math.max(0, Number(form.passingScore)) : undefined;
     const parsedMaxAttempts = Math.max(1, Math.min(100, Number(form.maxAttempts) || 1));
+    const parsedTimeLimit =
+      form.timeLimitMinutes.trim() === ""
+        ? 0
+        : Math.max(0, Math.min(480, Number(form.timeLimitMinutes) || 0));
     const payload = {
       title: form.title,
       description: form.description || undefined,
       status: form.status,
       type: form.type,
       ktNumber: form.type === "CONTROL_POINT" && form.ktNumber ? Number(form.ktNumber) : null,
-      timeLimitMinutes: Number(form.timeLimitMinutes),
+      timeLimitMinutes: parsedTimeLimit,
       passingScore: parsedPassingScore !== undefined && Number.isFinite(parsedPassingScore) ? parsedPassingScore : undefined,
       maxAttempts: parsedMaxAttempts,
       showAnswersAfterSubmit: form.showAnswersAfterSubmit,
@@ -1758,7 +1745,11 @@ const AdminTestsManagerPage = () => {
           {
             key: "timeLimitMinutes",
             title: "Лимит, мин",
-            render: (test) => <span className="tabular-nums">{test.timeLimitMinutes}</span>,
+            render: (test) => (
+              <span className="tabular-nums">
+                {test.timeLimitMinutes > 0 ? test.timeLimitMinutes : "∞"}
+              </span>
+            ),
           },
           {
             key: "status",
@@ -1857,248 +1848,19 @@ const AdminTestsManagerPage = () => {
         rows={filteredTests}
       />
 
-      <Modal
+      <TestEditorModal
         open={isModalOpen}
-        size="lg"
-        title={editingTestId ? "Редактировать тест" : "Новый тест"}
-        onClose={() => setIsModalOpen(false)}
+        editingTestId={editingTestId}
+        form={form}
+        onFormChange={setForm}
         isDirty={isTestFormDirty}
-      >
-        <form className="space-y-4" onSubmit={handleSubmit}>
-          <Input
-            label="Название"
-            value={form.title}
-            onChange={(event) => setForm((current) => ({ ...current, title: event.target.value }))}
-            required
-          />
-
-          <MarkdownEditor
-            label="Описание (Markdown)"
-            rows={5}
-            value={form.description}
-            onChange={(value) => setForm((current) => ({ ...current, description: value }))}
-          />
-
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-            <label className="ui-field min-w-0">
-              <span className="ui-field__label">Тип теста</span>
-              <select
-                className="ui-input"
-                value={form.type}
-                onChange={(event) => {
-                  const nextType = event.target.value as "LECTURE" | "CONTROL_POINT";
-                  setForm((current) => ({
-                    ...current,
-                    type: nextType,
-                    ktNumber: nextType === "LECTURE" ? "" : current.ktNumber,
-                  }));
-                }}
-              >
-                <option value="LECTURE">Лекционный / Предварительный тест</option>
-                <option value="CONTROL_POINT">Контрольная точка (КТ)</option>
-              </select>
-            </label>
-
-            <label className="ui-field min-w-0">
-              <span className="ui-field__label">Привязка к КТ в ведомости (1–12)</span>
-              <select
-                className="ui-input"
-                value={form.ktNumber}
-                onChange={(event) =>
-                  setForm((current) => ({
-                    ...current,
-                    ktNumber: event.target.value,
-                    type: event.target.value ? "CONTROL_POINT" : current.type,
-                  }))
-                }
-              >
-                <option value="">Без прямой привязки к колонке КТ</option>
-                {Array.from({ length: 12 }, (_, idx) => idx + 1).map((num) => (
-                  <option key={num} value={String(num)}>
-                    КТ {num}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
-
-          <label className="ui-field min-w-0">
-            <span className="ui-field__label">Соревнование</span>
-            <select
-              className="ui-input"
-              value={form.competitionId}
-              onChange={(event) => {
-                const nextCompetitionId = event.target.value;
-                setForm((current) => ({
-                  ...current,
-                  competitionId: nextCompetitionId,
-                  requiredForCtfAccess: nextCompetitionId ? current.requiredForCtfAccess : false,
-                }));
-              }}
-            >
-              <option value="">Не связано</option>
-              {competitions.map((comp) => (
-                <option key={comp.id} value={comp.id}>
-                  {comp.title}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <label
-            className={cn(
-              "flex items-start gap-2.5 rounded-sm border border-border bg-muted/50 px-3 py-2.5 text-sm text-foreground",
-              form.competitionId ? "cursor-pointer" : "cursor-not-allowed opacity-60",
-            )}
-          >
-            <input
-              type="checkbox"
-              className="mt-0.5 h-4 w-4 shrink-0 accent-primary"
-              checked={Boolean(form.competitionId && form.requiredForCtfAccess)}
-              disabled={!form.competitionId}
-              onChange={(event) =>
-                setForm((current) => ({
-                  ...current,
-                  requiredForCtfAccess: event.target.checked,
-                }))
-              }
-            />
-            <span className="space-y-0.5">
-              <span className="block font-medium">Требуется для допуска к CTF</span>
-              <span className="block text-xs text-muted-foreground">
-                Студент сможет открыть задачи выбранного CTF только после завершения этого теста (статус COMPLETED) с баллом не ниже проходного.
-              </span>
-            </span>
-          </label>
-
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-            <Input
-              label="Лимит, мин"
-              type="number"
-              min={1}
-              max={480}
-              value={form.timeLimitMinutes}
-              onChange={(event) => setForm((current) => ({ ...current, timeLimitMinutes: event.target.value }))}
-              required
-            />
-            <Input
-              label="Проходной балл"
-              type="number"
-              min={0}
-              value={form.passingScore}
-              onChange={(event) => setForm((current) => ({ ...current, passingScore: event.target.value }))}
-              required
-            />
-            <Input
-              label="Количество попыток"
-              type="number"
-              min={1}
-              max={100}
-              value={form.maxAttempts}
-              onChange={(event) => setForm((current) => ({ ...current, maxAttempts: event.target.value }))}
-              required
-            />
-          </div>
-
-          <div className="space-y-3 rounded-sm border border-border bg-muted/50 px-3.5 py-3">
-            <label className="flex cursor-pointer items-start gap-2.5 text-sm text-foreground">
-              <input
-                type="checkbox"
-                className="mt-0.5 h-4 w-4 shrink-0 accent-primary"
-                checked={form.showAnswersAfterSubmit}
-                onChange={(event) =>
-                  setForm((current) => ({
-                    ...current,
-                    showAnswersAfterSubmit: event.target.checked,
-                    answersVisibleUntil: event.target.checked ? current.answersVisibleUntil : "",
-                  }))
-                }
-              />
-              <span className="space-y-0.5">
-                <span className="block font-medium">Показывать вопросы и ответы после сдачи</span>
-                <span className="block text-xs text-muted-foreground">
-                  Если выключено (или после указанной даты), студент увидит только итоговый балл, общий комментарий и комментарии к заданиям по их номерам.
-                </span>
-              </span>
-            </label>
-
-            {form.showAnswersAfterSubmit && (
-              <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
-                <label className="ui-field min-w-0 flex-1">
-                  <span className="ui-field__label">Показывать ответы до (необязательно)</span>
-                  <input
-                    type="datetime-local"
-                    className="ui-input"
-                    value={form.answersVisibleUntil}
-                    onChange={(event) =>
-                      setForm((current) => ({
-                        ...current,
-                        answersVisibleUntil: event.target.value,
-                      }))
-                    }
-                  />
-                </label>
-                {form.answersVisibleUntil && (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="secondary"
-                    className="w-full sm:w-auto"
-                    onClick={() => setForm((current) => ({ ...current, answersVisibleUntil: "" }))}
-                  >
-                    Сбросить дату
-                  </Button>
-                )}
-              </div>
-            )}
-          </div>
-
-          <AudienceScopeFields
-            visibilityScope={form.visibilityScope}
-            targetFlowIds={form.targetFlowIds}
-            targetGroupIds={form.targetGroupIds}
-            streams={streams}
-            groups={groups}
-            onChange={(next) =>
-              setForm((current) => ({
-                ...current,
-                visibilityScope: next.visibilityScope,
-                targetFlowIds: next.targetFlowIds,
-                targetGroupIds: next.targetGroupIds,
-              }))
-            }
-          />
-
-          <label className="ui-field min-w-0">
-            <span className="ui-field__label">Статус</span>
-            <select
-              className="ui-input"
-              value={form.status}
-              onChange={(event) =>
-                setForm((current) => ({ ...current, status: event.target.value as CtfTest["status"] }))
-              }
-            >
-              <option value="draft">Черновик</option>
-              <option value="published">Опубликовано</option>
-              <option value="archived">Архив</option>
-            </select>
-          </label>
-
-          <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end sm:gap-3">
-            <Button
-              type="button"
-              variant="secondary"
-              className="w-full sm:w-auto"
-              onClick={() => setIsModalOpen(false)}
-            >
-              Отмена
-            </Button>
-            <Button type="submit" className="w-full sm:w-auto" disabled={isSaving}>
-              {isSaving ? "Сохраняем..." : (editingTestId ? "Сохранить" : "Создать")}
-            </Button>
-          </div>
-        </form>
-      </Modal>
+        isSaving={isSaving}
+        competitions={competitions}
+        streams={streams}
+        groups={groups}
+        onSubmit={handleSubmit}
+        onClose={() => setIsModalOpen(false)}
+      />
 
       {/* Quiz Question Constructor Modal */}
       <TestConstructorModal

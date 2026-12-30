@@ -9,8 +9,23 @@
   }
 }
 
+@keyframes dt-pop-in-top {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
 .dt-popover {
   animation: dt-pop-in 0.14s ease-out;
+}
+
+.dt-popover--top {
+  animation: dt-pop-in-top 0.14s ease-out;
 }
 
 .dt-trigger--open {

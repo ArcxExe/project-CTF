@@ -19,6 +19,10 @@ export interface DatePickerProps {
   value: string;
   onChange: (nextDate: string) => void;
   align?: "left" | "right";
+  placement?: "bottom" | "top";
+  placeholder?: string;
+  hideLabel?: boolean;
+  triggerClassName?: string;
   disabled?: boolean;
   today?: Date;
   className?: string;
@@ -34,6 +38,10 @@ export const DatePicker = ({
   value,
   onChange,
   align = "left",
+  placement = "bottom",
+  placeholder,
+  hideLabel = false,
+  triggerClassName,
   disabled = false,
   today,
   className,
@@ -128,7 +136,7 @@ export const DatePicker = ({
 
   return (
     <div ref={containerRef} className={cn("ui-field relative", className)}>
-      <label htmlFor={triggerId} className="ui-field__label">
+      <label htmlFor={triggerId} className={cn("ui-field__label", hideLabel && "sr-only")}>
         {label}
       </label>
       <button
@@ -142,9 +150,12 @@ export const DatePicker = ({
         className={cn(
           "ui-input flex cursor-pointer items-center justify-between gap-2 text-left tabular-nums hover:border-primary",
           open && "dt-trigger--open",
+          triggerClassName,
         )}
       >
-        <span className="truncate">{formatDisplayDate(value)}</span>
+        <span className={cn("truncate", !value && placeholder && "text-muted-foreground")}>
+          {value ? formatDisplayDate(value) : (placeholder ?? "")}
+        </span>
         <Calendar className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
       </button>
 
@@ -153,7 +164,8 @@ export const DatePicker = ({
           role="dialog"
           aria-label="Выбор даты"
           className={cn(
-            "dt-popover absolute top-[calc(100%+8px)] z-50 w-[296px] max-w-[calc(100vw-48px)] rounded-[14px] border border-[var(--input-border)] bg-[var(--popover-bg,var(--bg-elevated))] p-3.5 text-foreground shadow-[var(--popover-shadow,var(--shadow))]",
+            "dt-popover absolute z-50 w-[296px] max-w-[calc(100vw-48px)] rounded-[14px] border border-[var(--input-border)] bg-[var(--popover-bg,var(--bg-elevated))] p-3.5 text-foreground shadow-[var(--popover-shadow,var(--shadow))]",
+            placement === "top" ? "dt-popover--top bottom-[calc(100%+8px)]" : "top-[calc(100%+8px)]",
             align === "right" ? "left-0 sm:left-auto sm:right-0" : "left-0",
           )}
         >

@@ -19,7 +19,7 @@ public record TestRequest(
         @NotBlank @Size(max = 200) String title,
         String description,
         @NotNull TestStatus status,
-        @NotNull @Min(1) Integer timeLimitMinutes,
+        @NotNull @Min(0) Integer timeLimitMinutes,
         @Min(0) Integer passingScore,
         @Min(0) Integer questionsCount,
         UUID competitionId,

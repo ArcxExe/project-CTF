@@ -256,4 +256,50 @@ describe("TimePicker", () => {
     await user.keyboard("{Escape}");
     expect(onModalClose).toHaveBeenCalledTimes(1);
   });
+
+  it("supports empty placeholder, hideLabel, and top placement in DatePicker and mode='any' with 23:59 in TimePicker", async () => {
+    const user = userEvent.setup();
+    const onDateChange = vi.fn();
+    const onTimeChange = vi.fn();
+
+    render(
+      <div>
+        <DatePicker
+          label="Дата показа"
+          value=""
+          placeholder="ДД.ММ.ГГГГ"
+          hideLabel
+          placement="top"
+          onChange={onDateChange}
+        />
+        <TimePicker
+          mode="any"
+          label="Время показа"
+          value=""
+          placeholder="ЧЧ:ММ"
+          hideLabel
+          placement="top"
+          onChange={onTimeChange}
+        />
+      </div>,
+    );
+
+    const dateTrigger = screen.getByRole("button", { name: "Дата показа" });
+    expect(dateTrigger).toHaveTextContent("ДД.ММ.ГГГГ");
+    await user.click(dateTrigger);
+    const dateDialog = screen.getByRole("dialog", { name: "Выбор даты" });
+    expect(dateDialog).toHaveClass("dt-popover--top");
+    await user.keyboard("{Escape}");
+
+    const timeTrigger = screen.getByRole("button", { name: "Время показа" });
+    expect(timeTrigger).toHaveTextContent("ЧЧ:ММ");
+    await user.click(timeTrigger);
+    const timeDialog = screen.getByRole("dialog", { name: "Выбор времени" });
+    expect(timeDialog).toHaveClass("dt-popover--top");
+    expect(within(timeDialog).getByRole("button", { name: "23:59" })).toBeInTheDocument();
+
+    const manualInput = within(timeDialog).getByLabelText("Своё время (ЧЧ:ММ)");
+    await user.type(manualInput, "23:59{Enter}");
+    expect(onTimeChange).toHaveBeenCalledWith("23:59");
+  });
 });

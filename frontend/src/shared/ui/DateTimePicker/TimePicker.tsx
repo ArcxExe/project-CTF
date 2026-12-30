@@ -17,9 +17,13 @@ export interface TimePickerProps {
   labelHint?: string;
   value: string;
   onChange: (nextTime: string) => void;
-  mode: "start" | "end";
+  mode: "start" | "end" | "any";
   startTime?: string;
   align?: "left" | "right";
+  placement?: "bottom" | "top";
+  placeholder?: string;
+  hideLabel?: boolean;
+  triggerClassName?: string;
   disabled?: boolean;
   className?: string;
 }
@@ -32,6 +36,10 @@ export const TimePicker = ({
   mode,
   startTime,
   align = "left",
+  placement = "bottom",
+  placeholder,
+  hideLabel = false,
+  triggerClassName,
   disabled = false,
   className,
 }: TimePickerProps) => {
@@ -53,7 +61,12 @@ export const TimePicker = ({
   );
 
   const slots = useMemo(
-    () => (mode === "start" ? generateStartSlots() : generateEndSlots(startMin ?? 0)),
+    () =>
+      mode === "start"
+        ? generateStartSlots()
+        : mode === "any"
+          ? [...generateStartSlots(), MAX_DAY_MINUTES]
+          : generateEndSlots(startMin ?? 0),
     [mode, startMin],
   );
 
@@ -105,6 +118,11 @@ export const TimePicker = ({
         setError("Время начала должно быть раньше 23:59");
         return;
       }
+    } else if (mode === "any") {
+      if (parsed === null) {
+        setError("Введите время в формате ЧЧ:ММ");
+        return;
+      }
     } else {
       if (parsed === null) {
         setError("Формат ЧЧ:ММ (например, 19:20)");
@@ -121,8 +139,8 @@ export const TimePicker = ({
 
   return (
     <div ref={containerRef} className={cn("ui-field relative", className)}>
-      <div className="flex items-center justify-between gap-2">
-        <label htmlFor={triggerId} className="ui-field__label">
+      <div className={cn("flex items-center justify-between gap-2", hideLabel && !labelHint && "sr-only")}>
+        <label htmlFor={triggerId} className={cn("ui-field__label", hideLabel && "sr-only")}>
           {label}
         </label>
         {labelHint && (
@@ -145,18 +163,28 @@ export const TimePicker = ({
         className={cn(
           "ui-input flex cursor-pointer items-center justify-between gap-2 text-left tabular-nums hover:border-primary",
           open && "dt-trigger--open",
+          triggerClassName,
         )}
       >
-        <span>{value}</span>
+        <span className={cn(!value && placeholder && "text-muted-foreground")}>
+          {value || placeholder || ""}
+        </span>
         <Clock className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
       </button>
 
       {open && (
         <div
           role="dialog"
-          aria-label={mode === "start" ? "Выбор времени начала" : "Выбор времени окончания"}
+          aria-label={
+            mode === "start"
+              ? "Выбор времени начала"
+              : mode === "any"
+                ? "Выбор времени"
+                : "Выбор времени окончания"
+          }
           className={cn(
-            "dt-popover absolute top-[calc(100%+8px)] z-50 w-[244px] max-w-[calc(100vw-48px)] rounded-[14px] border border-[var(--input-border)] bg-[var(--popover-bg,var(--bg-elevated))] p-2.5 text-foreground shadow-[var(--popover-shadow,var(--shadow))]",
+            "dt-popover absolute z-50 w-[244px] max-w-[calc(100vw-48px)] rounded-[14px] border border-[var(--input-border)] bg-[var(--popover-bg,var(--bg-elevated))] p-2.5 text-foreground shadow-[var(--popover-shadow,var(--shadow))]",
+            placement === "top" ? "dt-popover--top bottom-[calc(100%+8px)]" : "top-[calc(100%+8px)]",
             align === "right" ? "left-0 sm:left-auto sm:right-0" : "left-0",
           )}
         >
@@ -167,7 +195,9 @@ export const TimePicker = ({
             >
               {mode === "start"
                 ? "Своё время начала (ЧЧ:ММ)"
-                : "Своё время окончания (ЧЧ:ММ)"}
+                : mode === "any"
+                  ? "Своё время (ЧЧ:ММ)"
+                  : "Своё время окончания (ЧЧ:ММ)"}
             </label>
             <div className="flex gap-1.5">
               <input
@@ -176,7 +206,7 @@ export const TimePicker = ({
                 inputMode="numeric"
                 maxLength={8}
                 value={draft}
-                placeholder={mode === "start" ? "18:00" : "19:30"}
+                placeholder={mode === "start" ? "18:00" : mode === "any" ? "23:59" : "19:30"}
                 aria-invalid={error ? true : undefined}
                 aria-describedby={error ? errorId : undefined}
                 onChange={(e) => {
