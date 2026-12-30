@@ -131,6 +131,7 @@ const competitions: Competition[] = [
 describe("CompetitionsPage filtering and sorting", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    window.localStorage.clear();
     vi.mocked(adminCompetitionsApi.getAll).mockResolvedValue(competitions);
     vi.mocked(studentsApi.getAll).mockResolvedValue([]);
     vi.mocked(challengesApi.getAll).mockResolvedValue([]);
@@ -338,5 +339,89 @@ describe("CompetitionsPage filtering and sorting", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Не удалось создать соревнование: Поле «Название»: Название соревнования не должно превышать 200 символов",
     );
+  });
+
+  it("strips markdown tables from card preview and opens full description drawer", async () => {
+    const user = userEvent.setup();
+    vi.mocked(adminCompetitionsApi.getAll).mockResolvedValue([
+      {
+        ...competitions[0],
+        id: "c-md",
+        title: "Markdown CTF",
+        description: [
+          "## Правила",
+          "",
+          "Краткое введение для **участников**.",
+          "",
+          "| Категория | Баллы |",
+          "| --- | --- |",
+          "| Web | 100 |",
+          "| Crypto | 200 |",
+        ].join("\n"),
+      },
+    ]);
+
+    render(<CompetitionsPage />);
+    expect(await screen.findByText("Markdown CTF")).toBeInTheDocument();
+
+    // Card shows clean plain-text preview without markdown table markup
+    const card = screen.getByText("Markdown CTF").closest("section")!;
+    expect(within(card).queryByRole("table")).not.toBeInTheDocument();
+    expect(within(card).getByText(/Краткое введение для участников/i)).toBeInTheDocument();
+
+    // Open drawer via "Описание" button
+    await user.click(within(card).getByRole("button", { name: "Описание" }));
+    const drawer = await screen.findByRole("dialog");
+    expect(within(drawer).getByText("Markdown CTF")).toBeInTheDocument();
+    expect(within(drawer).getByRole("table")).toBeInTheDocument();
+    expect(within(drawer).getByText("Web")).toBeInTheDocument();
+    expect(within(drawer).getByRole("button", { name: "Глазами студента" })).toBeInTheDocument();
+
+    // Clicking "Редактировать" in drawer closes drawer and opens edit modal
+    await user.click(within(drawer).getByRole("button", { name: "Редактировать" }));
+    const editDialog = await screen.findByRole("dialog");
+    expect(within(editDialog).getByText("Редактировать соревнование")).toBeInTheDocument();
+  });
+
+  it("switches between card and table views and supports row actions in table view", async () => {
+    const user = userEvent.setup();
+    vi.mocked(adminCompetitionsApi.clone).mockResolvedValueOnce({
+      ...competitions[0],
+      id: "c-table-clone",
+      title: "Общий CTF (из таблицы)",
+      status: "draft",
+    });
+
+    render(<CompetitionsPage />);
+    await screen.findByText("Общий CTF");
+
+    const tableToggle = screen.getByRole("button", { name: "Таблица" });
+    const cardsToggle = screen.getByRole("button", { name: "Карточки" });
+    expect(cardsToggle).toHaveAttribute("aria-pressed", "true");
+
+    await user.click(tableToggle);
+    expect(tableToggle).toHaveAttribute("aria-pressed", "true");
+
+    const table = screen.getByRole("table");
+    const row = within(table).getByText("Общий CTF").closest("tr")!;
+    expect(within(row).getByText("3 CTF")).toBeInTheDocument();
+
+    await user.click(within(row).getByRole("button", { name: "Дублировать" }));
+    expect(adminCompetitionsApi.clone).toHaveBeenCalledWith(competitions[0].id);
+    expect(await within(table).findByText("Общий CTF (из таблицы)")).toBeInTheDocument();
+
+    await user.click(cardsToggle);
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+    expect(screen.getAllByRole("heading", { level: 3 }).length).toBe(5);
+  });
+
+  it("renders clean header subtitle and blue white-text create button", async () => {
+    render(<CompetitionsPage />);
+    await screen.findByText("Общий CTF");
+
+    expect(screen.queryByText(/из backend API/i)).not.toBeInTheDocument();
+    const createBtn = screen.getByRole("button", { name: /Создать соревнование/i });
+    expect(createBtn.className).toContain("!bg-[#2563eb]");
+    expect(createBtn.className).toContain("!text-white");
   });
 });

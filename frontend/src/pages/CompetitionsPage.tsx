@@ -1,8 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { BarChart3, Calendar, CheckSquare, Clock, Copy, Eye, Flag, Plus, RotateCcw, Search, Users } from "lucide-react";
+import { LayoutGrid, Plus, RotateCcw, Search, Table2 } from "lucide-react";
 import { useToastStore } from "@/entities/notification/model/toastStore";
-import { AudienceScopeFields, formatAudienceScopeLabel } from "@/features/academic/ui/AudienceScopeFields";
+import { AudienceScopeFields } from "@/features/academic/ui/AudienceScopeFields";
+import { CompetitionCard } from "@/features/competitions/ui/CompetitionCard";
+import { CompetitionDescriptionDrawer } from "@/features/competitions/ui/CompetitionDescriptionDrawer";
+import { CompetitionsTable } from "@/features/competitions/ui/CompetitionsTable";
 import { CompetitionStudentPreviewModal } from "@/features/preview/ui/CompetitionStudentPreviewModal";
 import { challengesApi } from "@/shared/api/services/challenges";
 import type { Challenge } from "@/shared/api/services/challenges";
@@ -27,31 +30,33 @@ import {
   type CompetitionSortKey,
   type CompetitionWindowFilter,
 } from "@/shared/lib/competitionFilters";
-import { getCompetitionWindowState } from "@/shared/lib/competitionWindow";
 import { useUrlSearchQuery } from "@/shared/lib/useUrlSearchQuery";
 import type { Competition, VisibilityScope } from "@/shared/types/competition";
 import type { Group, Stream, Student } from "@/shared/types/education";
-import { Badge } from "@/shared/ui/Badge/Badge";
 import { Button } from "@/shared/ui/Button/Button";
 import { Card } from "@/shared/ui/Card/Card";
 import { ConfirmModal } from "@/shared/ui/ConfirmModal/ConfirmModal";
 import { Input } from "@/shared/ui/Input/Input";
 import { Loader } from "@/shared/ui/Loader/Loader";
-import { MarkdownContent } from "@/shared/ui/MarkdownContent/MarkdownContent";
 import { MarkdownEditor } from "@/shared/ui/MarkdownEditor/MarkdownEditor";
 import { Modal } from "@/shared/ui/Modal/Modal";
 import { PageHeader } from "@/shared/ui/PageHeader/PageHeader";
 
-const selectClasses =
-  "ui-input rounded-sm border border-border bg-surface px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring";
+type CompetitionsViewMode = "cards" | "table";
 
-const statusLabels: Partial<Record<Competition["status"], string>> = {
-  draft: "Черновик",
-  active: "Активно",
-  completed: "Завершено",
+const VIEW_MODE_STORAGE_KEY = "competitions_view_mode";
+
+const readStoredViewMode = (): CompetitionsViewMode => {
+  try {
+    const raw = window.localStorage.getItem(VIEW_MODE_STORAGE_KEY);
+    return raw === "table" ? "table" : "cards";
+  } catch {
+    return "cards";
+  }
 };
-const formatCompetitionStatus = (status: Competition["status"]): string =>
-  statusLabels[status] ?? status;
+
+const selectClasses =
+  "ui-input h-9 min-h-[36px] rounded-sm border border-border bg-surface px-2.5 py-1.5 text-xs sm:text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring xl:w-auto xl:min-w-[140px]";
 
 const formatToLocalTime = (isoString?: string | null) => {
   if (!isoString) return "";
@@ -124,6 +129,8 @@ export const CompetitionsPage = () => {
   }>({ form: initialForm, taskIds: [] });
   const [deleteTarget, setDeleteTarget] = useState<Competition | null>(null);
   const [previewCompetition, setPreviewCompetition] = useState<Competition | null>(null);
+  const [descriptionCompetition, setDescriptionCompetition] = useState<Competition | null>(null);
+  const [viewMode, setViewMode] = useState<CompetitionsViewMode>(readStoredViewMode);
   const [isDeleting, setIsDeleting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const urlSearch = useUrlSearchQuery();
@@ -417,6 +424,15 @@ export const CompetitionsPage = () => {
     setFilters(DEFAULT_COMPETITION_FILTERS);
   };
 
+  const handleViewModeChange = (nextMode: CompetitionsViewMode) => {
+    setViewMode(nextMode);
+    try {
+      window.localStorage.setItem(VIEW_MODE_STORAGE_KEY, nextMode);
+    } catch {
+      // ignore storage errors
+    }
+  };
+
   if (isLoading) {
     return <Loader label="Загружаем соревнования..." />;
   }
@@ -425,9 +441,12 @@ export const CompetitionsPage = () => {
     <div className="space-y-5">
       <PageHeader
         title="Соревнования"
-        subtitle="Список соревнований из backend API и создание новых записей."
+        subtitle="Управление CTF-соревнованиями, расписанием и доступом участников."
         actions={
-          <Button onClick={handleCreateClick}>
+          <Button
+            onClick={handleCreateClick}
+            className="border-transparent !bg-[#2563eb] !text-white shadow-sm hover:!bg-[#1d4ed8]"
+          >
             <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
             <span>Создать соревнование</span>
           </Button>
@@ -435,31 +454,81 @@ export const CompetitionsPage = () => {
       />
 
       {items.length > 0 && (
-        <Card className="space-y-4">
-          <div className="flex flex-wrap items-center gap-2">
-            {COMPETITION_STATUS_ORDER.map((statusKey) => (
-              <button
-                key={statusKey}
-                type="button"
-                aria-pressed={filters.status === statusKey}
-                onClick={() => setFilters((current) => ({ ...current, status: statusKey }))}
-                className={cn(
-                  "inline-flex min-h-[36px] items-center gap-1.5 rounded-sm border px-3 py-1.5 text-xs font-medium transition-colors",
-                  filters.status === statusKey
-                    ? "border-primary bg-primary text-primary-foreground"
-                    : "border-border bg-surface text-foreground hover:bg-surface-hover",
-                )}
+        <Card className="space-y-3 p-3.5 sm:p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {COMPETITION_STATUS_ORDER.map((statusKey) => (
+                <button
+                  key={statusKey}
+                  type="button"
+                  aria-pressed={filters.status === statusKey}
+                  onClick={() => setFilters((current) => ({ ...current, status: statusKey }))}
+                  className={cn(
+                    "inline-flex min-h-[34px] items-center gap-1.5 rounded-sm border px-3 py-1.5 text-xs font-medium transition-colors",
+                    filters.status === statusKey
+                      ? "border-primary bg-primary text-primary-foreground"
+                      : "border-border bg-surface text-foreground hover:bg-surface-hover",
+                  )}
+                >
+                  <span>{COMPETITION_STATUS_FILTER_LABELS[statusKey]}</span>
+                  <span className="opacity-80 tabular-nums">({statusCounts[statusKey]})</span>
+                </button>
+              ))}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5">
+              <span className="text-xs text-muted-foreground tabular-nums">
+                Показано {visibleItems.length} из {items.length}
+              </span>
+
+              {isFiltered && (
+                <Button type="button" size="sm" variant="ghost" onClick={handleResetFilters}>
+                  <RotateCcw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>Сбросить фильтры</span>
+                </Button>
+              )}
+
+              <div
+                role="group"
+                aria-label="Режим отображения"
+                className="inline-flex items-center rounded-sm border border-border bg-muted/50 p-0.5"
               >
-                <span>{COMPETITION_STATUS_FILTER_LABELS[statusKey]}</span>
-                <span className="opacity-80 tabular-nums">({statusCounts[statusKey]})</span>
-              </button>
-            ))}
+                <button
+                  type="button"
+                  aria-pressed={viewMode === "cards"}
+                  onClick={() => handleViewModeChange("cards")}
+                  className={cn(
+                    "inline-flex min-h-[30px] items-center gap-1.5 rounded-[7px] px-2.5 py-1 text-xs font-medium transition-colors",
+                    viewMode === "cards"
+                      ? "bg-surface text-foreground shadow-sm"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  <LayoutGrid className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>Карточки</span>
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={viewMode === "table"}
+                  onClick={() => handleViewModeChange("table")}
+                  className={cn(
+                    "inline-flex min-h-[30px] items-center gap-1.5 rounded-[7px] px-2.5 py-1 text-xs font-medium transition-colors",
+                    viewMode === "table"
+                      ? "bg-surface text-foreground shadow-sm"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  <Table2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>Таблица</span>
+                </button>
+              </div>
+            </div>
           </div>
 
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
-            <div className="relative">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:flex xl:items-center">
+            <div className="relative xl:min-w-[200px] xl:flex-1">
               <Search
-                className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+                className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
                 aria-hidden="true"
               />
               <Input
@@ -469,7 +538,7 @@ export const CompetitionsPage = () => {
                 onChange={(event) =>
                   setFilters((current) => ({ ...current, search: event.target.value }))
                 }
-                className="pl-9"
+                className="h-9 min-h-[36px] py-1.5 pl-8 text-sm"
               />
             </div>
 
@@ -563,18 +632,6 @@ export const CompetitionsPage = () => {
               ))}
             </select>
           </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-            <span className="tabular-nums">
-              Показано {visibleItems.length} из {items.length}
-            </span>
-            {isFiltered && (
-              <Button type="button" size="sm" variant="ghost" onClick={handleResetFilters}>
-                <RotateCcw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                <span>Сбросить фильтры</span>
-              </Button>
-            )}
-          </div>
         </Card>
       )}
 
@@ -594,160 +651,28 @@ export const CompetitionsPage = () => {
             <span>Сбросить фильтры</span>
           </Button>
         </Card>
+      ) : viewMode === "table" ? (
+        <CompetitionsTable
+          items={visibleItems}
+          onOpenDescription={setDescriptionCompetition}
+          onPreview={setPreviewCompetition}
+          onEdit={handleEditClick}
+          onClone={(competition) => void handleCloneCompetition(competition)}
+          onDelete={setDeleteTarget}
+        />
       ) : (
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-          {visibleItems.map((competition) => {
-            const {
-              isActiveStatus,
-              startDate: startD,
-              endDate: endD,
-              isEnded,
-              isNotStarted,
-              isWindowOpen,
-            } = getCompetitionWindowState(competition);
-
-            let windowBadgeText = "Окно сдачи: открыто";
-            if (!isActiveStatus) {
-              windowBadgeText = "Окно сдачи: закрыто";
-            } else if (isEnded) {
-              windowBadgeText = "Окно сдачи: срок истёк";
-            } else if (isNotStarted) {
-              windowBadgeText = "Окно сдачи: ожидает старта";
-            }
-
-            return (
-              <Card key={competition.id}>
-                <div className="flex h-full flex-col justify-between gap-4">
-                  <div className="min-w-0 space-y-2.5">
-                    <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
-                      <h3 className="min-w-0 break-words text-lg font-semibold text-foreground">
-                        {competition.title}
-                      </h3>
-                      <div className="flex flex-wrap gap-1.5">
-                        {competition.testMode && (
-                          <Badge tone="warning">Тестовое CTF</Badge>
-                        )}
-                        <Badge tone={isActiveStatus ? "success" : "info"}>
-                          Статус: {formatCompetitionStatus(competition.status)}
-                        </Badge>
-                        <Badge
-                          tone={isWindowOpen ? "success" : isEnded ? "danger" : "neutral"}
-                          className="whitespace-normal text-left leading-snug"
-                        >
-                          {windowBadgeText}
-                        </Badge>
-                      </div>
-                    </div>
-                    <div className="min-w-0 text-sm text-muted-foreground">
-                      <MarkdownContent
-                        content={competition.description}
-                        compact
-                        emptyText="Описание не указано"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="space-y-3 border-t border-border pt-3">
-                    <div className="grid gap-1.5 text-xs text-muted-foreground">
-                      <div className="flex items-center gap-2 tabular-nums">
-                        <Calendar className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                        <span>
-                          Старт:{" "}
-                          {startD ? startD.toLocaleString("ru-RU") : "Не указан (открыто сразу)"}
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-2 tabular-nums">
-                        <Calendar className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                        <span>
-                          Финиш:{" "}
-                          {endD ? endD.toLocaleString("ru-RU") : "Без ограничения по времени"}
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <Clock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                        <span>Календарное состояние: {windowBadgeText}</span>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <CheckSquare className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                        <span>
-                          Тесты: {competition.sumTestPoints ? "Суммировать баллы" : "Не суммировать"}
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <BarChart3 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                        <span>
-                          Лидерборд: {competition.leaderboardHidden ? "Скрыт" : "Показан"}
-                        </span>
-                      </div>
-                      {competition.testMode && (
-                        <div className="flex items-center gap-2 text-warning">
-                          <Flag className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                          <span>Режим: Тестовое CTF (не идёт в рейтинг и игры)</span>
-                        </div>
-                      )}
-                      <div className="flex items-center gap-2 tabular-nums">
-                        <Users className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                        <span>
-                          Скрытых студентов: {competition.hiddenStudentIds?.length || 0}
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-2 tabular-nums">
-                        <Flag className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                        <span>
-                          Заданий CTF:{" "}
-                          {competition.tasksCount ??
-                            competition.taskIds?.length ??
-                            competition.tasks?.length ??
-                            0}
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <Users className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                        <span>Доступ: {formatAudienceScopeLabel(competition)}</span>
-                      </div>
-                    </div>
-
-                    <div className="flex flex-wrap gap-2">
-                      <Button
-                        size="sm"
-                        className="min-h-[40px] md:min-h-[34px]"
-                        variant="secondary"
-                        onClick={() => setPreviewCompetition(competition)}
-                      >
-                        <Eye className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                        <span>Глазами студента</span>
-                      </Button>
-                      <Button
-                        size="sm"
-                        className="min-h-[40px] md:min-h-[34px]"
-                        variant="secondary"
-                        onClick={() => handleEditClick(competition)}
-                      >
-                        Редактировать
-                      </Button>
-                      <Button
-                        size="sm"
-                        className="min-h-[40px] md:min-h-[34px]"
-                        variant="secondary"
-                        onClick={() => void handleCloneCompetition(competition)}
-                      >
-                        <Copy className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                        <span>Дублировать</span>
-                      </Button>
-                      <Button
-                        size="sm"
-                        className="min-h-[40px] md:min-h-[34px]"
-                        variant="danger"
-                        onClick={() => setDeleteTarget(competition)}
-                      >
-                        Удалить
-                      </Button>
-                    </div>
-                  </div>
-                </div>
-              </Card>
-            );
-          })}
+          {visibleItems.map((competition) => (
+            <CompetitionCard
+              key={competition.id}
+              competition={competition}
+              onOpenDescription={setDescriptionCompetition}
+              onPreview={setPreviewCompetition}
+              onEdit={handleEditClick}
+              onClone={(item) => void handleCloneCompetition(item)}
+              onDelete={setDeleteTarget}
+            />
+          ))}
         </div>
       )}
 
@@ -1129,6 +1054,13 @@ export const CompetitionsPage = () => {
         isLoading={isDeleting}
         onConfirm={handleConfirmDelete}
         onCancel={() => setDeleteTarget(null)}
+      />
+
+      <CompetitionDescriptionDrawer
+        competition={descriptionCompetition}
+        onClose={() => setDescriptionCompetition(null)}
+        onPreview={(competition) => setPreviewCompetition(competition)}
+        onEdit={(competition) => handleEditClick(competition)}
       />
 
       <CompetitionStudentPreviewModal
