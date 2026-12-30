@@ -14,7 +14,7 @@ RUN --mount=type=cache,target=/home/gradle/.gradle \
     gradle bootJar --no-daemon
 
 # Используем alpine-версию для минимального размера итогового образа
-FROM eclipse-temurin:21-jre-alpine
+FROM eclipse-temurin:25-jre-alpine
 
 WORKDIR /app
 
