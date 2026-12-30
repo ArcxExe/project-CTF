@@ -71,12 +71,13 @@ DISK_SIZE_MB=6144 MEMORY_SIZE_MB=256 OUT_DIR=./arch-vm-data ./arch-vm/build-imag
 Выгрузка выполняется **один раз** (и повторно только если вы сами меняли что-то в `arch-vm/`). Обычные деплои через CD не удаляют и не перезаписывают `/opt/project-ctf/arch-vm-data/`.
 
 ```bash
-ssh root@<VPS_IP> "df -h /opt/project-ctf && mkdir -p /opt/project-ctf/arch-vm-data"
-rsync -avz --sparse arch-vm-data/arch.img arch-vm-data/vmlinuz arch-vm-data/initramfs.img arch-vm-data/seabios.bin arch-vm-data/vgabios.bin root@<VPS_IP>:/opt/project-ctf/arch-vm-data/
+ssh root@<VPS_IP> "df -h /opt/project-ctf && mkdir -p /opt/project-ctf/arch-vm-data" && \
+tar -Sczf - -C arch-vm-data arch.img vmlinuz initramfs.img seabios.bin vgabios.bin \
+  | ssh root@<VPS_IP> "tar -Sxzf - -C /opt/project-ctf/arch-vm-data" && \
 scp arch-vm-data/manifest.json root@<VPS_IP>:/opt/project-ctf/arch-vm-data/
 ```
 
-`rsync --sparse` передаёт пустые блоки разреженного `arch.img` без копирования ~3 ГБ нулей и сохраняет его компактный размер на диске VPS. `manifest.json` загружается последним, чтобы во время обновления никто не получил новый манифест со старым/недозагруженным `arch.img`. После выгрузки nginx сразу начнёт раздавать `/arch-vm/*` (с `Accept-Ranges: bytes` и `Cache-Control: no-cache` для `manifest.json`); пересобирать контейнеры приложения не требуется.
+`tar -S` (`--sparse`) со сжатием gzip передаёт пустые блоки разреженного `arch.img` без копирования ~3 ГБ нулей и сохраняет его компактный размер на диске VPS (и не требует `rsync` на сервере). `manifest.json` загружается последним, только после успешной распаковки, чтобы во время обновления никто не получил новый манифест со старым/недозагруженным `arch.img`. После выгрузки nginx сразу начнёт раздавать `/arch-vm/*` (с `Accept-Ranges: bytes` и `Cache-Control: no-cache` для `manifest.json`); пересобирать контейнеры приложения не требуется.
 
 Проверка на проде:
 
