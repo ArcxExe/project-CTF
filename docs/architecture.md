@@ -1,112 +1,145 @@
-# CTF Platform - Проектирование взаимодействия (Architecture)
+# CTF Platform — Архитектура системы (Architecture)
 
 ## Архитектурный стиль
-Платформа спроектирована как **модульный монолит** (Backend на Spring Boot 4) и клиентское SPA-приложение (Frontend на React + TypeScript + Vite).
 
----
+Платформа спроектирована как **модульный монолит** (`backend` на Spring Boot 4.2 + PostgreSQL 16) с клиентским SPA-приложением (`frontend` на React 18 + TypeScript + Vite) за обратным прокси **Nginx**, а также двумя лёгкими сопутствующими сервисами на **Node.js 24**:
+- `telegram` — серверный бот для доставки уведомлений, ответов и рассылок (опциональный, `CHAT_SERVER_BOT=true` в production).
+- `arch-wisp` — WebSocket Wisp + DNS-over-HTTPS релей с жёсткой SSRF-защитой для опциональной браузерной ВМ Arch Linux 32 (`v86`).
 
-## Слои приложения (Backend)
-Приложение строится по классической 3-звенной архитектуре:
-1. **Controllers (REST API):** Принимают HTTP-запросы, валидируют входящие DTO (`@Valid`), вызывают сервисы, формируют и отдают стандартизированные ответы (DTO / `ResponseEntity`).
-2. **Services (Business Logic):** Содержат бизнес-правила платформы, расчет метрик ($v_1, v_2, S$), проверку флагов, обеспечивают транзакционность (`@Transactional`).
-3. **Repositories (Data Access):** Spring Data JPA интерфейсы для взаимодействия с СУБД PostgreSQL.
-
----
-
-## Структура пакетов Backend (`com.arcx.ctfplatform`)
-```text
-com.arcx.ctfplatform
-├── academic/       # Академическая структура: потоки (streams), группы, шкалы оценок, аналитика и импорт студентов
-├── attempts/       # Попытки сдачи решений флагов и файлов (Attempt), история попыток
-├── audit/          # Журнал сквозного аудита критических действий пользователей (AuditLog)
-├── auth/           # Аутентификация, генерация/проверка JWT, Spring Security конфигурация
-├── challenges/     # Модуль CTF-задач (CtfTask) и управление тасками
-├── common/         # Общие утилиты, кастомные исключения, GlobalExceptionHandler (@RestControllerAdvice)
-├── competitions/   # Соревнования (Competition), привязка задач и временные рамки
-├── leaderboard/    # Рейтинговая таблица, расчет метрик, стриминг обновлений через SSE
-├── modifiers/      # Игровые промокоды (PromoCode) и ручные корректировки баллов (ScoreAdjustment)
-├── scoring/        # Сервисы пересчета и агрегации баллов
-├── students/       # Учет успеваемости: баллы за лабораторные работы (LabScore), импорт оценок
-├── tests/          # Модуль тестирования: квизы, вопросы, варианты ответов и попытки прохождения
-└── users/          # Сущность User, роли (STUDENT, ADMIN, INSTRUCTOR), профиль пользователя
+```mermaid
+flowchart LR
+    Browser["Браузер (React 18 SPA)"] -->|HTTP/HTTPS :80/:443| Nginx["frontend (Nginx)"]
+    Nginx -->|/api/* + SSE| Backend["backend (Spring Boot 4.2 :8080)"]
+    Nginx -->|auth_request /_arch_auth + /ws/arch-wisp/ + /arch-wisp/dns-query| Wisp["arch-wisp (Node 24 :8085)"]
+    Nginx -->|/arch-vm/*| Img[("arch-vm-data (ro)")]
+    Backend -->|JDBC| Postgres[("PostgreSQL 16")]
+    Backend <-->|Internal Docker network /api/messages/bridge/*| Telegram["telegram (Node 24)"]
 ```
 
 ---
 
+## Слои Backend
+
+1. **Controllers (REST API):** принимают HTTP-запросы, валидируют входящие DTO (`@Valid`), проверяют права доступа и возвращают DTO / `ResponseEntity`.
+2. **Services (Business Logic):** содержат бизнес-правила, расчёт метрик ($v_1, v_2, S$), проверку флагов, транзакции (`@Transactional`), планировщики и SSE-уведомления.
+3. **Repositories (Data Access):** Spring Data JPA интерфейсы для работы с PostgreSQL 16. Схема управляется **94 миграциями Flyway** (`V1`–`V94`).
+
+---
+
+## Структура пакетов Backend (`com.arcx.ctfplatform`)
+
+```text
+com.arcx.ctfplatform
+├── academic/       # Потоки (streams), группы (group), расписание (schedule), посещаемость (attendance),
+│                   # ведомость (gradebook), аналитика, шкалы оценок, дашборды, импорт студентов, отчёты
+├── attempts/       # Попытки сдачи флагов, защита от брутфорса и история попыток
+├── audit/          # Сквозной журнал аудита (AuditLog) и политика хранения / авто-очистки
+├── auth/           # Регистрация, вход, ротация refresh-токенов, управление сессиями
+├── challenges/     # Каталог задач CTF, пользовательские категории, массовые операции, подсказки (hints)
+├── common/         # Security (JWT, CSRF, Cookies, Rate Limit, Headers, FlagHash, SSE-тикеты), config,
+│                   # GlobalExceptionHandler, storage, time, visibility, утилиты
+├── competitions/   # Соревнования, привязка задач, режимы тестирования и временные рамки
+├── leaderboard/    # Рейтинговая таблица, метрики, экспорт и SSE-стриминг
+├── lottery/        # Опциональный игровой модуль (лотерея, дроп, краш, слоты, рулетка, дуэли, темы)
+├── materials/      # Учебные Markdown/файловые материалы и прикрепление к задачам/занятиям
+├── messaging/      # Чат преподавателей и студентов, вложения, политики отправки, рассылки, мост Telegram
+├── modifiers/      # Промокоды (PromoCode) и ручные корректировки баллов (ScoreAdjustment)
+├── notifications/  # Центр внутриплатформенных уведомлений, расписания и тихие часы
+├── poker/          # Опциональный модуль покера
+├── students/       # Лабораторные работы, баллы за лабы, история изменений и импорт
+├── support/        # Опциональный AI-ассистент поддержки и его админ-настройки
+├── tests/          # Теоретические тесты/квизы, вопросы, варианты, пересдачи и QuizScheduler
+├── users/          # Сущность User, роли (ADMIN, INSTRUCTOR, STUDENT), профиль и сброс пароля
+└── wrapped/        # Итоговые семестровые карточки (Wrapped) и их конфигурация
+```
+
+---
+
+## Аутентификация, сессии и безопасность
+
+- **Cookies и JWT:** доступ строится на `HttpOnly`, `SameSite` cookie (`ctf_access_token` и `ctf_refresh_token` с путём `/api/auth`) с поддержкой ротации refresh-токенов (grace window `JWT_REFRESH_REUSE_GRACE_SECONDS`, по умолчанию `30` с).
+- **CSRF:** для мутирующих запросов с cookie-аутентификацией действует схема double-submit cookie (`ctf_csrf` + заголовок `X-CSRF-TOKEN`). Клиенты, использующие исключительно `Authorization: Bearer`, не попадают под проверку CSRF.
+- **Пароли и флаги:** пароли хешируются через BCrypt; флаги CTF хешируются через HMAC-SHA256 с отдельным секретом `FLAG_PEPPER` (в `prod` обязателен и должен отличаться от `JWT_SECRET`).
+- **Ограничения и блокировки:** блокировка входа после неудачных попыток (`LOGIN_MAX_FAILED_ATTEMPTS=5`, `LOGIN_LOCKOUT_MINUTES=15`), лимит неверных флагов (`5`/мин, `25`/ч), rate limiting на уровне Nginx (`auth_limit`, `api_limit`, `upload_limit`).
+- **SSE в реальном времени:** подключения к `/api/leaderboard/live`, `/api/leaderboard/events` и `/api/messages/events` авторизуются одноразовыми тикетами (TTL `30` с); в логах Nginx для SSE query-строка не записывается.
+- **Защита `arch-wisp`:** доступ к `/ws/arch-wisp/` и `/arch-wisp/dns-query` проходит через внутренний `auth_request /_arch_auth` (`/api/users/me`). Сам релей работает в `read_only` контейнере с `cap_drop: [ALL]` и блокирует приватные/служебные IPv4 и IPv6 диапазоны, однометочные и внутренние домены, а также порт `25`.
+- **Демо-аккаунты:** сидированные аккаунты с паролем по умолчанию блокируются при старте, если `DEMO_ACCOUNTS_ENABLED=false` (принудительно в `docker-compose.prod.yml`).
+
+---
+
 ## Архитектура Frontend (`frontend/src`)
-Frontend построен с использованием модульной FSD-подобной (Feature-Sliced Design) структуры:
-- **`app/`**: Инициализация роутинга (`router.tsx`), глобальные стили и переменные темы.
-- **`pages/`**: Страницы приложения для участников и администраторов (Dashboard, Competitions, Students, AdminAnalytics, AdminGradingScale, TestRunner и др.).
-- **`widgets/`**: Композиционные блоки разметки (например, `AppLayout`).
-- **`features/`**: Интерактивные фичи с бизнес-логикой (`auth`, переключение `theme`).
-- **`entities/`**: Бизнес-сущности и состояния (уведомления и пр.).
-- **`shared/`**: Переиспользуемые UI-компоненты (Card, Modal, DataTable, Badge, Button, Toaster), API-клиент (Axios/Fetch), типы TypeScript.
+
+Клиентская часть построена по **Feature-Sliced Design (FSD)** на **React 18.3 + TypeScript 5.6 + Vite 5.4 + Tailwind CSS 3.4 + Radix UI + Zustand + React Router 6** с ленивой загрузкой маршрутов (`React.lazy` + `Suspense`):
+
+- **`app/`**: маршрутизация (`router.tsx`), провайдеры, глобальные стили и CSS-переменные тем.
+- **`pages/`**: страницы ролей `/admin/*`, `/participant/*` и `/arch` (дашборды, студенты, группы, потоки, соревнования, задачи, тесты, ведомость, посещаемость, расписание, материалы, аналитика, аудит, Wrapped, поддержка, уведомления, профиль).
+- **`widgets/`**: композиционные блоки разметки (`AppLayout` для admin и participant).
+- **`features/`**: бизнес-фичи (`auth`, `academic`, `analytics`, `arch-vm`, `attempts`, `attendance`, `audit`, `challenges`, `command-palette`, `ctf`, `gradebook`, `grading`, `labs`, `materials`, `messaging`, `notifications`, `onboarding`, `preview`, `promo`, `schedule`, `seasonal`, `students`, `tests`, `theme`, `wrapped`, а также опциональные `lottery`, `drop`, `poker`, `roulette`, `crash`, `slots`, `blackjack`, `room12`).
+- **`entities/`**: бизнес-сущности и их локальное состояние.
+- **`shared/`**: UI-kit (Card, Modal, DataTable, Badge, Button, Toaster и др.), API-клиент с автоматическим refresh cookie, общие типы и утилиты.
 
 ---
 
 ## Правила работы с данными (DTO & Entity)
-- **Изоляция Entity:** Контроллеры строго работают с DTO (Request/Response) и никогда не принимают и не возвращают JPA Entity наружу.
-- **Маппинг:** Преобразование Entity <-> DTO осуществляется в сервисном слое или через вспомогательные методы/мапперы.
-- **Реактивность:** Обновления лидерборда и чата передаются на клиент в режиме реального времени через SSE (Server-Sent Events) с одноразовыми тикетами (TTL 30 с, `POST /api/leaderboard/sse-ticket`): `/api/leaderboard/live`, `/api/leaderboard/events` и `/api/messages/events` (с fallback на polling).
+
+- **Изоляция Entity:** REST-контроллеры работают только с DTO и не принимают/не возвращают JPA Entity напрямую.
+- **Схема БД:** `hibernate.ddl-auto: validate` — любые изменения структуры БД выполняются исключительно через новые Flyway-миграции.
+- **Время:** единым источником истины для дедлайнов, First Blood, таймеров тестов и рассылок является серверное время.
 
 ---
 
-## Основные группы REST API Контрактов
+## Основные группы REST API
 
-### 1. Аутентификация и пользователи (`/api/auth`, `/api/users`)
-- `POST /api/auth/register` — Регистрация нового пользователя (студента).
-- `POST /api/auth/login` — Вход в систему (по username или email), получение JWT токена.
-- `GET /api/users/me` — Профиль текущего авторизованного пользователя.
+### 1. Аутентификация и пользователи
+- `/api/auth` — регистрация, вход, refresh, выход.
+- `/api/users/me`, `/api/users/me/password`, `/api/admin/users/{userId}/reset-password` — профиль и смена/сброс паролей.
 
-### 2. Академическая структура и студенты (`/api/streams`, `/api/groups`, `/api/admin/students`)
-- `GET /api/streams`, `POST /api/streams`, `DELETE /api/streams/{id}` — Управление академическими потоками.
-- `GET /api/groups`, `POST /api/groups`, `DELETE /api/groups/{id}` — Управление академическими группами.
-- `GET /api/admin/students` — Список студентов с их статусами и привязкой к аккаунтам.
-- `POST /api/admin/students/import` — Массовый импорт студентов из CSV.
-- `PUT /api/admin/students/{id}/status` — Изменение статуса студента (ACTIVE, BLOCKED, OUT_OF_RATING, DISQUALIFIED).
-- `POST /api/admin/students/{id}/bind-user` — Привязка учетной записи к студенту.
+### 2. Академическая структура, студенты и дашборды
+- `/api/streams`, `/api/groups` — управление потоками и группами (включая настраиваемый учебный план).
+- `/api/admin/students` — управление студентами, импорт CSV, статусы, подтверждение привязки аккаунтов.
+- `/api/admin/dashboard`, `/api/student/dashboard`, `/api/admin/progress`, `/api/admin/academic` — сводные панели, прогресс и сбросы.
 
-### 3. Соревнования и задачи (`/api/competitions`, `/api/challenges`)
-- `GET /api/competitions`, `GET /api/competitions/{id}` — Список соревнований и информация о конкретном соревновании.
-- `POST /api/admin/competitions`, `PUT /api/admin/competitions/{id}`, `DELETE /api/admin/competitions/{id}` — Администрирование соревнований.
-- `GET /api/challenges`, `POST /api/challenges`, `PUT /api/challenges/{id}` — Управление задачами CTF.
-- `GET /api/challenges/{id}/flag` — (ADMIN) Просмотр флага задачи.
+### 3. Расписание и посещаемость
+- `/api/admin/schedule` — CRUD занятий (только `ADMIN`).
+- `/api/schedule/my`, `/api/schedule/my/{id}`, `/api/schedule/my/{id}/check-in`, `/api/schedule/my/export.ics` — расписание студента, самоотметка и экспорт `.ics`.
+- `/api/academic/attendance` — матрица посещаемости, сохранение ячейки и массовые отметки.
 
-### 4. Отправка решений и попытки (`/api/attempts`)
-- `POST /api/attempts/{id}/submit` — Отправка текстового флага на проверку.
-- `POST /api/attempts/{id}/submit-file` — *(устарел / отключён; `FILE_UPLOAD` помечен `@Deprecated` в `TaskType`)*.
-- `GET /api/attempts/history` — История попыток сдачи текущего пользователя.
-- `GET /api/admin/attempts/pending` — Список решений, ожидающих ручной проверки преподавателем.
-- `POST /api/admin/attempts/{id}/grade` — Выставление оценки и коэффициента за проверенное решение.
+### 4. Ведомость, лабораторные работы и шкалы оценок
+- `/api/gradebook` — сводная рейтинговая таблица.
+- `/api/labs`, `/api/admin/labs`, `/api/lab-scores`, `/api/admin/lab-scores` — учёт, история и импорт баллов за лабораторные работы.
+- `/api/admin/grading-scales` — динамические шкалы перевода $S$ в оценку.
 
-### 5. Квизы и тестирование (`/api/quizzes`, `/api/tests`, `/api/admin/quizzes`)
-- `POST /api/quizzes/{quizId}/start` — Старт прохождения теста (запуск серверного таймера).
-- `GET /api/quizzes/{quizId}/questions` — Получение вопросов теста.
-- `POST /api/quizzes/{quizId}/submit` — Отправка ответов на тест.
-- `GET /api/quizzes/attempts` — Попытки прохождения тестов.
-- `POST /api/admin/quizzes/tests/{testId}/questions` — Добавление вопросов и вариантов ответов администратором.
+### 5. Соревнования, задачи, подсказки и попытки
+- `/api/competitions`, `/api/admin/competitions` — соревнования и их настройки.
+- `/api/challenges`, `/api/admin/tasks` — задачи CTF, пользовательские категории, массовые операции.
+- `/api/admin/tasks/{taskId}/hints`, `/api/challenges/{taskId}/hints`, `/api/challenges/{taskId}/hints/{hintId}/unlock` — подсказки к задачам.
+- `/api/attempts` — история попыток; сабмит флагов выполняется через `/api/challenges/**`.
 
-### 6. Лабораторные работы (`/api/lab-scores`, `/api/admin/lab-scores`)
-- `GET /api/lab-scores` — Просмотр баллов за лабораторные работы.
-- `POST /api/admin/lab-scores` — Добавление/изменение баллов за лабораторные работы с указанием причины.
-- `POST /api/admin/lab-scores/import` — Массовый импорт баллов из CSV.
+### 6. Тесты и квизы
+- `/api/quizzes`, `/api/admin/quizzes`, `/api/tests`, `/api/admin/tests` — прохождение, серверный таймер, пересдачи, конструктор вопросов и вариантов.
 
-### 7. Модификаторы баллов: Промокоды и Корректировки (`/api/promo-codes`, `/api/score-adjustments`)
-- `POST /api/promo-codes/activate` — Активация промокода студентом.
-- `GET /api/admin/promo-codes`, `POST /api/admin/promo-codes` — Управление промокодами.
-- `GET /api/score-adjustments` — История корректировок.
-- `POST /api/admin/score-adjustments` — Начисление бонуса или штрафа преподавателем с указанием основания.
+### 7. Модификаторы баллов
+- `/api/promo-codes`, `/api/admin/promo-codes` — активация и управление промокодами.
+- `/api/score-adjustments`, `/api/admin/score-adjustments` — ручные бонусы и штрафы с указанием причины.
 
-### 8. Лидерборд, аналитика и шкалы оценок (`/api/leaderboard`, `/api/admin/analytics`, `/api/admin/grading-scales`)
-- `GET /api/leaderboard` — Текущий снимок лидерборда (баллы CTF, лабы, коэффициенты $v_1, v_2, S$).
-- `GET /api/leaderboard/live` и `GET /api/leaderboard/events` — Подключение к Server-Sent Events (SSE) по одноразовому тикету (`POST /api/leaderboard/sse-ticket`) для обновления таблицы лидеров в реальном времени.
-- `GET /api/metrics/export-v2` — Экспорт метрик студентов в формате CSV.
-- `GET /api/admin/analytics/group`, `/tasks`, `/student-tests`, `/student-challenges` — Сводная аналитика успеваемости и решения задач.
-- `GET /api/admin/grading-scales`, `POST /api/admin/grading-scales` — Настройка динамической шкалы перевода коэффициента $S$ в оценку (2, 3, 4, 5).
+### 8. Учебные материалы
+- `/api/materials`, `/api/admin/materials` — загрузка, просмотр и прикрепление Markdown/файловых материалов (до 50 МБ через Nginx).
 
-### 9. Ведомость посещаемости (`/api/academic/attendance`)
-Учёт посещений 8 лекций и 8 практик в виде матрицы (п. 3.4 регламента, не влияет на рейтинг).
-- `GET /api/academic/attendance/sheet?groupId={groupId}` — Матрица посещаемости группы (без `groupId` — все студенты), строки отсортированы по ФИО.
-- `PUT /api/academic/attendance/cell` — Мгновенное сохранение одной ячейки (статусы `PRESENT`, `ABSENT`, `EXCUSED`; `null` сбрасывает отметку). Только `ADMIN`.
-- `POST /api/academic/attendance/bulk` — Массовая отметка всей группы на занятие («Отметить всех присутствующими»). Только `ADMIN`.
+### 9. Сообщения и мост Telegram
+- `/api/messages` — диалоги, сообщения, вложения, рассылки, политики отправки, SSE `/api/messages/events`.
+- `/api/messages/telegram/server` — управление серверным ботом и прокси из админ-панели.
+- `/api/messages/bridge/*` — внутренний протокол обмена между backend и контейнером `telegram`.
 
+### 10. Лидерборд, аналитика, отчёты и Wrapped
+- `/api/leaderboard` — снимок рейтинга, выдача SSE-тикета и потоки `/live`, `/events`.
+- `/api/metrics`, `/api/reports`, `/api/admin/analytics` — аналитика и выгрузки отчётов в CSV.
+- `/api/wrapped`, `/api/admin/wrapped` — семестровые итоги (Wrapped).
+
+### 11. Уведомления, аудит и AI-поддержка
+- `/api/notifications` — уведомления пользователей и настройки доставки.
+- `/api/audit-logs` — журнал аудита, фильтрация и политика хранения / очистки.
+- `/api/support/chat`, `/api/admin/ai-support` — опциональный AI-ассистент поддержки.
+
+### 12. Опциональные игровые модули (Dodep)
+- `/api/lottery/**`, `/api/admin/lottery/**` — лотерея, дроп, краш, слоты, темы и управление доступом.
+- `/api/poker`, `/api/admin/poker` — покер.

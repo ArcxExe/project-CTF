@@ -1,0 +1,64 @@
+name: Bug report
+description: Report a bug or unexpected behavior in project-CTF
+labels: ["bug"]
+body:
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      description: Which part of the platform is affected?
+      options:
+        - Backend
+        - Frontend
+        - Telegram Bot
+        - Arch VM / Wisp
+        - Docker / Deployment
+        - Documentation
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: Description
+      description: A clear and concise summary of what went wrong.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Provide steps to reproduce the behavior.
+      placeholder: |
+        1. Log in as ...
+        2. Go to ...
+        3. Click ...
+        4. Observe error
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected vs actual behavior
+      description: What did you expect to happen, and what actually happened?
+    validations:
+      required: true
+
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Deployment mode, OS, browser, or runtime versions.
+      placeholder: |
+        - Deployment: docker-compose.yml / docker-compose.prod.yml / local dev
+        - OS: Linux / macOS / Windows
+        - Browser: Chrome / Firefox / Safari
+        - Commit / version:
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or screenshots
+      description: Paste relevant logs or attach screenshots (remove any secrets or tokens first).

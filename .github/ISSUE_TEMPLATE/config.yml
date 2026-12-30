@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Self-Hosting & Deployment Guide
+    url: https://github.com/ArcxExe/project-CTF/blob/master/docs/deployment.md
+    about: Check the deployment guide before opening a setup question.
+  - name: Architecture & API Overview
+    url: https://github.com/ArcxExe/project-CTF/blob/master/docs/architecture.md
+    about: Review backend modules, frontend FSD layout, and REST API groups.

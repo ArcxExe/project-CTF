@@ -1,64 +1,62 @@
-# Руководство по развертыванию (Deployment Guide) — VPS 1 ГБ ОЗУ
+# Руководство по развёртыванию (Production Deployment Guide)
 
-## Бот Telegram на сервере платформы
-
-В комплект поставки входит контейнер `telegram` (`CHAT_SERVER_BOT=true` по умолчанию в `docker-compose.prod.yml`). При деплое через CD секрет `CHAT_BRIDGE_SECRET` генерируется автоматически в серверном `.env`, если его там ещё нет. Редактировать `.env` вручную для запуска бота больше не требуется.
-
-После развёртывания войдите под `ADMIN` по HTTPS и откройте **Сообщения → Настройки → Бот и прокси**:
-1. Выберите **Через прокси** (HTTP/HTTPS/SOCKS5) или **Прямое подключение**.
-2. Вставьте токен Bot API из BotFather — имя бота определится автоматически через `getMe`.
-3. При необходимости укажите HTTPS-адрес платформы для кнопок в Telegram-уведомлениях.
-
-Переменные `CHAT_BOT_USERNAME` и `CHAT_PLATFORM_URL` в `.env` остаются необязательными и могут использоваться для жёсткой фиксации имени бота и адреса по умолчанию. Дополнительные входящие порты открывать не нужно. [Подробная инструкция по смене прокси и подключению преподавателей](../telegram/README.md).
-
-Эта заметка описывает процесс развертывания и обновления платформы **project-CTF** на виртуальном сервере (VPS) с ограниченными ресурсами (**1 ГБ ОЗУ**, 1 vCPU, ~9 ГБ SSD).
+Эта инструкция описывает развёртывание и обновление платформы **project-CTF** в production через [docker-compose.prod.yml](../docker-compose.prod.yml) и автоматический CI/CD на GitHub Actions.
 
 ---
 
-## 1. Главный принцип: почему собираем локально
+## 1. Принцип двухэтапной сборки
 
-Сборка проекта из исходников (`gradle bootJar` и `npm run build`) требует до **1–1.5 ГБ ОЗУ**. На сервере с 1 ГБ ОЗУ прямая сборка через обычный `docker-compose.yml` приведет к нехватке памяти (OOM Killer) и зависанию сервера.
+Сборка из исходников (`./gradlew bootJar` и `npm run build`) требует заметного объёма ОЗУ (до 1.5–2 ГБ). Чтобы не перегружать сервер и не вызывать OOM Killer на небольших VPS, применяется двухэтапная схема:
 
-Поэтому используется двухэтапная схема:
-1. **Тяжелая компиляция выполняется локально** (на рабочей машине разработчика):
-   * Backend компилируется в `backend/build/libs/ctf-platform-backend-0.1.0-SNAPSHOT.jar`.
-   * Frontend собирается в статику `frontend/dist/`.
-2. **На VPS отправляются уже готовые артефакты**, которые упаковываются в легкие рантайм-образы за пару секунд:
-   * [docker-compose.prod.yml](file:///home/arcx/code/project-CTF/docker-compose.prod.yml) — оптимизированный стек с лимитами памяти.
-   * [backend/Dockerfile.runtime](file:///home/arcx/code/project-CTF/backend/Dockerfile.runtime) — только `eclipse-temurin:21-jre-alpine` + готовый `.jar`.
-   * [frontend/Dockerfile.runtime](file:///home/arcx/code/project-CTF/frontend/Dockerfile.runtime) — только `nginx:1.30-alpine` + готовая папка `dist/` и [frontend/nginx.conf](file:///home/arcx/code/project-CTF/frontend/nginx.conf).
-
----
-
-## 2. Оптимизации под 1 ГБ ОЗУ
-
-В файле [docker-compose.prod.yml](file:///home/arcx/code/project-CTF/docker-compose.prod.yml) применены следующие настройки:
-
-* **Backend (Spring Boot 4 / Java 21) — ~310 МБ в рантайме (лимит 480 МБ):**
-  * `JAVA_TOOL_OPTIONS`: `-Xms128m -Xmx256m -XX:MaxMetaspaceSize=128m -XX:+UseSerialGC -Xss256k -XX:TieredStopAtLevel=1`
-    * `SerialGC` расходует минимум памяти на метаданные сборщика мусора (в отличие от `G1GC`).
-    * `-Xss256k` уменьшает размер стека каждого потока с 1 МБ до 256 КБ.
-    * `-XX:TieredStopAtLevel=1` отключает тяжелую C2 JIT-компиляцию, ускоряя старт и экономя ОЗУ.
-  * `SERVER_TOMCAT_THREADS_MAX: 30` (вместо 200 по умолчанию).
-  * `SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: 5` (вместо 10 по умолчанию).
-  * `SPRING_PROFILES_ACTIVE: prod` (отключает подробный вывод каждого SQL-запроса в консоль).
-* **PostgreSQL 16 (`postgres:16-alpine`) — ~40 МБ в рантайме (лимит 160 МБ):**
-  * Параметры запуска: `shared_buffers=64MB`, `work_mem=4MB`, `maintenance_work_mem=32MB`, `max_connections=25`.
-* **Frontend (`nginx:1.30-alpine`) — ~2.5 МБ в рантайме (лимит 64 МБ):**
-  * Раздает статику и проксирует `/api/` и `/actuator/` на `backend:8080`.
-  * Проброшены порты `80` (основной HTTP) и `3000`.
-  * В [frontend/nginx.conf](file:///home/arcx/code/project-CTF/frontend/nginx.conf) и [frontend/40-enable-tls.sh](file:///home/arcx/code/project-CTF/frontend/40-enable-tls.sh) отключена буферизация для SSE (без query в access log). Лимиты: API 60 r/s (burst 120), auth 10 r/m, upload 12 r/m; CTF `submit-file` до 10 МБ, импорты (задания/студенты/лабы) до 15 МБ, материалы до 50 МБ.
-  * Для prod-сессий (`HttpOnly` cookie + CSRF): `COOKIE_SECURE` по умолчанию `true` (требует HTTPS; для локального/plain HTTP нужно явно задать `COOKIE_SECURE=false`). Для HMAC-хеширования флагов в `prod` обязателен отдельный `FLAG_PEPPER` (отличный от `JWT_SECRET`).
-* **Telegram (`telegram`, `node:24-alpine`) — лимит 128 МБ:**
-  * Отдельный контейнер без опубликованных портов, с `read_only: true`, `cap_drop: [ALL]` и `init: true`.
+1. **Сборка артефактов выполняется локально или на раннере GitHub Actions:**
+   - Backend → `backend/build/libs/ctf-platform-backend-0.1.0-SNAPSHOT.jar`
+   - Frontend → `frontend/dist/`
+2. **На сервер отправляются готовые артефакты**, которые за секунды упаковываются в лёгкие рантайм-образы:
+   - [docker-compose.prod.yml](../docker-compose.prod.yml) — production-стек с лимитами памяти и безопасными дефолтами.
+   - [backend/Dockerfile.runtime](../backend/Dockerfile.runtime) — `eclipse-temurin:21-jre-alpine` + готовый `.jar`.
+   - [frontend/Dockerfile.runtime](../frontend/Dockerfile.runtime) — `nginx:1.30-alpine` + готовый `dist/`, [frontend/nginx.conf](../frontend/nginx.conf) и [frontend/40-enable-tls.sh](../frontend/40-enable-tls.sh).
+   - [telegram/Dockerfile](../telegram/Dockerfile) и [arch-wisp/Dockerfile](../arch-wisp/Dockerfile) — лёгкие `node:24-alpine` контейнеры без опубликованных портов.
 
 ---
 
-## 3. Первичная настройка нового сервера (выполняется 1 раз)
+## 2. Профили ресурсов и лимиты памяти
 
-Если вы переезжаете на новый чистый VPS, подключитесь к нему по SSH (`ssh root@<IP_СЕРВЕРА>`) и выполните:
+### Значения по умолчанию (`docker-compose.prod.yml`, сервер 4–6 ГБ ОЗУ)
 
-### 3.1. Настройка Swap (обязательно до 2 ГБ)
+| Сервис | Лимит памяти (env) | Ключевые параметры |
+| :--- | :--- | :--- |
+| **PostgreSQL 16** | `POSTGRES_MEM_LIMIT` (`1536m`) | `shared_buffers=384MB`, `work_mem=8MB`, `maintenance_work_mem=128MB`, `effective_cache_size=1536MB`, `max_connections=100` |
+| **Backend (Spring Boot 4.2)** | `BACKEND_MEM_LIMIT` (`3072m`) | `G1GC`, `-Xms512m -Xmx2048m -XX:MaxMetaspaceSize=256m`, Tomcat max `100`, Hikari max `25` |
+| **Frontend (Nginx 1.30)** | `FRONTEND_MEM_LIMIT` (`256m`) | Порты `80` и `443`, gzip, rate limiting, SSE без буферизации |
+| **Telegram (`node:24-alpine`)** | `128m` | Без портов на хост, `read_only: true`, `cap_drop: [ALL]`, `init: true` |
+| **Arch Wisp (`node:24-alpine`)** | `ARCH_WISP_MEM_LIMIT` (`64m`) | Без портов на хост, `read_only: true`, `cap_drop: [ALL]`, `init: true` |
+
+Порт `8080` backend публикуется только на loopback (`127.0.0.1:${BACKEND_PORT:-8080}:8080`). Наружу открыты только порты Nginx (`HTTP_PORT=80`, `HTTPS_PORT=443`).
+
+### Тюнинг под компактный VPS (1–2 ГБ ОЗУ)
+
+Для небольшого сервера добавьте в `.env` следующие переопределения (и обязательно настройте swap, см. шаг 3.1):
+
+```dotenv
+POSTGRES_MEM_LIMIT=160m
+BACKEND_MEM_LIMIT=480m
+FRONTEND_MEM_LIMIT=64m
+ARCH_WISP_MEM_LIMIT=64m
+JAVA_TOOL_OPTIONS=-Xms128m -Xmx256m -XX:MaxMetaspaceSize=128m -XX:+UseSerialGC -Xss256k -XX:TieredStopAtLevel=1
+SERVER_TOMCAT_THREADS_MAX=30
+SERVER_TOMCAT_THREADS_MIN_SPARE=5
+SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE=5
+SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE=2
+```
+
+---
+
+## 3. Первичная настройка сервера
+
+Подключитесь к VPS по SSH (`ssh root@<VPS_IP>`):
+
+### 3.1. Настройка Swap (рекомендуется для VPS 1–2 ГБ ОЗУ)
+
 ```bash
 fallocate -l 1G /swapfile || dd if=/dev/zero of=/swapfile bs=1M count=1024
 chmod 600 /swapfile
@@ -69,173 +67,219 @@ sysctl vm.swappiness=20
 free -h
 ```
 
-### 3.2. Установка Docker (минимальный набор без лишних пакетов)
-На небольших дисках (8–10 ГБ) важно ставить Docker с флагом `--no-install-recommends`, чтобы не тянуть тяжелые зависимости:
-```bash
-# Если на сервере Debian 11 (bullseye), переключаем репозитории на архивные:
-sed -i 's|http://security.debian.org/debian-security|http://archive.debian.org/debian-security|g' /etc/apt/sources.list || true
-sed -i 's|http://deb.debian.org/debian|http://archive.debian.org/debian|g' /etc/apt/sources.list || true
+### 3.2. Установка Docker и Docker Compose Plugin
 
-apt-get -o Acquire::Check-Valid-Until=false update
+```bash
+apt-get update
 apt-get install -y ca-certificates curl
 install -m 0755 -d /etc/apt/keyrings
 curl -fsSL https://download.docker.com/linux/debian/gpg -o /etc/apt/keyrings/docker.asc
 chmod a+r /etc/apt/keyrings/docker.asc
 echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/debian $(. /etc/os-release && echo "$VERSION_CODENAME") stable" > /etc/apt/sources.list.d/docker.list
 
-apt-get -o Acquire::Check-Valid-Until=false update
+apt-get update
 DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
     docker-ce docker-ce-cli containerd.io docker-compose-plugin
 systemctl enable --now docker
 ```
 
-### 3.3. Освобождение 80 порта и создание папки проекта
+### 3.3. Подготовка каталога и портов
+
 ```bash
 systemctl stop nginx apache2 httpd 2>/dev/null || true
 systemctl disable nginx apache2 httpd 2>/dev/null || true
-mkdir -p /opt/project-ctf
+mkdir -p /opt/project-ctf/{certs,arch-vm-data}
 ```
 
 ---
 
-## 4. Как деплоить и обновлять приложение (пошагово)
+## 4. TLS / HTTPS и Nginx
 
-Когда вы внесли изменения в код на своем компьютере и хотите обновить версию на сервере:
+Скрипт [frontend/40-enable-tls.sh](../frontend/40-enable-tls.sh) автоматически проверяет каталог `${TLS_CERTS_DIR:-./certs}` (монтируется в `/etc/nginx/certs:ro`):
 
-### Шаг 1. Соберите артефакты локально (на вашем ПК)
-Из корня проекта `/home/arcx/code/project-CTF`:
+- Если присутствуют непустые файлы `fullchain.pem` и `privkey.pem`, Nginx автоматически включает **HTTPS на порту 443** (TLSv1.2/TLSv1.3, HTTP/2, `HSTS`) и настраивает редирект **80 → 443**.
+- Если сертификатов нет, работает конфигурация HTTP на порту 80 из [frontend/nginx.conf](../frontend/nginx.conf). Для такого тестового режима нужно явно указать `COOKIE_SECURE=false` в `.env`, иначе браузер не сохранит `Secure`-cookie.
+
+Особенности конфигурации Nginx:
+- `/actuator` снаружи возвращает `404`. Проверка здоровья выполняется локально через `127.0.0.1:8080/actuator/health`.
+- Для SSE (`/api/leaderboard/live`, `/api/leaderboard/events`, `/api/messages/events`) отключены gzip и буферизация, а query-строка не пишется в `access.log`.
+- Лимиты запросов: `auth_limit` 10 r/m (burst 5), `api_limit` 60 r/s (burst 120), `upload_limit` 12 r/m; размер тела: `submit-file` до 10 МБ, импорты (задания/студенты/лабы) до 15 МБ, материалы до 50 МБ.
+
+---
+
+## 5. Ручная сборка и деплой
+
+### Шаг 1. Соберите артефакты локально
+
+Из корня репозитория:
+
 ```bash
-# 1. Сборка Backend (.jar)
+# 1. Backend (.jar)
 ./backend/gradlew -p backend bootJar --no-daemon
 
-# 2. Сборка Frontend (dist/)
+# 2. Frontend (dist/)
+npm --prefix frontend ci
 npm --prefix frontend run build
 ```
 
-### Шаг 2. Упакуйте только нужные для рантайма файлы и отправьте на VPS
+### Шаг 2. Упакуйте рантайм-бандл (совпадает с `.github/workflows/cd.yml`)
+
 ```bash
-# Создаем временную папку со сборкой
-rm -rf /tmp/ctf-deploy
-mkdir -p /tmp/ctf-deploy/backend/build/libs /tmp/ctf-deploy/frontend
+rm -rf /tmp/ctf-deploy /tmp/ctf-deploy.tar.gz
+mkdir -p /tmp/ctf-deploy/backend/build/libs \
+         /tmp/ctf-deploy/frontend \
+         /tmp/ctf-deploy/telegram/tgcloud/lib \
+         /tmp/ctf-deploy/arch-wisp
 
 cp docker-compose.prod.yml /tmp/ctf-deploy/docker-compose.yml
-mkdir -p /tmp/ctf-deploy/telegram/tgcloud/lib
-cp telegram/{Dockerfile,.dockerignore,package.json,package-lock.json,local-adapter.mjs} /tmp/ctf-deploy/telegram/
-cp -r telegram/server /tmp/ctf-deploy/telegram/
-cp telegram/tgcloud/lib/{chat.js,broadcast.js} /tmp/ctf-deploy/telegram/tgcloud/lib/
-cp backend/Dockerfile.runtime /tmp/ctf-deploy/backend/Dockerfile.runtime
-cp backend/build/libs/ctf-platform-backend-0.1.0-SNAPSHOT.jar /tmp/ctf-deploy/backend/build/libs/
-cp frontend/Dockerfile.runtime frontend/nginx.conf /tmp/ctf-deploy/frontend/
-cp -r frontend/dist /tmp/ctf-deploy/frontend/
 
-# Создаем базовый .env, если на сервере его еще нет.
-# Секреты генерируются случайно; не используйте dev-значения из репозитория.
+cp backend/Dockerfile.runtime backend/Dockerfile.runtime.dockerignore /tmp/ctf-deploy/backend/
+cp backend/build/libs/ctf-platform-backend-0.1.0-SNAPSHOT.jar /tmp/ctf-deploy/backend/build/libs/
+
+cp frontend/Dockerfile.runtime frontend/Dockerfile.runtime.dockerignore \
+   frontend/nginx.conf frontend/40-enable-tls.sh /tmp/ctf-deploy/frontend/
+cp -r frontend/dist /tmp/ctf-deploy/frontend/dist
+
+cp telegram/Dockerfile telegram/.dockerignore telegram/package.json \
+   telegram/package-lock.json telegram/local-adapter.mjs /tmp/ctf-deploy/telegram/
+cp -r telegram/server /tmp/ctf-deploy/telegram/
+cp telegram/tgcloud/lib/chat.js telegram/tgcloud/lib/broadcast.js \
+   telegram/tgcloud/lib/markdown.js /tmp/ctf-deploy/telegram/tgcloud/lib/
+
+cp arch-wisp/Dockerfile arch-wisp/.dockerignore arch-wisp/package.json \
+   arch-wisp/package-lock.json arch-wisp/ssrf-guard.mjs arch-wisp/server.mjs \
+   /tmp/ctf-deploy/arch-wisp/
+
+# Генерация шаблона .env со случайными секретами для первичного запуска
 cat > /tmp/ctf-deploy/.env.example << EOF
 SPRING_PROFILES_ACTIVE=prod
 DB_NAME=ctf_platform
 DB_USER=ctf_user
 DB_PASSWORD=$(openssl rand -hex 24)
 JWT_SECRET=$(openssl rand -base64 48 | tr -d '\n')
-JWT_ACCESS_TOKEN_TTL=3600000
+JWT_ACCESS_TOKEN_TTL=1800000
+JWT_REFRESH_TOKEN_TTL=2592000000
 FLAG_PEPPER=$(openssl rand -base64 32 | tr -d '\n')
+CHAT_SERVER_BOT=true
+CHAT_BRIDGE_SECRET=$(openssl rand -hex 32)
+COOKIE_SECURE=true
+SPRINGDOC_ENABLED=false
 BACKEND_PORT=8080
-FRONTEND_PORT=3000
+HTTP_PORT=80
+HTTPS_PORT=443
 EOF
 chmod 600 /tmp/ctf-deploy/.env.example
 
-# Архивация и отправка по SCP
 tar -czf /tmp/ctf-deploy.tar.gz -C /tmp/ctf-deploy .
 scp /tmp/ctf-deploy.tar.gz root@<VPS_IP>:/opt/project-ctf/deploy.tar.gz
 ```
 
-### Шаг 3. Распакуйте и перезапустите контейнеры на сервере
+### Шаг 3. Распакуйте и перезапустите на сервере
+
 ```bash
-ssh root@<VPS_IP> "cd /opt/project-ctf && tar -xzf deploy.tar.gz && rm -f deploy.tar.gz && [ ! -f .env ] && cp .env.example .env && chmod 600 .env; docker compose up -d --build"
+ssh root@<VPS_IP> "cd /opt/project-ctf && mkdir -p certs arch-vm-data && tar -xzf deploy.tar.gz && chmod +x frontend/40-enable-tls.sh && rm -f deploy.tar.gz && [ ! -f .env ] && cp .env.example .env && chmod 600 .env; docker compose up -d --build && docker image prune -f"
 ```
-*(База данных PostgreSQL хранится в Docker-томе `postgres_data`, поэтому при обычном `docker compose up -d --build` все данные сохраняются, а новые миграции Flyway накатываются автоматически).*
+
+Данные PostgreSQL хранятся в томе `postgres_data`, загруженные файлы — в `uploads_data`, зашифрованные настройки Telegram-бота — в `telegram_data`. При обычном `docker compose up -d --build` все данные сохраняются, а новые миграции Flyway накатываются автоматически.
+
+> **Важно:** для первого входа на чистой prod-БД задайте в `.env` переменные `ADMIN_INITIAL_EMAIL`, `ADMIN_INITIAL_USERNAME` и `ADMIN_INITIAL_PASSWORD` (демо-аккаунты принудительно отключены).
 
 ---
 
-## 5. Полезные команды для управления на сервере
+## 6. Полезные команды на сервере
 
-Подключитесь к серверу (`ssh root@<VPS_IP>`) и перейдите в папку `/opt/project-ctf`:
+В каталоге `/opt/project-ctf`:
 
 | Задача | Команда |
 | :--- | :--- |
-| **Проверить статус контейнеров** | `docker compose ps` |
-| **Посмотреть потребление ОЗУ и CPU** | `docker stats --no-stream` |
-| **Посмотреть логи Backend в реальном времени** | `docker compose logs -f --tail=100 backend` |
-| **Перезапустить только Backend** | `docker compose restart backend` |
-| **Проверить здоровье API** | `curl http://localhost/actuator/health` |
-| **Очистить старые неиспользуемые образы Docker** | `docker image prune -f` |
-| **Сделать бэкап базы данных в файл** | `docker compose exec -T postgres pg_dump -U ctf_user ctf_platform > backup.sql` |
-| **Полный сброс БД (удаление тома)** | `docker compose down -v && docker compose up -d` |
+| Статус контейнеров | `docker compose ps` |
+| Потребление ОЗУ и CPU | `docker stats --no-stream` |
+| Логи backend | `docker compose logs -f --tail=100 backend` |
+| Логи telegram / arch-wisp | `docker compose logs -f --tail=50 telegram arch-wisp` |
+| Перезапуск backend | `docker compose restart backend` |
+| Проверка здоровья API | `curl -fsS http://127.0.0.1:8080/actuator/health` |
+| Очистка старых образов | `docker image prune -f` |
+| Бэкап БД | `docker compose exec -T postgres pg_dump -U ctf_user ctf_platform > backup.sql` |
+| Полный сброс БД (удаляет данные!) | `docker compose down -v && docker compose up -d` |
 
 ---
 
-## 6. Автоматический CI/CD через GitHub Actions
+## 7. Автоматический CI/CD (GitHub Actions)
 
-В репозитории настроены два workflow в папке `.github/workflows/`:
+### 7.1. CI (`.github/workflows/ci.yml`)
+Запускается на `push` и `pull_request` в `master`, а также вручную:
+- **Telegram (`telegram`):** `npm ci --ignore-scripts`, `npm test` и `docker build .` на Node.js 24.
+- **Arch Wisp (`arch-wisp`):** `npm ci --ignore-scripts`, `npm test` и `docker build .` на Node.js 24.
+- **Backend (`backend`):** тесты с сервисным контейнером PostgreSQL 16 (`./gradlew test`) и сборка `bootJar` на Java 21.
+- **Frontend (`frontend`):** `npm ci` и сборка `npm run build` (включая `tsc -b`) на Node.js 26.
+- **Docker (`docker`):** валидация `docker-compose.yml`, `docker-compose.chat-local.yml`, `backend/docker-compose.yml`, `docker-compose.prod.yml` (включая негативные проверки на отсутствие `DB_PASSWORD` и `FLAG_PEPPER`), плюс сборка runtime (и при изменениях — полных) образов без публикации.
 
-### 6.1. CI (`.github/workflows/ci.yml`)
-Запускается на каждый `push` и `pull_request` в ветку `master`, а также вручную (`workflow_dispatch`):
-* **Backend:** прогон unit-тестов (`./gradlew test --no-daemon`) и сборка `bootJar` на Java 21 (с кэшированием Gradle и сохранением отчета тестов при падении).
-* **Frontend:** установка зависимостей (`npm ci`), проверка типов TypeScript и сборка Vite (`npm run build`) на Node.js 26.
-* **Docker & Compose:** валидация `docker-compose.yml` и `docker-compose.prod.yml` (`docker compose config --quiet`) и тестовая сборка как полных образов (`backend/Dockerfile`, `frontend/Dockerfile`), так и прод-рантайм образов (`backend/Dockerfile.runtime`, `frontend/Dockerfile.runtime`) (без публикации).
+### 7.2. CD (`.github/workflows/cd.yml`)
+Запускается после успешного `CI` на `push` в `master` или вручную из ветки `master`:
+1. Забирает готовые `backend-bootjar` и `frontend-dist` из CI (или собирает их заново при ручном запуске).
+2. Упаковывает `docker-compose.prod.yml`, `backend`, `frontend`, `telegram` (включая `markdown.js`) и `arch-wisp`.
+3. Доставляет архив по SCP на VPS, проверяет `.env` (не перезаписывая существующий), при отсутствии автоматически генерирует `FLAG_PEPPER` и `CHAT_BRIDGE_SECRET`.
+4. Пересобирает и поднимает контейнеры (`docker compose up -d --build`), чистит старые образы и проверяет `http://127.0.0.1:${BACKEND_PORT:-8080}/actuator/health`, а также статус running у `telegram` и `arch-wisp`.
 
-### 6.2. CD (`.github/workflows/cd.yml`)
-Запускается автоматически после успешного завершения `CI` на `push` в `master`, а также вручную через **Actions → CD → Run workflow** (разрешён только из ветки `master`):
-1. Собирает `bootJar` и `frontend/dist` прямо на раннере GitHub Actions (не нагружая VPS с 1 ГБ ОЗУ).
-2. Упаковывает рантайм-артефакты (`docker-compose.prod.yml`, `Dockerfile.runtime`, `.jar`, `nginx.conf`, `dist/`) в архив.
-3. Доставляет архив на VPS по `scp`, пересобирает легкие рантайм-контейнеры (`docker compose up -d --build`), чистит старые образы и проверяет `http://127.0.0.1/actuator/health`.
+### 7.3. Секреты GitHub Actions
 
-### 6.3. Настройка секретов для включения CD
-
-Добавьте секреты в **GitHub Repository → Settings → Secrets and variables → Actions** (или в Environment `production`):
+Добавляются в **Repository → Settings → Secrets and variables → Actions** (или в Environment `production`):
 
 | Имя | Тип | Обязательно | Описание |
 | :--- | :--- | :---: | :--- |
 | `VPS_HOST` | Secret | Да | IP-адрес или домен VPS |
-| `VPS_USER` | Secret | Да | Пользователь SSH (например, `root`) |
-| `VPS_SSH_KEY` | Secret | Один из двух | Приватный SSH-ключ (приоритетнее пароля, если заданы оба) |
-| `VPS_PASSWORD` | Secret | Один из двух | Пароль SSH для `VPS_USER` (используется через `sshpass`, если нет `VPS_SSH_KEY`) |
+| `VPS_USER` | Secret | Да | SSH-пользователь (например, `root`) |
+| `VPS_SSH_KEY` | Secret | Один из двух | Приватный SSH-ключ (имеет приоритет над паролем) |
+| `VPS_PASSWORD` | Secret | Один из двух | Пароль SSH (используется через `sshpass`) |
 | `VPS_PORT` | Secret | Нет | SSH-порт (по умолчанию `22`) |
-| `VPS_SSH_KNOWN_HOSTS` | Secret | Да | Вывод `ssh-keyscan -p <PORT> <HOST>` для строгой проверки ключа хоста (`StrictHostKeyChecking=yes`) |
-| `VPS_DEPLOY_PATH` | Variable / Secret | Нет | Путь к каталогу деплоя на VPS (по умолчанию `/opt/project-ctf`) |
-| `VPS_ENV_FILE` | Secret | Нет | Содержимое `.env` для автоматического создания на новом VPS, если файл еще отсутствует (существующий `.env` на сервере не перезаписывается) |
+| `VPS_SSH_KNOWN_HOSTS` | Secret | Да | Вывод `ssh-keyscan -p <PORT> <HOST>` (`StrictHostKeyChecking=yes`) |
+| `VPS_DEPLOY_PATH` | Variable / Secret | Нет | Каталог деплоя на VPS (по умолчанию `/opt/project-ctf`) |
+| `VPS_ENV_FILE` | Secret | Нет | Содержимое `.env` для создания на новом сервере, если файла ещё нет |
 
-> **Безопасность:** на серверах, инициализированных по старой инструкции, немедленно замените `JWT_SECRET` (`openssl rand -base64 48`), `FLAG_PEPPER` (`openssl rand -base64 32`, обязательно отличается от `JWT_SECRET`) и `DB_PASSWORD` в `/opt/project-ctf/.env` (CD не перезаписывает существующий `.env`). Backend с профилем `prod` не стартует, если `JWT_SECRET` совпадает с публичным dev-значением или если `FLAG_PEPPER` не задан / совпадает с `JWT_SECRET`.
-
-> **Важно:** перед первым автоматическим деплоем на VPS должен существовать файл `/opt/project-ctf/.env` с `JWT_SECRET` и `FLAG_PEPPER` (либо задан секрет `VPS_ENV_FILE`). Пока не заданы `VPS_HOST`, `VPS_USER`, `VPS_SSH_KNOWN_HOSTS` и хотя бы один из `VPS_SSH_KEY` / `VPS_PASSWORD`, автоматический запуск CD после CI мягко пропускается с предупреждением и не ломает статус сборки.
+> Пока не заданы `VPS_HOST`, `VPS_USER`, `VPS_SSH_KNOWN_HOSTS` и один из `VPS_SSH_KEY`/`VPS_PASSWORD`, автоматический CD мягко пропускается с предупреждением.
 
 ---
 
-## 7. Базовый образ Arch Linux 32 (`arch-vm-data/`)
+## 8. Бот Telegram на сервере
 
-Браузерный терминал-пасхалка (`v86`) использует статические артефакты образа, которые **не хранятся в git** и **не пересобираются на VPS**. Собирайте их локально **один раз** (или повторно только если меняли `arch-vm/`):
+Контейнер `telegram` включён по умолчанию в `docker-compose.prod.yml` (`CHAT_SERVER_BOT=true`). CD автоматически генерирует `CHAT_BRIDGE_SECRET`, если его ещё нет в `.env`.
+
+После развёртывания войдите под `ADMIN` по HTTPS и откройте **Сообщения → Настройки → Бот и прокси**:
+1. Выберите **Через прокси** (HTTP/HTTPS с CONNECT или SOCKS5) либо **Прямое подключение**.
+2. Вставьте токен Bot API из BotFather — имя бота определится автоматически через `getMe`.
+3. При необходимости укажите HTTPS-адрес платформы для кнопок в Telegram-уведомлениях.
+
+Подробнее: [telegram/README.md](../telegram/README.md).
+
+---
+
+## 9. Опциональный образ Arch Linux 32 (`arch-vm-data/`)
+
+Браузерный терминал (`v86`) использует статические артефакты образа, которые **не хранятся в git** и **не пересобираются на VPS**. Собирайте их локально:
 
 ```bash
 ./arch-vm/build-image.sh
 ```
 
-Скрипт создаёт `./arch-vm-data/` (`arch.img` 1024 МБ, `vmlinuz`, компактный `initramfs.img`, `seabios.bin`, `vgabios.bin`, `manifest.json`). Настройки (`DISK_SIZE_MB`, `MEMORY_SIZE_MB`, `OUT_DIR`, `KERNEL_PKG`) и чек-лист локальной проверки (`docker compose up -d --build` → `Ctrl+K` → `arch`) описаны в [arch-vm/README.md](../arch-vm/README.md).
+Скрипт создаёт `./arch-vm-data/` (`arch.img` по умолчанию **4096 МиБ** sparse, `vmlinuz`, компактный `initramfs.img`, `seabios.bin`, `vgabios.bin`, `manifest.json`). Настройки и чек-лист проверки описаны в [arch-vm/README.md](../arch-vm/README.md).
 
-### Выгрузка на VPS (после первого CD с этой фичей)
+### Выгрузка на VPS
 
-Обычные деплои через CD **не** удаляют и не перезаписывают `/opt/project-ctf/arch-vm-data/` (CD только создаёт каталог `mkdir -p arch-vm-data`, обновляет `arch-wisp` и проверяет, что контейнер запущен). Заливать образ вручную нужно один раз — и затем только при обновлении самого `arch-vm/`:
+Обычные деплои через CD не удаляют и не перезаписывают `/opt/project-ctf/arch-vm-data/`. Для первичной выгрузки (или обновления образа) используйте sparse `tar` поверх SSH — он не передаёт пустые блоки разреженного `arch.img` и не требует `rsync`:
 
 ```bash
-ssh root@<VPS_IP> "df -h /opt/project-ctf && mkdir -p /opt/project-ctf/arch-vm-data"
-scp arch-vm-data/arch.img arch-vm-data/vmlinuz arch-vm-data/initramfs.img arch-vm-data/seabios.bin arch-vm-data/vgabios.bin root@<VPS_IP>:/opt/project-ctf/arch-vm-data/
+ssh root@<VPS_IP> "df -h /opt/project-ctf && mkdir -p /opt/project-ctf/arch-vm-data" && \
+tar -Sczf - -C arch-vm-data arch.img vmlinuz initramfs.img seabios.bin vgabios.bin \
+  | ssh root@<VPS_IP> "tar -Sxzf - -C /opt/project-ctf/arch-vm-data" && \
 scp arch-vm-data/manifest.json root@<VPS_IP>:/opt/project-ctf/arch-vm-data/
 ```
 
-`manifest.json` загружается последним, чтобы во время обновления никто не поймал новый манифест со старым/недозагруженным `arch.img`. Контейнер `frontend` монтирует `${ARCH_VM_DIR:-./arch-vm-data}` в `/usr/share/nginx/arch-vm:ro` и раздаёт файлы с поддержкой byte-range (`Accept-Ranges: bytes`). Перезапускать контейнеры после копирования новых файлов не требуется.
+`manifest.json` загружается последним, чтобы никто не поймал новый манифест со старым или недозагруженным `arch.img`. Перезапускать контейнеры после копирования не требуется.
 
 ### Быстрая проверка на проде
 
 ```bash
-docker compose ps                                # arch-wisp running (без портов на хост)
+docker compose ps                                # arch-wisp running (без ports на хост)
 curl -I https://<ДОМЕН>/arch-vm/manifest.json    # 200 OK, Cache-Control: no-cache
 curl -I https://<ДОМЕН>/ws/arch-wisp/            # 401 (без cookie)
 ```
