@@ -10,7 +10,6 @@ import {
   type AnalyticsSummary,
   type CtfCompetitionAnalyticsResponse,
   type StudentAnalytics,
-  type TaskAnalytics,
   type StudentTestAnalytics,
   type StudentChallengeAnalytics,
 } from "@/shared/api/services/analytics";
@@ -85,7 +84,6 @@ export const AdminAnalyticsPage = () => {
 
   const [analytics, setAnalytics] = useState<AnalyticsSummary | null>(null);
   const [gradebookRows, setGradebookRows] = useState<GradebookRowDto[]>([]);
-  const [tasks, setTasks] = useState<TaskAnalytics[]>([]);
   const [studentTests, setStudentTests] = useState<StudentTestAnalytics[]>([]);
   const [studentChallenges, setStudentChallenges] = useState<StudentChallengeAnalytics[]>([]);
   const [ctfAnalytics, setCtfAnalytics] = useState<CtfCompetitionAnalyticsResponse | null>(null);
@@ -159,7 +157,7 @@ export const AdminAnalyticsPage = () => {
   }, []);
 
   useEffect(() => {
-    void loadData();
+    void loadData(false);
   }, [selectedFlowId, selectedGroupId]);
 
   const loadFilters = async () => {
@@ -172,13 +170,12 @@ export const AdminAnalyticsPage = () => {
     }
   };
 
-  const loadData = async () => {
+  const loadData = async (keepCompetitionId = false) => {
     setIsLoading(true);
     setLoadError(null);
     try {
-      const [aData, tData, stData, scData, gbData, ctfData] = await Promise.all([
+      const [aData, stData, scData, gbData, ctfData] = await Promise.all([
         analyticsApi.getGroupAnalytics(selectedGroupId || undefined, selectedFlowId || undefined),
-        analyticsApi.getTaskAnalytics(selectedGroupId || undefined, selectedFlowId || undefined),
         analyticsApi.getStudentTestAnalytics(selectedGroupId || undefined, selectedFlowId || undefined),
         analyticsApi.getStudentChallengeAnalytics(selectedGroupId || undefined, selectedFlowId || undefined),
         gradebookApi
@@ -186,23 +183,18 @@ export const AdminAnalyticsPage = () => {
           .catch(() => [] as GradebookRowDto[]),
         analyticsApi
           .getCtfCompetitionAnalytics(
-            selectedCompetitionId || undefined,
+            keepCompetitionId ? selectedCompetitionId || undefined : undefined,
             selectedGroupId || undefined,
             selectedFlowId || undefined,
           )
           .catch(() => null),
       ]);
       setAnalytics(aData);
-      setTasks(tData);
       setStudentTests(stData);
       setStudentChallenges(scData);
       setGradebookRows(gbData);
       setCtfAnalytics(ctfData);
-      if (ctfData?.selectedCompetitionId) {
-        setSelectedCompetitionId(ctfData.selectedCompetitionId);
-      } else if (!ctfData?.competitions?.length) {
-        setSelectedCompetitionId("");
-      }
+      setSelectedCompetitionId(ctfData?.selectedCompetitionId ?? "");
 
       if (aData.students.length > 0) {
         const matched =
@@ -295,15 +287,15 @@ export const AdminAnalyticsPage = () => {
     return searchFilteredTests.filter((t) => t.status !== "NOT_STARTED");
   }, [searchFilteredTests, hideInactiveTests]);
 
-  const ctfActiveCount = useMemo(() => {
-    const ctfStudents = ctfAnalytics?.students ?? [];
-    if (ctfStudents.length > 0) {
-      return ctfStudents.filter((s) => s.status !== "NOT_STARTED").length;
-    }
-    return 0;
-  }, [ctfAnalytics?.students]);
-
-  const ctfTotalCount = ctfAnalytics?.students?.length ?? 0;
+  const ctfCompetitionsCount = ctfAnalytics?.competitions?.length ?? 0;
+  const selectedGroupName = useMemo(
+    () => groups.find((g) => g.id === selectedGroupId)?.name ?? null,
+    [groups, selectedGroupId],
+  );
+  const selectedFlowName = useMemo(
+    () => flows.find((f) => f.id === selectedFlowId)?.name ?? null,
+    [flows, selectedFlowId],
+  );
   const activeTestsCount = useMemo(
     () => studentTests.filter((t) => t.status !== "NOT_STARTED").length,
     [studentTests],
@@ -551,7 +543,7 @@ export const AdminAnalyticsPage = () => {
             <button
               type="button"
               className="an-btn-primary"
-              onClick={() => void loadData()}
+              onClick={() => void loadData(true)}
               disabled={isLoading}
             >
               <RefreshCw
@@ -573,6 +565,7 @@ export const AdminAnalyticsPage = () => {
             onChange={(e) => {
               setSelectedFlowId(e.target.value);
               setSelectedGroupId("");
+              setSelectedCompetitionId("");
             }}
           >
             <option value="">Поток: Все потоки</option>
@@ -587,7 +580,10 @@ export const AdminAnalyticsPage = () => {
             aria-label="Группа"
             className="an-select-box"
             value={selectedGroupId}
-            onChange={(e) => setSelectedGroupId(e.target.value)}
+            onChange={(e) => {
+              setSelectedGroupId(e.target.value);
+              setSelectedCompetitionId("");
+            }}
           >
             <option value="">Группа: Все группы</option>
             {groups
@@ -611,7 +607,7 @@ export const AdminAnalyticsPage = () => {
         <ErrorState
           title="Не удалось загрузить аналитику"
           message={loadError ?? "Данные аналитики временно недоступны."}
-          onRetry={() => void loadData()}
+          onRetry={() => void loadData(true)}
           homeTo="/admin"
         />
       ) : (
@@ -643,9 +639,7 @@ export const AdminAnalyticsPage = () => {
                 onClick={() => setActiveTab("ctf")}
               >
                 <span>CTF-соревнования и First Blood</span>
-                <span className="an-tab-cnt">
-                  {ctfTotalCount > 0 ? `${ctfActiveCount} / ${ctfTotalCount}` : tasks.length}
-                </span>
+                <span className="an-tab-cnt">{ctfCompetitionsCount} CTF</span>
               </button>
 
               <button
@@ -881,7 +875,14 @@ export const AdminAnalyticsPage = () => {
               onSelectStudent={(studentId) => openStudentDrawer(studentId, "challenges")}
               isLoading={isCtfLoading}
               initialStudentSearch={urlSearch}
-              globalTasks={tasks}
+              hasActiveScopeFilter={Boolean(selectedGroupId || selectedFlowId)}
+              selectedGroupName={selectedGroupName}
+              selectedFlowName={selectedFlowName}
+              onResetScopeFilter={() => {
+                setSelectedFlowId("");
+                setSelectedGroupId("");
+                setSelectedCompetitionId("");
+              }}
             />
           )}
 
@@ -1026,7 +1027,9 @@ export const AdminAnalyticsPage = () => {
             studentTests={selectedStudentTests}
             studentChallenges={selectedStudentChallenges}
             studentCtfSummaries={studentCtfSummaries}
-            totalCompetitionsCount={ctfAnalytics?.competitions?.length ?? 0}
+            totalCompetitionsCount={
+              ctfAnalytics?.totalCompetitionsCount ?? ctfAnalytics?.competitions?.length ?? 0
+            }
             studentCtfFilterId={studentCtfFilterId}
             onChangeStudentCtfFilter={setStudentCtfFilterId}
             activeTab={drawerTab}

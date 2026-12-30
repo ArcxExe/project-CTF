@@ -186,30 +186,36 @@ describe("AdminAnalyticsPage", () => {
       const selectedId = competitionId || "comp-1";
       const isSecond = selectedId === "comp-2";
       return {
+        totalCompetitionsCount: 2,
         competitions: [
           {
             id: "comp-1",
             title: "Осенний CTF 2026",
             status: "ACTIVE",
-            startDate: "2026-12-08T09:00:00Z",
-            endDate: null,
-            totalTasksCount: 3,
+            startDate: "2026-12-19T09:45:00",
+            endDate: "2026-12-19T10:45:00",
+            totalTasksCount: 2,
             maxScore: 300,
             participatedStudentsCount: 1,
             solvedStudentsCount: 1,
             avgScore: 200,
+            totalStudentsCount: 2,
+            visibilityScope: "TARGETED",
+            targetGroupNames: ["БИТ-21"],
           },
           {
             id: "comp-2",
             title: "Зимний CTF 2026",
             status: "COMPLETED",
-            startDate: "2026-12-01T09:00:00Z",
-            endDate: "2026-12-02T18:00:00Z",
+            startDate: "2026-12-01T09:00:00",
+            endDate: "2026-12-02T18:00:00",
             totalTasksCount: 1,
             maxScore: 200,
             participatedStudentsCount: 1,
             solvedStudentsCount: 0,
             avgScore: 0,
+            totalStudentsCount: 1,
+            visibilityScope: "ALL",
           },
         ],
         selectedCompetitionId: selectedId,
@@ -217,13 +223,16 @@ describe("AdminAnalyticsPage", () => {
           id: selectedId,
           title: isSecond ? "Зимний CTF 2026" : "Осенний CTF 2026",
           status: isSecond ? "COMPLETED" : "ACTIVE",
-          startDate: isSecond ? "2026-12-01T09:00:00Z" : "2026-12-08T09:00:00Z",
-          endDate: isSecond ? "2026-12-02T18:00:00Z" : null,
-          totalTasksCount: isSecond ? 1 : 3,
+          startDate: isSecond ? "2026-12-01T09:00:00" : "2026-12-19T09:45:00",
+          endDate: isSecond ? "2026-12-02T18:00:00" : "2026-12-19T10:45:00",
+          totalTasksCount: isSecond ? 1 : 2,
           maxScore: isSecond ? 200 : 300,
           participatedStudentsCount: 1,
           solvedStudentsCount: isSecond ? 0 : 1,
           avgScore: isSecond ? 0 : 200,
+          totalStudentsCount: isSecond ? 1 : 2,
+          visibilityScope: isSecond ? "ALL" : "TARGETED",
+          targetGroupNames: isSecond ? [] : ["БИТ-21"],
         },
         students: isSecond
           ? [
@@ -295,21 +304,53 @@ describe("AdminAnalyticsPage", () => {
                 tasks: [],
               },
             ],
-        tasks: [
-          {
-            challengeId: "task-1",
-            challengeName: "SQLi Basics",
-            category: "WEB",
-            maxScore: 100,
-            solvedCount: 1,
-            totalStudentsCount: 2,
-            solvePercentage: 50,
-            firstBloodStudentName: "Иван Иванов",
-            firstBloodTime: "2026-12-08T09:45:00Z",
-            incorrectAttempts: 1,
-            avgSolveDurationSeconds: 1800,
-          },
-        ],
+        tasks: isSecond
+          ? [
+              {
+                challengeId: "task-2",
+                taskCode: "CRY-001",
+                challengeName: "RSA Easy",
+                category: "CRYPTO",
+                maxScore: 200,
+                solvedCount: 0,
+                totalStudentsCount: 1,
+                solvePercentage: 0,
+                firstBloodStudentName: "-",
+                firstBloodTime: "-",
+                incorrectAttempts: 1,
+                avgSolveDurationSeconds: null,
+              },
+            ]
+          : [
+              {
+                challengeId: "task-1",
+                taskCode: "WEB-001",
+                challengeName: "SQLi Basics",
+                category: "WEB",
+                maxScore: 100,
+                solvedCount: 1,
+                totalStudentsCount: 2,
+                solvePercentage: 50,
+                firstBloodStudentName: "Иван Иванов",
+                firstBloodTime: "2026-12-08T09:45:00Z",
+                incorrectAttempts: 1,
+                avgSolveDurationSeconds: 1800,
+              },
+              {
+                challengeId: "task-2",
+                taskCode: "CRY-001",
+                challengeName: "RSA Easy",
+                category: "CRYPTO",
+                maxScore: 200,
+                solvedCount: 0,
+                totalStudentsCount: 2,
+                solvePercentage: 0,
+                firstBloodStudentName: "-",
+                firstBloodTime: "-",
+                incorrectAttempts: 0,
+                avgSolveDurationSeconds: null,
+              },
+            ],
       };
     });
   });
@@ -401,26 +442,77 @@ describe("AdminAnalyticsPage", () => {
     expect(screen.queryByText("Антонов Антон")).not.toBeInTheDocument();
   });
 
-  it("renders per-CTF competition analytics with First Blood cards and hides inactive students by default", async () => {
+  it("renders per-CTF competition analytics with context badges, 4 KPIs, compact task table, and participants subtab", async () => {
     const user = userEvent.setup();
     render(<AdminAnalyticsPage />);
 
+    // Tab counter shows number of competitions instead of task count
     const ctfTab = await screen.findByRole("tab", { name: /CTF-соревнования и First Blood/ });
+    expect(within(ctfTab).getByText("2 CTF")).toBeInTheDocument();
     await user.click(ctfTab);
 
+    // Top context card with selector and badges
+    expect(screen.getByLabelText("Выбор CTF-соревнования")).toBeInTheDocument();
+    expect(screen.getByText("Доступ: БИТ-21")).toBeInTheDocument();
+    expect(screen.getByText("Активно")).toBeInTheDocument();
+    expect(screen.getByText(/19\.12\.2026 · 09:45–10:45/)).toBeInTheDocument();
+
+    // 4 KPI cards
+    expect(screen.getByText("Решили хотя бы 1 задачу")).toBeInTheDocument();
+    expect(screen.getByText("Средний балл (из макс.)")).toBeInTheDocument();
+    expect(screen.getByText("Взято First Blood / Задач")).toBeInTheDocument();
+    expect(screen.getAllByText("Неверных попыток").length).toBeGreaterThan(0);
+
+    // Subtab 1: Задачи и First Blood (compact table, no card grid)
+    expect(document.querySelector(".an-ctf-tasks-grid")).toBeNull();
+    expect(screen.getByRole("table")).toBeInTheDocument();
+    expect(screen.getByText("WEB-001")).toBeInTheDocument();
     expect(screen.getByText("SQLi Basics")).toBeInTheDocument();
-    expect(screen.getByText(/First Blood: Иван Иванов/)).toBeInTheDocument();
+    expect(screen.getByText(/Иван Иванов/)).toBeInTheDocument();
+
+    // Only-solved toggle is auto-enabled when >= 1 task is solved
+    const onlySolvedToggle = screen.getByLabelText(
+      /Только с решениями \/ First Blood \(1\)/,
+    ) as HTMLInputElement;
+    expect(onlySolvedToggle.checked).toBe(true);
+    expect(screen.queryByText("RSA Easy")).not.toBeInTheDocument();
+
+    // Unchecking reveals 0.0% task with dimmed zero values
+    await user.click(onlySolvedToggle);
+    expect(screen.getByText("RSA Easy")).toBeInTheDocument();
+    expect(screen.getByText("CRY-001")).toBeInTheDocument();
+    expect(screen.getByText("0.0%")).toHaveClass("an-num-zero");
+
+    // Category filter chips
+    await user.click(screen.getByRole("button", { name: /CRYPTO/ }));
+    expect(screen.getByText("RSA Easy")).toBeInTheDocument();
+    expect(screen.queryByText("SQLi Basics")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Все/ }));
+
+    // Search by task code / First Blood name
+    const taskSearch = screen.getByLabelText("Поиск по задачам CTF");
+    await user.type(taskSearch, "WEB-001");
+    expect(screen.getByText("SQLi Basics")).toBeInTheDocument();
+    expect(screen.queryByText("RSA Easy")).not.toBeInTheDocument();
+
+    // Subtab 2: Участники
+    const participantsTab = screen.getByRole("tab", { name: /Участники/ });
+    expect(within(participantsTab).getByText("1 / 2")).toBeInTheDocument();
+    await user.click(participantsTab);
+
     expect(screen.getAllByText("2 / 3").length).toBeGreaterThan(0);
     expect(screen.getAllByText("200 / 300 (66.7%)").length).toBeGreaterThan(0);
     expect(screen.getAllByText("1 ч 15 мин").length).toBeGreaterThan(0);
 
     // Inactive student is hidden by default
     expect(screen.queryByText("Неактивный Студент")).not.toBeInTheDocument();
-    const toggle = screen.getByLabelText(/Скрыть не приступавших \(1\)/) as HTMLInputElement;
-    expect(toggle.checked).toBe(true);
+    const hideInactiveToggle = screen.getByLabelText(
+      /Скрыть не приступавших \(1\)/,
+    ) as HTMLInputElement;
+    expect(hideInactiveToggle.checked).toBe(true);
 
     // Toggle off to show inactive
-    await user.click(toggle);
+    await user.click(hideInactiveToggle);
     expect(screen.getByText("Неактивный Студент")).toBeInTheDocument();
 
     // Expand per-student tasks inside selected CTF
@@ -433,9 +525,17 @@ describe("AdminAnalyticsPage", () => {
       ).toBeInTheDocument();
     });
     expect(screen.getAllByText("30 мин").length).toBeGreaterThan(0);
+
+    // Clicking student name opens StudentAnalyticsDrawer
+    await user.click(screen.getByRole("button", { name: /Иван Иванов/ }));
+    expect(
+      await screen.findByRole("dialog", {
+        name: "Индивидуальная карточка успеваемости студента",
+      }),
+    ).toBeInTheDocument();
   });
 
-  it("reloads per-CTF analytics when switching competition", async () => {
+  it("reloads per-CTF analytics when switching competition and auto-disables only-solved toggle when 0 solves", async () => {
     const user = userEvent.setup();
     render(<AdminAnalyticsPage />);
 
@@ -452,7 +552,100 @@ describe("AdminAnalyticsPage", () => {
         undefined,
       );
     });
+
+    // comp-2 has 0 solved tasks, so toggle automatically turns OFF and task is visible
+    const onlySolvedToggle = (await screen.findByLabelText(
+      /Только с решениями \/ First Blood \(0\)/,
+    )) as HTMLInputElement;
+    expect(onlySolvedToggle.checked).toBe(false);
+    expect(screen.getByText("RSA Easy")).toBeInTheDocument();
+
+    // Switch to Participants subtab to verify status
+    await user.click(screen.getByRole("tab", { name: /Участники/ }));
     expect(screen.getAllByText("Не успел").length).toBeGreaterThan(0);
+  });
+
+  it("auto-binds competition when group changes and shows Empty State with reset button when group has no CTF", async () => {
+    vi.mocked(groupsApi.getAll).mockResolvedValue([
+      { id: "grp-empty", name: "1-БИТ-999", streamId: "fl-1" } as any,
+    ]);
+    vi.mocked(analyticsApi.getCtfCompetitionAnalytics).mockImplementation(
+      async (competitionId, groupId) => {
+        if (groupId === "grp-empty") {
+          return {
+            totalCompetitionsCount: 2,
+            competitions: [],
+            selectedCompetitionId: null,
+            selectedCompetition: null,
+            students: [],
+            tasks: [],
+          };
+        }
+        return {
+          totalCompetitionsCount: 2,
+          competitions: [
+            {
+              id: competitionId || "comp-1",
+              title: "Осенний CTF 2026",
+              status: "ACTIVE",
+              startDate: "2026-12-19T09:45:00",
+              endDate: "2026-12-19T10:45:00",
+              totalTasksCount: 1,
+              maxScore: 100,
+              participatedStudentsCount: 1,
+              solvedStudentsCount: 1,
+              avgScore: 100,
+              totalStudentsCount: 1,
+              visibilityScope: "ALL",
+            },
+          ],
+          selectedCompetitionId: competitionId || "comp-1",
+          selectedCompetition: {
+            id: competitionId || "comp-1",
+            title: "Осенний CTF 2026",
+            status: "ACTIVE",
+            startDate: "2026-12-19T09:45:00",
+            endDate: "2026-12-19T10:45:00",
+            totalTasksCount: 1,
+            maxScore: 100,
+            participatedStudentsCount: 1,
+            solvedStudentsCount: 1,
+            avgScore: 100,
+            totalStudentsCount: 1,
+            visibilityScope: "ALL",
+          },
+          students: [],
+          tasks: [],
+        };
+      },
+    );
+
+    const user = userEvent.setup();
+    render(<AdminAnalyticsPage />);
+
+    const ctfTab = await screen.findByRole("tab", { name: /CTF-соревнования и First Blood/ });
+    await user.click(ctfTab);
+
+    // Select group with no bound competitions
+    await user.selectOptions(screen.getByLabelText("Группа"), "grp-empty");
+
+    await waitFor(() => {
+      expect(analyticsApi.getCtfCompetitionAnalytics).toHaveBeenCalledWith(
+        undefined,
+        "grp-empty",
+        undefined,
+      );
+    });
+
+    expect(
+      await screen.findByText("К выбранной группе не привязано CTF-соревнований"),
+    ).toBeInTheDocument();
+
+    // Reset filter button clears group and restores competitions
+    await user.click(screen.getByRole("button", { name: "Сбросить фильтр / показать все" }));
+    await waitFor(() => {
+      expect(screen.getByLabelText("Выбор CTF-соревнования")).toBeInTheDocument();
+    });
   });
 
   it("displays tests tab with hide-inactive toggle and opens student drawer with internal tabs", async () => {

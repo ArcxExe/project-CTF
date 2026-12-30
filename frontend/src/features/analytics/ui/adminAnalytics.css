@@ -772,7 +772,45 @@
   gap: 10px;
 }
 
-/* ===== CTF competition summary & task cards (First Blood) ===== */
+/* ===== CTF competition context card, KPIs, subtabs & compact task table ===== */
+.an-ctf-context-card {
+  background: var(--an-bg-card);
+  border: 1px solid var(--an-border);
+  border-radius: 14px;
+  padding: 14px 16px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.an-ctf-context-select-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1 1 300px;
+}
+.an-ctf-context-label {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--an-text-sec);
+  white-space: nowrap;
+}
+.an-ctf-comp-select {
+  min-width: 240px;
+  max-width: 420px;
+  width: 100%;
+  font-weight: 500;
+}
+.an-ctf-context-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
 .an-ctf-meta-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -792,67 +830,108 @@
   background: var(--an-bg-card);
   border: 1px solid var(--an-border);
   border-radius: 12px;
-  padding: 12px 14px;
-}
-.an-ctf-meta-card span {
-  display: block;
-  font-size: 11.5px;
-  color: var(--an-text-muted);
-}
-.an-ctf-meta-card strong {
-  display: block;
-  margin-top: 4px;
-  font-size: 16px;
-  font-weight: 700;
-  color: var(--an-text);
-}
-.an-ctf-meta-card strong.an-ctf-meta-window {
-  font-size: 12px;
-  font-weight: 600;
-  line-height: 1.4;
-}
-
-.an-ctf-tasks-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-  gap: 12px;
-}
-.an-ctf-task-card {
-  background: var(--an-bg-card);
-  border: 1px solid var(--an-border);
-  border-radius: 13px;
-  padding: 14px 16px;
+  padding: 13px 15px;
   display: flex;
   flex-direction: column;
   gap: 8px;
+  min-width: 0;
 }
-.an-ctf-task-title {
-  font-size: 14px;
+.an-ctf-meta-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+.an-ctf-meta-value {
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.2px;
+  color: var(--an-text);
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.an-ctf-meta-value small {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--an-text-muted);
+}
+
+.an-ctf-subtabs {
+  display: flex;
+  gap: 4px;
+  padding: 0 12px;
+  background: var(--an-bg-card);
+  border-bottom: 1px solid var(--an-border);
+  overflow-x: auto;
+}
+.an-ctf-cat-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 10px 16px;
+  background: var(--an-bg-card);
+  border-bottom: 1px solid var(--an-border);
+}
+
+.an-ctf-tasks-table-wrap {
+  max-height: 480px;
+  overflow-y: auto;
+  overflow-x: auto;
+}
+.an-ctf-tasks-table {
+  min-width: 780px;
+}
+.an-ctf-tasks-table tbody td {
+  padding: 8px 12px;
+}
+.an-task-title-cell {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 200px;
+}
+.an-task-code-badge {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11px;
   font-weight: 600;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: var(--an-bg-elevated);
+  border: 1px solid var(--an-border-strong);
+  color: var(--an-text-sec);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.an-task-title-text {
+  font-weight: 500;
   color: var(--an-text);
 }
-.an-ctf-task-cat {
-  font-size: 11px;
-  color: var(--an-text-muted);
-  margin-top: 2px;
-}
+
 .an-fb-pill {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
-  font-size: 12px;
+  gap: 4px 6px;
+  font-size: 11.5px;
   background: var(--an-amber-soft);
   color: var(--an-amber-text);
-  padding: 4px 10px;
-  border-radius: 8px;
+  padding: 3px 8px;
+  border-radius: 7px;
   font-weight: 600;
   width: fit-content;
   max-width: 100%;
 }
-.an-fb-empty {
-  font-size: 12px;
-  color: var(--an-text-muted);
-  padding: 4px 0;
+.an-fb-time {
+  font-weight: 500;
+  opacity: 0.85;
+  white-space: nowrap;
+}
+
+.an-ctf-empty-state {
+  padding: 44px 20px;
 }
 
 .an-expanded-panel {

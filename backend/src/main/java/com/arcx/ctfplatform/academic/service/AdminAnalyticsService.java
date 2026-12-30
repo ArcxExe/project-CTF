@@ -2,6 +2,7 @@ package com.arcx.ctfplatform.academic.service;
 
 import com.arcx.ctfplatform.academic.attendance.dto.StudentAttendanceRowDto;
 import com.arcx.ctfplatform.academic.attendance.service.AttendanceService;
+import com.arcx.ctfplatform.academic.entity.AcademicFlow;
 import com.arcx.ctfplatform.academic.entity.AcademicGroup;
 import com.arcx.ctfplatform.academic.entity.Student;
 import com.arcx.ctfplatform.academic.entity.StudentStatus;
@@ -14,6 +15,7 @@ import com.arcx.ctfplatform.attempts.repository.StudentTaskOpenRepository;
 import com.arcx.ctfplatform.challenges.entity.CtfTask;
 import com.arcx.ctfplatform.challenges.repository.CtfTaskRepository;
 import com.arcx.ctfplatform.common.visibility.AudienceScope;
+import com.arcx.ctfplatform.common.visibility.VisibilityScope;
 import com.arcx.ctfplatform.competitions.entity.Competition;
 import com.arcx.ctfplatform.competitions.entity.CompetitionStatus;
 import com.arcx.ctfplatform.competitions.repository.CompetitionRepository;
@@ -425,7 +427,13 @@ public class AdminAnalyticsService {
             int maxScore,
             int participatedStudentsCount,
             int solvedStudentsCount,
-            double avgScore
+            double avgScore,
+            int totalStudentsCount,
+            String visibilityScope,
+            List<UUID> targetFlowIds,
+            List<String> targetFlowNames,
+            List<UUID> targetGroupIds,
+            List<String> targetGroupNames
     ) {}
 
     public record CtfCompetitionStudentTaskAnalytics(
@@ -462,6 +470,7 @@ public class AdminAnalyticsService {
 
     public record CtfCompetitionTaskAnalytics(
             UUID challengeId,
+            String taskCode,
             String challengeName,
             String category,
             int maxScore,
@@ -479,7 +488,8 @@ public class AdminAnalyticsService {
             UUID selectedCompetitionId,
             CtfCompetitionSummary selectedCompetition,
             List<CtfCompetitionStudentAnalytics> students,
-            List<CtfCompetitionTaskAnalytics> tasks
+            List<CtfCompetitionTaskAnalytics> tasks,
+            int totalCompetitionsCount
     ) {}
 
     @Transactional(readOnly = true)
@@ -1203,11 +1213,26 @@ public class AdminAnalyticsService {
         Map<UUID, AcademicGroup> groupMap = academicGroupRepository.findAll().stream()
                 .collect(Collectors.toMap(AcademicGroup::getId, g -> g, (a, b) -> a));
 
-        List<Competition> competitions = sortCompetitions(
+        List<Competition> allCompetitions = sortCompetitions(
                 competitionRepository != null ? competitionRepository.findAll() : Collections.emptyList()
         );
-        if (competitions.isEmpty()) {
-            return new CtfCompetitionAnalyticsResponse(List.of(), null, null, List.of(), List.of());
+        if (allCompetitions.isEmpty()) {
+            return new CtfCompetitionAnalyticsResponse(List.of(), null, null, List.of(), List.of(), 0);
+        }
+
+        List<Competition> scopedCompetitions = (groupId == null && flowId == null)
+                ? allCompetitions
+                : sortScopedCompetitions(
+                        allCompetitions.stream()
+                                .filter(c -> isCompetitionMatchingScope(c, groupId, flowId, groupMap))
+                                .toList(),
+                        groupId,
+                        flowId
+                );
+        if (scopedCompetitions.isEmpty()) {
+            return new CtfCompetitionAnalyticsResponse(
+                    List.of(), null, null, List.of(), List.of(), allCompetitions.size()
+            );
         }
 
         List<Attempt> allAttempts = attemptRepository.findAll();
@@ -1217,13 +1242,13 @@ public class AdminAnalyticsService {
 
         Competition selectedComp = null;
         if (competitionId != null) {
-            selectedComp = competitions.stream()
+            selectedComp = scopedCompetitions.stream()
                     .filter(c -> competitionId.equals(c.getId()))
                     .findFirst()
                     .orElse(null);
         }
         if (selectedComp == null) {
-            selectedComp = competitions.get(0);
+            selectedComp = scopedCompetitions.get(0);
         }
 
         Instant now = Instant.now();
@@ -1232,7 +1257,7 @@ public class AdminAnalyticsService {
         List<CtfCompetitionStudentAnalytics> selectedStudents = List.of();
         List<CtfCompetitionTaskAnalytics> selectedTasks = List.of();
 
-        for (Competition comp : competitions) {
+        for (Competition comp : scopedCompetitions) {
             boolean competitionEnded = isCompetitionEnded(comp, now);
             List<CtfTask> compTasks = getActiveCompetitionTasks(comp);
             int maxScore = compTasks.stream().mapToInt(AdminAnalyticsService::resolveTaskMaxScore).sum();
@@ -1426,6 +1451,8 @@ public class AdminAnalyticsService {
             }
 
             double avgScore = compStudents.isEmpty() ? 0.0 : roundStatic(scoreSum / compStudents.size());
+            Set<AcademicFlow> targetFlows = safeTargetFlows(comp);
+            Set<AcademicGroup> targetGroups = safeTargetGroups(comp);
             CtfCompetitionSummary summary = new CtfCompetitionSummary(
                     comp.getId(),
                     comp.getTitle(),
@@ -1436,7 +1463,13 @@ public class AdminAnalyticsService {
                     maxScore,
                     participatedCount,
                     solvedStudentsCount,
-                    avgScore
+                    avgScore,
+                    compStudents.size(),
+                    comp.getVisibilityScope() != null ? comp.getVisibilityScope().name() : VisibilityScope.ALL.name(),
+                    AudienceScope.extractFlowIds(targetFlows),
+                    AudienceScope.extractFlowNames(targetFlows),
+                    AudienceScope.extractGroupIds(targetGroups),
+                    AudienceScope.extractGroupNames(targetGroups)
             );
             summaries.add(summary);
 
@@ -1488,6 +1521,7 @@ public class AdminAnalyticsService {
 
                     taskRows.add(new CtfCompetitionTaskAnalytics(
                             task.getId(),
+                            task.getTaskCode(),
                             task.getTitle(),
                             task.getCategory(),
                             resolveTaskMaxScore(task),
@@ -1509,8 +1543,117 @@ public class AdminAnalyticsService {
                 selectedComp.getId(),
                 selectedSummary,
                 selectedStudents,
-                selectedTasks
+                selectedTasks,
+                allCompetitions.size()
         );
+    }
+
+    private static Set<AcademicFlow> safeTargetFlows(Competition comp) {
+        if (comp == null) {
+            return Collections.emptySet();
+        }
+        try {
+            Set<AcademicFlow> flows = comp.getTargetFlows();
+            return flows != null ? flows : Collections.emptySet();
+        } catch (RuntimeException ignored) {
+            return Collections.emptySet();
+        }
+    }
+
+    private static Set<AcademicGroup> safeTargetGroups(Competition comp) {
+        if (comp == null) {
+            return Collections.emptySet();
+        }
+        try {
+            Set<AcademicGroup> groups = comp.getTargetGroups();
+            return groups != null ? groups : Collections.emptySet();
+        } catch (RuntimeException ignored) {
+            return Collections.emptySet();
+        }
+    }
+
+    private static boolean isCompetitionMatchingScope(
+            Competition comp,
+            UUID groupId,
+            UUID flowId,
+            Map<UUID, AcademicGroup> groupMap
+    ) {
+        if (groupId == null && flowId == null) {
+            return true;
+        }
+        if (groupId != null) {
+            AcademicGroup group = groupMap != null ? groupMap.get(groupId) : null;
+            UUID resolvedFlowId = group != null ? group.getStreamId() : flowId;
+            return AudienceScope.isCompetitionVisibleToStudent(
+                    comp,
+                    new AudienceScope.StudentAudience(resolvedFlowId, groupId)
+            );
+        }
+        if (comp.getVisibilityScope() == null || comp.getVisibilityScope() == VisibilityScope.ALL) {
+            return true;
+        }
+        for (AcademicFlow f : safeTargetFlows(comp)) {
+            if (f != null && flowId.equals(f.getId())) {
+                return true;
+            }
+        }
+        for (AcademicGroup tg : safeTargetGroups(comp)) {
+            if (tg == null) {
+                continue;
+            }
+            UUID tgStreamId = tg.getStreamId();
+            if (tgStreamId == null && groupMap != null && tg.getId() != null) {
+                AcademicGroup fullGroup = groupMap.get(tg.getId());
+                if (fullGroup != null) {
+                    tgStreamId = fullGroup.getStreamId();
+                }
+            }
+            if (flowId.equals(tgStreamId)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static int scopeSpecificityRank(Competition comp, UUID groupId, UUID flowId) {
+        if (comp == null || comp.getVisibilityScope() == null || comp.getVisibilityScope() == VisibilityScope.ALL) {
+            return 2;
+        }
+        if (groupId != null) {
+            for (AcademicGroup tg : safeTargetGroups(comp)) {
+                if (tg != null && groupId.equals(tg.getId())) {
+                    return 0;
+                }
+            }
+            return 1;
+        }
+        if (flowId != null) {
+            return 0;
+        }
+        return 2;
+    }
+
+    private List<Competition> sortScopedCompetitions(
+            List<Competition> competitions,
+            UUID groupId,
+            UUID flowId
+    ) {
+        if (groupId == null && flowId == null) {
+            return sortCompetitions(competitions);
+        }
+        if (competitions == null || competitions.isEmpty()) {
+            return Collections.emptyList();
+        }
+        return competitions.stream()
+                .filter(java.util.Objects::nonNull)
+                .sorted(Comparator
+                        .comparingInt((Competition c) -> c.getStatus() == CompetitionStatus.DRAFT ? 1 : 0)
+                        .thenComparingInt(c -> scopeSpecificityRank(c, groupId, flowId))
+                        .thenComparingInt(c -> c.getStatus() == CompetitionStatus.ACTIVE ? 0 : 1)
+                        .thenComparing(Competition::getStartDate, Comparator.nullsLast(Comparator.reverseOrder()))
+                        .thenComparing(Competition::getCreatedAt, Comparator.nullsLast(Comparator.reverseOrder()))
+                        .thenComparing(Competition::getTitle, Comparator.nullsLast(Comparator.naturalOrder())))
+                .toList();
     }
 
     private static boolean attemptBelongsToCompetition(Attempt attempt, Competition comp) {

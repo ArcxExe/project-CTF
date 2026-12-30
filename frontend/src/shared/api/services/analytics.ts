@@ -116,6 +116,12 @@ export interface CtfCompetitionSummary {
   participatedStudentsCount: number;
   solvedStudentsCount: number;
   avgScore: number;
+  totalStudentsCount?: number;
+  visibilityScope?: "ALL" | "TARGETED" | string;
+  targetFlowIds?: string[];
+  targetFlowNames?: string[];
+  targetGroupIds?: string[];
+  targetGroupNames?: string[];
 }
 
 export interface CtfCompetitionStudentTaskAnalytics {
@@ -152,6 +158,7 @@ export interface CtfCompetitionStudentAnalytics {
 
 export interface CtfCompetitionTaskAnalytics {
   challengeId: string;
+  taskCode?: string | null;
   challengeName: string;
   category: string;
   maxScore: number;
@@ -170,6 +177,7 @@ export interface CtfCompetitionAnalyticsResponse {
   selectedCompetition: CtfCompetitionSummary | null;
   students: CtfCompetitionStudentAnalytics[];
   tasks: CtfCompetitionTaskAnalytics[];
+  totalCompetitionsCount?: number;
 }
 
 export const analyticsApi = {

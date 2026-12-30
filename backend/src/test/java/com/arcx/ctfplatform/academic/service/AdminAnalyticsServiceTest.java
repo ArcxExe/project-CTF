@@ -994,4 +994,143 @@ class AdminAnalyticsServiceTest {
         assertThat(titles).containsExactlyInAnyOrder("REC-001", "WEB-011", "OLD-001");
         assertThat(titles).doesNotContain("LIN-002", "RES-001");
     }
+
+    @Test
+    @DisplayName("getCtfCompetitionAnalytics scopes and prioritizes competitions by group, ignores stale foreign competitionId, and exposes taskCode/audience metadata")
+    void testGetCtfCompetitionAnalyticsScopesAndPrioritizesByGroup() {
+        CompetitionRepository compRepo = mock(CompetitionRepository.class);
+        StudentTaskOpenRepository openRepo = mock(StudentTaskOpenRepository.class);
+        adminAnalyticsService.setCompetitionRepository(compRepo);
+        adminAnalyticsService.setStudentTaskOpenRepository(openRepo);
+
+        UUID g104Id = UUID.randomUUID();
+        UUID g112Id = UUID.randomUUID();
+        AcademicGroup g104 = AcademicGroup.builder().id(g104Id).name("3-ИАИТ-104").build();
+        AcademicGroup g112 = AcademicGroup.builder().id(g112Id).name("3-ИАИТ-112").build();
+
+        UUID s104Id = UUID.randomUUID();
+        Student s104 = Student.builder()
+                .id(s104Id).firstName("Кирилл").lastName("Ивлев").academicGroup(g104).status(StudentStatus.ACTIVE).build();
+        UUID s112Id = UUID.randomUUID();
+        Student s112 = Student.builder()
+                .id(s112Id).firstName("Анна").lastName("Петрова").academicGroup(g112).status(StudentStatus.ACTIVE).build();
+
+        CtfTask task104 = new CtfTask();
+        task104.setId(UUID.randomUUID());
+        task104.setTaskCode("REC-001");
+        task104.setTitle("Recon Warmup");
+        task104.setCategory("Recon");
+        task104.setMaxScore(50);
+        task104.setPool("MAIN");
+
+        CtfTask taskAll = new CtfTask();
+        taskAll.setId(UUID.randomUUID());
+        taskAll.setTaskCode("WEB-011");
+        taskAll.setTitle("Web Sandbox");
+        taskAll.setCategory("Web");
+        taskAll.setMaxScore(20);
+        taskAll.setPool("MAIN");
+
+        CtfTask task112 = new CtfTask();
+        task112.setId(UUID.randomUUID());
+        task112.setTaskCode("LIN-002");
+        task112.setTitle("Linux Only 112");
+        task112.setCategory("Linux");
+        task112.setMaxScore(30);
+        task112.setPool("MAIN");
+
+        UUID comp112Id = UUID.randomUUID();
+        Competition comp112 = Competition.builder()
+                .id(comp112Id)
+                .title("CTF 3-ИАИТ-112")
+                .status(CompetitionStatus.ACTIVE)
+                .startDate(Instant.parse("2026-12-20T09:00:00Z"))
+                .visibilityScope(com.arcx.ctfplatform.common.visibility.VisibilityScope.TARGETED)
+                .targetGroups(new LinkedHashSet<>(Set.of(g112)))
+                .tasks(new LinkedHashSet<>(Set.of(task112)))
+                .build();
+
+        UUID compAllId = UUID.randomUUID();
+        Competition compAll = Competition.builder()
+                .id(compAllId)
+                .title("Тренировочный полигон")
+                .status(CompetitionStatus.ACTIVE)
+                .startDate(Instant.parse("2026-12-19T09:00:00Z"))
+                .visibilityScope(com.arcx.ctfplatform.common.visibility.VisibilityScope.ALL)
+                .tasks(new LinkedHashSet<>(Set.of(taskAll)))
+                .build();
+
+        UUID comp104Id = UUID.randomUUID();
+        Competition comp104 = Competition.builder()
+                .id(comp104Id)
+                .title("CTF 3-ИАИТ-104")
+                .status(CompetitionStatus.ACTIVE)
+                .startDate(Instant.parse("2026-12-18T09:00:00Z"))
+                .visibilityScope(com.arcx.ctfplatform.common.visibility.VisibilityScope.TARGETED)
+                .targetGroups(new LinkedHashSet<>(Set.of(g104)))
+                .tasks(new LinkedHashSet<>(Set.of(task104)))
+                .build();
+
+        when(studentRepository.findAll()).thenReturn(List.of(s104, s112));
+        when(academicGroupRepository.findAll()).thenReturn(List.of(g104, g112));
+        when(compRepo.findAll()).thenReturn(List.of(comp112, compAll, comp104));
+        when(attemptRepository.findAll()).thenReturn(List.of());
+        when(openRepo.findAllByStudentIdIn(any())).thenReturn(List.of());
+
+        AdminAnalyticsService.CtfCompetitionAnalyticsResponse res =
+                adminAnalyticsService.getCtfCompetitionAnalytics(null, g104Id, null);
+
+        assertThat(res.totalCompetitionsCount()).isEqualTo(3);
+        assertThat(res.competitions())
+                .extracting(AdminAnalyticsService.CtfCompetitionSummary::id)
+                .containsExactly(comp104Id, compAllId);
+        assertThat(res.selectedCompetitionId()).isEqualTo(comp104Id);
+        assertThat(res.selectedCompetition().visibilityScope()).isEqualTo("TARGETED");
+        assertThat(res.selectedCompetition().targetGroupNames()).containsExactly("3-ИАИТ-104");
+        assertThat(res.selectedCompetition().totalStudentsCount()).isEqualTo(1);
+        assertThat(res.tasks()).hasSize(1);
+        assertThat(res.tasks().get(0).taskCode()).isEqualTo("REC-001");
+
+        // Stale competitionId belonging to another group is ignored and falls back to comp104
+        AdminAnalyticsService.CtfCompetitionAnalyticsResponse staleRes =
+                adminAnalyticsService.getCtfCompetitionAnalytics(comp112Id, g104Id, null);
+        assertThat(staleRes.selectedCompetitionId()).isEqualTo(comp104Id);
+    }
+
+    @Test
+    @DisplayName("getCtfCompetitionAnalytics returns empty payload with totalCompetitionsCount when group has no bound competitions")
+    void testGetCtfCompetitionAnalyticsReturnsEmptyWhenGroupHasNoBoundCompetitions() {
+        CompetitionRepository compRepo = mock(CompetitionRepository.class);
+        StudentTaskOpenRepository openRepo = mock(StudentTaskOpenRepository.class);
+        adminAnalyticsService.setCompetitionRepository(compRepo);
+        adminAnalyticsService.setStudentTaskOpenRepository(openRepo);
+
+        UUID gOtherId = UUID.randomUUID();
+        UUID g999Id = UUID.randomUUID();
+        AcademicGroup gOther = AcademicGroup.builder().id(gOtherId).name("3-ИАИТ-104").build();
+        AcademicGroup g999 = AcademicGroup.builder().id(g999Id).name("1-БИТ-999").build();
+
+        Competition compOther = Competition.builder()
+                .id(UUID.randomUUID())
+                .title("CTF 3-ИАИТ-104")
+                .status(CompetitionStatus.ACTIVE)
+                .visibilityScope(com.arcx.ctfplatform.common.visibility.VisibilityScope.TARGETED)
+                .targetGroups(new LinkedHashSet<>(Set.of(gOther)))
+                .tasks(new LinkedHashSet<>())
+                .build();
+
+        when(studentRepository.findAll()).thenReturn(List.of());
+        when(academicGroupRepository.findAll()).thenReturn(List.of(gOther, g999));
+        when(compRepo.findAll()).thenReturn(List.of(compOther));
+
+        AdminAnalyticsService.CtfCompetitionAnalyticsResponse res =
+                adminAnalyticsService.getCtfCompetitionAnalytics(null, g999Id, null);
+
+        assertThat(res.competitions()).isEmpty();
+        assertThat(res.selectedCompetitionId()).isNull();
+        assertThat(res.selectedCompetition()).isNull();
+        assertThat(res.students()).isEmpty();
+        assertThat(res.tasks()).isEmpty();
+        assertThat(res.totalCompetitionsCount()).isEqualTo(1);
+    }
 }
