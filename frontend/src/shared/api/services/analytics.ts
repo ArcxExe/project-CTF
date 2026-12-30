@@ -52,6 +52,7 @@ export interface StudentAnalytics {
   maxKtScore?: number;
   maxTotalPoints?: number;
   ctfNorm?: number;
+  accessibleCompetitionIds?: string[];
 }
 
 export interface AnalyticsSummary {

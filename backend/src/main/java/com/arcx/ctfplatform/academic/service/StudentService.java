@@ -259,7 +259,8 @@ public class StudentService {
                 String submittedFlag,
                 boolean isCorrect,
                 Integer scoreAwarded,
-                Instant submittedAt
+                Instant submittedAt,
+                String taskCategory
         ) {}
 
         List<AttemptRow> parsed = new ArrayList<>(rows.size());
@@ -277,7 +278,8 @@ public class StudentService {
                     (String) row[5],
                     Boolean.TRUE.equals(row[6]),
                     (Integer) row[7],
-                    (Instant) row[8]
+                    (Instant) row[8],
+                    row.length > 9 ? (String) row[9] : null
             );
             parsed.add(item);
             if (!item.isCorrect()) {
@@ -352,7 +354,8 @@ public class StudentService {
                     item.isCorrect(),
                     item.scoreAwarded(),
                     item.submittedAt(),
-                    signals
+                    signals,
+                    item.taskCategory()
             ));
         }
         return result;

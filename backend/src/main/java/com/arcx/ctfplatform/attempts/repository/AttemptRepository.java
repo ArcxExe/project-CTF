@@ -103,7 +103,7 @@ public interface AttemptRepository extends JpaRepository<Attempt, UUID> {
     java.util.List<Attempt> findFileAttempts(org.springframework.data.domain.Pageable pageable);
 
     @org.springframework.data.jpa.repository.Query(
-        "SELECT a.id, a.taskId, c.title, a.competitionId, comp.title, a.submittedFlag, a.isCorrect, a.scoreAwarded, a.submittedAt " +
+        "SELECT a.id, a.taskId, c.title, a.competitionId, comp.title, a.submittedFlag, a.isCorrect, a.scoreAwarded, a.submittedAt, c.category " +
         "FROM Attempt a JOIN CtfTask c ON a.taskId = c.id LEFT JOIN Competition comp ON a.competitionId = comp.id " +
         "WHERE a.studentId = :studentId " +
         "AND (:taskId IS NULL OR a.taskId = :taskId) " +

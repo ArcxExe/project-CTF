@@ -6,6 +6,7 @@ import { analyticsApi } from "@/shared/api/services/analytics";
 import { gradebookApi } from "@/shared/api/services/gradebook";
 import { groupsApi } from "@/shared/api/services/groups";
 import { streamsApi } from "@/shared/api/services/streams";
+import { studentsApi, type AdminStudentAttempt } from "@/shared/api/services/students";
 import { AdminAnalyticsPage } from "./AdminAnalyticsPage";
 
 const mockPush = vi.fn();
@@ -18,6 +19,11 @@ vi.mock("@/shared/api/services/analytics");
 vi.mock("@/shared/api/services/gradebook");
 vi.mock("@/shared/api/services/groups");
 vi.mock("@/shared/api/services/streams");
+vi.mock("@/shared/api/services/students", () => ({
+  studentsApi: {
+    getStudentAttempts: vi.fn(),
+  },
+}));
 
 const baseStudent = {
   id: "stu-1",
@@ -56,6 +62,8 @@ describe("AdminAnalyticsPage", () => {
     vi.mocked(groupsApi.getAll).mockResolvedValue([]);
     vi.mocked(gradebookApi.getGradebook).mockResolvedValue([]);
     vi.mocked(gradebookApi.exportXlsx).mockResolvedValue(undefined);
+    vi.mocked(studentsApi.getStudentAttempts).mockResolvedValue([]);
+    vi.mocked(studentsApi.getStudentAttempts).mockResolvedValue([]);
 
     vi.mocked(analyticsApi.getGroupAnalytics).mockResolvedValue({
       metrics: {
@@ -716,6 +724,237 @@ describe("AdminAnalyticsPage", () => {
     await user.click(screen.getByRole("button", { name: "Перейти к Иванову" }));
     await waitFor(() => {
       expect(within(drawer).getByRole("heading", { name: "Иван Иванов" })).toBeInTheDocument();
+    });
+  });
+
+  it("filters competitions in drawer by accessibleCompetitionIds", async () => {
+    vi.mocked(analyticsApi.getGroupAnalytics).mockResolvedValueOnce({
+      metrics: {
+        maxLabScore: 143,
+        maxCtfScore: 300,
+        avgLabScore: 120,
+        avgCtfScore: 200,
+        admissionPercentage: 100,
+        blockedOrDisqualifiedCount: 0,
+        maxKtScore: 100,
+        ctfNorm: 40,
+      },
+      students: [
+        { ...baseStudent, id: "stu-1", groupName: "3-ИАИТ-104", accessibleCompetitionIds: ["comp-1"] },
+      ],
+    });
+    vi.mocked(analyticsApi.getStudentChallengeAnalytics).mockResolvedValueOnce([
+      {
+        studentId: "stu-1",
+        studentName: "Иван Иванов",
+        groupName: "3-ИАИТ-104",
+        challengeId: "task-1",
+        challengeName: "SQLi Basics",
+        category: "WEB",
+        maxScore: 100,
+        solved: true,
+        scoreAwarded: 100,
+        attemptsCount: 2,
+        date: "2026-12-08T10:30:00Z",
+        competitionIds: ["comp-1"],
+        competitionTitles: ["Осенний CTF 2026"],
+        startedAt: "2026-12-08T10:00:00Z",
+        solvedAt: "2026-12-08T10:30:00Z",
+        durationSeconds: 1800,
+      },
+    ]);
+
+    const user = userEvent.setup();
+    render(<AdminAnalyticsPage />);
+
+    await user.click(await screen.findByText("Иван Иванов"));
+    const drawer = await screen.findByRole("dialog");
+    await user.click(within(drawer).getByRole("tab", { name: /Задания CTF \(1\)/ }));
+
+    expect(within(drawer).getByText(/Показаны соревнования группы 3-ИАИТ-104 \(1 из 2\)/)).toBeInTheDocument();
+    const filterSelect = within(drawer).getByLabelText("Фильтр задач студента по CTF");
+    expect(within(filterSelect).getByRole("option", { name: "Осенний CTF 2026" })).toBeInTheDocument();
+    expect(within(filterSelect).queryByRole("option", { name: "Зимний CTF 2026" })).not.toBeInTheDocument();
+  });
+
+  it("supports status, category, search filters and sorting in Задания CTF drawer tab", async () => {
+    vi.mocked(analyticsApi.getStudentChallengeAnalytics).mockResolvedValueOnce([
+      {
+        studentId: "stu-1",
+        studentName: "Иван Иванов",
+        groupName: "БИТ-21",
+        challengeId: "t-solved",
+        challengeName: "WEB-001",
+        category: "Web",
+        maxScore: 100,
+        solved: true,
+        scoreAwarded: 100,
+        attemptsCount: 1,
+        date: "2026-12-08T10:30:00Z",
+        competitionIds: ["comp-1"],
+        competitionTitles: ["Осенний CTF 2026"],
+        startedAt: "2026-12-08T10:00:00Z",
+        solvedAt: "2026-12-08T10:30:00Z",
+        durationSeconds: 1800,
+      },
+      {
+        studentId: "stu-1",
+        studentName: "Иван Иванов",
+        groupName: "БИТ-21",
+        challengeId: "t-wrong",
+        challengeName: "REC-001",
+        category: "Recon",
+        maxScore: 50,
+        solved: false,
+        scoreAwarded: 0,
+        attemptsCount: 3,
+        date: "2026-12-08T11:00:00Z",
+        competitionIds: ["comp-1"],
+        competitionTitles: ["Осенний CTF 2026"],
+        startedAt: "2026-12-08T10:45:00Z",
+        solvedAt: "-",
+        durationSeconds: null,
+      },
+      {
+        studentId: "stu-1",
+        studentName: "Иван Иванов",
+        groupName: "БИТ-21",
+        challengeId: "t-idle",
+        challengeName: "LIN-002",
+        category: "Linux",
+        maxScore: 10,
+        solved: false,
+        scoreAwarded: 0,
+        attemptsCount: 0,
+        date: "-",
+        competitionIds: ["comp-1"],
+        competitionTitles: ["Осенний CTF 2026"],
+        startedAt: "-",
+        solvedAt: "-",
+        durationSeconds: null,
+      },
+    ]);
+
+    const user = userEvent.setup();
+    render(<AdminAnalyticsPage />);
+
+    await user.click(await screen.findByText("Иван Иванов"));
+    const drawer = await screen.findByRole("dialog");
+    await user.click(within(drawer).getByRole("tab", { name: /Задания CTF \(3\)/ }));
+
+    // Status filter: С ошибками
+    await user.click(within(drawer).getByRole("button", { name: /С ошибками \(1\)/ }));
+    expect(within(drawer).getByText("REC-001")).toBeInTheDocument();
+    expect(within(drawer).queryByText("WEB-001")).not.toBeInTheDocument();
+    expect(within(drawer).queryByText("LIN-002")).not.toBeInTheDocument();
+
+    // Status filter: Не приступал
+    await user.click(within(drawer).getByRole("button", { name: /Не приступал \(1\)/ }));
+    expect(within(drawer).getByText("LIN-002")).toBeInTheDocument();
+    expect(within(drawer).queryByText("REC-001")).not.toBeInTheDocument();
+
+    // Reset to Все, filter by category
+    await user.click(within(drawer).getByRole("button", { name: /Все \(3\)/ }));
+    await user.selectOptions(within(drawer).getByLabelText("Фильтр задач по категории"), "Web");
+    expect(within(drawer).getByText("WEB-001")).toBeInTheDocument();
+    expect(within(drawer).queryByText("REC-001")).not.toBeInTheDocument();
+
+    // Reset category, sort by category
+    await user.selectOptions(within(drawer).getByLabelText("Фильтр задач по категории"), "");
+    await user.selectOptions(within(drawer).getByLabelText("Сортировка заданий CTF"), "category");
+    const cards = within(drawer).getAllByRole("article");
+    expect(within(cards[0]).getByText("LIN-002")).toBeInTheDocument();
+    expect(within(cards[1]).getByText("REC-001")).toBeInTheDocument();
+    expect(within(cards[2]).getByText("WEB-001")).toBeInTheDocument();
+
+    // Search
+    await user.type(within(drawer).getByLabelText("Поиск задания CTF"), "REC-001");
+    expect(within(drawer).getByText("REC-001")).toBeInTheDocument();
+    expect(within(drawer).queryByText("WEB-001")).not.toBeInTheDocument();
+  });
+
+  it("renders Attempts tab inside drawer with filtering, signals toggle, task jump, and retry on error", async () => {
+    const sampleAttempts: AdminStudentAttempt[] = [
+      {
+        id: "att-1",
+        taskId: "task-1",
+        taskTitle: "SQLi Basics",
+        taskCategory: "WEB",
+        competitionId: "comp-1",
+        competitionTitle: "Осенний CTF 2026",
+        submittedFlag: "CTF{stage}",
+        isCorrect: true,
+        scoreAwarded: 100,
+        submittedAt: "2026-12-19T10:22:56Z",
+        signals: [],
+      },
+      {
+        id: "att-2",
+        taskId: "task-2",
+        taskTitle: "RSA Easy",
+        taskCategory: "CRYPTO",
+        competitionId: "comp-2",
+        competitionTitle: "Зимний CTF 2026",
+        submittedFlag: "CTF{db2}",
+        isCorrect: false,
+        scoreAwarded: 0,
+        submittedAt: "2026-12-19T10:21:28Z",
+        signals: ["Совпадение неверного флага с другим студентом"],
+      },
+    ];
+    vi.mocked(studentsApi.getStudentAttempts).mockResolvedValue(sampleAttempts);
+
+    const user = userEvent.setup();
+    render(<AdminAnalyticsPage />);
+
+    await user.click(await screen.findByText("Иван Иванов"));
+    const drawer = await screen.findByRole("dialog");
+
+    await waitFor(() => {
+      expect(studentsApi.getStudentAttempts).toHaveBeenCalledWith("stu-1", { limit: 500 });
+    });
+
+    // Jump directly from Задания CTF card to its attempts
+    await user.click(within(drawer).getByRole("tab", { name: /Задания CTF \(2\)/ }));
+    await waitFor(() => {
+      expect(within(drawer).getByRole("tab", { name: /Попытки \(2\)/ })).toBeInTheDocument();
+    });
+
+    await user.click(within(drawer).getByRole("button", { name: /Попытки \(2\)/ }));
+    expect(within(drawer).getByText(/Фильтр по задаче:/)).toBeInTheDocument();
+    expect(within(drawer).getByText("CTF{stage}")).toBeInTheDocument();
+    expect(within(drawer).queryByText("CTF{db2}")).not.toBeInTheDocument();
+
+    // Reset task filter
+    await user.click(within(drawer).getByRole("button", { name: "Сбросить" }));
+    expect(within(drawer).getByText("CTF{db2}")).toBeInTheDocument();
+
+    // Result filter: Неверно
+    await user.click(within(drawer).getByRole("button", { name: "Неверно" }));
+    expect(within(drawer).getByText("CTF{db2}")).toBeInTheDocument();
+    expect(within(drawer).queryByText("CTF{stage}")).not.toBeInTheDocument();
+
+    // Back to Все and toggle Signals only
+    await user.click(within(drawer).getByRole("button", { name: "Все" }));
+    await user.click(within(drawer).getByRole("button", { name: /Сигналов: 1/ }));
+    expect(within(drawer).getByText("CTF{db2}")).toBeInTheDocument();
+    expect(within(drawer).queryByText("CTF{stage}")).not.toBeInTheDocument();
+
+    // Turn off signals filter and search by flag
+    await user.click(within(drawer).getByRole("button", { name: /Сигналов: 1/ }));
+    await user.type(within(drawer).getByLabelText("Поиск по заданию или флагу"), "stage");
+    expect(within(drawer).getByText("CTF{stage}")).toBeInTheDocument();
+    expect(within(drawer).queryByText("CTF{db2}")).not.toBeInTheDocument();
+
+    // Error handling and retry
+    vi.mocked(studentsApi.getStudentAttempts)
+      .mockRejectedValueOnce(new Error("Ошибка сети"))
+      .mockResolvedValueOnce(sampleAttempts);
+    await user.click(within(drawer).getByRole("button", { name: "Обновить" }));
+    expect(await within(drawer).findByRole("alert")).toHaveTextContent("Ошибка сети");
+    await user.click(within(drawer).getByRole("button", { name: "Повторить" }));
+    await waitFor(() => {
+      expect(within(drawer).getByText("CTF{stage}")).toBeInTheDocument();
     });
   });
 });

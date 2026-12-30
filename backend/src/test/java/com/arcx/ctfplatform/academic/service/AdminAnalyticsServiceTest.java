@@ -875,4 +875,123 @@ class AdminAnalyticsServiceTest {
         assertThat(testRes.students().get(0).scoreAwarded()).isEqualTo(100);
         assertThat(testRes.tasks().get(0).solvedCount()).isEqualTo(1);
     }
+
+    @Test
+    @DisplayName("Filters accessible competitions and challenges by student group, excludes RESERVE without attempts, keeps historical attempts")
+    void testGroupScopedCompetitionsAndChallenges() {
+        CompetitionRepository compRepo = mock(CompetitionRepository.class);
+        StudentTaskOpenRepository openRepo = mock(StudentTaskOpenRepository.class);
+        adminAnalyticsService.setCompetitionRepository(compRepo);
+        adminAnalyticsService.setStudentTaskOpenRepository(openRepo);
+
+        UUID g1Id = UUID.randomUUID();
+        UUID g2Id = UUID.randomUUID();
+        AcademicGroup g1 = AcademicGroup.builder().id(g1Id).name("3-ИАИТ-104").build();
+        AcademicGroup g2 = AcademicGroup.builder().id(g2Id).name("3-ИАИТ-112").build();
+
+        UUID sId = UUID.randomUUID();
+        Student student = Student.builder()
+                .id(sId)
+                .firstName("Кирилл")
+                .lastName("Ивлев")
+                .academicGroup(g1)
+                .status(StudentStatus.ACTIVE)
+                .build();
+
+        CtfTask taskG1 = new CtfTask();
+        taskG1.setId(UUID.randomUUID());
+        taskG1.setTitle("REC-001");
+        taskG1.setCategory("Recon");
+        taskG1.setMaxScore(10);
+        taskG1.setPool("MAIN");
+
+        CtfTask taskAll = new CtfTask();
+        taskAll.setId(UUID.randomUUID());
+        taskAll.setTitle("WEB-011");
+        taskAll.setCategory("Web");
+        taskAll.setMaxScore(20);
+        taskAll.setPool("MAIN");
+
+        CtfTask taskG2Untouched = new CtfTask();
+        taskG2Untouched.setId(UUID.randomUUID());
+        taskG2Untouched.setTitle("LIN-002");
+        taskG2Untouched.setCategory("Linux");
+        taskG2Untouched.setMaxScore(5);
+        taskG2Untouched.setPool("MAIN");
+
+        CtfTask taskG2Historical = new CtfTask();
+        taskG2Historical.setId(UUID.randomUUID());
+        taskG2Historical.setTitle("OLD-001");
+        taskG2Historical.setCategory("Crypto");
+        taskG2Historical.setMaxScore(15);
+        taskG2Historical.setPool("MAIN");
+
+        CtfTask taskReserveUntouched = new CtfTask();
+        taskReserveUntouched.setId(UUID.randomUUID());
+        taskReserveUntouched.setTitle("RES-001");
+        taskReserveUntouched.setCategory("Misc");
+        taskReserveUntouched.setMaxScore(50);
+        taskReserveUntouched.setPool("RESERVE");
+
+        UUID compG1Id = UUID.randomUUID();
+        Competition compG1 = Competition.builder()
+                .id(compG1Id)
+                .title("CTF 3-ИАИТ-104")
+                .status(CompetitionStatus.ACTIVE)
+                .visibilityScope(com.arcx.ctfplatform.common.visibility.VisibilityScope.TARGETED)
+                .targetGroups(new LinkedHashSet<>(Set.of(g1)))
+                .tasks(new LinkedHashSet<>(Set.of(taskG1, taskReserveUntouched)))
+                .build();
+
+        UUID compAllId = UUID.randomUUID();
+        Competition compAll = Competition.builder()
+                .id(compAllId)
+                .title("CTF: Тренировочный полигон")
+                .status(CompetitionStatus.ACTIVE)
+                .visibilityScope(com.arcx.ctfplatform.common.visibility.VisibilityScope.ALL)
+                .tasks(new LinkedHashSet<>(Set.of(taskAll)))
+                .build();
+
+        UUID compG2Id = UUID.randomUUID();
+        Competition compG2 = Competition.builder()
+                .id(compG2Id)
+                .title("CTF 3-ИАИТ-112")
+                .status(CompetitionStatus.ACTIVE)
+                .visibilityScope(com.arcx.ctfplatform.common.visibility.VisibilityScope.TARGETED)
+                .targetGroups(new LinkedHashSet<>(Set.of(g2)))
+                .tasks(new LinkedHashSet<>(Set.of(taskG2Untouched, taskG2Historical)))
+                .build();
+
+        Attempt historicalAttempt = Attempt.builder()
+                .id(UUID.randomUUID())
+                .studentId(sId)
+                .taskId(taskG2Historical.getId())
+                .competitionId(compG2Id)
+                .isCorrect(false)
+                .scoreAwarded(0)
+                .submittedAt(Instant.parse("2026-12-10T10:00:00Z"))
+                .build();
+
+        when(studentRepository.findAll()).thenReturn(List.of(student));
+        when(academicGroupRepository.findAll()).thenReturn(List.of(g1, g2));
+        when(compRepo.findAll()).thenReturn(List.of(compG1, compAll, compG2));
+        when(ctfTaskRepository.findAll()).thenReturn(List.of(taskG1, taskAll, taskG2Untouched, taskG2Historical, taskReserveUntouched));
+        when(attemptRepository.findAll()).thenReturn(List.of(historicalAttempt));
+        when(openRepo.findAllByStudentIdIn(any())).thenReturn(List.of());
+        when(leaderboardService.getLeaderboardSnapshot("GLOBAL", null)).thenReturn(List.of());
+        when(labScoreRepository.findByStudentId(sId)).thenReturn(Optional.empty());
+
+        AdminAnalyticsService.AnalyticsSummary summary = adminAnalyticsService.getGroupAnalytics(null, null);
+        assertThat(summary.students()).hasSize(1);
+        assertThat(summary.students().get(0).accessibleCompetitionIds())
+                .containsExactlyInAnyOrder(compG1Id, compAllId);
+
+        List<AdminAnalyticsService.StudentChallengeAnalytics> challenges =
+                adminAnalyticsService.getStudentChallengeAnalytics(null, null);
+        List<String> titles = challenges.stream()
+                .map(AdminAnalyticsService.StudentChallengeAnalytics::challengeName)
+                .toList();
+        assertThat(titles).containsExactlyInAnyOrder("REC-001", "WEB-011", "OLD-001");
+        assertThat(titles).doesNotContain("LIN-002", "RES-001");
+    }
 }

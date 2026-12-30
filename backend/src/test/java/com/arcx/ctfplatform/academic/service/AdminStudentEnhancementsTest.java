@@ -162,7 +162,7 @@ class AdminStudentEnhancementsTest {
         UUID a5 = UUID.randomUUID();
 
         List<Object[]> rows = List.of(
-                new Object[]{a5, otherTaskId, "Task 2", compId, "Comp", "CTF{ok}", true, 100, base.plusSeconds(60)},
+                new Object[]{a5, otherTaskId, "Task 2", compId, "Comp", "CTF{ok}", true, 100, base.plusSeconds(60), "Recon"},
                 new Object[]{a4, taskId, "Task 1", compId, "Comp", "CTF{wrong_shared}", false, 0, base.plusSeconds(20)},
                 new Object[]{a3, taskId, "Task 1", compId, "Comp", "CTF{w3}", false, 0, base.plusSeconds(15)},
                 new Object[]{a2, taskId, "Task 1", compId, "Comp", "CTF{w2}", false, 0, base.plusSeconds(10)},
@@ -186,9 +186,11 @@ class AdminStudentEnhancementsTest {
         assertThat(correctDto.id()).isEqualTo(a5);
         assertThat(correctDto.isCorrect()).isTrue();
         assertThat(correctDto.signals()).isEmpty();
+        assertThat(correctDto.taskCategory()).isEqualTo("Recon");
 
         AdminStudentAttemptDto sharedAndBurstDto = result.get(1);
         assertThat(sharedAndBurstDto.id()).isEqualTo(a4);
+        assertThat(sharedAndBurstDto.taskCategory()).isNull();
         assertThat(sharedAndBurstDto.signals()).containsExactlyInAnyOrder(
                 "Частые попытки (4 за 30 с)",
                 "Совпадение неверного флага с другим студентом"

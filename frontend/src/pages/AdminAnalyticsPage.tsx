@@ -239,6 +239,10 @@ export const AdminAnalyticsPage = () => {
     setDrawerStudentId(null);
   }, []);
 
+  useEffect(() => {
+    setStudentCtfFilterId("");
+  }, [drawerStudentId]);
+
   const sortedSummaryStudents = useMemo(() => {
     const base = analytics?.students ?? [];
     const q = summarySearch.trim().toLowerCase();
@@ -374,36 +378,48 @@ export const AdminAnalyticsPage = () => {
     const comps = ctfAnalytics?.competitions ?? [];
     if (comps.length === 0 || !drawerStudentId) return [];
     const byStudent = studentChallenges.filter((c) => c.studentId === drawerStudentId);
-    return comps.map((comp) => {
-      const compTasks = byStudent.filter((c) => c.competitionIds?.includes(comp.id));
-      const solvedCount = compTasks.filter((c) => c.solved).length;
-      const scoreAwarded = compTasks.reduce((sum, c) => sum + (c.solved ? c.scoreAwarded : 0), 0);
-      const maxScore = compTasks.reduce((sum, c) => sum + (c.maxScore || 0), 0) || comp.maxScore;
-      const startTimes = compTasks
-        .map((c) => (c.startedAt && c.startedAt !== "-" ? new Date(c.startedAt).getTime() : NaN))
-        .filter((t) => !Number.isNaN(t));
-      const solveTimes = compTasks
-        .filter((c) => c.solved && c.solvedAt && c.solvedAt !== "-")
-        .map((c) => new Date(c.solvedAt!).getTime())
-        .filter((t) => !Number.isNaN(t));
-      const earliestStart = startTimes.length > 0 ? Math.min(...startTimes) : null;
-      const latestSolve = solveTimes.length > 0 ? Math.max(...solveTimes) : null;
-      const durationSeconds =
-        solvedCount > 0 && earliestStart != null && latestSolve != null
-          ? Math.max(0, Math.floor((latestSolve - earliestStart) / 1000))
-          : null;
-      return {
-        id: comp.id,
-        title: comp.title,
-        solvedCount,
-        totalCount: compTasks.length || comp.totalTasksCount,
-        scoreAwarded,
-        maxScore,
-        startedAt: earliestStart != null ? new Date(earliestStart).toISOString() : null,
-        durationSeconds,
-      };
-    });
-  }, [ctfAnalytics?.competitions, studentChallenges, drawerStudentId]);
+    const accessibleIds = Array.isArray(selectedStudent?.accessibleCompetitionIds)
+      ? new Set(selectedStudent.accessibleCompetitionIds)
+      : null;
+    return comps
+      .map((comp) => {
+        const compTasks = byStudent.filter((c) => c.competitionIds?.includes(comp.id));
+        if (accessibleIds) {
+          if (!accessibleIds.has(comp.id) && compTasks.length === 0) {
+            return null;
+          }
+        } else if (compTasks.length === 0) {
+          return null;
+        }
+        const solvedCount = compTasks.filter((c) => c.solved).length;
+        const scoreAwarded = compTasks.reduce((sum, c) => sum + (c.solved ? c.scoreAwarded : 0), 0);
+        const maxScore = compTasks.reduce((sum, c) => sum + (c.maxScore || 0), 0) || comp.maxScore;
+        const startTimes = compTasks
+          .map((c) => (c.startedAt && c.startedAt !== "-" ? new Date(c.startedAt).getTime() : NaN))
+          .filter((t) => !Number.isNaN(t));
+        const solveTimes = compTasks
+          .filter((c) => c.solved && c.solvedAt && c.solvedAt !== "-")
+          .map((c) => new Date(c.solvedAt!).getTime())
+          .filter((t) => !Number.isNaN(t));
+        const earliestStart = startTimes.length > 0 ? Math.min(...startTimes) : null;
+        const latestSolve = solveTimes.length > 0 ? Math.max(...solveTimes) : null;
+        const durationSeconds =
+          solvedCount > 0 && earliestStart != null && latestSolve != null
+            ? Math.max(0, Math.floor((latestSolve - earliestStart) / 1000))
+            : null;
+        return {
+          id: comp.id,
+          title: comp.title,
+          solvedCount,
+          totalCount: compTasks.length || comp.totalTasksCount,
+          scoreAwarded,
+          maxScore,
+          startedAt: earliestStart != null ? new Date(earliestStart).toISOString() : null,
+          durationSeconds,
+        };
+      })
+      .filter((item): item is NonNullable<typeof item> => item !== null);
+  }, [ctfAnalytics?.competitions, studentChallenges, drawerStudentId, selectedStudent?.accessibleCompetitionIds]);
 
   const maxKtScore = analytics?.metrics?.maxKtScore ?? 100;
   const maxTotalPoints = 143 + maxKtScore;
@@ -1010,6 +1026,7 @@ export const AdminAnalyticsPage = () => {
             studentTests={selectedStudentTests}
             studentChallenges={selectedStudentChallenges}
             studentCtfSummaries={studentCtfSummaries}
+            totalCompetitionsCount={ctfAnalytics?.competitions?.length ?? 0}
             studentCtfFilterId={studentCtfFilterId}
             onChangeStudentCtfFilter={setStudentCtfFilterId}
             activeTab={drawerTab}

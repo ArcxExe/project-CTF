@@ -241,8 +241,74 @@ public class AdminAnalyticsService {
             double attendancePercent,
             double maxKtScore,
             double maxTotalPoints,
-            int ctfNorm
+            int ctfNorm,
+            List<UUID> accessibleCompetitionIds
     ) {
+        public StudentAnalytics(
+                UUID id,
+                String fullName,
+                String fio,
+                Integer pairNumber,
+                String groupName,
+                String status,
+                int labScore,
+                double exactLabScore,
+                int acceptedLabsCount,
+                boolean isEligible,
+                double lPercent,
+                double ktScore,
+                double kPercent,
+                double totalPoints,
+                int ctfScore,
+                double ctfCoeff,
+                double cPercent,
+                String token,
+                double v1,
+                double v2,
+                double totalScore,
+                double totalScore100,
+                double sScore,
+                String recommendedGrade,
+                int numericGrade,
+                double attendancePercent,
+                double maxKtScore,
+                double maxTotalPoints,
+                int ctfNorm
+        ) {
+            this(
+                    id,
+                    fullName,
+                    fio,
+                    pairNumber,
+                    groupName,
+                    status,
+                    labScore,
+                    exactLabScore,
+                    acceptedLabsCount,
+                    isEligible,
+                    lPercent,
+                    ktScore,
+                    kPercent,
+                    totalPoints,
+                    ctfScore,
+                    ctfCoeff,
+                    cPercent,
+                    token,
+                    v1,
+                    v2,
+                    totalScore,
+                    totalScore100,
+                    sScore,
+                    recommendedGrade,
+                    numericGrade,
+                    attendancePercent,
+                    maxKtScore,
+                    maxTotalPoints,
+                    ctfNorm,
+                    Collections.emptyList()
+            );
+        }
+
         public StudentAnalytics(
                 UUID id,
                 String fullName,
@@ -284,7 +350,8 @@ public class AdminAnalyticsService {
                     0.0,
                     100.0,
                     243.0,
-                    StudentScoreCalculator.DEFAULT_CTF_NORM
+                    StudentScoreCalculator.DEFAULT_CTF_NORM,
+                    Collections.emptyList()
             );
         }
 
@@ -530,6 +597,9 @@ public class AdminAnalyticsService {
         }
 
         List<StudentAnalytics> studentAnalyticsList = new ArrayList<>();
+        List<Competition> allCompetitions = competitionRepository != null
+                ? sortCompetitions(competitionRepository.findAll())
+                : Collections.emptyList();
 
         for (Student s : students) {
             int studentCtfNorm = AcademicGroup.resolveStudentCtfNorm(s, groupMap);
@@ -704,6 +774,15 @@ public class AdminAnalyticsService {
                     ? entry.groupName()
                     : (sGroup != null ? sGroup.getName() : "Без группы");
 
+            AudienceScope.StudentAudience analyticsAudience = resolveAnalyticsAudience(s, groupMap);
+            List<UUID> accessibleCompetitionIds = allCompetitions.isEmpty()
+                    ? Collections.emptyList()
+                    : allCompetitions.stream()
+                            .filter(comp -> AudienceScope.isCompetitionVisibleToStudent(comp, analyticsAudience))
+                            .map(Competition::getId)
+                            .filter(java.util.Objects::nonNull)
+                            .toList();
+
             studentAnalyticsList.add(new StudentAnalytics(
                     s.getId(),
                     s.getFirstName() + " " + s.getLastName(),
@@ -733,7 +812,8 @@ public class AdminAnalyticsService {
                     attPct,
                     studentMaxKt,
                     studentMaxTotalPoints,
-                    studentCtfNorm
+                    studentCtfNorm,
+                    accessibleCompetitionIds
             ));
         }
 
@@ -984,6 +1064,21 @@ public class AdminAnalyticsService {
         for (Student s : students) {
             String studentName = resolveStudentName(s);
             String groupName = resolveGroupName(s, groupMap);
+            AudienceScope.StudentAudience analyticsAudience = resolveAnalyticsAudience(s, groupMap);
+            List<Competition> visibleComps = competitions.stream()
+                    .filter(comp -> AudienceScope.isCompetitionVisibleToStudent(comp, analyticsAudience))
+                    .toList();
+            Map<UUID, List<Competition>> visibleCompsByTaskId = new HashMap<>();
+            for (Competition comp : visibleComps) {
+                if (comp == null || comp.getTasks() == null) {
+                    continue;
+                }
+                for (CtfTask t : comp.getTasks()) {
+                    if (t != null && t.getId() != null) {
+                        visibleCompsByTaskId.computeIfAbsent(t.getId(), k -> new ArrayList<>()).add(comp);
+                    }
+                }
+            }
 
             List<Attempt> studentAttempts = attemptsByStudent.getOrDefault(s.getId(), Collections.emptyList());
             Map<UUID, List<Attempt>> attemptsByTask = studentAttempts.stream()
@@ -992,6 +1087,15 @@ public class AdminAnalyticsService {
 
             for (CtfTask task : tasks) {
                 List<Attempt> taskAttempts = attemptsByTask.getOrDefault(task.getId(), Collections.emptyList());
+                if ("RESERVE".equalsIgnoreCase(task.getPool()) && taskAttempts.isEmpty()) {
+                    continue;
+                }
+
+                List<Competition> allTaskComps = competitionsByTaskId.getOrDefault(task.getId(), Collections.emptyList());
+                List<Competition> visibleTaskComps = visibleCompsByTaskId.getOrDefault(task.getId(), Collections.emptyList());
+                if (!competitions.isEmpty() && !allTaskComps.isEmpty() && visibleTaskComps.isEmpty() && taskAttempts.isEmpty()) {
+                    continue;
+                }
 
                 boolean solved = false;
                 int scoreAwarded = 0;
@@ -1035,7 +1139,21 @@ public class AdminAnalyticsService {
                     }
                 }
 
-                List<Competition> taskComps = competitionsByTaskId.getOrDefault(task.getId(), Collections.emptyList());
+                List<Competition> taskComps;
+                if (!visibleTaskComps.isEmpty()) {
+                    taskComps = visibleTaskComps;
+                } else if (!taskAttempts.isEmpty()) {
+                    Set<UUID> attemptCompIds = taskAttempts.stream()
+                            .map(Attempt::getCompetitionId)
+                            .filter(java.util.Objects::nonNull)
+                            .collect(Collectors.toSet());
+                    List<Competition> matchedAttemptComps = allTaskComps.stream()
+                            .filter(c -> c.getId() != null && attemptCompIds.contains(c.getId()))
+                            .toList();
+                    taskComps = !matchedAttemptComps.isEmpty() ? matchedAttemptComps : allTaskComps;
+                } else {
+                    taskComps = allTaskComps;
+                }
                 List<UUID> compIds = taskComps.stream().map(Competition::getId).toList();
                 List<String> compTitles = taskComps.stream().map(Competition::getTitle).toList();
 
@@ -1501,6 +1619,21 @@ public class AdminAnalyticsService {
             name = (first + " " + last).trim();
         }
         return name.isEmpty() ? "—" : name;
+    }
+
+    private static AudienceScope.StudentAudience resolveAnalyticsAudience(Student s, Map<UUID, AcademicGroup> groupMap) {
+        if (s == null) {
+            return AudienceScope.StudentAudience.NONE;
+        }
+        AcademicGroup group = null;
+        if (s.getGroupId() != null && groupMap != null && groupMap.containsKey(s.getGroupId())) {
+            group = groupMap.get(s.getGroupId());
+        } else {
+            group = s.getAcademicGroup();
+        }
+        UUID groupId = group != null ? group.getId() : s.getGroupId();
+        UUID flowId = group != null ? group.getStreamId() : null;
+        return new AudienceScope.StudentAudience(flowId, groupId);
     }
 
     private static String resolveGroupName(Student s, Map<UUID, AcademicGroup> groupMap) {

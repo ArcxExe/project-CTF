@@ -176,6 +176,7 @@ export interface AdminStudentAttempt {
   id: string;
   taskId: string;
   taskTitle: string;
+  taskCategory?: string | null;
   competitionId?: string | null;
   competitionTitle?: string | null;
   submittedFlag?: string | null;
